@@ -255,6 +255,17 @@ impl<'a> Nested for Elements<'a> {
         }
     }
 
+    /// A line's end on a diamond or a circle moved onto its outline,
+    /// where it meets the box around it off the middle of a side.
+    fn clip(&self, end: &Placed, points: &mut [crate::graph::route::Point], at_start: bool) {
+        let ellipse = match end.item.shape {
+            super::Shape::Diamond => false,
+            super::Shape::Lollipop => true,
+            _ => return,
+        };
+        open::onto_outline(end.rect, ellipse, points, at_start);
+    }
+
     fn band(&self, node: &Placed) -> Rect {
         name_band(node)
     }

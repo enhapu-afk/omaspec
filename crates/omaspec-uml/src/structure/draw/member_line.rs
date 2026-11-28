@@ -48,6 +48,14 @@ struct Port {
     right: bool,
     /// Its box's left and right sides.
     edges: (f32, f32),
+    /// The room beside them at its row before the next box, on the left
+    /// and on the right: a stem takes half of it at most.
+    rooms: (f32, f32),
+    /// Whether its side was a choice between two alike, of boxes one over
+    /// the other in line: another line may take the other.
+    free: bool,
+    /// The box at the line's other end.
+    other: Rect,
     y: f32,
     stem: f32,
     /// How far the line heads up (below zero) or down from the row.
@@ -224,7 +232,7 @@ fn crowding(
             .any(|&(x, y)| {
                 meets
                     .iter()
-                    .any(|&(mx, my)| (x - mx).abs() + (y - my).abs() < 12.0)
+                    .any(|&(mx, my)| (x - mx).abs() + (y - my).abs() <= 14.0)
             })
     };
     let lines = group
@@ -259,6 +267,8 @@ fn crowding(
 /// Where each line of `found` meets its boxes at their members.
 fn ports(scene: &Scene, found: &[Found]) -> Vec<[Option<Port>; 2]> {
     let mut out = Vec::with_capacity(found.len());
+    let mut boxes = Vec::new();
+    every_box(scene, &mut boxes);
     // How many lines at members of both of two boxes one over the other
     // took a side, by the two.
     let mut turns: HashMap<[Vec<usize>; 2], usize> = HashMap::new();
@@ -269,52 +279,37 @@ fn ports(scene: &Scene, found: &[Found]) -> Vec<[Option<Port>; 2]> {
         };
         let (a, b) = (from.rect, to.rect);
         let middle = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        // One over the other, both ends meet their boxes on one side: the
-        // right where the two stand in line, as PlantUML draws them, and
-        // a second line at members of both the left; else the side where
-        // the two come closer.
-        let over = a.x < b.x + b.w && b.x < a.x + a.w;
+        // Of two boxes one over the other in line both ends meet them at
+        // the right, as PlantUML draws them, and a second line at members
+        // of both at the left, so the two do not cross; else each end
+        // faces the other box.
         let aligned = (middle(a).0 - middle(b).0).abs() <= a.w.min(b.w) / 2.0;
         let [m, n] = line.members;
-        let one = if aligned {
+        let one = aligned && {
             let both = m.is_some() && n.is_some();
             let mut pair = [line.from.clone(), line.to.clone()];
             pair.sort();
             let taken = turns.entry(pair).or_default();
             *taken += usize::from(both);
             !both || *taken % 2 == 1
-        } else {
-            ((a.x + a.w) - (b.x + b.w)).abs() <= (a.x - b.x).abs()
         };
-        let stacked = over;
         let port = |node: &Placed, member: Option<usize>, other: Rect| {
             let (_, y) = member_end(node, member?, Side::Left)?;
-            let right = if stacked {
+            let right = if aligned {
                 one
             } else {
                 middle(other).0 > middle(node.rect).0
             };
             let rect = node.rect;
-            let side = if right { rect.x + rect.w } else { rect.x };
-            // Beside the other box, half the way to it where it stands
-            // close: its own stem may come the other half.
-            let room = if right {
-                other.x - side
-            } else {
-                side - (other.x + other.w)
-            };
-            let beside = rect.y < other.y + other.h && other.y < rect.y + rect.h;
-            let stem = if !stacked && beside && room > 0.0 && room < 2.0 * STEM {
-                room / 2.0
-            } else {
-                STEM
-            };
             Some(Port {
-                side,
+                side: if right { rect.x + rect.w } else { rect.x },
                 right,
                 edges: (rect.x, rect.x + rect.w),
+                rooms: rooms(&boxes, rect, y),
+                free: aligned,
+                other,
                 y,
-                stem,
+                stem: STEM,
                 heading: middle(other).1 - y,
             })
         };
@@ -322,12 +317,68 @@ fn ports(scene: &Scene, found: &[Found]) -> Vec<[Option<Port>; 2]> {
     }
     apart(scene, found, &mut out);
     fan(found, &mut out);
+    for port in out.iter_mut().flatten().flatten() {
+        let (room, toward) = match port.right {
+            true => (port.rooms.1, port.other.x - port.edges.1),
+            false => (port.rooms.0, port.edges.0 - (port.other.x + port.other.w)),
+        };
+        port.stem = stem_in(port.stem, room, (toward - room).abs() < 0.5);
+    }
     out
 }
 
-/// Two lines with heads at one member on one side meet it on both: the
-/// later one takes the other side, as PlantUML draws them, so their heads
-/// do not lie on each other. Lines without heads there leave it together.
+/// A stem `stem` long at most, short of the next box `room` away: half
+/// the way where that box is the line's other end, whose stem comes the
+/// other half to meet it; a little less where it is another, whose own
+/// stem may come into the room from beside it.
+fn stem_in(stem: f32, room: f32, met: bool) -> f32 {
+    if room >= 2.0 * stem {
+        stem
+    } else if met {
+        room / 2.0
+    } else {
+        (room / 2.0 - 4.0).max(room / 3.0)
+    }
+}
+
+/// Every box laid out in `scene`, at any depth.
+fn every_box(scene: &Scene, out: &mut Vec<Rect>) {
+    for node in &scene.nodes {
+        out.push(node.rect);
+        every_box(&node.children, out);
+    }
+}
+
+/// How far `rect` has room at the height `y` before the next of `boxes`,
+/// on its left and on its right; the boxes it stands in are none.
+fn rooms(boxes: &[Rect], rect: Rect, y: f32) -> (f32, f32) {
+    let within = |r: &Rect| {
+        r.x <= rect.x + 0.5
+            && r.y <= rect.y + 0.5
+            && r.x + r.w >= rect.x + rect.w - 0.5
+            && r.y + r.h >= rect.y + rect.h - 0.5
+    };
+    let mut room = (f32::INFINITY, f32::INFINITY);
+    for r in boxes
+        .iter()
+        .filter(|r| !within(r) && r.y <= y && y <= r.y + r.h)
+    {
+        let left = rect.x - (r.x + r.w);
+        let right = r.x - (rect.x + rect.w);
+        if left >= 0.0 {
+            room.0 = room.0.min(left);
+        }
+        if right >= 0.0 {
+            room.1 = room.1.min(right);
+        }
+    }
+    room
+}
+
+/// Two lines with heads at one member on one side meet it on both, where
+/// the side was a choice between two alike: the later one takes the
+/// other, so their heads do not lie on each other (PlantUML lays them on
+/// each other). Lines without heads there leave it together.
 fn apart(scene: &Scene, found: &[Found], ports: &mut [[Option<Port>; 2]]) {
     let mut taken: Vec<(&[usize], f32, bool)> = Vec::new();
     for (line, ends) in found.iter().zip(ports.iter_mut()) {
@@ -342,7 +393,7 @@ fn apart(scene: &Scene, found: &[Found], ports: &mut [[Option<Port>; 2]]) {
             (line.to.as_slice(), second, heads[1]),
         ];
         for (path, port, head) in ends {
-            let Some(port) = port.as_mut().filter(|_| head) else {
+            let Some(port) = port.as_mut().filter(|p| head && p.free) else {
                 continue;
             };
             let met = |right: bool| {
@@ -357,7 +408,6 @@ fn apart(scene: &Scene, found: &[Found], ports: &mut [[Option<Port>; 2]]) {
                 } else {
                     port.edges.0
                 };
-                port.stem = STEM;
             }
             taken.push((path, port.y, port.right));
         }
@@ -403,6 +453,8 @@ fn fan(found: &[Found], ports: &mut [[Option<Port>; 2]]) {
 /// them, the rows its ends meet their boxes at, as `scene` lays them out
 /// ([`Arrow::lead`]): a line shaped by hand meets them too.
 pub(super) fn lead(root: &Group, scene: &Scene, arrows: &mut [(Arrow, Key)]) {
+    let mut boxes = Vec::new();
+    every_box(scene, &mut boxes);
     for (arrow, _) in arrows {
         let Some(group) = group_of(root, &arrow.path) else {
             continue;
@@ -419,21 +471,17 @@ pub(super) fn lead(root: &Group, scene: &Scene, arrows: &mut [(Arrow, Key)]) {
         let (Some(from), Some(to)) = (placed(scene, &arrow.from), placed(scene, &arrow.to)) else {
             continue;
         };
-        // Half the way to a box that stands close beside, as the stems
-        // the layout lays.
+        // The stems the layout lays, short of the next box.
         let row = |node: &Placed, member: Option<usize>, other: Rect| {
             let (_, y) = member_end(node, member?, Side::Left)?;
             let rect = node.rect;
-            let beside = rect.y < other.y + other.h && other.y < rect.y + rect.h;
-            let stem = |room: f32| match beside && room > 0.0 && room < 2.0 * STEM {
-                true => room / 2.0,
-                false => STEM,
-            };
+            let (left, right) = rooms(&boxes, rect, y);
+            let toward = (rect.x - (other.x + other.w), other.x - (rect.x + rect.w));
             Some(Lead {
                 y,
                 stems: (
-                    stem(rect.x - (other.x + other.w)),
-                    stem(other.x - (rect.x + rect.w)),
+                    stem_in(STEM, left, (toward.0 - left).abs() < 0.5),
+                    stem_in(STEM, right, (toward.1 - right).abs() < 0.5),
                 ),
             })
         };
@@ -856,5 +904,51 @@ mod tests {
             (member.0 - plain.0).abs() + (member.1 - plain.1).abs() > 12.0,
             "{svg}"
         );
+    }
+
+    /// Two boxes side by side over a third: each line leaves its box
+    /// toward the third and meets it on its own side, as PlantUML draws
+    /// them, so the two do not cross.
+    #[test]
+    fn lines_from_boxes_side_by_side_face_their_box() {
+        let svg = crate::render(
+            "@startuml\nclass Order {\n  + user_id\n}\nclass Payment {\n  + user_id\n}\nclass User {\n  + id\n}\nOrder::user_id --> User::id\nPayment::user_id --> User::id\n@enduml\n",
+        )
+        .unwrap();
+        let user = &svg[svg.find("id=\"class-User\"").unwrap()..];
+        let number = |attr: &str| -> f32 {
+            let start = user.find(&format!(" {attr}=\"")).unwrap() + attr.len() + 3;
+            user[start..].split('"').next().unwrap().parse().unwrap()
+        };
+        let middle = number("x") + number("width") / 2.0;
+        let end = |id: &str| path(&svg, id).last().unwrap().0;
+        assert!(end("link-Order-User") < middle, "{svg}");
+        assert!(end("link-Payment-User") > middle, "{svg}");
+    }
+
+    /// Lines side by side at a diamond meet its outline, not the box
+    /// around it.
+    #[test]
+    fn lines_meet_a_diamond_on_its_outline() {
+        let svg = crate::render(
+            "@startuml\nclass A\nclass B\ndiamond X\nA -- X\nA -- X\nB -- X\n@enduml\n",
+        )
+        .unwrap();
+        let diamond = &svg[svg.find("id=\"diamond-X\"").unwrap()..];
+        let points = &diamond[diamond.find(" points=\"").unwrap() + 9..];
+        let corners: Vec<(f32, f32)> = points[..points.find('"').unwrap()]
+            .split(' ')
+            .map(|p| {
+                let (x, y) = p.split_once(',').unwrap();
+                (x.parse().unwrap(), y.parse().unwrap())
+            })
+            .collect();
+        let (cx, cy) = (corners[0].0, corners[1].1);
+        let (a, b) = (corners[1].0 - cx, corners[2].1 - cy);
+        for id in ["link-A-X", "link-A-X-2", "link-B-X"] {
+            let end = *path(&svg, id).last().unwrap();
+            let on = ((end.0 - cx) / a).abs() + ((end.1 - cy) / b).abs();
+            assert!((on - 1.0).abs() < 0.05, "{id}: {end:?} {svg}");
+        }
     }
 }

@@ -261,6 +261,23 @@ mod tests {
         out
     }
 
+    /// A circle takes its color on its own declaration; a diamond none,
+    /// as PlantUML gives it none.
+    #[test]
+    fn a_circle_takes_its_color_where_it_is_declared() {
+        let code = "@startuml\nclass A\ncircle C\n() D\nA -- C\n@enduml\n";
+        assert_eq!(
+            applied(code, Language::PlantUml, "C", Some("#f7768e")),
+            "@startuml\nclass A\ncircle C #f7768e\n() D\nA -- C\n@enduml\n"
+        );
+        assert_eq!(
+            applied(code, Language::PlantUml, "D", Some("#f7768e")),
+            "@startuml\nclass A\ncircle C\n() D #f7768e\nA -- C\n@enduml\n"
+        );
+        let diamond = "@startuml\nclass A\ndiamond D\nA -- D\n@enduml\n";
+        assert!(edit(diamond, Language::PlantUml, &named("D"), Some("#f7768e")).is_err());
+    }
+
     #[test]
     fn a_state_s_declaration_takes_the_color_or_one_is_added() {
         let code = "@startuml\n[*] --> Idle\nIdle --> Busy : go\n@enduml\n";

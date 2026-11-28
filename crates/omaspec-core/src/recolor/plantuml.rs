@@ -35,6 +35,7 @@ const STRUCTURE: &[&str] = &[
     "storage",
     "hexagon",
     "package",
+    "circle",
     "folder",
     "object",
     "struct",
@@ -51,6 +52,7 @@ const STRUCTURE: &[&str] = &[
     "enum",
     "card",
     "file",
+    "()",
 ];
 
 const SEQUENCE: &[&str] = &[
@@ -423,7 +425,8 @@ fn element_line(shape: Shape, name: &str) -> Option<String> {
         Shape::Note | Shape::Point => return None,
         Shape::Class | Shape::Abstract => "class",
         Shape::Interface | Shape::Lollipop => "interface",
-        Shape::Diamond => "diamond",
+        // PlantUML gives a diamond no color of its own.
+        Shape::Diamond => return None,
         Shape::Enum => "enum",
         Shape::Entity => "entity",
         Shape::Annotation => "annotation",
@@ -463,7 +466,10 @@ pub(super) fn structure(code: &str, name: &str, color: Option<&str>) -> Result<E
         .and_then(|diagram| element(&diagram.root, &key(name)));
     let (line, at) = match found {
         Some((name, shape, at)) => (
-            element_line(shape, name).ok_or("a note takes its color on its own line")?,
+            element_line(shape, name).ok_or(match shape {
+                Shape::Diamond => "a diamond takes no color in PlantUML, only its style's",
+                _ => "a note takes its color on its own line",
+            })?,
             Some(at),
         ),
         None => (format!("class {}", written(name)), None),

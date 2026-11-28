@@ -1041,6 +1041,45 @@ fn collect<'a, C: Nested>(
     }
 }
 
+/// A line's end on a diamond or an ellipse in `rect`, where it meets the
+/// box around it off the middle of a side (as several lines on one side
+/// do), moved along its last run onto the outline.
+pub fn onto_outline(rect: Rect, ellipse: bool, points: &mut [Point], at_start: bool) {
+    let n = points.len();
+    if n < 2 {
+        return;
+    }
+    let (at, before) = if at_start { (0, 1) } else { (n - 1, n - 2) };
+    let (p, q) = (points[at], points[before]);
+    let r = rect;
+    let (cx, cy, a, b) = (r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, r.h / 2.0);
+    if a <= 0.0 || b <= 0.0 {
+        return;
+    }
+    // How far from the middle the outline lies, across at `t` of the
+    // half the box is wide (or high), from 0 at the middle to 1.
+    let reach = |t: f32| {
+        if ellipse {
+            (1.0 - t * t).max(0.0).sqrt()
+        } else {
+            1.0 - t
+        }
+    };
+    if (p.0 - q.0).abs() < 0.01 {
+        let t = ((p.0 - cx) / a).abs();
+        if t < 1.0 {
+            let dy = b * reach(t);
+            points[at].1 = if p.1 < cy { cy - dy } else { cy + dy };
+        }
+    } else if (p.1 - q.1).abs() < 0.01 {
+        let t = ((p.1 - cy) / b).abs();
+        if t < 1.0 {
+            let dx = a * reach(t);
+            points[at].0 = if p.0 < cx { cx - dx } else { cx + dx };
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::marker::PhantomData;

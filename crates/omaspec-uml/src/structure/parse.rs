@@ -1031,6 +1031,19 @@ impl Parser {
     }
 
     fn declare(&mut self, mut decl: Decl) -> Result<(), Declined> {
+        // An association's diamond is a class diagram's, and takes no
+        // color: PlantUML draws it in its own style only.
+        if decl.shape == Shape::Diamond {
+            if !self.classes {
+                return Err(Declined::refused(
+                    decl.line,
+                    "a diamond is a class diagram's (`allowmixing` to mix them)",
+                ));
+            }
+            decl.fill = None;
+            decl.line_color = None;
+            decl.more = More::default();
+        }
         let here = self.here();
         let path =
             if let Some((home, last)) = self.qualified(&decl.key, decl.shape, &here, decl.line)? {
@@ -1154,7 +1167,16 @@ impl Parser {
     }
 
     fn merge(&mut self, path: &[usize], decl: &Decl) -> Result<(), Declined> {
+        let classes = self.classes;
         let node = self.node_mut(path);
+        // A circle or a diamond of a name a line made: PlantUML refuses
+        // it in a class diagram.
+        if classes && !node.explicit && matches!(decl.shape, Shape::Diamond | Shape::Lollipop) {
+            return Err(Declined::refused(
+                decl.line,
+                format!("`{}` is already a {}", decl.key, shape_word(node.shape)),
+            ));
+        }
         // `class a` beside the package `a.B` made: PlantUML refuses it too.
         if !node.explicit
             && node.composite
@@ -2611,6 +2633,17 @@ fn lollipops(root: &mut Group) {
     if described(root) {
         circles(root);
     }
+    // A circle is drawn with its name alone, its members left out, as
+    // PlantUML draws it.
+    fn bare(group: &mut Group) {
+        for node in &mut group.nodes {
+            if node.shape == Shape::Lollipop {
+                node.members.clear();
+            }
+            bare(&mut node.children);
+        }
+    }
+    bare(root);
 }
 
 fn open_of(shape: Shape) -> Open {
@@ -2684,6 +2717,14 @@ fn declaration(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
         return Ok(None);
     }
     let mut decl = parse_decl(shape, open, rest, line)?;
+    // `<> D` takes its name alone, as PlantUML reads it.
+    let short = text.trim_start().starts_with("<>");
+    if short && (decl.fill.is_some() || !decl.stereotypes.is_empty() || decl.label != decl.key) {
+        return Err(Declined::refused(
+            line,
+            format!("`{}` is no diamond PlantUML draws", snippet(text)),
+        ));
+    }
     if let Some(kind) = spot_kind(text, shape) {
         let spot = decl.spot.get_or_insert_with(|| Spot::of(kind));
         spot.kind = kind;
@@ -3808,10 +3849,31 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
             i += end + 2;
             continue;
         }
-        if matches!(
-            c,
-            '-' | '.' | '<' | '>' | '*' | 'o' | 'O' | 'x' | 'X' | '|' | '#' | '{' | '}' | '+' | '^'
-        ) {
+        // An `o` a name goes on from is the name's (`A --oval`), as
+        // PlantUML reads it; an `x` is a cross all the same.
+        let named = matches!(c, 'o' | 'O')
+            && chars
+                .get(i + 1)
+                .is_some_and(|(_, next)| next.is_alphanumeric() || *next == '_');
+        if !named
+            && matches!(
+                c,
+                '-' | '.'
+                    | '<'
+                    | '>'
+                    | '*'
+                    | 'o'
+                    | 'O'
+                    | 'x'
+                    | 'X'
+                    | '|'
+                    | '#'
+                    | '{'
+                    | '}'
+                    | '+'
+                    | '^'
+            )
+        {
             i += 1;
             continue;
         }
@@ -4056,6 +4118,9 @@ fn apply_bracket(
             "an empty arrow bracket is not supported",
         ));
     }
+    // Word by word, as PlantUML takes them: each of `bold`, `dashed` and
+    // `dotted` in place of the one before and of a width before it;
+    // `plain` changes nothing.
     for part in inside.split(',') {
         let part = part.trim();
         if part.is_empty() {
@@ -4063,10 +4128,10 @@ fn apply_bracket(
         }
         let lower = part.to_ascii_lowercase();
         // `thickness=4`: the line that wide, as PlantUML draws it.
-        // A whole number only, as PlantUML reads it.
+        // A whole number only, right after the `=`, as PlantUML reads it.
         if let Some(value) = lower.strip_prefix("thickness=") {
-            let width: u16 = value.trim().parse().map_err(|_| {
-                let whole = value.trim().chars().all(|c| c.is_ascii_digit());
+            let width: u16 = value.parse().map_err(|_| {
+                let whole = value.chars().all(|c| c.is_ascii_digit());
                 match whole {
                     true => Declined::at(line, format!("`[{part}]` names no width")),
                     false => Declined::refused(line, format!("`[{part}]` names no width")),
@@ -4076,10 +4141,16 @@ fn apply_bracket(
             continue;
         }
         match lower.as_str() {
-            "dashed" => *dash = Dash::Dashed,
-            "dotted" => *dash = Dash::Dotted,
-            "bold" => *bold = true,
-            "plain" => *dash = Dash::Solid,
+            "dashed" | "dotted" | "bold" => {
+                *dash = match lower.as_str() {
+                    "dashed" => Dash::Dashed,
+                    "dotted" => Dash::Dotted,
+                    _ => Dash::Solid,
+                };
+                *bold = lower == "bold";
+                *thickness = None;
+            }
+            "plain" => {}
             "hidden" => {
                 return Err(Declined::at(
                     line,
@@ -5386,6 +5457,21 @@ mod tests {
         };
         assert_eq!(look("B1"), (Some("#blue".into()), Dash::Solid, false, None));
         assert_eq!(look("B2"), (None, Dash::Solid, true, Some(6.0)));
+        // The bracket word by word: a dash after a width drops it, one
+        // before keeps it.
+        let d3 = diagram(
+            "@startuml\nclass A\nA -[thickness=4,dashed]-> C1\nA -[dashed,bold]-> C2\nA -[bold,dashed]-> C3\nA -[dashed,plain]-> C4\n@enduml\n",
+        );
+        let e = |key: &str| {
+            let at = d3.root.nodes.iter().position(|n| n.key == key).unwrap();
+            let e = d3.root.edges.iter().find(|e| e.to == at).unwrap();
+            (e.dash, e.bold, e.style.thickness)
+        };
+        assert_eq!(e("C1"), (Dash::Dashed, false, None));
+        assert_eq!(e("C2"), (Dash::Solid, true, None));
+        assert_eq!(e("C3"), (Dash::Dashed, false, None));
+        assert_eq!(e("C4"), (Dash::Dashed, false, None));
+        assert!(declined("@startuml\nclass A\nA -[thickness= 3]-> B\n@enduml\n").refused);
         assert_eq!(look("B3"), (None, Dash::Dashed, false, Some(1.0)));
         assert_eq!(look("B4"), (None, Dash::Solid, true, None));
         assert_eq!(look("B5").1, Dash::Dashed);
@@ -5545,9 +5631,34 @@ mod tests {
             node("S").spot.as_ref().map(|s| s.kind),
             Some(SpotKind::Stereotype)
         );
+        // A diamond takes no color but its style's; a circle shows no
+        // members; what PlantUML refuses.
+        let d =
+            diagram("@startuml\nclass A\ndiamond D #pink\ncircle C\nC : field\nA -- D\n@enduml\n");
+        assert_eq!(node_of(&d, "D").fill, None);
+        assert!(node_of(&d, "C").members.is_empty());
+        for source in [
+            "class A\n<> E #pink",
+            "class A\n<> \"E e\" as E",
+            "[A] --> B\ndiamond D",
+            "class A\nA -- X\ncircle X",
+        ] {
+            let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
+            assert!(err.refused, "{source}: {err:?}");
+        }
+        // The diamond's own style.
+        let svg = crate::render("@startuml\n<style>\ndiamond {\n  BackgroundColor #ff0000\n}\n</style>\nclass A\ndiamond D\nA -- D\n@enduml\n").unwrap();
+        assert!(svg.contains("fill=\"#FF0000\""), "{svg}");
+        // An `o` a name goes on from is the name's.
+        let d = diagram("@startuml\nclass A\nA --oval\n@enduml\n");
+        assert!(d.root.nodes.iter().any(|n| n.key == "oval"));
         // The diamond has no name drawn, as PlantUML draws it.
         let svg = crate::render("@startuml\nclass A\ndiamond Hub\nA -- Hub\n@enduml\n").unwrap();
         assert!(!svg.contains(">Hub<"), "{svg}");
+    }
+
+    fn node_of<'a>(d: &'a Diagram, key: &str) -> &'a Element {
+        d.root.nodes.iter().find(|n| n.key == key).unwrap()
     }
 
     /// A name may start with `$`; a `$` word after it is a tag, and

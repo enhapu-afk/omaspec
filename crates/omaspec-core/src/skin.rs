@@ -640,7 +640,8 @@ const OWN_SPOTS: [(&str, &str); 7] = [
 
 /// The style that colors the circles of a class diagram's classes in
 /// `c`, their border in its accent; each kind its letter's color, as the
-/// diagram's text color would reach the rest.
+/// diagram's text color would reach the rest; and an association's
+/// diamond as the boxes.
 fn spots_style(c: &Colors) -> String {
     let s = &c.spots;
     let kinds = [
@@ -661,7 +662,11 @@ fn spots_style(c: &Colors) -> String {
     for (name, letter) in OWN_SPOTS {
         style.push_str(&format!("  {name} {{\n    FontColor {letter}\n  }}\n"));
     }
-    style.push_str("}\n</style>");
+    // An association's diamond takes no skinparam, only its style.
+    style.push_str(&format!(
+        "}}\ndiamond {{\n  BackgroundColor {}\n  LineColor {}\n}}\n</style>",
+        c.surface, c.accent
+    ));
     style
 }
 

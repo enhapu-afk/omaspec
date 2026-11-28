@@ -2372,20 +2372,21 @@ fn paint_heads(
             continue;
         }
         let last = edge.points.len() - 1;
+        let fit = fit(&edge.points, (edge.look.from_head, edge.look.to_head));
         canvas.part(&names.edge(path, slot), |canvas| {
             let look = (edge.look.stroke, edge.look.own_color);
             draw_head(
                 canvas,
                 skin,
                 (edge.points[0], edge.points[1]),
-                edge.look.from_head,
+                (edge.look.from_head, fit),
                 look,
             );
             draw_head(
                 canvas,
                 skin,
                 (edge.points[last], edge.points[last - 1]),
-                edge.look.to_head,
+                (edge.look.to_head, fit),
                 look,
             );
         });
@@ -2398,10 +2399,26 @@ fn paint_heads(
 }
 
 fn shortened(points: &[(f32, f32)], (from, to): (Head, Head)) -> Vec<(f32, f32)> {
+    let fit = fit(points, (from, to));
     let mut line = points.to_vec();
-    pull(&mut line, true, reach(from));
-    pull(&mut line, false, reach(to));
+    pull(&mut line, true, reach(from) * fit);
+    pull(&mut line, false, reach(to) * fit);
     line
+}
+
+/// How much smaller the marks at both ends of `points` are drawn, where
+/// the line is too short for both: they would lie on each other.
+fn fit(points: &[(f32, f32)], (from, to): (Head, Head)) -> f32 {
+    let need = head_span(from) + head_span(to);
+    let length: f32 = points
+        .windows(2)
+        .map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt())
+        .sum();
+    if need > 0.0 && length < need + 4.0 {
+        ((length - 4.0).max(0.0) / need).clamp(0.4, 1.0)
+    } else {
+        1.0
+    }
 }
 
 /// How far back from its end a line stops for `head`: into an
@@ -2454,7 +2471,7 @@ fn draw_head(
     canvas: &mut Canvas,
     skin: &Skin,
     (tip, from): ((f32, f32), (f32, f32)),
-    head: Head,
+    (head, fit): (Head, f32),
     (stroke, own_color): (Stroke, bool),
 ) {
     // A line in the diagram's arrow color takes the heads' own, where one
@@ -2474,7 +2491,7 @@ fn draw_head(
         },
         ..stroke
     };
-    for shape in head_shape(tip, from, head, skin.strict) {
+    for shape in head_shape(tip, from, (head, fit), skin.strict) {
         if !shape.closed {
             canvas.polyline(Layer::Lines, &shape.points, solid);
             continue;
@@ -2498,7 +2515,12 @@ fn draw_head(
 
 /// The mark `head` at `tip`, on a line coming from `from`, in the parts it
 /// is drawn in; `strict` draws an arrowhead as two strokes.
-fn head_shape(tip: (f32, f32), from: (f32, f32), head: Head, strict: bool) -> Vec<map::Head> {
+fn head_shape(
+    tip: (f32, f32),
+    from: (f32, f32),
+    (head, fit): (Head, f32),
+    strict: bool,
+) -> Vec<map::Head> {
     if head == Head::None {
         return Vec::new();
     }
@@ -2508,15 +2530,16 @@ fn head_shape(tip: (f32, f32), from: (f32, f32), head: Head, strict: bool) -> Ve
         return Vec::new();
     }
     let (ux, uy) = (vx / len, vy / len);
-    if let Some(parts) = mark_shape(tip, (ux, uy), head) {
+    if let Some(parts) = mark_shape(tip, (ux, uy), head, fit) {
         return parts;
     }
-    let length = head_span(head);
-    let half = match head {
-        Head::Triangle => 7.0,
-        Head::Diamond | Head::DiamondFilled => 6.0,
-        _ => HEAD_HALF,
-    };
+    let length = head_span(head) * fit;
+    let half = fit
+        * match head {
+            Head::Triangle => 7.0,
+            Head::Diamond | Head::DiamondFilled => 6.0,
+            _ => HEAD_HALF,
+        };
     let side = (-uy * half, ux * half);
     let base = (tip.0 - ux * length, tip.1 - uy * length);
     let mid = (tip.0 - ux * length / 2.0, tip.1 - uy * length / 2.0);
@@ -2554,9 +2577,17 @@ fn head_shape(tip: (f32, f32), from: (f32, f32), head: Head, strict: bool) -> Ve
 /// `(ux, uy)`, as it draws them: a square on the border, a cross, a
 /// crow's foot, a circle with a cross in it, a caret. None for an
 /// arrowhead, a triangle or a diamond.
-fn mark_shape(tip: (f32, f32), (ux, uy): (f32, f32), head: Head) -> Option<Vec<map::Head>> {
+fn mark_shape(
+    tip: (f32, f32),
+    (ux, uy): (f32, f32),
+    head: Head,
+    fit: f32,
+) -> Option<Vec<map::Head>> {
     // Out of the box along the line (`t`), and across it (`s`).
-    let at = |t: f32, s: f32| (tip.0 - ux * t - uy * s, tip.1 - uy * t + ux * s);
+    let at = |t: f32, s: f32| {
+        let (t, s) = (t * fit, s * fit);
+        (tip.0 - ux * t - uy * s, tip.1 - uy * t + ux * s)
+    };
     let part = |points: Vec<(f32, f32)>, closed: bool, fill: HeadFill| map::Head {
         points,
         closed,
@@ -2635,10 +2666,16 @@ fn dress(
         };
     };
     let last = drawn.len() - 1;
+    let fit = fit(&edge.points, (edge.look.from_head, edge.look.to_head));
     let color = head_color(skin, edge.look.own_color);
     let heads = [
-        head_shape(drawn[0], drawn[1], edge.look.from_head, skin.strict),
-        head_shape(drawn[last], drawn[last - 1], edge.look.to_head, skin.strict),
+        head_shape(drawn[0], drawn[1], (edge.look.from_head, fit), skin.strict),
+        head_shape(
+            drawn[last],
+            drawn[last - 1],
+            (edge.look.to_head, fit),
+            skin.strict,
+        ),
     ]
     .map(|parts| parts.into_iter().map(|head| map::Head { color, ..head }));
     let words = names.edge(path, slot);

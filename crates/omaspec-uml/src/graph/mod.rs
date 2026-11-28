@@ -2228,7 +2228,9 @@ fn ports(
                 let along = slot.box_cross;
                 (along / 2.0 - PORT_CORNER.min(along / 4.0)).max(0.0)
             } else {
-                f32::INFINITY
+                // Lines side by side on a circle or a diamond keep where
+                // it is, so their ends move onto its outline.
+                slot.box_cross * OUTLINE_REACH
             }
         })
         .collect();
@@ -2248,7 +2250,7 @@ fn ports(
                     .map(|&(index, .., other)| {
                         let far_flat = flat[other];
                         let at = center(&slots[other]);
-                        if half.is_infinite() {
+                        if !flat[slot] {
                             0.0
                         } else if !far_flat {
                             at - own
@@ -2388,6 +2390,10 @@ fn meetings(
     }
     sides
 }
+
+/// How far from the middle of a side, of the side's length, lines side by
+/// side on a circle or a diamond may meet it.
+const OUTLINE_REACH: f32 = 0.3;
 
 /// How far apart the neighbors on `side` of a box keep. On a circle or a
 /// diamond (not `flat`), lines to other boxes meet in the middle unless

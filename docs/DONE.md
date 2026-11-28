@@ -1206,6 +1206,26 @@ is open and the reasoning around it.
       `class $C1` is named `$C1`, a `$` word after the name is a tag
       (`class $C2 $C2`), and `remove $C1` names a tag. The guide: the
       class diagram 75 of 84, 593 of 897.
+- [x] What the review of the line ends, the circles and diamonds and the
+      fixes before found (2026-11-28). A line at members of boxes that do
+      not stand in line faces the other box at each end, as PlantUML
+      draws it, and a stem keeps half the room to the next box beside it,
+      a little less where that box is not the line's: lines from two
+      boxes side by side over a third no longer cross. Lines side by side
+      at a circle or a diamond meet its outline, in class and state
+      diagrams and Mermaid's flowcharts alike. A diamond takes no color
+      but its style's (`<style> diamond { … }`, written by the Omarchy
+      pack too), and is a class diagram's; `<> D` takes its name alone;
+      a circle or a diamond of a name a line made is refused, as PlantUML
+      refuses them. A circle shows no members. An `o` a name goes on from
+      is the name's (`A --oval`). A line's bracket is read word by word:
+      each of `bold`, `dashed` and `dotted` in place of the one before and
+      of a width before it, `plain` nothing, and `thickness= 3` refused.
+      A circle's color is written on its declaration; a diamond takes
+      none. Marks at both ends of a line too short for them are drawn
+      smaller. Still different: of two lines at members of boxes one over
+      the other in line, the second meets them at the left, so the two do
+      not cross; PlantUML draws both at the right.
 
 ### Step 5: what every diagram shares
 

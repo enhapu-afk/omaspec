@@ -85,6 +85,9 @@ pub struct Skin {
     pub folder: Look,
     pub frame: Look,
     pub rectangle: Look,
+    /// An association's diamond (`<> D`), which only its own style
+    /// reaches (`diamond { … }`), as PlantUML draws it.
+    pub diamond: Look,
     pub note: Look,
     /// The circles before the names of classes.
     pub spots: super::spot::Spots,
@@ -133,8 +136,8 @@ fn kind_of(shape: Shape) -> &'static str {
         | Shape::Enum
         | Shape::Entity
         | Shape::Annotation
-        | Shape::Point
-        | Shape::Diamond => "class",
+        | Shape::Point => "class",
+        Shape::Diamond => "diamond",
         Shape::Interface | Shape::Lollipop => "interface",
         Shape::Component => "component",
         Shape::UseCase => "usecase",
@@ -173,6 +176,7 @@ fn kind_named(element: &str) -> Option<&'static str> {
         "folder" => "folder",
         "frame" => "frame",
         "rectangle" => "rectangle",
+        "diamond" => "diamond",
         "note" => "note",
         _ => return None,
     })
@@ -224,8 +228,8 @@ impl Skin {
             | Shape::Enum
             | Shape::Entity
             | Shape::Annotation
-            | Shape::Point
-            | Shape::Diamond => &self.class_box,
+            | Shape::Point => &self.class_box,
+            Shape::Diamond => &self.diamond,
             Shape::Interface | Shape::Lollipop => &self.interface_box,
             Shape::Component => &self.component,
             Shape::UseCase => &self.usecase,
@@ -296,6 +300,7 @@ impl Default for Skin {
             folder: yellow,
             frame: yellow,
             rectangle: yellow,
+            diamond: yellow,
             note: Look {
                 fill: Some(Color::hex(0xFEFFDD)),
                 gradient: None,
@@ -406,6 +411,7 @@ pub const STYLE: &[Element] = &[
     boxed!("folder", "Folder"),
     boxed!("frame", "Frame"),
     boxed!("rectangle", "Rectangle"),
+    boxed!("diamond", "Diamond"),
     boxed!("note", "Note"),
     boxed!("storage", "Storage"),
     boxed!("card", "Card"),
@@ -517,7 +523,7 @@ const NO_EFFECT: [&str; 4] = ["dpi", "nodesep", "ranksep", "svglinktarget"];
 
 /// Boxes and texts that have a font. A longer name is tried first, so
 /// `namespace` is not read as something shorter.
-const ELEMENTS: [&str; 28] = [
+const ELEMENTS: [&str; 29] = [
     "rectangle",
     "component",
     "interface",
@@ -526,6 +532,7 @@ const ELEMENTS: [&str; 28] = [
     "database",
     "hexagon",
     "usecase",
+    "diamond",
     "caption",
     "package",
     "storage",
@@ -858,6 +865,7 @@ fn apply_default(
         "folder",
         "frame",
         "rectangle",
+        "diamond",
         "note",
     ];
     for element in boxes {
@@ -937,6 +945,7 @@ fn look_mut<'a>(skin: &'a mut Skin, element: &str) -> Option<&'a mut Look> {
         "folder" => &mut skin.folder,
         "frame" => &mut skin.frame,
         "rectangle" => &mut skin.rectangle,
+        "diamond" => &mut skin.diamond,
         "note" => &mut skin.note,
         _ => return None,
     })
