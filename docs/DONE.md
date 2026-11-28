@@ -1202,6 +1202,10 @@ is open and the reasoning around it.
       Omarchy pack. A circle beside an interface leaves it a box: a
       `circle` makes no component diagram. The guide: the class diagram
       74 of 84, 592 of 897.
+- [x] A name that starts with `$` (2026-11-28), as PlantUML reads it:
+      `class $C1` is named `$C1`, a `$` word after the name is a tag
+      (`class $C2 $C2`), and `remove $C1` names a tag. The guide: the
+      class diagram 75 of 84, 593 of 897.
 
 ### Step 5: what every diagram shares
 

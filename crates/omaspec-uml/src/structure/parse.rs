@@ -965,10 +965,25 @@ impl Parser {
         if is_note_header(text) {
             return self.note(lines, at);
         }
-        let (untagged, tags) = if leading_shape(text).is_some() && text.contains('$') {
-            super::hide::take_tags(text)
-        } else {
-            (String::new(), Vec::new())
+        let (untagged, tags) = match leading_shape(text) {
+            // A name may start with `$` (`class $C1`), as PlantUML reads
+            // it: the tags follow it.
+            Some((_, _, rest)) if text.contains('$') => {
+                let named = match rest.starts_with('$') {
+                    true => rest.find(char::is_whitespace).unwrap_or(rest.len()),
+                    false => 0,
+                };
+                let head = &text[..text.len() - rest.len() + named];
+                let (kept, tags) = super::hide::take_tags(&rest[named..]);
+                let kept = kept.trim();
+                let line = match kept.is_empty() {
+                    true => head.to_owned(),
+                    false if named == 0 => format!("{head}{kept}"),
+                    false => format!("{head} {kept}"),
+                };
+                (line, tags)
+            }
+            _ => (String::new(), Vec::new()),
         };
         let declared = if tags.is_empty() { text } else { &untagged };
         if let Some(decl) = declaration(declared, no)? {
@@ -5533,6 +5548,23 @@ mod tests {
         // The diamond has no name drawn, as PlantUML draws it.
         let svg = crate::render("@startuml\nclass A\ndiamond Hub\nA -- Hub\n@enduml\n").unwrap();
         assert!(!svg.contains(">Hub<"), "{svg}");
+    }
+
+    /// A name may start with `$`; a `$` word after it is a tag, and
+    /// `remove $C1` names a tag, as PlantUML reads them.
+    #[test]
+    fn a_name_may_start_with_a_dollar() {
+        let d = diagram(
+            "@startuml\nclass $C1\nclass $C2 $C2\nclass \"$C2\" as dollarC2\nremove $C1\nremove $C2\nremove dollarC2\n@enduml\n",
+        );
+        let shown: Vec<&str> = d
+            .root
+            .nodes
+            .iter()
+            .filter(|n| !n.hidden)
+            .map(|n| n.key.as_str())
+            .collect();
+        assert_eq!(shown, ["$C1"]);
     }
 
     #[test]
