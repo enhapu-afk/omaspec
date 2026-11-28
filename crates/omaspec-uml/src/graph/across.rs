@@ -178,19 +178,14 @@ pub fn link(top: &[Placement], links: &[Link], drawn: &Drawn) -> Vec<Option<Link
             origin,
             ..Surroundings::default()
         };
+        obstacles(top, Some(&link.from), Some(&link.to), &mut around);
         // A box closed to the line, though it holds an end, is one it
-        // does not lead into.
-        fn into(path: &[usize], sealed: bool) -> &[usize] {
-            match sealed {
-                true => &path[..path.len().saturating_sub(1)],
-                false => path,
+        // goes round: the line leads into what holds it all the same.
+        for (sealed, end) in link.sealed.into_iter().zip([from, to]) {
+            if sealed {
+                around.obstacles.push(end.rect);
             }
         }
-        let (from_in, to_in) = (
-            into(&link.from, link.sealed[0]),
-            into(&link.to, link.sealed[1]),
-        );
-        obstacles(top, Some(from_in), Some(to_in), &mut around);
         around.obstacles.extend(drawn.notes.iter().copied());
         around.obstacles.extend(
             corridors

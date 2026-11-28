@@ -1226,6 +1226,19 @@ is open and the reasoning around it.
       smaller. Still different: of two lines at members of boxes one over
       the other in line, the second meets them at the left, so the two do
       not cross; PlantUML draws both at the right.
+- [x] What the review of the stereotype kind, the `$` names and the
+      fixes before found (2026-11-28). Every look paints a class
+      diagram's diamonds as its boxes, by the style that alone reaches
+      them; `skinparam diamond…` and a stereotype's style leave them be,
+      as in PlantUML. Beside a `rectangle` or a `frame` an interface is a
+      circle again: the reader says what a description diagram is.
+      Lines at members inside a package meet their rows (the package
+      that holds an end was in their way), and a lane runs straight into
+      a stem two lines share. `hide stereotype members` and `hide
+      stereotype circle` name the kind, `remove stereotype` removes
+      nothing; `<>D` is a diamond; `<> "D"`, `class $C1 as A`, a tag
+      after a color and a circle of a name a line named before are
+      refused, as PlantUML refuses them.
 
 ### Step 5: what every diagram shares
 

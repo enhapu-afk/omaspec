@@ -184,6 +184,16 @@ pub(super) fn link(root: &Group, scene: &mut Scene) {
                 if let (Some(port), Some(last)) = (to, points.last_mut()) {
                     last.1 = port.y;
                 }
+                // No step a few pixels before a stem: the lane runs on
+                // straight to it.
+                if from.is_some() {
+                    points.reverse();
+                    unhook(&mut points);
+                    points.reverse();
+                }
+                if to.is_some() {
+                    unhook(&mut points);
+                }
                 edge.points = border(from)
                     .into_iter()
                     .chain(points)
@@ -261,6 +271,33 @@ fn crowding(
         path.push(index);
         crowding(&node.children, scene, path, (taken, meets), out);
         path.pop();
+    }
+}
+
+/// The run before the end of `points` moved onto the end's line where it
+/// steps over to it a few pixels before (a hook before a head), the step
+/// left out.
+fn unhook(points: &mut Vec<(f32, f32)>) {
+    let n = points.len();
+    if n < 4 {
+        return;
+    }
+    let (a, b, c, d) = (points[n - 4], points[n - 3], points[n - 2], points[n - 1]);
+    let short = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).abs() + (p.1 - q.1).abs() < 8.0;
+    let upright = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).abs() < 0.5;
+    if short(b, c)
+        && short(c, d)
+        && upright(a, b) == upright(c, d)
+        && upright(a, b) != upright(b, c)
+    {
+        if upright(a, b) {
+            points[n - 4].0 = d.0;
+            points[n - 3].0 = d.0;
+        } else {
+            points[n - 4].1 = d.1;
+            points[n - 3].1 = d.1;
+        }
+        points.remove(n - 2);
     }
 }
 
@@ -949,6 +986,48 @@ mod tests {
             let end = *path(&svg, id).last().unwrap();
             let on = ((end.0 - cx) / a).abs() + ((end.1 - cy) / b).abs();
             assert!((on - 1.0).abs() < 0.05, "{id}: {end:?} {svg}");
+        }
+    }
+
+    /// Lines at members inside a package meet their rows, and run on
+    /// straight into a stem two lines share.
+    #[test]
+    fn lines_in_a_package_meet_their_rows() {
+        let svg = crate::render(
+            "@startuml\npackage Core {\n  class User {\n    + id\n    + role_id\n  }\n  class Role {\n    + id\n  }\n  class Team {\n    + id\n  }\n  User::role_id --> Role::id\n}\n@enduml\n",
+        )
+        .unwrap();
+        let user = &svg[svg.find("id=\"class-User\"").unwrap()..];
+        let number = |attr: &str| -> f32 {
+            let start = user.find(&format!(" {attr}=\"")).unwrap() + attr.len() + 3;
+            user[start..].split('"').next().unwrap().parse().unwrap()
+        };
+        let (x, w) = (number("x"), number("width"));
+        let first = path(&svg, "link-User-Role")[0];
+        assert!(
+            (first.0 - x).abs() < 1.0 || (first.0 - (x + w)).abs() < 1.0,
+            "{svg}"
+        );
+        let svg = crate::render(
+            "@startuml\nclass A {\n  + a1\n  + a2\n}\nclass B {\n  + b1\n}\nclass C {\n  + c1\n}\nclass D {\n  + d1\n}\nA::a1 --> B::b1\nA::a2 --> C::c1\nB::b1 --> D::d1\nC::c1 --> D::d1\n@enduml\n",
+        )
+        .unwrap();
+        for id in ["link-A-B", "link-A-C"] {
+            let points = path(&svg, id);
+            let end = *points.last().unwrap();
+            // The lane down to the stem runs straight into it: no step a
+            // few pixels before it.
+            let lane: Vec<f32> = points
+                .iter()
+                .rev()
+                .skip_while(|p| (p.1 - end.1).abs() < 2.0)
+                .take(4)
+                .map(|p| p.0)
+                .collect();
+            assert!(
+                lane.iter().all(|x| (x - lane[0]).abs() < 0.5),
+                "{id}: {points:?}"
+            );
         }
     }
 }

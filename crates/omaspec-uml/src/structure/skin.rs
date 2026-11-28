@@ -578,6 +578,11 @@ impl Skin {
                 let (Some(class), Some((kind, property))) = (class, found) else {
                     return Err(p.unsupported());
                 };
+                // An association's diamond keeps its look by a stereotype,
+                // as PlantUML draws it.
+                if kind == "diamond" {
+                    continue;
+                }
                 let change = match property {
                     "backgroundcolor" => {
                         let (fill, gradient) = p.fill()?;
@@ -695,6 +700,11 @@ impl Skin {
                     let Some((element, property)) = split_key(&key) else {
                         return Err(p.unsupported());
                     };
+                    // An association's diamond takes its style alone, not
+                    // a skinparam, as PlantUML draws it.
+                    if element == "diamond" && p.declared.is_none() {
+                        continue;
+                    }
                     if property.contains("fontname") {
                         return Err(p.unsupported());
                     }

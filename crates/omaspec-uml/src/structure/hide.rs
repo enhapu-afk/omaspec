@@ -277,6 +277,7 @@ fn kind_of(word: &str) -> Option<Kind> {
         "metaclass" => kind(Some(SpotKind::MetaClass), &[]),
         "record" => kind(Some(SpotKind::Record), &[]),
         "dataclass" => kind(Some(SpotKind::DataClass), &[]),
+        "stereotype" => kind(Some(SpotKind::Stereotype), &[]),
         "object" => kind(None, &[Shape::Object]),
         _ => None,
     }

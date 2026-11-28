@@ -788,7 +788,7 @@ impl Parser {
             };
             implied(&mut self.root, shape);
         }
-        lollipops(&mut self.root);
+        lollipops(&mut self.root, self.classes);
         keep_spots(&mut self.root, self.classes);
         let separator = self.separator.clone().filter(|_| self.classes);
         super::hide::apply(
@@ -974,6 +974,21 @@ impl Parser {
                     false => 0,
                 };
                 let head = &text[..text.len() - rest.len() + named];
+                // PlantUML refuses an alias of a name of `$` unquoted, and
+                // a tag after a color.
+                let after = rest[named..].trim_start();
+                let aliased = named > 0 && keyword(after, "as").is_some();
+                let mut colored = false;
+                let tag_after_color = after.split_whitespace().any(|word| {
+                    colored |= word.starts_with('#');
+                    colored && word.starts_with('$')
+                });
+                if aliased || tag_after_color {
+                    return Err(Declined::refused(
+                        no,
+                        format!("`{}` is no declaration PlantUML reads", snippet(text)),
+                    ));
+                }
                 let (kept, tags) = super::hide::take_tags(&rest[named..]);
                 let kept = kept.trim();
                 let line = match kept.is_empty() {
@@ -1043,6 +1058,20 @@ impl Parser {
             decl.fill = None;
             decl.line_color = None;
             decl.more = More::default();
+        }
+        // A circle or a diamond of a name a line before it named:
+        // PlantUML refuses it ([`Self::merge`] where the line made it).
+        let named = |raw: &RawName| raw.key == decl.key;
+        if matches!(decl.shape, Shape::Diamond | Shape::Lollipop)
+            && self
+                .pending
+                .iter()
+                .any(|item| named(&item.from) || named(&item.to))
+        {
+            return Err(Declined::refused(
+                decl.line,
+                format!("`{}` is named by a line already", decl.key),
+            ));
         }
         let here = self.here();
         let path =
@@ -1167,11 +1196,10 @@ impl Parser {
     }
 
     fn merge(&mut self, path: &[usize], decl: &Decl) -> Result<(), Declined> {
-        let classes = self.classes;
         let node = self.node_mut(path);
         // A circle or a diamond of a name a line made: PlantUML refuses
-        // it in a class diagram.
-        if classes && !node.explicit && matches!(decl.shape, Shape::Diamond | Shape::Lollipop) {
+        // it.
+        if !node.explicit && matches!(decl.shape, Shape::Diamond | Shape::Lollipop) {
             return Err(Declined::refused(
                 decl.line,
                 format!("`{}` is already a {}", decl.key, shape_word(node.shape)),
@@ -2559,6 +2587,10 @@ fn phrase<'a>(text: &'a str, word: &str) -> Option<&'a str> {
         return None;
     }
     let rest = &text[word.len()..];
+    // `<>D`: the diamond's name right after it, as PlantUML reads it.
+    if word == "<>" && rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+        return Some(rest.trim());
+    }
     match rest.chars().next() {
         None => Some(rest),
         Some(c)
@@ -2592,7 +2624,7 @@ fn implied(group: &mut Group, shape: Shape) {
 /// circle, its name under it. A diagram with a component, a node, an actor
 /// or another element only a component, deployment or use case diagram
 /// has is one; an interface with members belongs to a class diagram.
-fn lollipops(root: &mut Group) {
+fn lollipops(root: &mut Group, classes: bool) {
     fn described(group: &Group) -> bool {
         group.nodes.iter().any(|node| {
             // A circle alone is a class diagram's too (`circle C`).
@@ -2629,8 +2661,10 @@ fn lollipops(root: &mut Group) {
             circles(&mut node.children);
         }
     }
-    // In a class diagram `()` and `circle` are a circle all the same.
-    if described(root) {
+    // A description diagram, as its lines tell it (a `rectangle` is
+    // one's), or a class diagram mixing in components. In a class
+    // diagram `()` and `circle` are a circle all the same.
+    if !classes || described(root) {
         circles(root);
     }
     // A circle is drawn with its name alone, its members left out, as
@@ -2719,7 +2753,12 @@ fn declaration(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
     let mut decl = parse_decl(shape, open, rest, line)?;
     // `<> D` takes its name alone, as PlantUML reads it.
     let short = text.trim_start().starts_with("<>");
-    if short && (decl.fill.is_some() || !decl.stereotypes.is_empty() || decl.label != decl.key) {
+    if short
+        && (decl.fill.is_some()
+            || !decl.stereotypes.is_empty()
+            || decl.label != decl.key
+            || text.contains('"'))
+    {
         return Err(Declined::refused(
             line,
             format!("`{}` is no diamond PlantUML draws", snippet(text)),
@@ -5659,6 +5698,36 @@ mod tests {
 
     fn node_of<'a>(d: &'a Diagram, key: &str) -> &'a Element {
         d.root.nodes.iter().find(|n| n.key == key).unwrap()
+    }
+
+    /// What the review of the stereotype kind, the `$` names and the
+    /// diamonds found, read as PlantUML reads it.
+    #[test]
+    fn stereotypes_diamonds_and_dollars_as_plantuml_reads_them() {
+        // `hide stereotype members` hides the members of that kind;
+        // `remove stereotype` removes nothing.
+        let d = diagram("@startuml\nstereotype S {\n  f\n}\nhide stereotype members\n@enduml\n");
+        assert!(node_of(&d, "S").members.is_empty());
+        let d = diagram("@startuml\nstereotype S {\n  f\n}\nclass C\nremove stereotype\n@enduml\n");
+        assert!(!node_of(&d, "S").hidden && !node_of(&d, "S").members.is_empty());
+        // Beside a rectangle an interface is a circle.
+        let d = diagram("@startuml\nrectangle R\n() I\ninterface J\nR -- I\nR -- J\n@enduml\n");
+        assert_eq!(node_of(&d, "J").shape, Shape::Lollipop);
+        // `<>D` is a diamond; what PlantUML refuses.
+        let d = diagram("@startuml\nclass A\n<>D\nA -- D\n@enduml\n");
+        assert_eq!(node_of(&d, "D").shape, Shape::Diamond);
+        for source in [
+            "class A\n<> \"D\"",
+            "class $C1 as A",
+            "class C2 #pink $t",
+            "[A] - I\n() I",
+        ] {
+            let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
+            assert!(err.refused, "{source}: {err:?}");
+        }
+        // A skinparam does not reach a diamond, as in PlantUML.
+        let svg = crate::render("@startuml\nskinparam diamondBackgroundColor #ff0000\nclass A\ndiamond D\nA -- D\n@enduml\n").unwrap();
+        assert!(!svg.contains("#FF0000"), "{svg}");
     }
 
     /// A name may start with `$`; a `$` word after it is a tag, and

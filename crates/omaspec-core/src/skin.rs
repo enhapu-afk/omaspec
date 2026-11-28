@@ -149,6 +149,17 @@ const PRESENTATION: Swatch = Swatch {
     marks: "#1F2328",
 };
 
+/// The style that paints a class diagram's diamonds as the swatch's boxes:
+/// no skinparam reaches them in PlantUML.
+fn diamond_style(s: &Swatch, styled: Styled) -> Option<String> {
+    (styled == Styled::Spots).then(|| {
+        format!(
+            "<style>\ndiamond {{\n  BackgroundColor {}\n  LineColor {}\n}}\n</style>",
+            s.boxes.0, s.boxes.1
+        )
+    })
+}
+
 /// The skinparam lines that paint a swatch, every element kind the native
 /// engine colors.
 fn painted(s: &Swatch) -> Vec<String> {
@@ -361,7 +372,18 @@ pub fn edit_in(
                 }
             }
         }
-        Language::PlantUml => plantuml(p, colors, font, Styled::Nothing),
+        // A class diagram's diamonds take their style in every look.
+        Language::PlantUml => {
+            let bare = match &block {
+                Some(range) => format!("{}{}", &code[..range.start], &code[range.end..]),
+                None => code.to_owned(),
+            };
+            let styled = match styled(&bare) {
+                Styled::Spots => Styled::Spots,
+                _ => Styled::Nothing,
+            };
+            plantuml(p, colors, font, styled)
+        }
         Language::Mermaid => mermaid(p, colors, font),
     });
     match (block, text) {
@@ -494,6 +516,7 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
                 "skinparam shadowing false".into(),
             ];
             lines.extend(painted(&PLAIN));
+            lines.extend(diamond_style(&PLAIN, styled));
             lines
         }
         Pack::Spec => vec![
@@ -511,6 +534,7 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
                 "skinparam ArrowThickness 1.5".into(),
             ];
             lines.extend(painted(&PRESENTATION));
+            lines.extend(diamond_style(&PRESENTATION, styled));
             lines
         }
         Pack::Sketch => {
@@ -519,11 +543,13 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
                 "skinparam shadowing false".into(),
             ];
             lines.extend(painted(&SKETCH));
+            lines.extend(diamond_style(&SKETCH, styled));
             lines
         }
         Pack::Vivid => {
             let mut lines = vec!["skinparam shadowing false".into()];
             lines.extend(painted(&VIVID));
+            lines.extend(diamond_style(&VIVID, styled));
             lines
         }
         Pack::Omarchy => {
@@ -774,6 +800,38 @@ fn mermaid(pack: Pack, c: &Colors, font: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every look paints a class diagram's diamonds as its boxes, by the
+    /// style alone that reaches them; a sequence diagram gets none.
+    #[test]
+    fn every_look_paints_the_diamonds() {
+        for pack in [
+            Pack::Plain,
+            Pack::Vivid,
+            Pack::Sketch,
+            Pack::Presentation,
+            Pack::Omarchy,
+        ] {
+            let (_, puml) = edit_in(
+                "@startuml\nclass A\ndiamond D\nA -- D\n@enduml\n",
+                Language::PlantUml,
+                Some(pack),
+                &COLORS,
+                None,
+            )
+            .unwrap();
+            assert!(puml.contains("diamond {"), "{pack:?}: {puml}");
+            let (_, sequence) = edit_in(
+                "@startuml\nA -> B\n@enduml\n",
+                Language::PlantUml,
+                Some(pack),
+                &COLORS,
+                None,
+            )
+            .unwrap();
+            assert!(!sequence.contains("diamond {"), "{pack:?}: {sequence}");
+        }
+    }
 
     #[test]
     fn a_pack_is_written_in_a_font() {
