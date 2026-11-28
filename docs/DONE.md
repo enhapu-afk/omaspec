@@ -1179,9 +1179,8 @@ is open and the reasoning around it.
       PlantUML draws them: `circle C` and `() C` a small circle with its
       name, `diamond D` and `<> D` a small diamond without it, where the
       lines of an association of several classes meet (`<> diamond`,
-      `diamond - "from 0..*" Station`). Still declined: `stereotype` as a
-      kind of class. The guide: the class diagram 73 of 84, the object
-      diagram 5 of 13, 591 of 897.
+      `diamond - "from 0..*" Station`). The guide: the class diagram 73
+      of 84, the object diagram 5 of 13, 591 of 897.
 - [x] What the review of the implied interfaces and of the line styles
       found (2026-11-28). A name only lines name beside a use case or an
       actor is an actor, as PlantUML makes it. Any whole width is a
@@ -1198,6 +1197,11 @@ is open and the reasoning around it.
       member meets its box is laid anew beside it. A sketch keeps a wide
       line's head thin, and a note stands beside a circle's name, not on
       it.
+- [x] `stereotype S` as a kind of class (2026-11-28), its circle's `S` on
+      PlantUML's pink, its own in a style (`spotStereotype`) and in the
+      Omarchy pack. A circle beside an interface leaves it a box: a
+      `circle` makes no component diagram. The guide: the class diagram
+      74 of 84, 592 of 897.
 
 ### Step 5: what every diagram shares
 

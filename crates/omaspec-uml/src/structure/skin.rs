@@ -485,6 +485,12 @@ pub const STYLE: &[Element] = &[
         "SpotDataClassBorderColor",
         "SpotDataClassFontColor"
     ),
+    spotted!(
+        "spotStereotype",
+        "SpotStereotypeBackgroundColor",
+        "SpotStereotypeBorderColor",
+        "SpotStereotypeFontColor"
+    ),
     Element::keys(&["element", "spot"], &[(Prop::FontColor, "SpotFontColor")]),
     Element::keys(
         &[

@@ -17,13 +17,13 @@ use crate::color::Color;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spots {
     /// Each kind's fill, by [`SpotKind::index`].
-    pub fill: [Color; 12],
+    pub fill: [Color; 13],
     /// Each kind's border.
-    pub border: [Color; 12],
+    pub border: [Color; 13],
     pub letter: Color,
     /// A kind's own letter color, set by its style (`spotStruct {
     /// FontColor … }`); else [`Self::letter`].
-    pub letters: [Option<Color>; 12],
+    pub letters: [Option<Color>; 13],
     /// A style set the letter's color: the diagram's text color does not.
     pub letter_owned: bool,
     pub radius: f32,
@@ -45,13 +45,14 @@ impl Default for Spots {
                 SpotKind::MetaClass => 0xCCCCCC,
                 SpotKind::Record => 0xFF8F00,
                 SpotKind::DataClass => 0x7E57C2,
+                SpotKind::Stereotype => 0xFF77FF,
             })
         });
         Spots {
             fill,
-            border: [Color::hex(0x181818); 12],
+            border: [Color::hex(0x181818); 13],
             letter: Color::BLACK,
-            letters: [None; 12],
+            letters: [None; 13],
             letter_owned: false,
             radius: 11.0,
             size: 17.0,
@@ -82,6 +83,7 @@ impl SpotKind {
             SpotKind::MetaClass => "MetaClass",
             SpotKind::Record => "Record",
             SpotKind::DataClass => "DataClass",
+            SpotKind::Stereotype => "Stereotype",
         }
     }
 
@@ -194,9 +196,9 @@ mod tests {
             letters(
                 "class C\ninterface I\nabstract A\nabstract class B\nenum E\nannotation N\n\
                  entity T {\n  id\n}\nprotocol P\nstruct S\nexception X\nmetaclass M\n\
-                 record R\ndataclass D\nobject O\nC --> Made"
+                 record R\ndataclass D\nstereotype Y\nobject O\nC --> Made"
             ),
-            "CIAAE@EPSXMRD-C"
+            "CIAAE@EPSXMRDS-C"
         );
         let kinds: Vec<_> = spots("protocol P\nrecord R")
             .into_iter()

@@ -628,13 +628,14 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
 /// styles alone, so the colors go into a `<style>` block.
 /// The kinds whose circles keep PlantUML's fills in a pack, with a letter
 /// that reads on each (4.5:1): black, white on a data class's violet.
-const OWN_SPOTS: [(&str, &str); 6] = [
+const OWN_SPOTS: [(&str, &str); 7] = [
     ("spotProtocol", "#000000"),
     ("spotStruct", "#000000"),
     ("spotException", "#000000"),
     ("spotMetaClass", "#000000"),
     ("spotRecord", "#000000"),
     ("spotDataClass", "#ffffff"),
+    ("spotStereotype", "#000000"),
 ];
 
 /// The style that colors the circles of a class diagram's classes in

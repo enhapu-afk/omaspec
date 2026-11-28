@@ -316,10 +316,11 @@ pub enum SpotKind {
     MetaClass,
     Record,
     DataClass,
+    Stereotype,
 }
 
 impl SpotKind {
-    pub const ALL: [SpotKind; 12] = [
+    pub const ALL: [SpotKind; 13] = [
         SpotKind::Class,
         SpotKind::Abstract,
         SpotKind::Interface,
@@ -332,6 +333,7 @@ impl SpotKind {
         SpotKind::MetaClass,
         SpotKind::Record,
         SpotKind::DataClass,
+        SpotKind::Stereotype,
     ];
 
     pub fn letter(self) -> char {
@@ -342,7 +344,7 @@ impl SpotKind {
             SpotKind::Enum | SpotKind::Entity => 'E',
             SpotKind::Annotation => '@',
             SpotKind::Protocol => 'P',
-            SpotKind::Struct => 'S',
+            SpotKind::Struct | SpotKind::Stereotype => 'S',
             SpotKind::Exception => 'X',
             SpotKind::MetaClass => 'M',
             SpotKind::Record => 'R',

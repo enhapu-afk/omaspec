@@ -2473,6 +2473,7 @@ fn leading_shape(text: &str) -> Option<(Shape, Open, &str)> {
         ("object", Shape::Object, Open::Members),
         ("struct", Shape::Class, Open::Members),
         ("record", Shape::Class, Open::Members),
+        ("stereotype", Shape::Class, Open::Members),
         ("class", Shape::Class, Open::Members),
         ("cloud", Shape::Cloud, Open::Group),
         ("frame", Shape::Frame, Open::Group),
@@ -2557,10 +2558,10 @@ fn implied(group: &mut Group, shape: Shape) {
 fn lollipops(root: &mut Group) {
     fn described(group: &Group) -> bool {
         group.nodes.iter().any(|node| {
+            // A circle alone is a class diagram's too (`circle C`).
             matches!(
                 node.shape,
-                Shape::Lollipop
-                    | Shape::Component
+                Shape::Component
                     | Shape::UseCase
                     | Shape::Actor
                     | Shape::Node
@@ -2678,13 +2679,14 @@ fn declaration(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
 /// What a class's keyword makes it: `struct`, `record` and their kin are
 /// classes with a circle of their own.
 fn spot_kind(text: &str, shape: Shape) -> Option<SpotKind> {
-    const WORDS: [(&str, SpotKind); 6] = [
+    const WORDS: [(&str, SpotKind); 7] = [
         ("dataclass", SpotKind::DataClass),
         ("exception", SpotKind::Exception),
         ("metaclass", SpotKind::MetaClass),
         ("protocol", SpotKind::Protocol),
         ("struct", SpotKind::Struct),
         ("record", SpotKind::Record),
+        ("stereotype", SpotKind::Stereotype),
     ];
     WORDS
         .iter()
@@ -5519,6 +5521,15 @@ mod tests {
         assert_eq!(shape("D1"), Shape::Diamond);
         assert_eq!(shape("D2"), Shape::Diamond);
         assert_eq!(d.root.edges.len(), 3);
+        // A circle beside it makes no component diagram: an interface
+        // keeps its box, `stereotype` is a class with its own circle.
+        let d = diagram("@startuml\ncircle C\ninterface I\nstereotype S\n@enduml\n");
+        let node = |key: &str| d.root.nodes.iter().find(|n| n.key == key).unwrap();
+        assert_eq!(node("I").shape, Shape::Interface);
+        assert_eq!(
+            node("S").spot.as_ref().map(|s| s.kind),
+            Some(SpotKind::Stereotype)
+        );
         // The diamond has no name drawn, as PlantUML draws it.
         let svg = crate::render("@startuml\nclass A\ndiamond Hub\nA -- Hub\n@enduml\n").unwrap();
         assert!(!svg.contains(">Hub<"), "{svg}");
