@@ -293,10 +293,10 @@ fn without_java_plantuml_is_unavailable() {
     );
     assert!(err.to_string().contains("concurrent"), "{err}");
     assert!(err.to_string().contains("plantuml"));
-    let component = "@startuml\nskinparam component {\n  BackgroundColor<<A>> Pink\n}\npackage P {\n  [Engine]\n}\n@enduml\n";
+    let component = "@startuml\nskinparam component<<A>> {\n  BackgroundColor Pink\n}\npackage P {\n  [Engine]\n}\n@enduml\n";
     let err = renderer.render(component, Language::PlantUml).unwrap_err();
     assert!(
-        matches!(err, RenderError::Unavailable { line: Some(2), .. }),
+        matches!(err, RenderError::Unavailable { line: Some(1), .. }),
         "{err}"
     );
     assert!(err.to_string().contains("skinparam"), "{err}");

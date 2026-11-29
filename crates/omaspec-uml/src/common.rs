@@ -587,7 +587,34 @@ fn skip_word_dots(text: &str) -> &str {
 /// the new syntax declines it); the others are not drawn yet.
 fn for_states(key: &str) -> bool {
     let key = normalize_key(key);
-    key.starts_with("state") || key.starts_with("activity")
+    // And the boxes of a structure diagram, and their circles.
+    const BOXES: [&str; 22] = [
+        "class",
+        "interface",
+        "abstract",
+        "enum",
+        "annotation",
+        "entity",
+        "component",
+        "usecase",
+        "actor",
+        "node",
+        "database",
+        "object",
+        "package",
+        "artifact",
+        "cloud",
+        "folder",
+        "frame",
+        "rectangle",
+        "card",
+        "file",
+        "storage",
+        "stereotype",
+    ];
+    key.starts_with("state")
+        || key.starts_with("activity")
+        || BOXES.iter().any(|b| key.starts_with(b))
 }
 
 /// A skinparam's key and value, a stereotype with spaces in it held in
@@ -1430,7 +1457,7 @@ mod tests {
         }
         for text in [
             "skinparam participant {\n  BackgroundColor<<x>> red\n}",
-            "skinparam classBackgroundColor<<x>> red",
+            "skinparam participantBackgroundColor<<x>> red",
             "skinparam state<<x>> {\n  BackgroundColor red\n}",
         ] {
             let err = lines(text).unwrap_err();

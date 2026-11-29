@@ -1267,6 +1267,13 @@ is open and the reasoning around it.
       its parentheses. A line to an entry or exit point keeps out of its
       state again, and a circle in another package than a line's name is
       another.
+- [x] Skinparams for a stereotype in the structure diagrams (2026-11-29),
+      as PlantUML reads them: `BackgroundColor<<Foo>>`, `BorderColor<<Foo>>`
+      and the rest in `skinparam class { … }` or alone
+      (`skinparam componentBackgroundColor<<static lib>>`) color the boxes
+      that carry the stereotype, as a style for it does; one for their
+      circles (`stereotypeCBackgroundColor<< Foo >>`) changes nothing, as
+      in PlantUML. The guide: the class diagram 77 of 84, 597 of 897.
 
 ### Step 5: what every diagram shares
 

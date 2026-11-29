@@ -139,6 +139,17 @@ pub(super) fn read(spots: &mut Spots, key: &str, p: &Skinparam) -> Option<Result
     ours.then(|| if styled { set(spots) } else { Ok(()) })
 }
 
+/// Whether `key` (lower case) is the circles' for one stereotype
+/// (`stereotypeCBackgroundColor<<Foo>>`): PlantUML reads it and draws the
+/// circle in its kind's colors all the same.
+pub(super) fn of_one(key: &str, p: &Skinparam) -> Option<Result<(), Declined>> {
+    let (_, property) = kind_of(key)?;
+    Some(match property {
+        "backgroundcolor" | "bordercolor" => p.solid().map(|_| ()),
+        _ => Err(p.unsupported()),
+    })
+}
+
 /// `stereotypecbackgroundcolor`, `spotentitybordercolor`,
 /// `spotstructfontcolor`: the kind and what of it. A kind's letter color
 /// is a style's alone.

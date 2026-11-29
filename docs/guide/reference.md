@@ -1134,7 +1134,10 @@ PlantUML draws before it, its letter and color by its kind (`C`, `I`, `A`, `E`, 
 stereotypeCBackgroundColor` and its kin, a style (`spot { spotEntity { BackgroundColor … }
 }`) and `circledCharacterRadius` set it, `hide circle` and `skinparam style strictuml` take
 it away. In the Omarchy look the circles take the theme's green, magenta, cyan, yellow and
-red, and its background or text for the letter, whichever reads. A note on a line
+red, and its background or text for the letter, whichever reads. A skinparam for a
+stereotype (`skinparam class { BackgroundColor<<Foo>> Wheat }`) colors the boxes that
+carry it, as a style for it does; one for their circles changes nothing, as in PlantUML.
+A note on a line
 (`note on link : words`, `note right on link #pink` and a block up to `end note`) is on
 the line written last and stands by its words, under them or on the side written, as
 PlantUML draws it. A line to a member (`Foo::field1 --> Bar::field3`, `User::id *--

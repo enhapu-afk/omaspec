@@ -572,9 +572,27 @@ impl Skin {
             if OTHER_TYPES.iter().any(|t| key.starts_with(t)) || NO_EFFECT.contains(&key.as_str()) {
                 continue;
             }
+            // A skinparam for a stereotype (`BackgroundColor<<Foo>>`), as
+            // a style for it reaches its boxes; one for their circles
+            // (`stereotypeCBackgroundColor<<Foo>>`) changes nothing, as in
+            // PlantUML.
+            let stereotyped = p.key.split_once("<<").map(|(name, rest)| {
+                let class = rest.split(">>").next().unwrap_or_default().trim();
+                (format!("class={}", class.to_ascii_lowercase()), name)
+            });
+            if let Some((_, name)) = &stereotyped
+                && let Some(read) = super::spot::of_one(&normalize_key(name), p)
+            {
+                read?;
+                continue;
+            }
             // A style for a stereotype says so before the name:
             // `class=hot|ClassBackgroundColor`.
-            if let Some((only, name)) = p.key.split_once('|') {
+            let split = stereotyped
+                .as_ref()
+                .map(|(only, name)| (only.as_str(), *name))
+                .or_else(|| p.key.split_once('|'));
+            if let Some((only, name)) = split {
                 let key = normalize_key(name);
                 let class = only.strip_prefix("class=").filter(|c| !c.contains('&'));
                 let found = split_key(&key)
@@ -1019,6 +1037,25 @@ mod tests {
         assert_eq!(s.round, 4.0);
         assert_eq!(s.min_class, 80.0);
         assert!(s.strict);
+    }
+
+    /// A skinparam for a stereotype colors the boxes that carry it, as a
+    /// style for it does; one for their circles changes nothing, as in
+    /// PlantUML.
+    #[test]
+    fn a_skinparam_for_a_stereotype_colors_its_boxes() {
+        let svg = crate::render(
+            "@startuml\nskinparam class {\n  BackgroundColor PaleGreen\n  BackgroundColor<<Foo>> Wheat\n  BorderColor<<Foo>> Tomato\n}\nskinparam stereotypeCBackgroundColor<< Foo >> DimGray\nskinparam classFontColor<<Foo>> blue\nclass A <<Foo>>\nclass B\n@enduml\n",
+        )
+        .unwrap();
+        assert!(
+            svg.contains("fill=\"#F5DEB3\"") && svg.contains("stroke=\"#FF6347\""),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("fill=\"#98FB98\"") && !svg.contains("#696969"),
+            "{svg}"
+        );
     }
 
     /// REQ-055: the styles of a component and a package, and what
