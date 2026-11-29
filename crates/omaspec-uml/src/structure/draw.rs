@@ -526,12 +526,24 @@ fn measure_element(
     // towards black or white, whichever reads better there, until they
     // read. An actor's name stands under the figure, on the page. Over a
     // gradient they read on both its ends.
+    let (name_font, stereo_font) = (look.font, look.stereo);
     if el.text_color.is_none()
         && el.fill.is_some()
         && !matches!(el.shape, Shape::Actor | Shape::Lollipop)
     {
         let grounds = color::grounds(fill, gradient);
         for font in [&mut look.font, &mut look.member, &mut look.stereo] {
+            legible_on(font, &grounds);
+        }
+    }
+    // A name and its stereotypes on the header's own fill read there,
+    // from the skin's colors.
+    if let Some((band, band_gradient)) = header
+        && el.text_color.is_none()
+    {
+        let grounds = color::grounds(band, band_gradient);
+        (look.font, look.stereo) = (name_font, stereo_font);
+        for font in [&mut look.font, &mut look.stereo] {
             legible_on(font, &grounds);
         }
     }
@@ -1024,7 +1036,8 @@ fn paints(
 }
 
 /// The fill of a class's name band (`#header:blue/red`), as PlantUML
-/// paints it: a package takes none, an object or a component is refused.
+/// paints it: an object is refused, and every other box takes none;
+/// `header:none` paints none.
 fn header_of(el: &Element) -> Result<Option<(Paint, Option<color::Gradient>)>, Declined> {
     let Some(value) = &el.header else {
         return Ok(None);
@@ -1035,16 +1048,17 @@ fn header_of(el: &Element) -> Result<Option<(Paint, Option<color::Gradient>)>, D
         | Shape::Interface
         | Shape::Enum
         | Shape::Entity
-        | Shape::Annotation => fill_of(value, el.line).map(Some),
-        _ if el.composite || matches!(el.shape, Shape::Package | Shape::Folder) => Ok(None),
-        Shape::Object | Shape::Component => Err(Declined::refused(
+        | Shape::Annotation
+            if !el.composite =>
+        {
+            let (fill, gradient) = fill_of(value, el.line)?;
+            Ok((fill.is_some() || gradient.is_some()).then_some((fill, gradient)))
+        }
+        Shape::Object => Err(Declined::refused(
             el.line,
-            "PlantUML draws no `header:` on an object or a component",
+            "PlantUML draws no `header:` on an object",
         )),
-        _ => Err(Declined::at(
-            el.line,
-            "`header:` on this kind of box is not supported yet",
-        )),
+        _ => Ok(None),
     }
 }
 
@@ -1660,12 +1674,17 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
         | Shape::Rectangle
         | Shape::Frame
         | Shape::Card => {
+            // Under a header the border comes after its band, once.
+            let border = match node.item.header {
+                Some(_) => None,
+                None => stroke,
+            };
             canvas.rect(
                 Layer::Frames,
                 (rect.x, rect.y, rect.w, rect.h),
                 round,
                 node.item.fill,
-                stroke,
+                border,
             );
         }
     });

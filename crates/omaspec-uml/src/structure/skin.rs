@@ -566,8 +566,8 @@ pub const STYLE: &[Element] = &[
     ),
 ];
 
-/// These change nothing in the SVG.
-/// Skinparams that change nothing Omaspec draws: a PNG's pages
+/// Skinparams that change nothing Omaspec draws, nor PlantUML's SVG: a
+/// PNG's pages
 /// (`page 2x2`) are PlantUML's alone.
 const NO_EFFECT: [&str; 7] = [
     "dpi",

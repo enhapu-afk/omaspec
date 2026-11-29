@@ -106,11 +106,12 @@ impl Inline {
     /// (`#red:wait;retry`), not a style's.
     pub fn written(word: &str) -> bool {
         let head = &word[..word.find(':').unwrap_or(word.len())];
+        let lower = word.to_ascii_lowercase();
         !word.starts_with("##")
             && (head.contains(';')
                 || ["#line.", "#line:", "#text:", "#back:", "#header:"]
                     .iter()
-                    .any(|start| word.starts_with(start)))
+                    .any(|start| lower.starts_with(start)))
     }
 
     /// `word`, with its `#`. An error names the part not understood.
@@ -131,11 +132,20 @@ impl Inline {
             .enumerate()
         {
             let part = part.trim();
-            match part.split_once(':') {
+            // Its keys in any case (`#HEADER:pink`, `#LINE.DASHED`), as
+            // PlantUML reads them; the values as written.
+            let lower = part.to_ascii_lowercase();
+            let keyed = part
+                .split_once(':')
+                .map(|(key, value)| (&lower[..key.len()], value));
+            let bare = lower.as_str();
+            match keyed {
                 _ if part.is_empty() => {}
                 Some(("line", value)) => style.line = Some(color(value)?),
                 Some(("text", value)) => style.text = Some(color(value)?),
                 Some(("back", value)) => style.fill = Some(fill(value)?),
+                // `header:none` paints no band.
+                Some(("header", value)) if value.trim().eq_ignore_ascii_case("none") => {}
                 Some(("header", value)) => style.header = Some(fill(value)?),
                 // `line.dashed:blue`: the border so and in that color.
                 Some(("line.dashed", value)) => {
@@ -150,9 +160,9 @@ impl Inline {
                     style.bold = true;
                     style.line = Some(color(value)?);
                 }
-                None if part == "line.dashed" => style.dash = Some(InlineDash::Dashed),
-                None if part == "line.dotted" => style.dash = Some(InlineDash::Dotted),
-                None if part == "line.bold" => style.bold = true,
+                None if bare == "line.dashed" => style.dash = Some(InlineDash::Dashed),
+                None if bare == "line.dotted" => style.dash = Some(InlineDash::Dotted),
+                None if bare == "line.bold" => style.bold = true,
                 None if index == 0 && !part.contains('.') => style.fill = Some(fill(part)?),
                 _ => return Err(format!("`{part}` in a style is not supported yet")),
             }

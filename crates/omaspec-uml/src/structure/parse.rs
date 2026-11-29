@@ -311,19 +311,20 @@ fn unanchored(root: &mut Group) {
     }
 }
 
-/// `page 2x2`, `page 2 x 3`: how many pages across and down.
-fn pages(text: &str) -> bool {
-    let Some(rest) = crate::common::keyword(text, "page") else {
-        return false;
-    };
-    let Some((across, down)) = rest.split_once(['x', 'X']) else {
-        return false;
-    };
-    let count = |n: &str| {
+/// `page 2x2`, `page 2 x 3`: how many pages across and down; whether each
+/// count is one PlantUML takes (1 to 2147483647). `None` for no such line.
+fn pages(text: &str) -> Option<bool> {
+    let rest = crate::common::keyword(text, "page")?;
+    let (across, down) = rest.split_once(['x', 'X'])?;
+    let digits = |n: &str| {
         let n = n.trim();
         !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
     };
-    count(across) && count(down)
+    if !digits(across) || !digits(down) {
+        return None;
+    }
+    let count = |n: &str| n.trim().parse::<i32>().is_ok_and(|n| n > 0);
+    Some(count(across) && count(down))
 }
 
 /// Parses a structure diagram from the lines [`crate::source::body`] gives.
@@ -965,9 +966,17 @@ impl Parser {
             return Ok(at + 1);
         }
         // `page 2x2`: PlantUML cuts its PNG into so many pages and draws
-        // its SVG whole, as Omaspec draws it.
-        if pages(text) {
-            return Ok(at + 1);
+        // its SVG whole, as Omaspec draws it; no page, or more than it
+        // counts, it refuses.
+        match pages(text) {
+            Some(true) => return Ok(at + 1),
+            Some(false) => {
+                return Err(Declined::refused(
+                    no,
+                    "PlantUML counts pages from 1 to 2147483647",
+                ));
+            }
+            None => {}
         }
         // `set separator ::`, `set namespaceSeparator none`; a class named
         // `Set` is no such line.
@@ -3830,13 +3839,8 @@ fn relation(text: &str, line: usize, at: usize, classes: bool) -> Result<RawRel,
                 format!("`{}` is no line's style", snippet(&style)),
             ));
         }
-        let read = Inline::read(&style).map_err(|err| Declined::at(line, err))?;
-        if read.header.is_some() {
-            return Err(Declined::at(
-                line,
-                "`header:` in a line's style is not supported yet",
-            ));
-        }
+        // `header:` changes nothing on a line, as in PlantUML.
+        Inline::read(&style).map_err(|err| Declined::at(line, err))?;
         if from.pair().is_none() && to.pair().is_none() {
             arrow.own = Some(style);
         }
@@ -6331,7 +6335,11 @@ mod tests {
         ] {
             diagram(&format!("@startuml\n{source}\n@enduml\n"));
         }
-        assert!(!pages("page 2x") && !pages("page x2") && !pages("pages 2x2"));
+        assert!([pages("page 2x"), pages("page x2"), pages("pages 2x2")] == [None; 3]);
+        for source in ["page 0x0", "page 1x0", "page 2147483648x1"] {
+            let err = declined(&format!("@startuml\nclass A\n{source}\n@enduml\n"));
+            assert!(err.refused, "{source}: {err:?}");
+        }
     }
 
     /// A qualifier beside a line's end (`Shop [customerId: long] -->`, `-->

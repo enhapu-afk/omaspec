@@ -1340,14 +1340,11 @@ is open and the reasoning around it.
 - [x] A class's header color (2026-11-29), as PlantUML paints it:
       `#header:pink` and `#back:lightgreen|yellow;header:blue/red` fill
       the name band of a class, an abstract class, an interface, an enum
-      down to the rule under it, a gradient too, the border over it; a
-      package takes none, an object or a component is refused, a state
-      or a line declines it. The looks turn an inline style's colors
-      (`back:`, `header:`, `line:`, `text:`) as a style's, where a dark
-      look had left `back:pink` light under light words. Still
-      different: PlantUML draws a class's empty compartments under the
-      band; Omaspec draws none. The guide: the class diagram 81 of 84,
-      601 of 897.
+      down to the rule under it, a gradient too, the border over it; an
+      object is refused, every other box, a state and a line take none
+      (as fixed after its review, below). Still different: PlantUML draws
+      a class's empty compartments under the band; Omaspec draws none.
+      The guide: the class diagram 81 of 84, 601 of 897.
 - [x] Pages (2026-11-29): `page 2x2` and the pages' skinparams
       (`pageMargin`, `pageExternalColor`, `pageBorderColor`) draw the
       whole diagram, as PlantUML draws its SVG. Still different: PlantUML
@@ -1372,6 +1369,18 @@ is open and the reasoning around it.
       the head is no bracket of the arrow's. Still different: a note under
       a box can cover a qualifier there; a circle with lines within its
       rank on both sides keeps its name after it.
+- [x] What the review of the header color and the pages found
+      (2026-11-29). A name and its stereotypes read on the header's own
+      fill, from the skin's colors, the members on the body's, so a dark
+      look keeps the colors written under readable words. A component, a
+      use case, a node, a state, a note and a line take no header, as in
+      PlantUML, an object is refused; `header:none` paints none, and an
+      inline style's keys are read in any case (`#HEADER:pink`). The
+      looks no longer take an inline style's colors as a style's, which
+      had turned a `back:` gradient dark under its dark words. In the
+      sketch look the border of a box with a header is drawn once. `page
+      0x0` and counts past 2147483647 are refused, as PlantUML refuses
+      them.
 
 ### Step 5: what every diagram shares
 

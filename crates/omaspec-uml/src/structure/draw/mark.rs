@@ -277,7 +277,27 @@ mod tests {
         assert!(!svg.contains("#FFC0CB"), "{svg}");
         let err = crate::render("@startuml\nobject o #header:pink\n@enduml\n").unwrap_err();
         assert!(err.refused, "{err:?}");
-        let err = crate::render("@startuml\nclass A\nA --> B #header:pink\n@enduml\n").unwrap_err();
-        assert!(!err.refused, "{err:?}");
+        // A component, a line, `header:none` take none; the key in any case.
+        for source in [
+            "[c] #header:pink",
+            "class A\nA --> B #header:pink",
+            "class A #header:none",
+        ] {
+            let svg = crate::render(&format!("@startuml\n{source}\n@enduml\n")).unwrap();
+            assert!(!svg.contains("#FFC0CB"), "{source}: {svg}");
+        }
+        let svg = crate::render("@startuml\nclass A #HEADER:pink\n@enduml\n").unwrap();
+        assert!(svg.contains("fill=\"#FFC0CB\""), "{svg}");
+        // The name reads on the band, the members on the body.
+        let svg = crate::render("@startuml\nclass A #back:navy;header:yellow {\n  x\n}\n@enduml\n")
+            .unwrap();
+        let color = |word: &str| {
+            let at = svg.find(&format!(">{word}</tspan>")).unwrap();
+            let tspan = &svg[svg[..at].rfind("<tspan").unwrap()..at];
+            let start = tspan.find(" fill=\"").unwrap() + 7;
+            tspan[start..start + 7].to_owned()
+        };
+        assert_eq!(color("A"), "#000000", "{svg}");
+        assert_ne!(color("x"), "#000000", "{svg}");
     }
 }

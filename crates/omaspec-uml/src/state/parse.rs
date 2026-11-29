@@ -1329,12 +1329,7 @@ fn take_color(raw: &str, line: usize, decl: &mut Decl) -> Result<(), Declined> {
     // `#pink;line:red;line.bold;text:red`: what it says, it sets.
     if Inline::written(raw) {
         let style = Inline::read(raw).map_err(|err| Declined::at(line, err))?;
-        if style.header.is_some() {
-            return Err(Declined::at(
-                line,
-                "`header:` in a state's style is not supported yet",
-            ));
-        }
+        // `header:` changes nothing on a state, as in PlantUML.
         if style.fill.is_some() {
             decl.fill = style.fill;
         }
