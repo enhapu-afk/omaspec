@@ -1381,6 +1381,14 @@ is open and the reasoning around it.
       sketch look the border of a box with a header is drawn once. `page
       0x0` and counts past 2147483647 are refused, as PlantUML refuses
       them.
+- [x] Data among the boxes of a structure diagram (2026-11-29): `json
+      name { … }` in a class, object, use case, component or deployment
+      diagram is a box with its name over its value, drawn as a table by
+      the engine's JSON drawer in the box's look, as a state diagram's data
+      is; a line may reach it, and its part is `json-name`. Still
+      different: the table is Omaspec's nested JSON drawing (rounded,
+      numbered arrays), where PlantUML draws plain cells. The guide: the
+      class diagram 83 of 84, the object diagram 6 of 13, 609 of 897.
 
 ### Step 5: what every diagram shares
 

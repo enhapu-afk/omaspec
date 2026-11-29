@@ -57,7 +57,11 @@ impl Names {
         for (index, node) in group.nodes.iter().enumerate() {
             path.push(index);
             // A circle a line made by its name, as the source calls it.
-            let name = element(kind_word(node.shape), called(node));
+            let kind = match node.data {
+                Some(_) => "json",
+                None => kind_word(node.shape),
+            };
+            let name = element(kind, called(node));
             self.nodes.insert(path.clone(), given.unique(name));
             self.nodes_of(&node.children, path, given);
             path.pop();

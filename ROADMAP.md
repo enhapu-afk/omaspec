@@ -76,12 +76,12 @@ Done; what was drawn but different too (docs/DONE.md).
       and `hollow`, business use cases and actors (`(Use)/`, `:Actor:/`), a
       description over several lines in quotes, a name declared as a
       rectangle and then used as a use case, `note right of (Use)`.
-- [ ] Class (82 of 84): a line between a package and
+- [ ] Class (83 of 84): a line between a package and
       one inside it (`foo1.foo2 +-- foo1.foo2.foo3`). Drawn but different: an
       association class outside the package of its pair stands a rank
       below its point, not beside it (a line within a rank across
       packages), and an interface's name is italic.
-- [ ] Object (5 of 13): `map`.
+- [ ] Object (6 of 13): `map`.
 - [ ] Component and deployment (22 of 35, 9 of 50): ports (`port`,
       `portin`, `portout`), long descriptions in brackets (`comp1 [ … ]`), a
       body for every element (`queue { … }`), the elements `action`,
@@ -111,7 +111,8 @@ Done; what was drawn but different too (docs/DONE.md).
       diagrams, a sequence diagram's note's (`note left #red-green`), an
       action's (`#red-green:a;`); and a note's colors in the state diagram
       (`note left of A #pink`). None of the guide's examples asks for them.
-- [ ] `json` and `map` elements in other diagrams (18).
+- [ ] `map` elements in other diagrams, and `json` ones outside the
+      structure and state diagrams.
 - [ ] Sprites (13): hex without a size, SVG sprites, a sprite as a
       stereotype, `listsprite`.
 - [ ] The preprocessor (18): `!foreach`, `!import`, `!theme`, `!pragma`,

@@ -558,6 +558,8 @@ fn measure_element(
     let marks = (skin.icon_size > 0.0).then_some((grounds.as_slice(), skin.icon_size));
     let (mut rows, mut body) = if matches!(el.shape, Shape::Point | Shape::Diamond) {
         (Vec::new(), 0)
+    } else if let Some(data) = &el.data {
+        data_rows(el, data, &look, (fill, border.color), family)?
     } else {
         rows_of(el, &look, family, left, marks)?
     };
@@ -982,6 +984,42 @@ fn ruled(mut block: Block, border: Color) -> Block {
         }
     }
     block
+}
+
+/// The rows of data among the boxes (`json name { … }`), as PlantUML
+/// draws it: its name over its value, drawn nested as a table by the
+/// engine's JSON drawer in the box's look, as a state diagram's data is.
+/// A value it cannot draw declines on its line.
+fn data_rows(
+    el: &Element,
+    data: &str,
+    look: &super::skin::Look,
+    (fill, border): (Paint, Color),
+    family: Family,
+) -> Result<(Vec<Row>, usize), Declined> {
+    let name = el.label.measure_written(look.font, family)?;
+    let mut lines = vec![
+        "skinparam jsonLayout nested".to_owned(),
+        "<style>".to_owned(),
+        "jsonDiagram {".to_owned(),
+        "  node {".to_owned(),
+        format!("    LineColor {border}"),
+        format!("    FontColor {}", look.member.color),
+    ];
+    if let Some(fill) = fill {
+        lines.push(format!("    BackGroundColor {fill}"));
+    }
+    lines.extend(["  }".to_owned(), "}".to_owned(), "</style>".to_owned()]);
+    lines.extend(data.lines().map(str::to_owned));
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let table = crate::embedded::picture_or_why("json", &lines).map_err(|why| {
+        Declined::at(
+            el.line,
+            format!("the data of `{}` is not drawn: {why}", el.key),
+        )
+    })?;
+    let table = text::picture_block(table, look.member, family);
+    Ok((vec![Row::Center(name), Row::Center(table)], 1))
 }
 
 /// `block` in italics or underlined; the line that writes it stays its

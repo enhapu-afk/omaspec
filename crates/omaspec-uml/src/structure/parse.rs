@@ -311,6 +311,24 @@ fn unanchored(root: &mut Group) {
     }
 }
 
+/// How deep `text` leaves the braces and brackets open, from `depth`,
+/// those in its strings not counted.
+fn braces(text: &str, mut depth: usize) -> usize {
+    let mut quoted = false;
+    let mut escaped = false;
+    for c in text.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '{' | '[' if !quoted => depth += 1,
+            '}' | ']' if !quoted => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    depth
+}
+
 /// `page 2x2`, `page 2 x 3`: how many pages across and down; whether each
 /// count is one PlantUML takes (1 to 2147483647). `None` for no such line.
 fn pages(text: &str) -> Option<bool> {
@@ -1058,6 +1076,9 @@ impl Parser {
                 "an element's words in brackets over several lines (`name [ … ]`) are not supported yet",
             ));
         }
+        if let Some(rest) = crate::common::keyword(text, "json") {
+            return self.json(lines, at, rest);
+        }
         if let Some(word) = rejected(text) {
             let why = match word {
                 "map" => "a `map` (a table of keys and values) is not drawn here yet".to_owned(),
@@ -1340,6 +1361,61 @@ impl Parser {
         }
     }
 
+    /// `json name { … }`: data among the boxes, its value from the opening
+    /// brace to the one that closes it, which the drawer draws as a table
+    /// under its name, as PlantUML draws it.
+    fn json(&mut self, lines: &[Line], at: usize, rest: &str) -> Result<usize, Declined> {
+        let no = lines[at].no;
+        let Some(name) = rest.trim().strip_suffix('{').map(str::trim) else {
+            return Err(Declined::at(
+                no,
+                "a `json` element is written `json name {`",
+            ));
+        };
+        if name.is_empty() || name.contains(char::is_whitespace) || name.contains('"') {
+            return Err(Declined::at(no, "a `json` element needs one name"));
+        }
+        if self.find_by(name, Lookup::Key).is_some() {
+            return Err(Declined::at(no, format!("`{name}` is declared already")));
+        }
+        let mut value = String::from("{");
+        let mut depth = 1usize;
+        let mut next = at + 1;
+        while depth > 0 {
+            let Some(line) = lines.get(next) else {
+                return Err(Declined::at(
+                    no,
+                    "the `json` element has no `}` that closes it",
+                ));
+            };
+            depth = braces(line.text, depth);
+            value.push('\n');
+            value.push_str(line.text);
+            next += 1;
+        }
+        self.declare(Decl {
+            key: name.to_owned(),
+            label: name.to_owned(),
+            shape: Shape::Rectangle,
+            stereotypes: Vec::new(),
+            spot: None,
+            spotted: false,
+            fill: None,
+            line_color: None,
+            more: More::default(),
+            open: Open::None,
+            parents: Vec::new(),
+            link: None,
+            visibility: None,
+            global: false,
+            line: no,
+        })?;
+        if let Some(path) = self.last.clone() {
+            self.node_mut(&path).data = Some(value);
+        }
+        Ok(next)
+    }
+
     fn merge(&mut self, path: &[usize], decl: &Decl) -> Result<(), Declined> {
         let node = self.node_mut(path);
         // The last declaration says the class's mark, or that it has
@@ -1489,6 +1565,7 @@ impl Parser {
                         text_color: None,
                         border_dash: None,
                         header: None,
+                        data: None,
                         visibility: None,
                         hidden_stereotypes: Vec::new(),
                         explicit: false,
@@ -1575,6 +1652,7 @@ impl Parser {
             text_color: decl.more.text.clone(),
             border_dash: decl.more.dash,
             header: decl.more.header.clone(),
+            data: None,
             explicit: true,
             composite: matches!(decl.open, Open::Group),
             children: Group::default(),
@@ -1845,6 +1923,7 @@ impl Parser {
             text_color: None,
             border_dash: None,
             header: None,
+            data: None,
             visibility: None,
             hidden_stereotypes: Vec::new(),
             explicit: false,
@@ -2649,6 +2728,7 @@ impl Parser {
             text_color: None,
             border_dash: None,
             header: None,
+            data: None,
             visibility: None,
             hidden_stereotypes: Vec::new(),
             explicit: true,
@@ -6323,6 +6403,29 @@ mod tests {
         assert!(x("bar") < x("foo"), "{svg}");
     }
 
+    /// `json name { … }`: data among the boxes, a box of its own with its
+    /// value; a line may reach it.
+    #[test]
+    fn data_among_the_boxes() {
+        let d = diagram(
+            "@startuml\nclass A\njson J {\n  \"fruit\": \"Apple\",\n  \"color\": [\"Red\", {\"x\": 1}]\n}\nA --> J\n@enduml\n",
+        );
+        let j = node_of(&d, "J");
+        assert!(j.data.as_deref().is_some_and(|data| data.contains("Apple")));
+        assert_eq!(d.root.edges.len(), 1);
+        let svg = crate::render(
+            "@startuml\nclass A\njson J {\n  \"fruit\": \"Apple\"\n}\nA --> J\n@enduml\n",
+        )
+        .unwrap();
+        assert!(
+            svg.contains("id=\"json-J\"") && svg.contains(">Apple<"),
+            "{svg}"
+        );
+        for source in ["json {", "json J K {", "json J {\n  \"a\": 1"] {
+            declined(&format!("@startuml\nclass A\n{source}\n@enduml\n"));
+        }
+    }
+
     /// `page 2x2` and the pages' skinparams change nothing Omaspec draws,
     /// as they change nothing in PlantUML's SVG; a page without its count
     /// is no such line.
@@ -6504,8 +6607,6 @@ mod tests {
         assert!(err.reason.contains("port"), "{}", err.reason);
         let err = declined("@startuml\nmap Data {\n}\n@enduml\n");
         assert!(err.reason.contains("a `map`"), "{}", err.reason);
-        let err = declined("@startuml\nclass A\njson J {\n}\n@enduml\n");
-        assert!(err.reason.contains("a `json` element"), "{}", err.reason);
         // What stands beside a name and is no cardinality says what it is.
         let err = declined("@startuml\nA }|..|| B\n@enduml\n");
         assert!(err.reason.contains("line end"), "{}", err.reason);

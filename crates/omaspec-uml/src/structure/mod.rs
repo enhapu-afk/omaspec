@@ -277,6 +277,9 @@ pub struct Element {
     pub border_dash: Option<(f32, f32)>,
     /// `#header:blue/red`: the fill of a class's name band, as written.
     pub header: Option<String>,
+    /// `json name { … }`: data among the boxes, its JSON value as written
+    /// from its opening brace to the one that closes it.
+    pub data: Option<String>,
     /// Set when the element was named with a keyword or a bracket form.
     /// A name a line invented can still take a real declaration.
     pub explicit: bool,
