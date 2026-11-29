@@ -432,7 +432,7 @@ pub(super) fn apply(
 /// The whole name of the box at `path` through the packages it stands
 /// in, by their names. A box made from a whole name has it from the
 /// package it was written in: `a.C` in the `a` made in `y` is `y.a.C`.
-pub(super) fn whole_of(root: &Group, path: &[usize], sep: &str) -> String {
+fn whole_of(root: &Group, path: &[usize], sep: &str) -> String {
     let mut whole = String::new();
     let mut above = String::new();
     for depth in 1..=path.len() {

@@ -241,7 +241,11 @@ fn key_at(root: &Group, path: &[usize]) -> String {
         let Some(node) = group.nodes.get(index) else {
             break;
         };
-        key.clone_from(&node.key);
+        // A box without a name has none to be held by.
+        match super::unnamed(node) {
+            true => key.clear(),
+            false => key.clone_from(&node.key),
+        }
         group = &node.children;
     }
     key
@@ -361,6 +365,11 @@ struct Item {
     /// `#header:blue/red`: the fill of its name band, and the gradient it
     /// runs as where it is one.
     header: Option<(Paint, Option<color::Gradient>)>,
+    /// Its words were made to read on its own gradient, on both its ends,
+    /// and nothing else lies on it: a look leaves the gradient as written.
+    read: bool,
+    /// The same of its name band's gradient.
+    band_read: bool,
 }
 
 /// What a line keeps for painting, besides its label.
@@ -502,9 +511,9 @@ fn measure_element(
         .map(|s| s.value.as_str())
         .chain(el.hidden_stereotypes.iter().map(String::as_str));
     // Data among the boxes takes no rectangle's skinparams or styles, as
-    // in PlantUML: the default look, its own colors over it.
+    // in PlantUML: what every box takes, its own colors over it.
     let mut look = match el.data {
-        Some(_) => Skin::default().rectangle,
+        Some(_) => skin.data,
         None => skin.look(el.shape, stereotypes),
     };
     if let Some(value) = &el.text_color {
@@ -535,18 +544,35 @@ fn measure_element(
     // read. An actor's name stands under the figure, on the page. Over a
     // gradient they read on both its ends.
     let (name_font, stereo_font) = (look.font, look.stereo);
-    // A gradient from the skin is measured too: no look turns it.
-    if el.text_color.is_none()
-        && (el.fill.is_some() || gradient.is_some())
-        && !matches!(el.shape, Shape::Actor | Shape::Lollipop)
-    {
+    let measured = el.text_color.is_none()
+        && el.fill.is_some()
+        && !matches!(el.shape, Shape::Actor | Shape::Lollipop);
+    if measured {
         let grounds = color::grounds(fill, gradient);
         for font in [&mut look.font, &mut look.member, &mut look.stereo] {
             legible_on(font, &grounds);
         }
     }
+    // Whether its words read on both ends of its own gradient, so a look
+    // may leave that gradient as written ([`Canvas::gradient_read_over`]).
+    // Not a box that holds others, whose words were not measured, nor a
+    // gradient of the skin's, which the looks turn with the skin's words.
+    let reads = |fonts: &[Font], grounds: &[Color]| {
+        fonts.iter().all(|font| {
+            grounds
+                .iter()
+                .all(|ground| font.color.contrast(*ground) >= 4.5)
+        })
+    };
+    let read = measured
+        && !el.composite
+        && reads(
+            &[look.font, look.member, look.stereo],
+            &color::grounds(fill, gradient),
+        );
     // A name and its stereotypes on the header's own fill read there,
     // from the skin's colors.
+    let mut band_read = false;
     if let Some((band, band_gradient)) = header
         && el.text_color.is_none()
     {
@@ -555,6 +581,7 @@ fn measure_element(
         for font in [&mut look.font, &mut look.stereo] {
             legible_on(font, &grounds);
         }
+        band_read = reads(&[look.font, look.stereo], &grounds);
     }
     // An actor's and a use case's words belong to their figure.
     let left = skin.left && !matches!(el.shape, Shape::Actor | Shape::UseCase | Shape::Lollipop);
@@ -629,9 +656,16 @@ fn measure_element(
         0.0
     };
     let empty = !open && children.width == 0.0 && children.height == 0.0;
-    // A box without a name (`cloud {`) has no band over what it holds.
+    // A box without a name (`cloud {`) has no band over what it holds;
+    // one with a mark in its corner (a component's icon, the fold of an
+    // artifact or a file) keeps the room that mark takes.
+    let marked = matches!(shape, Shape::Component | Shape::Artifact | Shape::File);
     let bare = header_h == 0.0;
-    let gap = if empty || bare { 0.0 } else { COMP_GAP };
+    let gap = if empty || (bare && !marked) {
+        0.0
+    } else {
+        COMP_GAP
+    };
 
     let (width, height, banner, gap) = if el.composite {
         match shape {
@@ -780,6 +814,8 @@ fn measure_element(
             hidden: el.hidden,
             spot,
             header,
+            read,
+            band_read,
         },
     })
 }
@@ -1675,75 +1711,79 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
     // shape of several parts (a node's faces) is filled as one; its
     // words and its border keep their colors.
     let span = (rect.x, rect.y, rect.w, rect.h);
-    // Its words were made to read on its gradient ([`measure_element`]).
-    canvas.gradient_read_over(node.item.gradient, span, |canvas| match node.item.shape {
-        Shape::UseCase => {
-            canvas.ellipse(
-                Layer::Frames,
-                (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0),
-                (rect.w / 2.0, rect.h / 2.0),
-                node.item.fill,
-                stroke,
-            );
-        }
-        Shape::Actor => paint_actor(canvas, rect, node.item.fill, node.item.border),
-        Shape::Lollipop => paint_lollipop(canvas, rect, node.item.fill, node.item.border),
-        Shape::Point => {}
-        Shape::Node => paint_node(canvas, rect, node.item.fill, node.item.border),
-        Shape::Database | Shape::Storage => {
-            paint_cylinder(canvas, rect, node.item.fill, node.item.border)
-        }
-        Shape::Cloud => {
-            canvas.path(
-                Layer::Frames,
-                &cloud_path(rect),
-                (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h),
-                node.item.fill,
-                stroke,
-            );
-        }
-        Shape::Hexagon => {
-            canvas.polygon(Layer::Frames, &hexagon(rect), node.item.fill, stroke);
-        }
-        Shape::Diamond => {
-            canvas.polygon(Layer::Frames, &diamond(rect), node.item.fill, stroke);
-        }
-        Shape::Package | Shape::Folder => {
-            paint_tab(
-                canvas,
-                rect,
-                node.item.banner,
-                header_width(node),
-                round,
-                node.item.fill,
-                node.item.border,
-            );
-        }
-        Shape::Stack => paint_stack(canvas, rect, round, node.item.fill, node.item.border),
-        Shape::Agent => paint_agent(canvas, rect, round, node.item.fill, node.item.border),
-        Shape::Person => shapes::paint_person(canvas, rect, node.item.fill, node.item.border),
-        Shape::Queue => shapes::paint_queue(canvas, rect, node.item.fill, node.item.border),
-        Shape::Note | Shape::Artifact | Shape::File => {
-            dog_ear(canvas, rect, node.item.fill, node.item.border);
-        }
-        Shape::Class
-        | Shape::Abstract
-        | Shape::Interface
-        | Shape::Enum
-        | Shape::Entity
-        | Shape::Annotation
-        | Shape::Object
-        | Shape::Component
-        | Shape::Rectangle
-        | Shape::Frame
-        | Shape::Card => {
-            canvas.rect(
-                Layer::Frames,
-                (rect.x, rect.y, rect.w, rect.h),
-                round,
-                node.item.fill,
-                stroke,
-            );
+    // Where its words were made to read on its gradient
+    // ([`measure_element`]), a look leaves it.
+    let read = node.item.read;
+    canvas.gradient_read_over(node.item.gradient, span, read, |canvas| {
+        match node.item.shape {
+            Shape::UseCase => {
+                canvas.ellipse(
+                    Layer::Frames,
+                    (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0),
+                    (rect.w / 2.0, rect.h / 2.0),
+                    node.item.fill,
+                    stroke,
+                );
+            }
+            Shape::Actor => paint_actor(canvas, rect, node.item.fill, node.item.border),
+            Shape::Lollipop => paint_lollipop(canvas, rect, node.item.fill, node.item.border),
+            Shape::Point => {}
+            Shape::Node => paint_node(canvas, rect, node.item.fill, node.item.border),
+            Shape::Database | Shape::Storage => {
+                paint_cylinder(canvas, rect, node.item.fill, node.item.border)
+            }
+            Shape::Cloud => {
+                canvas.path(
+                    Layer::Frames,
+                    &cloud_path(rect),
+                    (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h),
+                    node.item.fill,
+                    stroke,
+                );
+            }
+            Shape::Hexagon => {
+                canvas.polygon(Layer::Frames, &hexagon(rect), node.item.fill, stroke);
+            }
+            Shape::Diamond => {
+                canvas.polygon(Layer::Frames, &diamond(rect), node.item.fill, stroke);
+            }
+            Shape::Package | Shape::Folder => {
+                paint_tab(
+                    canvas,
+                    rect,
+                    node.item.banner,
+                    header_width(node),
+                    round,
+                    node.item.fill,
+                    node.item.border,
+                );
+            }
+            Shape::Stack => paint_stack(canvas, rect, round, node.item.fill, node.item.border),
+            Shape::Agent => paint_agent(canvas, rect, round, node.item.fill, node.item.border),
+            Shape::Person => shapes::paint_person(canvas, rect, node.item.fill, node.item.border),
+            Shape::Queue => shapes::paint_queue(canvas, rect, node.item.fill, node.item.border),
+            Shape::Note | Shape::Artifact | Shape::File => {
+                dog_ear(canvas, rect, node.item.fill, node.item.border);
+            }
+            Shape::Class
+            | Shape::Abstract
+            | Shape::Interface
+            | Shape::Enum
+            | Shape::Entity
+            | Shape::Annotation
+            | Shape::Object
+            | Shape::Component
+            | Shape::Rectangle
+            | Shape::Frame
+            | Shape::Card => {
+                canvas.rect(
+                    Layer::Frames,
+                    (rect.x, rect.y, rect.w, rect.h),
+                    round,
+                    node.item.fill,
+                    stroke,
+                );
+            }
         }
     });
     // The name band in its own fill, within the border, which keeps its
@@ -1763,7 +1803,7 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
             (band_bottom(node) - rect.y - inset).max(0.0),
         );
         let round = (round - inset).max(0.0);
-        canvas.gradient_read_over(gradient, band, |canvas| {
+        canvas.gradient_read_over(gradient, band, node.item.band_read, |canvas| {
             let lower = (band.3 - round).max(0.0);
             canvas.rect(Layer::Frames, band, round, fill, None);
             if round > 0.0 && band.3 > round {
@@ -3631,6 +3671,54 @@ mod tests {
         let skin = Skin::default();
         let canvas = Canvas::new(&skin.font_name, false);
         layout_group(&diagram.root, &skin, canvas.family()).unwrap()
+    }
+
+    /// A gradient is kept as written under a look (its id ends in
+    /// `-read`) only where the box's own words were made to read on both
+    /// its ends: not on a box that holds others, whose words were not
+    /// measured, nor a gradient of the skin's, nor one no words read on.
+    #[test]
+    fn a_gradient_its_words_read_on_says_so() {
+        let read = |body: &str| {
+            crate::render(&format!("@startuml\n{body}\n@enduml\n"))
+                .unwrap()
+                .contains("-read\"")
+        };
+        assert!(read("class A #pink/lightyellow"));
+        assert!(read("class H #header:pink/lightblue {\n  x\n}"));
+        assert!(!read("rectangle R #pink/lightyellow {\n  [A]\n}"));
+        assert!(!read(
+            "skinparam classBackgroundColor #pink/lightyellow\nclass A"
+        ));
+        assert!(!read("[C] #black/white"));
+        // A skinparam's font color on a skinparam's gradient stays as
+        // written, as in PlantUML.
+        let svg = crate::render(
+            "@startuml\nskinparam classBackgroundColor #pink/lightyellow\nskinparam classFontColor red\nclass A\n@enduml\n",
+        )
+        .unwrap();
+        assert!(svg.contains("#FF0000"), "{svg}");
+    }
+
+    /// In the sketch look a header's band keeps off the border, which
+    /// wanders: three units, where it lies half the border's width in.
+    #[test]
+    fn a_sketched_header_band_keeps_off_the_border() {
+        const BAND: &str = "omaspec-gradient-ffc0cb-add8e6-falling-";
+        // The band's gradient is named by where it lies: x, y, w, h.
+        let top = |body: &str| -> f32 {
+            let svg = crate::render(&format!("@startuml\n{body}\n@enduml\n")).unwrap();
+            let rest = &svg[svg.find(BAND).unwrap() + BAND.len()..];
+            let place = &rest[..rest.find('"').unwrap()];
+            place.split('-').nth(1).unwrap().parse().unwrap()
+        };
+        let class = "class H #header:pink/lightblue {\n  x\n}";
+        let (plain, sketched) = (
+            top(class),
+            top(&format!("skinparam handwritten true\n{class}")),
+        );
+        assert!(plain < 1.0, "{plain}");
+        assert!(sketched >= plain + 2.0, "{plain} {sketched}");
     }
 
     /// The lines into a use case share its side in the order of their

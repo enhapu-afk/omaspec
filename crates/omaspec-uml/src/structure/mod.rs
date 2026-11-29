@@ -110,8 +110,13 @@ impl crate::fold::Folds for Group {
         self.nodes.len()
     }
 
+    /// A box without a name (`cloud {`) has none to be folded by.
     fn key(&self, index: usize) -> &str {
-        &self.nodes[index].key
+        let node = &self.nodes[index];
+        match unnamed(node) {
+            true => "",
+            false => &node.key,
+        }
     }
 
     fn composite(&self, index: usize) -> bool {
@@ -256,8 +261,9 @@ pub enum Direction {
 }
 
 /// What the key of a box without a name starts with (`cloud {`): a
-/// character no source writes, so no line names the box. Its part is its
-/// kind alone (`cloud`, `cloud-2`).
+/// control character, which the reader takes in no line, so none names
+/// the box. Its part is its kind alone (`cloud`, `cloud-2`), and it is
+/// folded and held by no name.
 pub(crate) const UNNAMED: char = '\u{1}';
 
 /// Whether `el` is a box that holds others and has no name.

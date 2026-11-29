@@ -93,6 +93,10 @@ pub struct Skin {
     pub folder: Look,
     pub frame: Look,
     pub rectangle: Look,
+    /// Data among the boxes (`json name { … }`): what every box takes
+    /// (the default font, a style's `element` and `root`), and no kind's
+    /// own, as PlantUML draws it.
+    pub data: Look,
     /// An association's diamond (`<> D`), which only its own style
     /// reaches (`diamond { … }`), as PlantUML draws it.
     pub diamond: Look,
@@ -348,6 +352,7 @@ impl Default for Skin {
             folder: yellow,
             frame: yellow,
             rectangle: yellow,
+            data: yellow,
             diamond: yellow,
             note: Look {
                 fill: Some(Color::hex(0xFEFFDD)),
@@ -619,6 +624,8 @@ impl Skin {
         let mut font_size = None;
         let mut font_color = None;
         let mut owned = Owned::default();
+        // What a style set on data among the boxes.
+        let mut data_owned = Owned::default();
         for p in params {
             let key = normalize_key(&p.key);
             let value = p.value.trim();
@@ -788,10 +795,36 @@ impl Skin {
                         return Err(p.unsupported());
                     }
                     apply(&mut skin, &mut owned, element, property, value, p)?;
+                    // What a style gives every box (`element { … }`), data
+                    // among the boxes takes too; a rectangle's own it
+                    // does not.
+                    let general = p
+                        .declared
+                        .as_ref()
+                        .is_some_and(|d| !d.selector.eq_ignore_ascii_case("rectangle"));
+                    if element == "rectangle" && general {
+                        apply(&mut skin, &mut data_owned, "json", property, value, p)?;
+                    }
                 }
             }
         }
         apply_default(&mut skin, font_size, font_color, &owned);
+        // Data has no settings of its own for the default font to yield
+        // to, but what a style gave it.
+        if let Some(size) = font_size {
+            if data_owned.size.is_empty() {
+                skin.data.font.size = size;
+            }
+            skin.data.member.size = size;
+            skin.data.stereo.size = (size - 2.0).max(8.0);
+        }
+        if let Some(color) = font_color
+            && data_owned.color.is_empty()
+        {
+            skin.data.font.color = color;
+            skin.data.member.color = color;
+            skin.data.stereo.color = color;
+        }
         if let Some(color) = font_color
             && !skin.spots.letter_owned
         {
@@ -1044,6 +1077,7 @@ fn look_mut<'a>(skin: &'a mut Skin, element: &str) -> Option<&'a mut Look> {
         "folder" => &mut skin.folder,
         "frame" => &mut skin.frame,
         "rectangle" => &mut skin.rectangle,
+        "json" => &mut skin.data,
         "diamond" => &mut skin.diamond,
         "note" => &mut skin.note,
         _ => return None,

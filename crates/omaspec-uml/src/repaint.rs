@@ -218,10 +218,16 @@ fn written(line: &str) -> Vec<Color> {
         [key, value, ..] => Some((*key, *value)),
         _ => None,
     };
+    // A color, or the two a gradient runs between (`pink/lightyellow`),
+    // with or without their `#`.
     if let Some((key, value)) = setting
         && key.to_ascii_lowercase().ends_with("color")
     {
-        out.extend(parse(value));
+        out.extend(
+            value
+                .split(['/', '|', '\\', '-'])
+                .filter_map(|part| parse(part).or_else(|| parse(&format!("#{part}")))),
+        );
     }
     let mut seen = Vec::with_capacity(out.len());
     out.retain(|color| {
@@ -303,6 +309,26 @@ mod tests {
 
     /// A skinparam for a stereotype names its color after the
     /// stereotype, spaces in it or not.
+    /// A skinparam's gradient names two colors of the file's, with or
+    /// without their `#`.
+    #[test]
+    fn a_skinparam_s_gradient_writes_both_its_colors() {
+        let pink = Color(0xFF, 0xC0, 0xCB);
+        let yellow = Color(0xFF, 0xFF, 0xE0);
+        for line in [
+            "skinparam classBackgroundColor pink/lightyellow",
+            "skinparam classBackgroundColor #pink/lightyellow",
+            "  BackgroundColor pink|lightyellow",
+            "skinparam classBackgroundColor<<big>> #pink-#lightyellow",
+        ] {
+            let colors = written(line);
+            assert!(
+                colors.contains(&pink) && colors.contains(&yellow),
+                "{line}: {colors:?}"
+            );
+        }
+    }
+
     #[test]
     fn the_color_of_a_skinparam_for_a_stereotype() {
         let wheat = crate::color::parse("Wheat").unwrap().unwrap();

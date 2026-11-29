@@ -1416,17 +1416,18 @@ is open and the reasoning around it.
       state's data too, whatever its skin), and a dotted name stands in
       its package in a class diagram; one whose last `}` shares its line,
       a member on one and a name a line took before are left to
-      PlantUML. A circle a line makes stands in its class's
-      package, by its whole name or a short one, also where names are the
-      diagram's. A gradient a box's words were made to read on is kept by
-      the looks (its id ends in `-read`), as a plain fill its words read
-      on is: a class's, a use case's, a component's under a dark look
-      keep their light gradients under dark words, and a gradient from a
-      skinparam has its words measured too; a state's light gradient
-      still turns. In the sketch look the header band keeps off the
-      wandering border. An arrow's bracket right before its head is the
-      arrow's (`-[#red]|>`, `-[#red]o`); `#header:` on a circle, a diamond
-      or a point is ignored, as in PlantUML.
+      PlantUML. A circle a line makes by its class's whole name (`N.B
+      -() c`) stands in the class's package (a short name too, at first:
+      corrected below). A gradient a box's words were made to read on is
+      kept by the looks (its id ends in `-read`), as a plain fill its
+      words read on is: a class's, a use case's, a component's under a
+      dark look keep their light gradients under dark words (narrowed
+      below to boxes that hold nothing; a skinparam's gradient turns
+      again); a state's light gradient still turns. In the sketch look
+      the header band keeps off the wandering border. An arrow's bracket
+      right before its head is the arrow's (`-[#red]|>`, `-[#red]o`);
+      `#header:` on a circle, a diamond or a point is ignored, as in
+      PlantUML.
 - [x] A note on a box as a line writes it, and boxes without a name
       (2026-11-29). `note right of [Web Server]`, `(Log in)`, `:Admin:`,
       `() HTTP` and `() "Data Access"` name a note's box as a line names
@@ -1437,10 +1438,11 @@ is open and the reasoning around it.
       names, without a band over what it holds, its part its kind
       (`cloud`, `cloud-2`). Left to PlantUML: `cloud{`, a namespace or an
       agent without a name, a link alone before the brace, a class
-      diagram's package. In a description diagram `note right of A::x :
-      words` is declined, no longer refused: PlantUML's words start at
-      the first colon there. The guide: the use case diagram 18 of 26,
-      the component diagram 26 of 35, 612 of 897.
+      diagram's package, and (since the review below) a stereotype, which
+      PlantUML takes for the box's name. In a description diagram `note
+      right of A::x : words` is declined, no longer refused: PlantUML's
+      words start at the first colon there. The guide: the use case
+      diagram 18 of 26, the component diagram 26 of 35, 612 of 897.
 - [x] A note points at its box (2026-11-29). A note beside a class, a
       component, a use case, an actor, a state or any other box (`note
       right of A`) has a tail out of its sheet to the box, as PlantUML
@@ -1464,6 +1466,35 @@ is open and the reasoning around it.
       boxes at their other ends say which comes first, so the two do not
       cross. A circle, a diamond, an actor and the other shapes that are
       no box are met in the middle, as before.
+- [x] What the review of the json fixes and the boxes without a name
+      found (2026-11-29). A circle a line makes stands where its class's
+      name as written puts it, as PlantUML makes it: a whole name (`N.B
+      -() c`) in the class's package, from wherever the line is written,
+      a short one where the line stands; the fix before had put a short
+      name's circle into the class's package too. A `json` element takes
+      what every box takes (the default font's color and size, a style's
+      `element` and `root`), which the fix before had taken from it with
+      the rectangle's own; one a class of its label would take, where
+      names are the diagram's, is left to PlantUML, which draws the two.
+      A gradient is kept as written under a look only where the box's
+      own words read on both its ends and the box holds nothing: a box
+      that holds others, a gradient of a skinparam's (its colors the
+      file's own also without `#`) and one no words read on turn whole
+      again, and a kept gradient keeps every stop, so none is turned by
+      half; a skinparam's font color on a skinparam's gradient stays as
+      written. A box without a name keeps the room of its corner's mark
+      (a component's icon, the fold of an artifact or a file) and is
+      folded and held by no name. `note right of X::y : words` is
+      refused only where the diagram holds a class by then; else it is
+      left to PlantUML, which reads a description diagram. Left to
+      PlantUML too, which errors: a box without a name and with a
+      stereotype, two colors or a border's, an archimate box without a
+      name, a note without `of` right after a box without a name, a
+      line that writes U+0001, a note on a box in brackets not made by
+      then or by a circle's form in a class diagram, a circle on a
+      package, a head after an arrow's second bracket (`-[#red]-[hidden]|>`),
+      `<> D #header:pink`; `[thickness=+4]` is refused, as PlantUML
+      refuses it.
 
 ### Step 5: what every diagram shares
 

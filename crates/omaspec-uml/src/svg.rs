@@ -606,20 +606,22 @@ impl Canvas {
         self.filling(id, paint)
     }
 
-    /// [`Self::gradient_over`] for a fill the words on it were made to read
-    /// on (the drawer measured them against its ends): its id says so
-    /// (`…-read`), and a look leaves its colors, as it leaves a plain fill
-    /// its words read on.
+    /// [`Self::gradient_over`] for a fill whose words may have been made
+    /// to read on it: where `read` (the drawer measured them against its
+    /// ends, and nothing else lies on it) its id says so (`…-read`), and
+    /// a look leaves its colors, as it leaves a plain fill its words read
+    /// on.
     pub fn gradient_read_over<T>(
         &mut self,
         gradient: Option<crate::color::Gradient>,
         span: Span,
+        read: bool,
         paint: impl FnOnce(&mut Canvas) -> T,
     ) -> T {
         let Some(g) = gradient else {
             return paint(self);
         };
-        let id = self.define(g, Some(span), true);
+        let id = self.define(g, Some(span), read);
         self.filling(id, paint)
     }
 

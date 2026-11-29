@@ -176,7 +176,6 @@ fn suspect(svg: &str, look: &Look) -> bool {
     false
 }
 
-/// The color the attribute `name` of `tag` names.
 /// The words of attribute `name` in `tag`.
 fn value_str<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let key = format!(" {name}=\"");
@@ -185,6 +184,7 @@ fn value_str<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     Some(&tag[start..start + len])
 }
 
+/// The color the attribute `name` of `tag` names.
 fn value(tag: &str, name: &str) -> Option<Color> {
     let key = format!(" {name}=\"");
     let start = tag.find(&key)? + key.len();
@@ -224,6 +224,10 @@ fn recolored(
 ) -> String {
     let mut out = String::with_capacity(svg.len());
     let mut rest = svg;
+    // Inside a gradient whose words the drawer made read on it: it keeps
+    // every stop, also one whose color turns as a ground elsewhere, so it
+    // is never turned by half.
+    let mut kept = false;
     while let Some(open) = rest.find('<') {
         out.push_str(&rest[..open]);
         let close = rest[open..]
@@ -231,13 +235,21 @@ fn recolored(
             .map_or(rest.len(), |at| open + at + 1);
         let tag = &rest[open..close];
         let name = tag[1..]
-            .split(|c: char| c.is_whitespace() || c == '>' || c == '/')
+            .split(|c: char| c.is_whitespace() || c == '>')
             .next()
             .unwrap_or_default();
+        match name {
+            "linearGradient" => {
+                kept = value_str(tag, "id").is_some_and(|id| id.ends_with("-read"));
+            }
+            "/linearGradient" => kept = false,
+            _ => {}
+        }
+        let name = name.trim_end_matches('/');
         let words = matches!(name, "text" | "tspan");
         let tag = attribute(tag, "fill", if words { inks } else { fills });
         let tag = match name {
-            "stop" => attribute(&tag, "stop-color", fills),
+            "stop" if !kept => attribute(&tag, "stop-color", fills),
             _ => tag,
         };
         out.push_str(&attribute(&tag, "stroke", strokes));
@@ -338,6 +350,59 @@ mod tests {
             svg.contains("stop-color=\"#FFC0CB\"") && svg.contains("-read"),
             "{svg}"
         );
+    }
+
+    /// The stops of the gradients in `svg`, in their order.
+    fn stops_of(svg: &str) -> Vec<&str> {
+        svg.match_indices("stop-color=\"")
+            .map(|(at, _)| &svg[at + 12..at + 19])
+            .collect()
+    }
+
+    /// Found in review (2026-11-29): a box that holds others has words on
+    /// its gradient the drawer did not measure (a line's label, an
+    /// actor's name), so its gradient turns, and whole; a gradient of the
+    /// skin's turns with the skin's words, also written without `#`.
+    #[test]
+    fn a_container_s_and_a_skin_s_gradient_turn_whole() {
+        let svg = drawn(&dark(
+            "@startuml\nrectangle R #pink/lightyellow {\n  [A]\n  [B]\n  A --> B : calls\n  :U:\n}\n@enduml\n",
+        ));
+        assert!(!svg.contains("-read"), "{svg}");
+        let stops = stops_of(&svg);
+        assert_eq!(stops.len(), 2, "{svg}");
+        assert!(
+            !stops.contains(&"#FFC0CB") && !stops.contains(&"#FFFFE0"),
+            "{stops:?}"
+        );
+        for source in [
+            "@startuml\nskinparam classBackgroundColor pink/lightyellow\nclass A\n@enduml\n",
+            "@startuml\nskinparam classBackgroundColor #pink/lightyellow\nclass A\n@enduml\n",
+        ] {
+            let svg = drawn(&dark(source));
+            let stops = stops_of(&svg);
+            assert!(!svg.contains("-read") && stops.len() == 2, "{svg}");
+            assert!(
+                !stops.contains(&"#FFC0CB") && !stops.contains(&"#FFFFE0"),
+                "{stops:?}"
+            );
+        }
+    }
+
+    /// A gradient kept as written keeps every stop, also one whose color
+    /// turns as a ground elsewhere: it is never turned by half.
+    #[test]
+    fn a_kept_gradient_is_not_turned_by_half() {
+        let svg = concat!(
+            r##"<svg><defs><linearGradient id="g-read"><stop offset="0" stop-color="#FFC0CB"/>"##,
+            r##"<stop offset="1" stop-color="#FFFFE0"/></linearGradient>"##,
+            r##"<linearGradient id="g"><stop offset="0" stop-color="#FFC0CB"/></linearGradient></defs>"##,
+            r##"<rect fill="#FFC0CB"/></svg>"##
+        );
+        let fills = HashMap::from([(Color(0xFF, 0xC0, 0xCB), Color(0x57, 0x26, 0x32))]);
+        let out = recolored(svg, &fills, &HashMap::new(), &HashMap::new());
+        assert_eq!(stops_of(&out), ["#FFC0CB", "#FFFFE0", "#572632"], "{out}");
+        assert!(out.contains(r##"<rect fill="#572632"/>"##), "{out}");
     }
 
     #[test]
