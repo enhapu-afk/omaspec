@@ -692,11 +692,7 @@ impl World<'_> {
             .iter()
             .map(|member| match member {
                 Member::Text { text, slot, .. } => {
-                    let mark = text
-                        .value
-                        .chars()
-                        .next()
-                        .filter(|c| matches!(c, '+' | '-' | '#' | '~'));
+                    let mark = super::sign_of(&text.value);
                     let slot = *slot;
                     self.shows(
                         path,

@@ -215,6 +215,7 @@ pub(super) fn link_crossings(
             shape: None,
             stand: [from_at, to_at],
             sealed: [from_sealed, to_sealed],
+            closed: [false; 2],
         });
         labels.push(label);
     }

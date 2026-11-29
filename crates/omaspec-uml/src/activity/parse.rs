@@ -42,8 +42,27 @@ fn list_item(text: &str) -> Option<(usize, &str)> {
     let depth = text.chars().take_while(|&c| c == mark).count();
     let rest = &text[depth..];
     let single_dash = mark == '-' && depth == 1;
+    // `- class C` is a private class, as PlantUML reads it.
+    let kind = |word: &str| {
+        rest.trim_start()
+            .strip_prefix(word)
+            .is_some_and(|after| after.starts_with(char::is_whitespace))
+    };
+    let declares = single_dash
+        && [
+            "class",
+            "abstract",
+            "interface",
+            "enum",
+            "protocol",
+            "struct",
+            "record",
+        ]
+        .into_iter()
+        .any(kind);
     (rest.starts_with(char::is_whitespace)
         && !rest.trim().is_empty()
+        && !declares
         && (mark == '*' || single_dash))
         .then(|| (depth, rest.trim()))
 }

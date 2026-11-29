@@ -56,7 +56,7 @@ const OWN_COLORS: &[(&str, omaspec_core::Language, &str)] = &[
     (
         "every mark of visibility",
         omaspec_core::Language::PlantUml,
-        "@startuml\n-class C {\n  +a\n  -b\n  #c\n  ~d\n  +e()\n  -f()\n  #g()\n  ~h()\n}\n@enduml\n",
+        "@startuml\n-class C {\n  +alpha\n  -beta\n  #gamma\n  ~delta\n  +open()\n  -close()\n  #stay()\n  ~leave()\n}\n@enduml\n",
     ),
     (
         "own box",

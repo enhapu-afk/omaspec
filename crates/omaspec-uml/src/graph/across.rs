@@ -48,6 +48,10 @@ pub struct Link {
     /// Whether the box around each end is closed to this line, though it
     /// holds the end: a point it stands on the border of, met from outside.
     pub sealed: [bool; 2],
+    /// Whether each end's own box is closed to this line: it ends at a
+    /// point beside the box (`stand`, a member's row) and goes round it,
+    /// though it leads into what holds the box.
+    pub closed: [bool; 2],
 }
 
 /// What is drawn already, which new lines and labels keep clear of.
@@ -178,11 +182,22 @@ pub fn link(top: &[Placement], links: &[Link], drawn: &Drawn) -> Vec<Option<Link
             origin,
             ..Surroundings::default()
         };
-        obstacles(top, Some(&link.from), Some(&link.to), &mut around);
         // A box closed to the line, though it holds an end, is one it
-        // goes round: the line leads into what holds it all the same.
-        for (sealed, end) in link.sealed.into_iter().zip([from, to]) {
-            if sealed {
+        // does not lead into.
+        fn into(path: &[usize], sealed: bool) -> &[usize] {
+            match sealed {
+                true => &path[..path.len().saturating_sub(1)],
+                false => path,
+            }
+        }
+        let (from_in, to_in) = (
+            into(&link.from, link.sealed[0]),
+            into(&link.to, link.sealed[1]),
+        );
+        obstacles(top, Some(from_in), Some(to_in), &mut around);
+        // An end's own box closed to the line is one it goes round.
+        for (closed, end) in link.closed.into_iter().zip([from, to]) {
+            if closed {
                 around.obstacles.push(end.rect);
             }
         }
@@ -461,6 +476,7 @@ mod tests {
             shape: Some(points),
             stand: [None; 2],
             sealed: [false; 2],
+            closed: [false; 2],
         };
         let straight = vec![(60.0, 15.0), (240.0, 15.0)];
         let around = vec![
@@ -518,6 +534,7 @@ mod tests {
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],
+            closed: [false; 2],
         }];
         let routed = link(&top, &links, &Drawn::default());
         let linked = routed[0].as_ref().expect("routed");
@@ -563,6 +580,7 @@ mod tests {
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],
+            closed: [false; 2],
         }];
         let routed = link(&top, &links, &Drawn::default());
         let points = &routed[0].as_ref().unwrap().points;
@@ -579,6 +597,7 @@ mod tests {
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],
+            closed: [false; 2],
         }];
         assert_eq!(link(&top, &links, &Drawn::default()), vec![None]);
     }

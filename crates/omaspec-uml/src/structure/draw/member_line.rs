@@ -153,7 +153,8 @@ pub(super) fn link(root: &Group, scene: &mut Scene) {
             label,
             shape: None,
             stand: [from.map(|p| p.stand()), to.map(|p| p.stand())],
-            sealed: [from.is_some(), to.is_some()],
+            sealed: [false; 2],
+            closed: [from.is_some(), to.is_some()],
         }));
     }
     let routable: Vec<across::Link> = links.iter().flatten().cloned().collect();

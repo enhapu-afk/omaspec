@@ -1252,6 +1252,21 @@ is open and the reasoning around it.
       PlantUML sorts a class's fields above its methods; Omaspec keeps
       the order they are written in. The guide: the class diagram 76 of
       84, 594 of 897.
+- [x] What the review of the marks of visibility found (2026-11-29). A
+      sign is a member's as PlantUML tells one, before more than one
+      character and not the sign again: `-- section --` is a titled
+      separator, `~~wave~~` a wavy underline, `+a` its words, for the
+      marks and for `hide private members` alike. The fields or the
+      methods of a block between separators stand beside the column of
+      the marks where one of them has a sign, the rest at the edge, as
+      PlantUML draws them. A class's mark stands before its name without
+      its circle too (`hide circle`, `strictuml`) and on a class declared
+      before; a sign goes before any kind of class (`~protocol`, `#
+      annotation`), with a space (`- class C`, no list of actions) and
+      before tags. `{field}` and `{method}` say what one member is, before
+      its parentheses. A line to an entry or exit point keeps out of its
+      state again, and a circle in another package than a line's name is
+      another.
 
 ### Step 5: what every diagram shares
 

@@ -23,11 +23,7 @@ pub(super) struct Mark {
 /// The sign before `text` and the words after it (`+name`, `- name`),
 /// where one of the four stands there before words.
 pub(super) fn split(text: &Text) -> Option<(char, Text)> {
-    let sign = text
-        .value
-        .chars()
-        .next()
-        .filter(|c| matches!(c, '+' | '-' | '#' | '~'))?;
+    let sign = crate::structure::sign_of(&text.value)?;
     let rest = &text.value[1..];
     let words = rest.trim_start();
     if words.is_empty() {
@@ -42,6 +38,16 @@ pub(super) fn split(text: &Text) -> Option<(char, Text)> {
             col: text.col.map(|col| col + skipped),
         },
     ))
+}
+
+/// Whether `text` is a separator with its title (`-- section --`, `..
+/// dots ..`, `__ under __`, `== heading ==`): the members on either side
+/// are blocks of their own.
+pub(super) fn titled_rule(text: &str) -> bool {
+    let text = text.trim();
+    ["--", "..", "__", "=="]
+        .iter()
+        .any(|rule| text.len() > 4 && text.starts_with(rule) && text.ends_with(rule))
 }
 
 impl Mark {
@@ -170,6 +176,12 @@ mod tests {
         );
         assert!(split(&text("-")).is_none());
         assert!(split(&text("name")).is_none());
+        // As PlantUML tells a sign: before more than one character, and
+        // not the sign again.
+        for words in ["+a", "-- section --", "~~wave~~", "++x"] {
+            assert!(split(&text(words)).is_none(), "{words}");
+        }
+        assert!(split(&text("+bc")).is_some());
     }
 
     /// An empty mark's outline reads on a dark box.
@@ -200,5 +212,23 @@ mod tests {
         .unwrap();
         assert!(svg.contains(">+name</tspan>"), "{svg}");
         assert!(!svg.contains("#F24D5C"), "{svg}");
+    }
+
+    /// A class's mark stands before its name without its circle too; the
+    /// members of a block without a sign keep to the edge.
+    #[test]
+    fn a_class_without_its_circle_and_a_block_without_signs() {
+        let svg = crate::render("@startuml\nhide circle\n-class Priv\n@enduml\n").unwrap();
+        assert!(svg.contains("fill=\"#F24D5C\""), "{svg}");
+        let svg =
+            crate::render("@startuml\nclass A {\n  +alpha\n  __ under __\n  plain\n}\n@enduml\n")
+                .unwrap();
+        let x = |word: &str| -> f32 {
+            let at = svg.find(&format!(">{word}</tspan>")).unwrap();
+            let tspan = &svg[svg[..at].rfind("<tspan").unwrap()..at];
+            let start = tspan.find(" x=\"").unwrap() + 4;
+            tspan[start..].split('"').next().unwrap().parse().unwrap()
+        };
+        assert!(x("plain") < x("alpha") - 5.0, "{svg}");
     }
 }

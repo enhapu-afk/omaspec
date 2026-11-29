@@ -65,6 +65,18 @@ impl Diagram {
     }
 }
 
+/// The sign of visibility a member's words start with (`+name`), as
+/// PlantUML tells one: before more than one character, and not the sign
+/// again (`-- section --` and `~~wave~~` have none).
+pub(crate) fn sign_of(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    let sign = chars
+        .next()
+        .filter(|c| matches!(c, '+' | '-' | '#' | '~'))?;
+    let second = chars.next()?;
+    (second != sign && chars.next().is_some()).then_some(sign)
+}
+
 impl Group {
     /// How many elements and how many lines it holds, at any depth; a
     /// note of its own is no element.

@@ -111,11 +111,7 @@ fn marks_structure(text: &str) -> bool {
         return true;
     }
     // A class with its visibility before it (`-class "Private" {`).
-    if let Some(rest) = text.strip_prefix(['-', '#', '~', '+'])
-        && ["class", "abstract", "interface", "enum"]
-            .iter()
-            .any(|word| keyword(rest, word).is_some())
-    {
+    if signed_kind(text).is_some() {
         return true;
     }
     if relation_shaped(text) {
@@ -967,7 +963,8 @@ impl Parser {
         if is_note_header(text) {
             return self.note(lines, at);
         }
-        let (untagged, tags) = match leading_shape(text) {
+        // After a class's visibility too (`-class C $tag`).
+        let (untagged, tags) = match leading_shape(signed_kind(text).unwrap_or(text)) {
             // A name may start with `$` (`class $C1`), as PlantUML reads
             // it: the tags follow it.
             Some((_, _, rest)) if text.contains('$') => {
@@ -1005,15 +1002,9 @@ impl Parser {
         let declared = if tags.is_empty() { text } else { &untagged };
         // `-class "Private" {`: a class with its visibility, its mark
         // before its name.
-        let (visibility, declared) = match declared.strip_prefix(['-', '#', '~', '+']) {
-            Some(rest)
-                if ["class", "abstract", "interface", "enum"]
-                    .iter()
-                    .any(|word| keyword(rest, word).is_some()) =>
-            {
-                (declared.chars().next(), rest)
-            }
-            _ => (None, declared),
+        let (visibility, declared) = match signed_kind(declared) {
+            Some(rest) => (declared.chars().next(), rest),
+            None => (None, declared),
         };
         if let Some(mut decl) = declaration(declared, no)? {
             decl.visibility = visibility;
@@ -1075,13 +1066,18 @@ impl Parser {
             decl.more = More::default();
         }
         // A circle or a diamond of a name a line before it named:
-        // PlantUML refuses it ([`Self::merge`] where the line made it).
-        let named = |raw: &RawName| raw.key == decl.key;
+        // PlantUML refuses it ([`Self::merge`] where the line made it); a
+        // line of another package names another, where names belong to
+        // their packages.
+        let (namespaced, here) = (self.namespaced(), self.here());
+        let named = |raw: &RawName, home: &[usize]| {
+            raw.key == decl.key && (!namespaced || home == here.as_slice())
+        };
         if matches!(decl.shape, Shape::Diamond | Shape::Lollipop)
             && self
                 .pending
                 .iter()
-                .any(|item| named(&item.from) || named(&item.to))
+                .any(|item| named(&item.from, &item.home) || named(&item.to, &item.home))
         {
             return Err(Declined::refused(
                 decl.line,
@@ -1107,10 +1103,13 @@ impl Parser {
             } else if let Some(path) = if self.namespaced()
                 && (SpotKind::of_shape(decl.shape).is_some()
                     || decl.open == Open::Group
-                    || decl.shape == Shape::Package)
-            {
-                // A class and its kin, and a package or any box that holds
-                // others, belong to the package they are declared in.
+                    || matches!(
+                        decl.shape,
+                        Shape::Package | Shape::Lollipop | Shape::Diamond
+                    )) {
+                // A class and its kin, a circle and a diamond, and a
+                // package or any box that holds others, belong to the
+                // package they are declared in.
                 self.find_near(&decl.key, Lookup::Declared, &here)
             } else {
                 self.find_by(&decl.key, Lookup::Declared)
@@ -1212,6 +1211,10 @@ impl Parser {
 
     fn merge(&mut self, path: &[usize], decl: &Decl) -> Result<(), Declined> {
         let node = self.node_mut(path);
+        // `-class Alpha` after `class Alpha`: the mark is the class's.
+        if decl.visibility.is_some() {
+            node.visibility = decl.visibility;
+        }
         // A circle or a diamond of a name a line made: PlantUML refuses
         // it.
         if !node.explicit && matches!(decl.shape, Shape::Diamond | Shape::Lollipop) {
@@ -2450,6 +2453,31 @@ fn member_name(text: &str) -> &str {
         .last()
         .unwrap_or("")
         .trim_start_matches(['+', '-', '#', '~'])
+}
+
+/// What follows a class's visibility before its kind (`-class C`, `#
+/// struct S`), as PlantUML reads it: the declaration.
+fn signed_kind(text: &str) -> Option<&str> {
+    const KINDS: [&str; 13] = [
+        "class",
+        "abstract",
+        "interface",
+        "enum",
+        "protocol",
+        "struct",
+        "exception",
+        "record",
+        "dataclass",
+        "metaclass",
+        "entity",
+        "annotation",
+        "stereotype",
+    ];
+    let rest = text.strip_prefix(['-', '#', '~', '+'])?.trim_start();
+    KINDS
+        .iter()
+        .any(|word| keyword(rest, word).is_some())
+        .then_some(rest)
 }
 
 fn end_note(text: &str) -> bool {
@@ -4246,10 +4274,9 @@ fn member_from(text: &str, line: usize, slot: &mut Slot) -> Result<Option<Member
         }
         _ => (None, trimmed),
     };
+    // `{field}` and `{method}` say what this member is, before its
+    // parentheses, and nothing of the members after it.
     let (mut italic, mut underline, forced, rest) = classifiers(marked, line)?;
-    if let Some(forced) = forced {
-        *slot = forced;
-    }
     // `{static}` and `{abstract}` may stand anywhere in the member, as
     // PlantUML reads them (`+void {abstract} start()`): taken out, the
     // words around them close up.
@@ -4276,10 +4303,10 @@ fn member_from(text: &str, line: usize, slot: &mut Slot) -> Result<Option<Member
     if let Some(title) = heading_of(rest) {
         return Ok(Some(Member::Heading(text_at(title, line))));
     }
-    let use_slot = if rest.contains('(') {
-        Slot::Method
-    } else {
-        *slot
+    let use_slot = match forced {
+        Some(forced) => forced,
+        None if rest.contains('(') => Slot::Method,
+        None => *slot,
     };
     Ok(Some(Member::Text {
         text: text_at(rest, line),
@@ -5735,6 +5762,41 @@ mod tests {
         // A skinparam does not reach a diamond, as in PlantUML.
         let svg = crate::render("@startuml\nskinparam diamondBackgroundColor #ff0000\nclass A\ndiamond D\nA -- D\n@enduml\n").unwrap();
         assert!(!svg.contains("#FF0000"), "{svg}");
+    }
+
+    /// A class's visibility before any kind of class, with a space too,
+    /// and on a class declared before; `{field}` and `{method}` say what
+    /// one member is.
+    #[test]
+    fn visibility_before_a_class_and_a_members_kind() {
+        let d = diagram(
+            "@startuml\nclass Alpha\n-class Alpha\n~protocol Pro\n- class Spaced\n-class Tagged $t\n@enduml\n",
+        );
+        assert_eq!(node_of(&d, "Alpha").visibility, Some('-'));
+        assert_eq!(node_of(&d, "Pro").visibility, Some('~'));
+        assert_eq!(node_of(&d, "Spaced").visibility, Some('-'));
+        assert_eq!(node_of(&d, "Tagged").visibility, Some('-'));
+        let d = diagram(
+            "@startuml\nclass A {\n  {method} -meth\n  -after\n  {field} +notmethod()\n}\n@enduml\n",
+        );
+        let slots: Vec<Slot> = node_of(&d, "A")
+            .members
+            .iter()
+            .filter_map(|m| match m {
+                Member::Text { slot, .. } => Some(*slot),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(slots, [Slot::Method, Slot::Attribute, Slot::Attribute]);
+        // A circle of a name a line of another package named is another.
+        diagram(
+            "@startuml\npackage p1 {\n  class A\n  A -- I\n}\npackage p2 {\n  () I\n}\n@enduml\n",
+        );
+        // `hide private members` keeps a separator's title.
+        let d = diagram(
+            "@startuml\nclass A {\n  -secret\n  -- section --\n  +open\n}\nhide private members\n@enduml\n",
+        );
+        assert_eq!(node_of(&d, "A").members.len(), 2);
     }
 
     /// A name may start with `$`; a `$` word after it is a tag, and

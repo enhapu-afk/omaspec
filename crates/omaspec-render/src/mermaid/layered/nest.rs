@@ -55,6 +55,7 @@ pub(super) fn link_crossings(
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],
+            closed: [false; 2],
         });
         found.push((home.to_vec(), index, label));
     }
@@ -127,6 +128,7 @@ pub(super) fn link_inward(
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],
+            closed: [false; 2],
         });
         found.push((
             index,

@@ -534,12 +534,31 @@ fn measure_element(
         body -= el.stereotypes.len();
     }
     let spot = spot::measure(el, skin, family)?;
+    let named = el
+        .visibility
+        .zip(marks)
+        .map(|(sign, (grounds, size))| mark::Mark::new(sign, true, grounds, size));
     if let Some(spot) = &spot {
-        let named = el
-            .visibility
-            .zip(marks)
-            .map(|(sign, (grounds, size))| mark::Mark::new(sign, true, grounds, size));
         body = spot::beside(&mut rows, body, spot, named);
+    } else if let (Some(mark), Some(at)) = (named, body.checked_sub(1)) {
+        // Without its circle, the class's mark before its name all the
+        // same.
+        let row = std::mem::replace(&mut rows[at], Row::Space(0.0));
+        rows[at] = match row {
+            Row::Center(block) => Row::Spotted {
+                block,
+                left: false,
+                room: 0.0,
+                mark: Some(mark),
+            },
+            Row::Left(block) => Row::Spotted {
+                block,
+                left: true,
+                room: 0.0,
+                mark: Some(mark),
+            },
+            other => other,
+        };
     }
     let children = if el.composite && !open {
         layout_group(&el.children, skin, family)?
@@ -833,14 +852,33 @@ fn rows_of(
         rows.push(head(name));
     }
     let body = rows.len();
-    // Where a member has a sign, the members all stand beside the
-    // column of the marks, as PlantUML draws them.
-    let signed = marks.filter(|_| {
-        el.members
-            .iter()
-            .any(|m| matches!(m, Member::Text { text, .. } if mark::split(text).is_some()))
-    });
+    // Where a member has a sign, the fields or the methods of its block
+    // (between rules and headings) stand beside the column of the marks,
+    // as PlantUML draws them.
+    let breaks = |member: &Member| match member {
+        Member::Rule(_) | Member::Heading(_) => true,
+        Member::Text { text, .. } => mark::titled_rule(&text.value),
+    };
+    let mut block = 0;
+    let mut signed_in = Vec::new();
     for member in &el.members {
+        if breaks(member) {
+            block += 1;
+        } else if let Member::Text { text, slot, .. } = member
+            && mark::split(text).is_some()
+        {
+            signed_in.push((block, *slot));
+        }
+    }
+    let mut block = 0;
+    for member in &el.members {
+        if breaks(member) {
+            block += 1;
+        }
+        let signed = marks.filter(|_| match member {
+            Member::Text { slot, .. } => signed_in.contains(&(block, *slot)),
+            _ => false,
+        });
         match member {
             Member::Text {
                 text,
@@ -1274,6 +1312,7 @@ fn link_crossings(
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],
+            closed: [false; 2],
         });
         labels.push(blocks);
     }
@@ -2972,12 +3011,10 @@ mod tests {
             (tethers[0].1 - baseline).abs() < 8.0 && tethers[0].1 < baseline,
             "{tethers:?}"
         );
-        // To the start of the row, before the column of the marks.
+        // A field without a sign beside a method with one keeps to the
+        // edge, as PlantUML draws it.
         let (x, baseline, _) = words("int counter");
-        assert!(
-            tethers[1].0 < x - 2.0 && tethers[1].0 > x - 20.0,
-            "{tethers:?}"
-        );
+        assert!((tethers[1].0 - (x - 2.0)).abs() < 0.5, "{tethers:?}");
         assert!(
             (tethers[1].1 - baseline).abs() < 8.0 && tethers[1].1 < baseline,
             "{tethers:?}"
