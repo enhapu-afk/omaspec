@@ -520,6 +520,9 @@ pub struct Link {
     pub members: [Option<usize>; 2],
     /// What its own style sets beyond its color, dash and boldness.
     pub style: LineStyle,
+    /// `Shop [customerId: long] --> Customer`: the qualifier at each end,
+    /// a little box on the border of the box the line meets.
+    pub qualifiers: [Option<Text>; 2],
 }
 
 /// A line's width (`-[thickness=4]->`) and its words' color (`A --> B

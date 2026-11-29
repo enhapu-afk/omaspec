@@ -516,6 +516,7 @@ mod tests {
 
     fn edge(from: usize, to: usize) -> Edge {
         Edge {
+            ends: [0.0; 2],
             from,
             to,
             label_width: 0.0,

@@ -510,6 +510,7 @@ mod tests {
 
     fn edge(label_height: f32) -> Edge {
         Edge {
+            ends: [0.0; 2],
             from: 0,
             to: 1,
             label_width: 40.0,

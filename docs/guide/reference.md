@@ -1143,7 +1143,10 @@ nothing, as in PlantUML.
 A note on a line
 (`note on link : words`, `note right on link #pink` and a block up to `end note`) is on
 the line written last and stands by its words, under them or on the side written, as
-PlantUML draws it. A line to a member (`Foo::field1 --> Bar::field3`, `User::id *--
+PlantUML draws it. A qualifier beside a line's end (`Shop [customerId: long] --> Customer`,
+`A --> [key] B`) is a little box with its words on the border of the box the line meets,
+the line ending on its far side, and the layout keeps room for it. An arrow says its
+direction in short too (`-r->`, `-do->`, `.le.>`). A line to a member (`Foo::field1 --> Bar::field3`, `User::id *--
 Email::user_id`) meets its box at the side, at that member's row. A line takes a style of
 its own in its bracket (`-[#red,dashed,thickness=4]->`, its head drawn in that width)
 and after its far end (`A --> B #line:red;line.bold;text:red`), the bracket's color first

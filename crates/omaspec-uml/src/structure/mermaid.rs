@@ -1005,6 +1005,7 @@ impl Parser {
             note: None,
             members: [None, None],
             style: Default::default(),
+            qualifiers: [None, None],
         };
         let from = &rel.from;
         let to = &rel.to;

@@ -475,6 +475,7 @@ mod tests {
                     let a = rng.below(n);
                     let b = rng.below(n);
                     Edge {
+                        ends: [0.0; 2],
                         from: a,
                         to: b,
                         label_width: 0.0,

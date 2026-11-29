@@ -455,9 +455,11 @@ mod tests {
 
     #[test]
     fn a_tree_makes_no_edge_larger() {
-        // The bytes a line of a tree takes fit in what an edge had spare.
+        // The bytes a line of a tree takes fit in what an edge had spare;
+        // the room of the marks at its ends (`Edge::ends`) is all that
+        // has made one larger since.
         assert!(
-            std::mem::size_of::<Edge>() <= 40,
+            std::mem::size_of::<Edge>() <= 48,
             "{}",
             std::mem::size_of::<Edge>()
         );

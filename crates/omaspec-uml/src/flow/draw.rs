@@ -134,6 +134,7 @@ fn paint(
             continue;
         }
         edges.push(Edge {
+            ends: [0.0; 2],
             from,
             to,
             label_width: label_width(wire, skin, family)?,
@@ -383,6 +384,7 @@ fn measure_subsystem(block: &Block, skin: &Skin, family: Family) -> Result<Block
             continue;
         }
         edges.push(Edge {
+            ends: [0.0; 2],
             from,
             to,
             label_width: label_width(wire, skin, family)?,

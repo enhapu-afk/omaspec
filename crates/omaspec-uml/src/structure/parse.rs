@@ -466,6 +466,8 @@ struct ArrowBits {
     /// Its own style after its far end (`#line:red;line.bold`), laid over
     /// the rest once its ends are found ([`own_style`]).
     own: Option<String>,
+    /// The qualifier beside each end (`Shop [customerId: long] -->`).
+    qualifiers: [Option<Text>; 2],
 }
 
 struct RawRel {
@@ -487,6 +489,8 @@ struct Pending {
     style: super::LineStyle,
     /// Its own style after its far end ([`ArrowBits::own`]).
     own: Option<String>,
+    /// The qualifier beside each end ([`ArrowBits::qualifiers`]).
+    qualifiers: [Option<Text>; 2],
     /// `note on link` after it.
     note: Option<super::LinkNote>,
     from_card: Option<Text>,
@@ -900,6 +904,7 @@ impl Parser {
                 let home = self.here();
                 for pair in members.windows(2) {
                     self.pending.push(Pending {
+                        qualifiers: [None, None],
                         own: None,
                         members: [None, None],
                         style: Default::default(),
@@ -1182,6 +1187,7 @@ impl Parser {
                 [None, None]
             };
             self.pending.push(Pending {
+                qualifiers: [None, None],
                 own: None,
                 members: [None, None],
                 style: Default::default(),
@@ -1564,6 +1570,7 @@ impl Parser {
             members: ends,
             style: rel.arrow.style.clone(),
             own: rel.arrow.own.clone(),
+            qualifiers: rel.arrow.qualifiers.clone(),
             from_card: rel.from_card,
             to_card: rel.to_card,
             from_head: rel.arrow.from_head,
@@ -1917,6 +1924,7 @@ impl Parser {
             note: item.note.clone(),
             members,
             style: style.clone(),
+            qualifiers: item.qualifiers.clone(),
         };
         if from == to {
             let index = *from.last().expect("a path");
@@ -1946,6 +1954,10 @@ impl Parser {
             from_card: item.to_card.clone(),
             to_card: item.from_card.clone(),
             members: [members[1], members[0]],
+            qualifiers: {
+                let [a, b] = link(to, from).qualifiers;
+                [b, a]
+            },
             ..link(to, from)
         };
         let home = &from[..from.len() - 1];
@@ -3556,8 +3568,8 @@ fn relation(text: &str, line: usize, at: usize) -> Result<RawRel, Declined> {
     if left.is_empty() || right.is_empty() {
         return Err(Declined::at(line, "a line needs two elements"));
     }
-    let (from, from_card, near_style) = side(left, true, line)?;
-    let (to, to_card, style) = side(right, false, line)?;
+    let (from, from_card, near_style, from_qualifier) = side(left, true, line)?;
+    let (to, to_card, style, to_qualifier) = side(right, false, line)?;
     if let Some(style) = near_style {
         return Err(Declined::at(
             line,
@@ -3568,6 +3580,23 @@ fn relation(text: &str, line: usize, at: usize) -> Result<RawRel, Declined> {
         ));
     }
     let mut arrow = parse_arrow(arrow, line)?;
+    // Its words stand amid the line's: where they start is kept.
+    let qualifier = |value: String, side: &str, last: bool| {
+        let found = if last {
+            side.rfind(&value)
+        } else {
+            side.find(&value)
+        };
+        Text {
+            col: found.map(|found| at + offset_in(text, side) + found),
+            value,
+            line,
+        }
+    };
+    arrow.qualifiers = [
+        from_qualifier.map(|value| qualifier(value, left, true)),
+        to_qualifier.map(|value| qualifier(value, right, false)),
+    ];
     // `A --> B #line:red;line.bold;text:red`: the line's own style, but
     // beside an association's pair, as PlantUML takes it.
     if let Some(style) = style {
@@ -3661,9 +3690,10 @@ fn own_style(
     }
 }
 
-/// One end of a line: its name, its multiplicity, and the line's own
-/// style written after it (`#line:red;line.bold`).
-type Side_ = (RawName, Option<String>, Option<String>);
+/// One end of a line: its name, its multiplicity, the line's own style
+/// written after it (`#line:red;line.bold`), and its qualifier
+/// (`[customerId: long]`).
+type Side_ = (RawName, Option<String>, Option<String>, Option<String>);
 
 fn side(text: &str, card_last: bool, line: usize) -> Result<Side_, Declined> {
     let mut tokens = tokens_of(text, line)?;
@@ -3683,6 +3713,20 @@ fn side(text: &str, card_last: bool, line: usize) -> Result<Side_, Declined> {
         .skip(1)
         .position(|token| token.starts_with('#') && token.len() > 1)
         .map(|at| tokens.remove(at + 1));
+    // A qualifier beside the name, on the line's side of it (`Shop
+    // [customerId: long] -->`, `--> [key] Map`), as PlantUML reads it.
+    let bracketed = |token: &String| token.starts_with('[') && token.ends_with(']');
+    let qualifier = match card_last {
+        true => tokens.iter().skip(1).position(bracketed).map(|at| at + 1),
+        false => tokens
+            .iter()
+            .position(bracketed)
+            .filter(|&at| at + 1 < tokens.len()),
+    }
+    .map(|at| {
+        let token = tokens.remove(at);
+        token[1..token.len() - 1].trim().to_owned()
+    });
     let (mut name, card) = match tokens.as_slice() {
         [name] => (raw_name(name, line)?, None),
         [name, card] if card_last => (raw_name(name, line)?, Some(cardinality(card, line)?)),
@@ -3697,7 +3741,7 @@ fn side(text: &str, card_last: bool, line: usize) -> Result<Side_, Declined> {
     if circle.is_some() {
         name.shape = Some(Shape::Lollipop);
     }
-    Ok((name, card, style))
+    Ok((name, card, style, qualifier))
 }
 
 fn cardinality(token: &str, line: usize) -> Result<String, Declined> {
@@ -3823,6 +3867,15 @@ fn split_label(text: &str) -> (&str, Option<&str>) {
             && name_starts_after(&text[..b])
             && let Some(end) = chars[i + 1..].iter().position(|(_, ch)| *ch == ':')
             && end > 0
+        {
+            i += end + 2;
+            continue;
+        }
+        // `[customerId: long]`, a qualifier or a component's name, holds
+        // its colon.
+        if !quote
+            && c == '['
+            && let Some(end) = chars[i + 1..].iter().position(|(_, ch)| *ch == ']')
         {
             i += end + 2;
             continue;
@@ -3995,12 +4048,10 @@ fn parse_arrow(token: &str, line: usize) -> Result<ArrowBits, Declined> {
     // A direction says where the second box goes (docs/adr/0027).
     let toward = direction_word(token);
     let mut rest = token.to_owned();
-    if let Some(word) = toward {
-        let lower = rest.to_ascii_lowercase();
-        if let Some(at) = lower.find(word) {
-            rest.replace_range(at..at + word.len(), "");
-        }
+    if let Some((_, at)) = &toward {
+        rest.replace_range(at.clone(), "");
     }
+    let toward = toward.map(|(word, _)| word);
     let from_head = take_prefix(&mut rest, line)?;
     let to_head = take_suffix(&mut rest, line)?;
     let mut dash = if rest.contains('.') {
@@ -4052,6 +4103,7 @@ fn parse_arrow(token: &str, line: usize) -> Result<ArrowBits, Declined> {
             text: None,
         },
         own: None,
+        qualifiers: [None, None],
     })
 }
 
@@ -4084,6 +4136,27 @@ fn dotted_direction(chars: &[(usize, char)], i: usize) -> bool {
 }
 
 fn direction_chars(chars: &[(usize, char)], i: usize) -> Option<usize> {
+    if let Some(n) = direction_full(chars, i) {
+        return Some(n);
+    }
+    // The short forms (`-r->`, `-do->`), only before more of the line, as
+    // PlantUML reads them: `A-->D` ends in a name.
+    ["do", "le", "ri", "d", "l", "r", "u"]
+        .into_iter()
+        .map(str::len)
+        .zip(["do", "le", "ri", "d", "l", "r", "u"])
+        .find(|&(n, word)| {
+            chars.len() > i + n
+                && word
+                    .chars()
+                    .enumerate()
+                    .all(|(k, letter)| chars[i + k].1.eq_ignore_ascii_case(&letter))
+                && matches!(chars[i + n].1, '-' | '.')
+        })
+        .map(|(n, _)| n)
+}
+
+fn direction_full(chars: &[(usize, char)], i: usize) -> Option<usize> {
     for word in ["down", "left", "right", "up"] {
         let letters: Vec<char> = word.chars().collect();
         if chars.len() < i + letters.len() {
@@ -4122,19 +4195,48 @@ fn direction_chars(chars: &[(usize, char)], i: usize) -> Option<usize> {
     None
 }
 
-fn direction_word(arrow: &str) -> Option<&'static str> {
+/// The direction an arrow says, and where its letters stand in it:
+/// `-up->`, `.left.>`, `-[down]->`, and the short forms `-r->`, `-do->`,
+/// as PlantUML reads them; a bracket's words (`[#red]`) are no direction.
+fn direction_word(arrow: &str) -> Option<(&'static str, std::ops::Range<usize>)> {
     let lower = arrow.to_ascii_lowercase();
-    for word in ["up", "down", "left", "right"] {
-        // `-up->`, and dotted `.up.>` as PlantUML reads it too.
-        if lower.contains(&format!("-{word}"))
-            || lower.contains(&format!("{word}-"))
-            || lower.contains(&format!(".{word}."))
-            || lower.contains(&format!("[{word}"))
-        {
-            return Some(word);
+    let word = |letters: &str| -> Option<&'static str> {
+        Some(match letters {
+            "up" | "u" => "up",
+            "down" | "do" | "d" => "down",
+            "left" | "le" | "l" => "left",
+            "right" | "ri" | "r" => "right",
+            _ => return None,
+        })
+    };
+    let bytes = lower.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'[' => depth += 1,
+            b']' => depth = depth.saturating_sub(1),
+            c if depth == 0 && c.is_ascii_alphabetic() => {
+                let start = i;
+                while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+                    i += 1;
+                }
+                if let Some(word) = word(&lower[start..i]) {
+                    return Some((word, start..i));
+                }
+                continue;
+            }
+            _ => {}
         }
+        i += 1;
     }
-    None
+    // `-[down]->`, `-[down,#red]->`: the direction first in the bracket.
+    ["up", "down", "left", "right"]
+        .into_iter()
+        .find_map(|word| {
+            let at = lower.find(&format!("[{word}"))? + 1;
+            Some((word, at..at + word.len()))
+        })
 }
 
 fn take_prefix(rest: &mut String, line: usize) -> Result<Head, Declined> {
@@ -5844,6 +5946,57 @@ mod tests {
             "@startuml\nclass A {\n  -secret\n  -- section --\n  +open\n}\nhide private members\n@enduml\n",
         );
         assert_eq!(node_of(&d, "A").members.len(), 2);
+    }
+
+    /// A qualifier beside a line's end (`Shop [customerId: long] -->`, `-->
+    /// [key] Map`), its colon no label's and where its words start kept;
+    /// a component's name in brackets is no qualifier.
+    #[test]
+    fn qualifiers_beside_a_lines_ends() {
+        let source = "@startuml\nclass Shop\nclass Customer\nShop [customerId: long] --> \"1\" [id] Customer : buys\n@enduml\n";
+        let d = diagram(source);
+        let edge = &d.root.edges[0];
+        let [from, to] = &edge.qualifiers;
+        let (from, to) = (from.as_ref().unwrap(), to.as_ref().unwrap());
+        assert_eq!(
+            (from.value.as_str(), to.value.as_str()),
+            ("customerId: long", "id")
+        );
+        let line = source.lines().nth(3).unwrap();
+        assert_eq!(&line[from.col.unwrap()..][..10], "customerId");
+        assert_eq!(&line[to.col.unwrap()..][..2], "id");
+        assert_eq!(edge.label.as_ref().map(|l| l.value.as_str()), Some("buys"));
+        assert_eq!(edge.to_card.as_ref().map(|c| c.value.as_str()), Some("1"));
+        let d = diagram("@startuml\n[Web] --> [DB]\n@enduml\n");
+        assert_eq!(d.root.edges[0].qualifiers, [None, None]);
+        // Drawn: a box with the words on the border, the line on its far
+        // side.
+        let svg = crate::render(source).unwrap();
+        assert!(svg.contains(">customerId: long</tspan>"), "{svg}");
+    }
+
+    /// An arrow's direction in short (`-r->`, `-do->`, `.le.>`), as
+    /// PlantUML reads it; a name right after an arrow is a name (`A-->D`),
+    /// and a bracket's words no direction (`-[#red]->`).
+    #[test]
+    fn short_directions_of_an_arrow() {
+        let d = diagram(
+            "@startuml\nclass A\nA -r-> B\nA -do-> C\nA .le.> E\nA -[#red]-> F\nA-->D\n@enduml\n",
+        );
+        let level = |key: &str| {
+            let at = d.root.nodes.iter().position(|n| n.key == key).unwrap();
+            d.root
+                .edges
+                .iter()
+                .find(|e| e.to == at || e.from == at)
+                .unwrap()
+                .level
+        };
+        assert_eq!(level("B"), Some(true));
+        assert_eq!(level("C"), None);
+        assert_eq!(level("E"), Some(false));
+        assert_eq!(level("F"), None);
+        assert_eq!(level("D"), None);
     }
 
     /// A name may start with `$`; a `$` word after it is a tag, and

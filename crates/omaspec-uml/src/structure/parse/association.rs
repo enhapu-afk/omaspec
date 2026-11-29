@@ -149,6 +149,7 @@ impl Parser {
                         note: None,
                         members: [None, None],
                         style: Default::default(),
+                        qualifiers: [None, None],
                     },
                 };
                 let point = group.nodes.len();

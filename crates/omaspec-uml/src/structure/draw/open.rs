@@ -195,6 +195,20 @@ impl<'a> Nested for Elements<'a> {
         })
     }
 
+    /// A qualifier's box, along the line: its width where the line runs
+    /// across, its height where it runs up or down.
+    fn ends(&self, look: &Look, level: bool, axis: graph::Direction) -> [f32; 2] {
+        let across = level == (axis == graph::Direction::Down);
+        look.qualifiers.each_ref().map(|block| {
+            let (w, h) = super::qualifier::size(block);
+            match block.is_empty() {
+                true => 0.0,
+                false if across => w,
+                false => h,
+            }
+        })
+    }
+
     fn label_before(&self, group: &'a Group, index: usize) -> Option<bool> {
         match group.edges.get(index) {
             Some(edge) => edge.label_before,
@@ -219,6 +233,7 @@ impl<'a> Nested for Elements<'a> {
         let blocks = link_blocks(arrow, self.skin, self.family)?;
         let look = Look {
             note: blocks.note,
+            qualifiers: blocks.qualifiers,
             ..Look::of(
                 arrow,
                 blocks.from_card,

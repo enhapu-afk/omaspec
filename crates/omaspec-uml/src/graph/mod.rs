@@ -118,6 +118,57 @@ pub struct Edge {
     /// A line of a tree: the lines of one key that meet one box share one
     /// stem into it ([`join`]), as subclasses under one triangle.
     pub tree: Option<Tree>,
+    /// The room a mark beside each end takes along the line, past its
+    /// box (a class diagram's qualifier): the gap there, or the run
+    /// within a rank, keeps it besides its own.
+    pub ends: [f32; 2],
+}
+
+/// Widens each gap a line leaves or reaches a box across by the room its
+/// end's mark takes there ([`Edge::ends`]); a line across one gap alone
+/// keeps both. `chains` are the slots each line passes, its first and
+/// last its boxes, `rows` the slots of each rank.
+fn end_room(gaps: &mut [f32], edges: &[Edge], chains: &[Vec<usize>], rows: &[Vec<usize>]) {
+    if edges.iter().all(|edge| edge.ends == [0.0; 2]) {
+        return;
+    }
+    let mut row_of = std::collections::HashMap::new();
+    for (row, slots) in rows.iter().enumerate() {
+        for &slot in slots {
+            row_of.insert(slot, row);
+        }
+    }
+    let mut wants = vec![0.0f32; gaps.len()];
+    for (edge, chain) in edges.iter().zip(chains) {
+        if edge.ends == [0.0; 2] || edge.hidden || edge.level.is_some() || chain.len() < 2 {
+            continue;
+        }
+        let gap = |a: usize, b: usize| {
+            let (a, b) = (row_of.get(&a)?, row_of.get(&b)?);
+            (a.abs_diff(*b) == 1).then(|| *a.min(b))
+        };
+        // The chain runs from the line's first box, or back from it.
+        let (first, last) = if chain[0] == edge.from {
+            (0, chain.len() - 1)
+        } else {
+            (chain.len() - 1, 0)
+        };
+        let next = |at: usize| if at == 0 { 1 } else { at - 1 };
+        let mut own = vec![0.0f32; gaps.len()];
+        for (at, room) in [(first, edge.ends[0]), (last, edge.ends[1])] {
+            if let Some(gap) = gap(chain[at], chain[next(at)])
+                && let Some(own) = own.get_mut(gap)
+            {
+                *own += room;
+            }
+        }
+        for (want, own) in wants.iter_mut().zip(own) {
+            *want = want.max(own);
+        }
+    }
+    for (gap, want) in gaps.iter_mut().zip(wants) {
+        *gap += want;
+    }
 }
 
 /// The key of a line's arrival ([`Edge::arrival`]): the head it ends in,
@@ -360,6 +411,7 @@ pub fn spaced(
                 }
                 leads[upper].push(lower);
                 lines.push(Edge {
+                    ends: [0.0; 2],
                     from: upper,
                     to: lower,
                     label_width: 0.0,
@@ -533,7 +585,7 @@ fn in_ranks(
             Direction::Right => edge.label_height,
         };
         let marks = if edge.marked { 2.0 * LEVEL_MARK } else { 0.0 };
-        (label + 2.0 * LEVEL_END + marks).max(spacing.cross)
+        (label + 2.0 * LEVEL_END + marks + edge.ends[0] + edge.ends[1]).max(spacing.cross)
     };
     let leveled: Vec<bool> = level.iter().map(Option::is_some).collect();
     for (index, line) in level.iter_mut().enumerate() {
@@ -692,6 +744,7 @@ fn in_ranks(
         *gap = gap.max(lanes.gaps.get(index).copied().unwrap_or(0.0));
     }
     join::room(&mut gaps, edges, &chains, &rows, n);
+    end_room(&mut gaps, edges, &chains, &rows);
     let bands = place_along(&mut slots, &rows, &gaps);
     let rects: Vec<Rect> = (0..n).map(|i| rect_of(&slots, i, direction)).collect();
     let frame_rects: Vec<Rect> = match (&tree, &stacks) {
@@ -2685,6 +2738,7 @@ mod tests {
 
     pub(super) fn edge(from: usize, to: usize) -> Edge {
         Edge {
+            ends: [0.0; 2],
             from,
             to,
             label_width: 0.0,

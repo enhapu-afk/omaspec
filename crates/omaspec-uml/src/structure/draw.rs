@@ -25,6 +25,7 @@ mod mark;
 mod member_line;
 mod names;
 mod open;
+mod qualifier;
 mod shapes;
 mod spot;
 
@@ -116,6 +117,7 @@ fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declin
     } else {
         by_hand::lay(&placements(&scene.nodes), &arrows, &mut scene, hands)
     };
+    qualifier::fit(&mut scene);
     scene.offset(0.0, annotations.top());
     // Every part by its name from the source (docs/adr/0037).
     let names = Names::of(&diagram.root);
@@ -368,6 +370,11 @@ struct Look {
     /// Which ends leave their box on a stem at a member's row
     /// ([`member_line`]): a multiplicity there may stand past its bend.
     stems: [bool; 2],
+    /// The words of the qualifier at each end, empty where it has none.
+    qualifiers: [Block; 2],
+    /// Where each qualifier stands, once the line is laid
+    /// ([`qualifier::fit`]).
+    qualified: [Option<qualifier::Placed>; 2],
 }
 
 impl Look {
@@ -385,6 +392,8 @@ impl Look {
             hidden: arrow.hidden,
             note: None,
             stems: [false; 2],
+            qualifiers: [Block::empty(), Block::empty()],
+            qualified: [None, None],
         }
     }
 }
@@ -453,6 +462,8 @@ struct Labeled {
     from_card: Block,
     to_card: Block,
     note: Option<link_note::Drawn>,
+    /// The words of the qualifier at each end.
+    qualifiers: [Block; 2],
 }
 
 fn child_origin(rect: Rect, item: &Measured) -> (f32, f32) {
@@ -1086,6 +1097,10 @@ fn link_blocks(link: &Link, skin: &Skin, family: Family) -> Result<Labeled, Decl
         from_card: block(&link.from_card, plain)?,
         to_card: block(&link.to_card, plain)?,
         note,
+        qualifiers: [
+            block(&link.qualifiers[0], skin.class_box.member)?,
+            block(&link.qualifiers[1], skin.class_box.member)?,
+        ],
     })
 }
 
@@ -1358,6 +1373,7 @@ fn link_crossings(
             label_at: linked.label_at,
             look: Look {
                 note: blocks.note,
+                qualifiers: blocks.qualifiers,
                 ..Look::of(
                     &crossing.arrow,
                     blocks.from_card,
@@ -2387,6 +2403,11 @@ fn paint_edges(
                 curve,
                 edge.look.stroke,
             );
+            for (placed, block) in edge.look.qualified.iter().zip(&edge.look.qualifiers) {
+                if let Some(placed) = placed {
+                    qualifier::paint(canvas, placed, block);
+                }
+            }
         });
     }
     for (index, node) in scene.nodes.iter().enumerate() {

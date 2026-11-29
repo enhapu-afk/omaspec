@@ -374,6 +374,7 @@ impl Reader {
             note: None,
             members: [None, None],
             style: Default::default(),
+            qualifiers: [None, None],
         });
         Ok(())
     }

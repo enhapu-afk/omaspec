@@ -1295,6 +1295,19 @@ is open and the reasoning around it.
       a member's words, `== Title ==` a double rule with the title, and a
       rule with a title reaches the box's edges. `- exception X` and the
       other kinds after a sign are a class, no list of actions.
+- [x] Qualified ends (2026-11-29), as PlantUML draws them: a qualifier
+      beside a line's end (`Shop [customerId: long] ---> Customer`, `A -->
+      [key] B`) is a little box with its words in the colors of the box
+      the line meets, on its border where the line meets it, and the line
+      ends on the qualifier's far side, a bend inside it moved past it
+      (`qualifier::fit`, after every line is laid, by hand too). The
+      layout keeps the room: a gap between ranks grows by the qualifiers
+      of a line across it, a line within a rank by their widths
+      (`Edge::ends`). A colon in a qualifier is no label's. Its words are
+      tied to their place on the line. An arrow's direction in short
+      (`-r->`, `-do->`, `-le->`, `.u.>`), as PlantUML reads it, only
+      before more of the arrow, so `A-->D` ends in a name. The guide: the
+      class diagram 79 of 84, 599 of 897.
 
 ### Step 5: what every diagram shares
 

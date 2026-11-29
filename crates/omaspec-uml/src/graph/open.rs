@@ -238,6 +238,12 @@ pub trait Nested {
     fn marked(&self, _container: Self::Container, _index: usize) -> bool {
         false
     }
+    /// The room a mark beside each end of a line drawn as `look` takes
+    /// along it ([`Edge::ends`]); `level` where it runs within a rank,
+    /// across the flow `axis` says.
+    fn ends(&self, _look: &Self::Look, _level: bool, _axis: Direction) -> [f32; 2] {
+        [0.0; 2]
+    }
     /// The side of line `index` its label takes, where the writer chose
     /// one: before the line across the flow, or after it
     /// ([`Edge::label_before`]).
@@ -792,7 +798,13 @@ impl<C: Nested> Flat<C> {
                     }
                 }
             }
+            let level_of = cx.level(container, index).filter(|_| drawn || line.hidden);
+            let mut ends = cx.ends(&look, level_of.is_some(), axis);
+            if line.against {
+                ends.reverse();
+            }
             self.edges.push(Edge {
+                ends,
                 from,
                 to,
                 label_width: label.width,
@@ -806,7 +818,7 @@ impl<C: Nested> Flat<C> {
                 // A hidden line within the rank ranks neither box: its
                 // drawer holds the second beside the first
                 // ([`Nested::holds`]).
-                level: cx.level(container, index).filter(|_| drawn || line.hidden),
+                level: level_of,
                 tree: cx.tree(container, index).filter(|_| drawn),
             });
             level.push(Pending {
