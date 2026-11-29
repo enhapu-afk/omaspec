@@ -1409,7 +1409,24 @@ is open and the reasoning around it.
       any case (`#BACK:pink`). Still different: a class widens for its
       qualified side's bare line ends, where PlantUML lets a qualifier
       stand out of a narrow box; a dark look still turns a written
-      gradient (`#pink/lightyellow`) under its dark words.
+      gradient (`#pink/lightyellow`) under its dark words (fixed below).
+- [x] What the review of the json element and the fixes found
+      (2026-11-29). A `json` element takes no rectangle's skinparams or
+      styles, as in PlantUML, its table in gray under `monochrome` (a
+      state's data too, whatever its skin), and a dotted name stands in
+      its package in a class diagram; one whose last `}` shares its line,
+      a member on one and a name a line took before are left to
+      PlantUML. A circle a line makes stands in its class's
+      package, by its whole name or a short one, also where names are the
+      diagram's. A gradient a box's words were made to read on is kept by
+      the looks (its id ends in `-read`), as a plain fill its words read
+      on is: a class's, a use case's, a component's under a dark look
+      keep their light gradients under dark words, and a gradient from a
+      skinparam has its words measured too; a state's light gradient
+      still turns. In the sketch look the header band keeps off the
+      wandering border. An arrow's bracket right before its head is the
+      arrow's (`-[#red]|>`, `-[#red]o`); `#header:` on a circle, a diamond
+      or a point is ignored, as in PlantUML.
 
 ### Step 5: what every diagram shares
 

@@ -498,7 +498,12 @@ fn measure_element(
         .iter()
         .map(|s| s.value.as_str())
         .chain(el.hidden_stereotypes.iter().map(String::as_str));
-    let mut look = skin.look(el.shape, stereotypes);
+    // Data among the boxes takes no rectangle's skinparams or styles, as
+    // in PlantUML: the default look, its own colors over it.
+    let mut look = match el.data {
+        Some(_) => Skin::default().rectangle,
+        None => skin.look(el.shape, stereotypes),
+    };
     if let Some(value) = &el.text_color {
         let color = match color::parse(value).map_err(|err| Declined::at(el.line, err))? {
             Some(color) => color,
@@ -527,8 +532,9 @@ fn measure_element(
     // read. An actor's name stands under the figure, on the page. Over a
     // gradient they read on both its ends.
     let (name_font, stereo_font) = (look.font, look.stereo);
+    // A gradient from the skin is measured too: no look turns it.
     if el.text_color.is_none()
-        && el.fill.is_some()
+        && (el.fill.is_some() || gradient.is_some())
         && !matches!(el.shape, Shape::Actor | Shape::Lollipop)
     {
         let grounds = color::grounds(fill, gradient);
@@ -559,7 +565,13 @@ fn measure_element(
     let (mut rows, mut body) = if matches!(el.shape, Shape::Point | Shape::Diamond) {
         (Vec::new(), 0)
     } else if let Some(data) = &el.data {
-        data_rows(el, data, &look, (fill, border.color), family)?
+        data_rows(
+            el,
+            data,
+            &look,
+            (fill, border.color),
+            (skin.monochrome, family),
+        )?
     } else {
         rows_of(el, &look, family, left, marks)?
     };
@@ -995,19 +1007,22 @@ fn data_rows(
     data: &str,
     look: &super::skin::Look,
     (fill, border): (Paint, Color),
-    family: Family,
+    (monochrome, family): (bool, Family),
 ) -> Result<(Vec<Row>, usize), Declined> {
     let name = el.label.measure_written(look.font, family)?;
+    // In gray as the box is, where the diagram is: the table's drawer
+    // takes its colors as they are written.
+    let gray = |color: Color| if monochrome { color.gray() } else { color };
     let mut lines = vec![
         "skinparam jsonLayout nested".to_owned(),
         "<style>".to_owned(),
         "jsonDiagram {".to_owned(),
         "  node {".to_owned(),
-        format!("    LineColor {border}"),
-        format!("    FontColor {}", look.member.color),
+        format!("    LineColor {}", gray(border)),
+        format!("    FontColor {}", gray(look.member.color)),
     ];
     if let Some(fill) = fill {
-        lines.push(format!("    BackGroundColor {fill}"));
+        lines.push(format!("    BackGroundColor {}", gray(fill)));
     }
     lines.extend(["  }".to_owned(), "}".to_owned(), "</style>".to_owned()]);
     lines.extend(data.lines().map(str::to_owned));
@@ -1651,7 +1666,8 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
     // shape of several parts (a node's faces) is filled as one; its
     // words and its border keep their colors.
     let span = (rect.x, rect.y, rect.w, rect.h);
-    canvas.gradient_over(node.item.gradient, span, |canvas| match node.item.shape {
+    // Its words were made to read on its gradient ([`measure_element`]).
+    canvas.gradient_read_over(node.item.gradient, span, |canvas| match node.item.shape {
         Shape::UseCase => {
             canvas.ellipse(
                 Layer::Frames,
@@ -1724,7 +1740,13 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
     // The name band in its own fill, within the border, which keeps its
     // place, as PlantUML paints it.
     if let Some((fill, gradient)) = node.item.header {
-        let inset = node.item.border.width / 2.0;
+        // A sketched border wanders: the band keeps off it.
+        let half = node.item.border.width / 2.0;
+        let inset = if canvas.sketched() {
+            half.max(3.0)
+        } else {
+            half
+        };
         let band = (
             rect.x + inset,
             rect.y + inset,
@@ -1732,7 +1754,7 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
             (band_bottom(node) - rect.y - inset).max(0.0),
         );
         let round = (round - inset).max(0.0);
-        canvas.gradient_over(gradient, band, |canvas| {
+        canvas.gradient_read_over(gradient, band, |canvas| {
             let lower = (band.3 - round).max(0.0);
             canvas.rect(Layer::Frames, band, round, fill, None);
             if round > 0.0 && band.3 > round {

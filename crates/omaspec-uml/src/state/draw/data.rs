@@ -8,6 +8,7 @@ use super::super::Node;
 use super::super::skin::Skin;
 use super::{PAD_X, PAD_Y, Placed};
 use crate::Declined;
+use crate::color::Color;
 use crate::svg::{Align, Canvas, Layer};
 use crate::text::{self, Block, Family};
 
@@ -25,16 +26,22 @@ pub(super) fn measure(
     // Its value as the JSON drawer draws one nested, in the state's look,
     // or why not.
     let look = &skin.state;
+    // In gray as the box is, where the diagram is: the table's drawer
+    // takes its colors as they are written.
+    let gray = |color: Color| match skin.monochrome {
+        true => color.gray(),
+        false => color,
+    };
     let mut lines = vec![
         "skinparam jsonLayout nested".to_owned(),
         "<style>".to_owned(),
         "jsonDiagram {".to_owned(),
         "  node {".to_owned(),
-        format!("    LineColor {}", look.border),
-        format!("    FontColor {}", look.font.color),
+        format!("    LineColor {}", gray(look.border)),
+        format!("    FontColor {}", gray(look.font.color)),
     ];
     if let Some(fill) = look.fill {
-        lines.push(format!("    BackGroundColor {fill}"));
+        lines.push(format!("    BackGroundColor {}", gray(fill)));
     }
     lines.extend(["  }".to_owned(), "}".to_owned(), "</style>".to_owned()]);
     lines.extend(node.label.value.lines().map(str::to_owned));

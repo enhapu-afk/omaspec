@@ -310,6 +310,14 @@ mod tests {
             crate::render("@startuml\nallowmixing\nclass A\ncomponent C #header:pink\n@enduml\n")
                 .unwrap_err();
         assert!(!err.refused, "{err:?}");
+        // A circle, a diamond in a class diagram take none, as in PlantUML.
+        for source in [
+            "class A\ncircle C #header:pink\nA -- C",
+            "class A\ndiamond D #header:pink\nA -- D",
+        ] {
+            let svg = crate::render(&format!("@startuml\n{source}\n@enduml\n")).unwrap();
+            assert!(!svg.contains("#FFC0CB"), "{source}: {svg}");
+        }
         // A state's style keys in any case.
         crate::render("@startuml\n[*] --> S\nstate S #Back:Pink;Line:Red\n@enduml\n").unwrap();
     }

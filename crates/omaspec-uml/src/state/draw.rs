@@ -3240,6 +3240,12 @@ mod tests {
         .unwrap();
         assert!(!svg.contains("#F1F1F1"), "{svg}");
         assert!(svg.contains(">Apple</tspan>"), "{svg}");
+        // In gray under `monochrome`, its table as its box.
+        let svg = crate::render(
+            "@startuml\nskinparam monochrome true\nskinparam stateBackgroundColor pink\n[*] --> A\njson data {\n \"fruit\": \"Apple\"\n}\n@enduml\n",
+        )
+        .unwrap();
+        assert!(!svg.contains("#FFC0CB") && svg.contains("#D4D4D4"), "{svg}");
         let (_, lines) = crate::source::body(source).unwrap();
         let d = parse(&lines).unwrap();
         assert!(

@@ -128,6 +128,12 @@ fn stops(svg: &str, look: &Look) -> HashSet<Color> {
         let end = rest[open..]
             .find("</linearGradient>")
             .map_or(rest.len(), |at| open + at);
+        // One whose words the drawer made read on it keeps its colors.
+        let tag_end = rest[open..].find('>').map_or(end, |at| open + at);
+        if value_str(&rest[open..tag_end], "id").is_some_and(|id| id.ends_with("-read")) {
+            rest = &rest[end..];
+            continue;
+        }
         let mut colors = Vec::new();
         let mut inner = &rest[open..end];
         while let Some(at) = inner.find("<stop ") {
@@ -171,6 +177,14 @@ fn suspect(svg: &str, look: &Look) -> bool {
 }
 
 /// The color the attribute `name` of `tag` names.
+/// The words of attribute `name` in `tag`.
+fn value_str<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!(" {name}=\"");
+    let start = tag.find(&key)? + key.len();
+    let len = tag[start..].find('"')?;
+    Some(&tag[start..start + len])
+}
+
 fn value(tag: &str, name: &str) -> Option<Color> {
     let key = format!(" {name}=\"");
     let start = tag.find(&key)? + key.len();
@@ -318,6 +332,12 @@ mod tests {
             .map(|(at, _)| &svg[at + 12..at + 19])
             .collect();
         assert_eq!(stops, ["#FFC0CB", "#FFFFE0"], "{svg}");
+        // A class's gradient its words were made to read on stays.
+        let svg = drawn(&dark("@startuml\nclass A #pink/lightyellow\n@enduml\n"));
+        assert!(
+            svg.contains("stop-color=\"#FFC0CB\"") && svg.contains("-read"),
+            "{svg}"
+        );
     }
 
     #[test]

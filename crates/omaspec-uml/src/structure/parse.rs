@@ -1202,6 +1202,9 @@ impl Parser {
                 | Shape::Object
                 | Shape::Package
                 | Shape::Folder
+                | Shape::Lollipop
+                | Shape::Diamond
+                | Shape::Point
         );
         if decl.more.header.is_some() && !classy {
             if self.classes {
@@ -1399,7 +1402,11 @@ impl Parser {
         if name.is_empty() || name.contains(char::is_whitespace) || name.contains('"') {
             return Err(Declined::at(no, "a `json` element needs one name"));
         }
-        if self.find_by(name, Lookup::Key).is_some() {
+        let named = self
+            .pending
+            .iter()
+            .any(|item| item.from.key == name || item.to.key == name);
+        if self.find_by(name, Lookup::Key).is_some() || named {
             return Err(Declined::at(no, format!("`{name}` is declared already")));
         }
         let mut value = String::from("{");
@@ -1413,14 +1420,23 @@ impl Parser {
                 ));
             };
             depth = braces(line.text, depth);
+            // Its last `}` stands alone on its line, as PlantUML ends it.
+            if depth == 0 && line.text.trim() != "}" {
+                return Err(Declined::at(
+                    line.no,
+                    "a `json` element that does not end with `}` alone on its line is not supported yet",
+                ));
+            }
             value.push('\n');
             value.push_str(line.text);
             next += 1;
         }
+        // Declared as a class is, so a dotted name parts into its packages
+        // in a class diagram, as PlantUML parts it; then a box of data.
         self.declare(Decl {
             key: name.to_owned(),
             label: name.to_owned(),
-            shape: Shape::Rectangle,
+            shape: Shape::Class,
             stereotypes: Vec::new(),
             spot: None,
             spotted: false,
@@ -1435,7 +1451,10 @@ impl Parser {
             line: no,
         })?;
         if let Some(path) = self.last.clone() {
-            self.node_mut(&path).data = Some(value);
+            let node = self.node_mut(&path);
+            node.shape = Shape::Rectangle;
+            node.spot = None;
+            node.data = Some(value);
         }
         Ok(next)
     }
@@ -1538,7 +1557,7 @@ impl Parser {
                 | Shape::Annotation
                 | Shape::Object
                 | Shape::Package
-        );
+        ) || (shape == Shape::Lollipop && key.contains("()"));
         // `.Base` names a box at the top, `.a.B` one in the top's `a`.
         let (key, from_top) = match key.strip_prefix(sep.as_str()) {
             Some(rest) => (rest, true),
@@ -1775,7 +1794,22 @@ impl Parser {
                 if let Some(why) = why {
                     return Err(Declined::at(line, why));
                 }
-                let other = other.key.clone();
+                // By its class's whole name (`.N.B()c` from the top, where
+                // the line stands in a package or the class does), so it
+                // stands in its package.
+                let other = match (self.namespaced(), self.separator.clone()) {
+                    (true, Some(sep)) => match self.find_near(&other.key, Lookup::Line, &here) {
+                        Some(path) => {
+                            let whole = super::hide::whole_of(&self.root, &path, &sep);
+                            match path.len() > 1 || !here.is_empty() {
+                                true => format!("{sep}{whole}"),
+                                false => whole,
+                            }
+                        }
+                        None => other.key.clone(),
+                    },
+                    _ => other.key.clone(),
+                };
                 let circle = if at == 0 { &mut rel.from } else { &mut rel.to };
                 // Named by what it joins (`foo()bar`), a second of the same
                 // with `-2`: a line written before it renames none.
@@ -1849,7 +1883,9 @@ impl Parser {
             // brackets are found once all is read.
             let mut found = [None, None];
             for (at, raw) in [&rel.from, &rel.to].into_iter().enumerate() {
-                if raw.pair().is_some() || !self.near(raw.shape) {
+                // A circle a line makes stands by its class (`N.B()c`).
+                let circle = raw.shape == Some(Shape::Lollipop) && raw.key.contains("()");
+                if raw.pair().is_some() || !(self.near(raw.shape) || circle) {
                     continue;
                 }
                 found[at] = match self.find_near(&raw.key, Lookup::Line, &here) {
@@ -1879,6 +1915,22 @@ impl Parser {
         };
         self.named_by_line(&rel.from, found[0].as_ref());
         self.named_by_line(&rel.to, found[1].as_ref());
+        // Where names are the diagram's, a circle a line makes stands in
+        // its class's package all the same: the line is at home there.
+        let mut home = self.here();
+        if !self.namespaced() {
+            let circle =
+                |raw: &RawName| raw.shape == Some(Shape::Lollipop) && raw.key.contains("()");
+            let class = match (circle(&rel.from), circle(&rel.to)) {
+                (true, false) => Some(&rel.to.key),
+                (false, true) => Some(&rel.from.key),
+                _ => None,
+            }
+            .and_then(|key| self.find_by(key, Lookup::Key).or_else(|| self.find(key)));
+            if let Some(path) = class.filter(|path| !path.is_empty()) {
+                home = path[..path.len() - 1].to_vec();
+            }
+        }
         self.pending.push(Pending {
             from: rel.from,
             to: rel.to,
@@ -1897,7 +1949,7 @@ impl Parser {
             color: rel.arrow.color,
             label: rel.label,
             line,
-            home: self.here(),
+            home,
             strict,
             found,
             note: None,
@@ -1914,6 +1966,12 @@ impl Parser {
             return Err(Declined::at(
                 line,
                 "a member on a package is not supported yet",
+            ));
+        }
+        if node.data.is_some() {
+            return Err(Declined::at(
+                line,
+                "a member on a `json` element is not supported yet",
             ));
         }
         node.members.push(member);
@@ -4388,10 +4446,13 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
             let close = chars[i + 1..].iter().position(|(_, ch)| *ch == ']');
             let more = close.is_some_and(|close| {
                 let after = i + close + 2;
-                chars
-                    .get(after)
-                    .is_some_and(|(_, next)| matches!(next, '-' | '.' | '>'))
-                    || direction_chars(chars, after).is_some()
+                // More body, or a head (`-[#red]|>`, `-[#red]o`).
+                chars.get(after).is_some_and(|(_, next)| {
+                    matches!(
+                        next,
+                        '-' | '.' | '>' | '|' | 'o' | 'O' | '*' | '+' | '#' | '^' | 'x' | 'X'
+                    )
+                }) || direction_chars(chars, after).is_some()
             });
             if !more {
                 break;
@@ -6428,6 +6489,20 @@ mod tests {
             let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
             assert!(!err.refused, "{source}: {err:?}");
         }
+        // Beside its class in the class's package, by a whole or a short
+        // name, the names a package's or the diagram's.
+        for source in [
+            "package N {\n  class B\n}\nN.B -() c",
+            "package N {\n  class B\n}\nB -() c",
+            "set separator none\npackage N {\n  class B\n}\nB -() c",
+        ] {
+            let d = diagram(&format!("@startuml\n{source}\n@enduml\n"));
+            let n = d.root.nodes.iter().find(|n| n.key == "N").unwrap();
+            assert!(
+                n.children.nodes.iter().any(|n| n.shape == Shape::Lollipop),
+                "{source}"
+            );
+        }
         // A line before it made the class; one in a package by its path, a
         // `::` in a whole name.
         for source in [
@@ -6491,9 +6566,39 @@ mod tests {
             svg.contains("id=\"json-J\"") && svg.contains(">Apple<"),
             "{svg}"
         );
-        for source in ["json {", "json J K {", "json J {\n  \"a\": 1"] {
+        for source in [
+            "json {",
+            "json J K {",
+            "json J {\n  \"a\": 1",
+            // Its last `}` alone on its line; no member; a name a line took.
+            "json J {\n  \"a\": 1 }",
+            "json J {\n  \"a\": 1\n}\nJ : extra",
+            "A --> J\njson J {\n}",
+        ] {
             declined(&format!("@startuml\nclass A\n{source}\n@enduml\n"));
         }
+        // A dotted name in its package; no rectangle's skinparam.
+        let d = diagram("@startuml\nclass J.L\njson J.K {\n  \"a\": 1\n}\n@enduml\n");
+        let package = d.root.nodes.iter().find(|n| n.key == "J").unwrap();
+        assert!(package.children.nodes.iter().any(|n| n.data.is_some()));
+        let svg = crate::render(
+            "@startuml\nskinparam rectangleBackgroundColor pink\njson J {\n  \"a\": 1\n}\n@enduml\n",
+        )
+        .unwrap();
+        assert!(!svg.contains("#FFC0CB"), "{svg}");
+        // In gray under `monochrome`, its table as its box.
+        let svg = crate::render(
+            "@startuml\nskinparam monochrome true\nclass A\njson J {\n  \"a\": 1\n}\n@enduml\n",
+        )
+        .unwrap();
+        assert!(!svg.contains("#FEFECE") && svg.contains("#F9F9F9"), "{svg}");
+        // A name a line took in a description diagram is taken too.
+        let err =
+            crate::render("@startuml\n[C] --> J\njson J {\n  \"a\": 1\n}\n@enduml\n").unwrap_err();
+        assert!(
+            !err.refused && err.reason.contains("declared already"),
+            "{err:?}"
+        );
     }
 
     /// `page 2x2` and the pages' skinparams change nothing Omaspec draws,
@@ -6652,6 +6757,11 @@ mod tests {
             "@startuml\n[A] -r-> [B]\n[A] -->[C]\n[A]-->[D]\n[A] --[E]\n[A] -[#red]-[F]\n[A] <--[G]\n[A] --o[H]\n@enduml\n",
         );
         assert_eq!(d.root.edges.len() + d.root.crossings.len(), 7);
+        // An arrow's bracket right before its head is the arrow's.
+        let d = diagram(
+            "@startuml\nclass A\nA -[#red]|> B\nA -[#red]o C\nA --[#red]* D\nA ..[#red]|> E\n@enduml\n",
+        );
+        assert_eq!(d.root.edges.len(), 4);
         let err = declined("@startuml\n[A] -r> [B]\n@enduml\n");
         assert!(err.refused, "{err:?}");
     }

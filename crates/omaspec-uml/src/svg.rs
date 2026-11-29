@@ -586,7 +586,7 @@ impl Canvas {
         let Some(g) = gradient else {
             return paint(self);
         };
-        let id = self.define(g, None);
+        let id = self.define(g, None, false);
         self.filling(id, paint)
     }
 
@@ -602,7 +602,24 @@ impl Canvas {
         let Some(g) = gradient else {
             return paint(self);
         };
-        let id = self.define(g, Some(span));
+        let id = self.define(g, Some(span), false);
+        self.filling(id, paint)
+    }
+
+    /// [`Self::gradient_over`] for a fill the words on it were made to read
+    /// on (the drawer measured them against its ends): its id says so
+    /// (`…-read`), and a look leaves its colors, as it leaves a plain fill
+    /// its words read on.
+    pub fn gradient_read_over<T>(
+        &mut self,
+        gradient: Option<crate::color::Gradient>,
+        span: Span,
+        paint: impl FnOnce(&mut Canvas) -> T,
+    ) -> T {
+        let Some(g) = gradient else {
+            return paint(self);
+        };
+        let id = self.define(g, Some(span), true);
         self.filling(id, paint)
     }
 
@@ -646,10 +663,13 @@ impl Canvas {
     /// The id of `g` over `span`, defined once: its colors, its way and
     /// the box it runs over name it, so a picture inside another defines
     /// the same.
-    fn define(&mut self, g: crate::color::Gradient, span: Option<Span>) -> String {
+    fn define(&mut self, g: crate::color::Gradient, span: Option<Span>, read: bool) -> String {
         let mut id = self.gradient_name(g);
         if let Some((x, y, w, h)) = span {
             let _ = write!(id, "-{}-{}-{}-{}", n(x), n(y), n(w), n(h));
+        }
+        if read {
+            id.push_str("-read");
         }
         if !self.gradients.iter().any(|(known, ..)| *known == id) {
             self.gradients.push((id.clone(), g, span));
@@ -1580,7 +1600,7 @@ impl Canvas {
             let paper = format!("{}-page", self.gradient_name(g));
             self.gradients
                 .push((paper, g, Some((-dx, -dy, width, height))));
-            self.define(g, None)
+            self.define(g, None, false)
         });
         let mut out =
             String::with_capacity(self.layers.iter().map(String::len).sum::<usize>() + 256);
