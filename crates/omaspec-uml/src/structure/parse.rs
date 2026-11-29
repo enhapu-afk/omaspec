@@ -1396,6 +1396,7 @@ impl Parser {
                         thickness: None,
                         text_color: None,
                         border_dash: None,
+                        header: None,
                         visibility: None,
                         hidden_stereotypes: Vec::new(),
                         explicit: false,
@@ -1481,6 +1482,7 @@ impl Parser {
             thickness: decl.more.thickness,
             text_color: decl.more.text.clone(),
             border_dash: decl.more.dash,
+            header: decl.more.header.clone(),
             explicit: true,
             composite: matches!(decl.open, Open::Group),
             children: Group::default(),
@@ -1702,6 +1704,7 @@ impl Parser {
             thickness: None,
             text_color: None,
             border_dash: None,
+            header: None,
             visibility: None,
             hidden_stereotypes: Vec::new(),
             explicit: false,
@@ -2505,6 +2508,7 @@ impl Parser {
             thickness: None,
             text_color: None,
             border_dash: None,
+            header: None,
             visibility: None,
             hidden_stereotypes: Vec::new(),
             explicit: true,
@@ -3179,6 +3183,8 @@ struct More {
     text: Option<String>,
     dash: Option<(f32, f32)>,
     thickness: Option<f32>,
+    /// `header:blue/red`: the name band's fill.
+    header: Option<String>,
 }
 
 impl More {
@@ -3189,6 +3195,9 @@ impl More {
         }
         if self.dash.is_some() {
             node.border_dash = self.dash;
+        }
+        if self.header.is_some() {
+            node.header.clone_from(&self.header);
         }
         if self.thickness.is_some() {
             node.thickness = self.thickness;
@@ -3256,6 +3265,9 @@ fn take_colors(input: &str, line: usize) -> Result<Colors, Declined> {
                 }
                 if style.line.is_some() {
                     line_color = style.line;
+                }
+                if style.header.is_some() {
+                    more.header = style.header;
                 }
                 if style.text.is_some() {
                     more.text = style.text;
@@ -3675,7 +3687,13 @@ fn relation(text: &str, line: usize, at: usize) -> Result<RawRel, Declined> {
                 format!("`{}` is no line's style", snippet(&style)),
             ));
         }
-        Inline::read(&style).map_err(|err| Declined::at(line, err))?;
+        let read = Inline::read(&style).map_err(|err| Declined::at(line, err))?;
+        if read.header.is_some() {
+            return Err(Declined::at(
+                line,
+                "`header:` in a line's style is not supported yet",
+            ));
+        }
         if from.pair().is_none() && to.pair().is_none() {
             arrow.own = Some(style);
         }

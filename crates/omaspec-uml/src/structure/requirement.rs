@@ -253,6 +253,7 @@ impl Reader {
             thickness: None,
             text_color: None,
             border_dash: None,
+            header: None,
             visibility: None,
             hidden_stereotypes: Vec::new(),
             explicit: true,

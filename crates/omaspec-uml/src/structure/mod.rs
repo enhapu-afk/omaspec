@@ -269,6 +269,8 @@ pub struct Element {
     pub text_color: Option<String>,
     /// Mermaid `stroke-dasharray`, the on and off lengths of the border.
     pub border_dash: Option<(f32, f32)>,
+    /// `#header:blue/red`: the fill of a class's name band, as written.
+    pub header: Option<String>,
     /// Set when the element was named with a keyword or a bracket form.
     /// A name a line invented can still take a real declaration.
     pub explicit: bool,

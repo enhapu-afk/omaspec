@@ -85,6 +85,8 @@ pub type Paint = Option<Color>;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Inline {
     pub fill: Option<String>,
+    /// `header:blue/red`: a class's name band, a color or a gradient.
+    pub header: Option<String>,
     pub line: Option<String>,
     pub text: Option<String>,
     pub dash: Option<InlineDash>,
@@ -106,7 +108,7 @@ impl Inline {
         let head = &word[..word.find(':').unwrap_or(word.len())];
         !word.starts_with("##")
             && (head.contains(';')
-                || ["#line.", "#line:", "#text:", "#back:"]
+                || ["#line.", "#line:", "#text:", "#back:", "#header:"]
                     .iter()
                     .any(|start| word.starts_with(start)))
     }
@@ -134,6 +136,7 @@ impl Inline {
                 Some(("line", value)) => style.line = Some(color(value)?),
                 Some(("text", value)) => style.text = Some(color(value)?),
                 Some(("back", value)) => style.fill = Some(fill(value)?),
+                Some(("header", value)) => style.header = Some(fill(value)?),
                 // `line.dashed:blue`: the border so and in that color.
                 Some(("line.dashed", value)) => {
                     style.dash = Some(InlineDash::Dashed);
@@ -639,6 +642,7 @@ mod tests {
             style,
             Inline {
                 fill: Some("pink".into()),
+                header: None,
                 line: Some("red".into()),
                 text: Some("red".into()),
                 dash: None,
@@ -651,7 +655,7 @@ mod tests {
         assert!(Inline::written("#line.bold") && Inline::written("#pink;text:red"));
         assert!(!Inline::written("#pink") && !Inline::written("##[dashed]blue"));
         // A `;` after the first `:` is words after a color; a style's keys
-        // are the four PlantUML reads.
+        // are the five PlantUML reads.
         for style in [
             "#back:pink;line:red",
             "#line:red;line.dashed",
@@ -675,6 +679,9 @@ mod tests {
             );
         }
         // A fill may be a gradient, which its drawer reads.
+        let style = Inline::read("#back:lightgreen|yellow;header:blue/red").unwrap();
+        assert_eq!(style.header.as_deref(), Some("blue/red"));
+        assert!(Inline::written("#header:pink"));
         let style = Inline::read("#red|green;line:blue").unwrap();
         assert_eq!(style.fill.as_deref(), Some("red|green"));
         assert!(Inline::read("#red|nocolor;line:blue").is_err());

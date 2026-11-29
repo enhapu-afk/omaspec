@@ -264,4 +264,20 @@ mod tests {
         assert!(!svg.contains("stroke=\"#008000\""), "{svg}");
         assert!(!svg.contains("stroke-width=\"2\""), "{svg}");
     }
+
+    /// `#header:pink` fills a class's name band, down to the rule under
+    /// it; a package takes none, an object is refused, as in PlantUML.
+    #[test]
+    fn a_header_color_fills_the_name_band() {
+        let svg = crate::render("@startuml\nclass A #header:pink {\n  x\n}\n@enduml\n").unwrap();
+        assert!(svg.contains("fill=\"#FFC0CB\""), "{svg}");
+        let svg =
+            crate::render("@startuml\nclass C\npackage P #header:pink {\n  class D\n}\n@enduml\n")
+                .unwrap();
+        assert!(!svg.contains("#FFC0CB"), "{svg}");
+        let err = crate::render("@startuml\nobject o #header:pink\n@enduml\n").unwrap_err();
+        assert!(err.refused, "{err:?}");
+        let err = crate::render("@startuml\nclass A\nA --> B #header:pink\n@enduml\n").unwrap_err();
+        assert!(!err.refused, "{err:?}");
+    }
 }

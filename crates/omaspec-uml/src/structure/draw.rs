@@ -355,6 +355,9 @@ struct Item {
     hidden: bool,
     /// The circle before a class's name.
     spot: Option<spot::Spot>,
+    /// `#header:blue/red`: the fill of its name band, and the gradient it
+    /// runs as where it is one.
+    header: Option<(Paint, Option<color::Gradient>)>,
 }
 
 /// What a line keeps for painting, besides its label.
@@ -511,6 +514,7 @@ fn measure_element(
         look.stereo.color = color;
     }
     let (fill, gradient, border) = paints(el, &look)?;
+    let header = header_of(el)?;
     // `skinparam packageStyle`: a package drawn as another shape, in its
     // own look.
     let shape = match el.shape {
@@ -744,6 +748,7 @@ fn measure_element(
             name_before: false,
             hidden: el.hidden,
             spot,
+            header,
         },
     })
 }
@@ -1016,6 +1021,31 @@ fn paints(
     let mut stroke = Stroke::new(border, el.thickness.unwrap_or(look.thickness));
     stroke.dash = el.border_dash;
     Ok((fill, gradient, stroke))
+}
+
+/// The fill of a class's name band (`#header:blue/red`), as PlantUML
+/// paints it: a package takes none, an object or a component is refused.
+fn header_of(el: &Element) -> Result<Option<(Paint, Option<color::Gradient>)>, Declined> {
+    let Some(value) = &el.header else {
+        return Ok(None);
+    };
+    match el.shape {
+        Shape::Class
+        | Shape::Abstract
+        | Shape::Interface
+        | Shape::Enum
+        | Shape::Entity
+        | Shape::Annotation => fill_of(value, el.line).map(Some),
+        _ if el.composite || matches!(el.shape, Shape::Package | Shape::Folder) => Ok(None),
+        Shape::Object | Shape::Component => Err(Declined::refused(
+            el.line,
+            "PlantUML draws no `header:` on an object or a component",
+        )),
+        _ => Err(Declined::at(
+            el.line,
+            "`header:` on this kind of box is not supported yet",
+        )),
+    }
 }
 
 /// A fill written on `line`, and the gradient it runs as where it is one
@@ -1639,6 +1669,31 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
             );
         }
     });
+    // The name band in its own fill, the border drawn over it again, as
+    // PlantUML paints it.
+    if let Some((fill, gradient)) = node.item.header {
+        let band = (rect.x, rect.y, rect.w, band_bottom(node) - rect.y);
+        canvas.gradient_over(gradient, band, |canvas| {
+            let lower = (band.3 - round).max(0.0);
+            canvas.rect(
+                Layer::Frames,
+                (band.0, band.1, band.2, band.3),
+                round,
+                fill,
+                None,
+            );
+            if round > 0.0 && band.3 > round {
+                canvas.rect(
+                    Layer::Frames,
+                    (band.0, band.1 + lower, band.2, round),
+                    0.0,
+                    fill,
+                    None,
+                );
+            }
+        });
+        canvas.rect(Layer::Frames, span, round, None, stroke);
+    }
     if node.item.shape == Shape::Component {
         match skin.component_style {
             ComponentStyle::Uml2 => component_icon(canvas, rect, node.item.border),
@@ -1650,6 +1705,22 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
         }
     }
     paint_rows(canvas, node);
+}
+
+/// Where a box's name band ends: at the rule under it, as [`paint_rows`]
+/// draws it, or at the box's foot where it has no members.
+fn band_bottom(node: &Placed) -> f32 {
+    let rows = &node.item.rows;
+    if node.item.body >= rows.len() {
+        return node.rect.y + node.rect.h;
+    }
+    let (area, place) = text_area(node);
+    let content = rows.iter().map(Row::height).sum::<f32>() + RULE;
+    let top = match place {
+        Place::Top => area.y + PAD_Y,
+        Place::Center => area.y + (area.h - content) / 2.0,
+    };
+    top + rows[..node.item.body].iter().map(Row::height).sum::<f32>() + RULE / 2.0
 }
 
 /// The outline of `shape` in `rect`, as a box of a structure diagram is

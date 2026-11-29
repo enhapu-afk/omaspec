@@ -195,13 +195,20 @@ fn written(line: &str) -> Vec<Color> {
             }
         }
     }
-    for key in ["fill:", "stroke:", "color:"] {
+    // A style's colors, and an inline style's (`#back:pink;header:blue/red;
+    // line:red;text:white`), each of a gradient's too.
+    for key in [
+        "fill:", "stroke:", "color:", "back:", "header:", "line:", "text:",
+    ] {
         for (at, _) in lower.match_indices(key) {
             let value = line[at + key.len()..]
                 .split([',', ';', ' '])
                 .next()
                 .unwrap_or_default();
-            out.extend(parse(value));
+            match parse(value) {
+                Some(color) => out.push(color),
+                None => out.extend(value.split(['-', '|', '/', '\\']).filter_map(parse)),
+            }
         }
     }
     // A skinparam for a stereotype (`classBackgroundColor<< My Thing >>
@@ -306,6 +313,12 @@ mod tests {
     #[test]
     fn the_color_of_a_skinparam_for_a_stereotype() {
         let wheat = crate::color::parse("Wheat").unwrap().unwrap();
+        // An inline style's, a gradient's both.
+        let colors = written("class B #back:pink;header:blue/red");
+        for name in ["pink", "blue", "red"] {
+            let color = crate::color::parse(name).unwrap().unwrap();
+            assert!(colors.contains(&color), "{name}: {colors:?}");
+        }
         for line in [
             "skinparam classBackgroundColor<<Foo>> Wheat",
             "skinparam classBackgroundColor<< My Thing >> Wheat",

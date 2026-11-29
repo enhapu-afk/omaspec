@@ -1337,6 +1337,17 @@ is open and the reasoning around it.
       diagram, as PlantUML reads it. `stack` and `hexagon` take
       skinparams for a stereotype. The rules among a class's members take
       its border's color, titled or not, none thicker than a plain one.
+- [x] A class's header color (2026-11-29), as PlantUML paints it:
+      `#header:pink` and `#back:lightgreen|yellow;header:blue/red` fill
+      the name band of a class, an abstract class, an interface, an enum
+      down to the rule under it, a gradient too, the border over it; a
+      package takes none, an object or a component is refused, a state
+      or a line declines it. The looks turn an inline style's colors
+      (`back:`, `header:`, `line:`, `text:`) as a style's, where a dark
+      look had left `back:pink` light under light words. Still
+      different: PlantUML draws a class's empty compartments under the
+      band; Omaspec draws none. The guide: the class diagram 81 of 84,
+      601 of 897.
 
 ### Step 5: what every diagram shares
 

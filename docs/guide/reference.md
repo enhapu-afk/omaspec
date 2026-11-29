@@ -1154,7 +1154,8 @@ its own in its bracket (`-[#red,dashed,thickness=4]->`, its head drawn in that w
 and after its far end (`A --> B #line:red;line.bold;text:red`), the bracket's color first
 and the first `line.…` in place of its dash, boldness and width, as PlantUML takes it;
 a box's border in
-`##[dashed]green` and `#line.dotted:blue`. A line ends in any of PlantUML's marks: an
+`##[dashed]green` and `#line.dotted:blue`, and a class's name band in `#header:pink` or a
+gradient (`#header:blue/red`). A line ends in any of PlantUML's marks: an
 arrowhead, a triangle (`<|`, or a narrower `^`), a diamond (`o`, `*`), a square on the
 border (`#`), a cross (`x`), a crow's foot (`}`, `{`) and a circle with a cross (`+`).
 A file of lines alone (`Usuario <|-- Cliente`) is a class diagram, as in
