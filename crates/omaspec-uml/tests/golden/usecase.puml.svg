@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="304" height="271" viewBox="0 0 304 271" data-omaspec="parts">
+<svg xmlns="http://www.w3.org/2000/svg" width="310" height="271" viewBox="0 0 310 271" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
 <g class="actor-Guest" id="actor-Guest">
@@ -26,8 +26,8 @@
 <ellipse cx="155.24" cy="217.58" rx="42" ry="20" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="note-usecase-Login-right-1" id="note-usecase-Login-right-1">
-<path d="M207.24,197.58 L207.24,224.71 L283.51,224.71 L283.51,206.62 L274.47,197.58 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
-<path d="M274.47,197.58 L274.47,206.62 L283.51,206.62" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
+<path d="M213.24,204.01 L213.24,213.08 L197.24,217.58 L213.24,222.08 L213.24,231.14 L289.51,231.14 L289.51,213.05 L280.47,204.01 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
+<path d="M280.47,204.01 L280.47,213.05 L289.51,213.05" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
@@ -72,7 +72,7 @@
 </g>
 <g class="note-usecase-Login-right-1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="213.24" y="215.64" font-size="13" fill="#000000" textLength="60.27" lengthAdjust="spacing">password</tspan>
+<tspan x="219.24" y="222.07" font-size="13" fill="#000000" textLength="60.27" lengthAdjust="spacing">password</tspan>
 </text>
 </g>
 </g>

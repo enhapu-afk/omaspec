@@ -1441,6 +1441,19 @@ is open and the reasoning around it.
       words` is declined, no longer refused: PlantUML's words start at
       the first colon there. The guide: the use case diagram 18 of 26,
       the component diagram 26 of 35, 612 of 897.
+- [x] A note points at its box (2026-11-29). A note beside a class, a
+      component, a use case, an actor, a state or any other box (`note
+      right of A`) has a tail out of its sheet to the box, as PlantUML
+      draws one, in the structure diagrams and in the state diagrams of
+      both languages. The tail is part of the sheet's outline
+      (`omaspec_uml::sheet`), so a look, the sketch and the note's part
+      take it with the note. Beside its box a note stands around the
+      box's middle, 16 units off it; it stood at the box's top, 10 off.
+      No tail where it would run over a line or the words on one (a
+      self-loop beside the state), on a note that stands off its state or
+      is about a member (each has its dashed line), and on a note with
+      lines of its own. Still different: PlantUML points a note on a
+      member at the member's row with a tail.
 
 ### Step 5: what every diagram shares
 

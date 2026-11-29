@@ -44,7 +44,10 @@ const ICON_W: f32 = 14.0;
 const ICON_EDGE: f32 = 6.0;
 const ICON_AIR: f32 = 6.0;
 const COMP_GAP: f32 = 8.0;
-const NOTE_GAP: f32 = 10.0;
+/// Between a note and its box: the room its tail runs through.
+const NOTE_GAP: f32 = 16.0;
+/// Between two notes on one side of a box.
+const NOTE_APART: f32 = 6.0;
 const NOTE_PAD: f32 = 6.0;
 /// A `--` between members, and the line under a class name.
 const RULE: f32 = 10.0;
@@ -1343,10 +1346,14 @@ fn place_notes(
         let Some(rect) = rects.get(target) else {
             continue;
         };
+        // Beside its box the notes stand around its middle, where their
+        // tails point.
+        let stack = indices.iter().map(|&index| drafts[index].h).sum::<f32>()
+            + NOTE_APART * indices.len().saturating_sub(1) as f32;
         let mut cursor = match side {
             Side::Top => rect.y - NOTE_GAP,
             Side::Bottom => rect.y + rect.h + NOTE_GAP,
-            Side::Left | Side::Right => rect.y,
+            Side::Left | Side::Right => rect.y + (rect.h - stack) / 2.0,
         };
         for (nth, index) in indices.into_iter().enumerate() {
             let note = &mut drafts[index];
@@ -1360,9 +1367,9 @@ fn place_notes(
                 }
             };
             if side == Side::Top {
-                cursor -= 6.0;
+                cursor -= NOTE_APART;
             } else {
-                cursor += note.h + 6.0;
+                cursor += note.h + NOTE_APART;
             }
             // A note on a member leads to its row with a dashed line.
             let tether = note
@@ -2215,44 +2222,90 @@ fn uml1_marks(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
 }
 
 fn dog_ear(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
-    let fold = 12.0_f32.min(rect.w / 3.0).min(rect.h / 3.0).max(2.0);
-    let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
-    let body = format!(
-        "M{},{} L{},{} L{},{} L{},{} L{},{} Z",
-        n(x),
-        n(y),
-        n(x),
-        n(y + h),
-        n(x + w),
-        n(y + h),
-        n(x + w),
-        n(y + fold),
-        n(x + w - fold),
-        n(y)
-    );
+    sheet(canvas, rect, fill, stroke, None);
+}
+
+/// How far the corner of a sheet in `rect` is folded.
+fn fold_of(rect: Rect) -> f32 {
+    12.0_f32.min(rect.w / 3.0).min(rect.h / 3.0).max(2.0)
+}
+
+/// A sheet with its corner folded, its `tail` out of its outline where it
+/// is a note that points at its box.
+fn sheet(
+    canvas: &mut Canvas,
+    rect: Rect,
+    fill: Paint,
+    stroke: Stroke,
+    tail: Option<&crate::sheet::Tail>,
+) {
+    let fold = fold_of(rect);
     canvas.path(
         Layer::Frames,
-        &body,
-        (x, y, x + w, y + h),
+        &crate::sheet::outline(rect, fold, tail),
+        crate::sheet::reach(rect, tail),
         fill,
         Some(stroke),
     );
-    let corner = format!(
-        "M{},{} L{},{} L{},{}",
-        n(x + w - fold),
-        n(y),
-        n(x + w - fold),
-        n(y + fold),
-        n(x + w),
-        n(y + fold)
-    );
     canvas.path(
         Layer::Frames,
-        &corner,
-        (x, y, x + w, y + h),
+        &crate::sheet::corner(rect, fold),
+        (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h),
         fill,
         Some(stroke),
     );
+}
+
+/// The tail of `note` toward the box it is about, as PlantUML draws one.
+/// A note on a member has its dashed line to the member's row, a note on
+/// a line stands on that line: neither has a tail.
+fn note_tail(scene: &Scene, note: &PlacedNote) -> Option<crate::sheet::Tail> {
+    if note.tether.is_some() || note.on.is_some() {
+        return None;
+    }
+    let node = scene.nodes.get(note.target)?;
+    let rect = Rect {
+        x: note.x,
+        y: note.y,
+        w: note.w,
+        h: note.h,
+    };
+    // What the tail points at: the figure of an actor, not its name; a
+    // circle with its name, which stands between the two or beyond.
+    let target = match node.item.shape {
+        Shape::Actor => Rect {
+            x: node.rect.x + (node.rect.w - ACTOR_W) / 2.0,
+            y: node.rect.y,
+            w: ACTOR_W,
+            h: ACTOR_H.min(node.rect.h),
+        },
+        Shape::Lollipop => {
+            // Off the name's letters by a little.
+            const OFF: f32 = 3.0;
+            let (a, b) = (node.rect, lollipop_name(node));
+            let (x, y) = (a.x.min(b.x) - OFF, a.y.min(b.y) - OFF);
+            Rect {
+                x,
+                y,
+                w: (a.x + a.w).max(b.x + b.w) + OFF - x,
+                h: (a.y + a.h).max(b.y + b.h) + OFF - y,
+            }
+        }
+        _ => node.rect,
+    };
+    let wires = scene.wires();
+    let labels = wires
+        .iter()
+        .filter(|edge| has_room(&edge.label))
+        .map(|edge| Rect {
+            x: edge.label_at.0,
+            y: edge.label_at.1,
+            w: edge.label.width,
+            h: edge.label.height,
+        });
+    let lines = wires.iter().map(|edge| edge.points.as_slice());
+    crate::sheet::tail(rect, fold_of(rect), target, is_flat(node.item.shape))
+        .filter(|tail| tail.clear(rect, lines, labels))
 }
 
 /// A cloud: the box with a scalloped edge, bumps all round it whose
@@ -2628,8 +2681,9 @@ fn paint_notes(
                 canvas.line(Layer::Front, from, to, line);
             }
             let span = (note.x, note.y, note.w, note.h);
+            let tail = note_tail(scene, note);
             canvas.gradient_over(gradient, span, |canvas| {
-                dog_ear(
+                sheet(
                     canvas,
                     Rect {
                         x: note.x,
@@ -2639,6 +2693,7 @@ fn paint_notes(
                     },
                     fill,
                     Stroke::new(border, skin.note.thickness),
+                    tail.as_ref(),
                 );
             });
         });

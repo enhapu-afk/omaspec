@@ -50,6 +50,7 @@ pub mod railroad;
 pub mod repaint;
 pub mod salt;
 pub mod sequence;
+mod sheet;
 mod sketch;
 mod source;
 pub mod state;

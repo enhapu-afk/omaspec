@@ -42,9 +42,9 @@
 </g>
 <g>
 <g class="note-state-Busy-right-1" id="note-state-Busy-right-1">
-<line x1="239.78" y1="24.3" x2="229.78" y2="36.12" fill="none" stroke="#181818" stroke-width="0.5" stroke-dasharray="4,3"/>
-<path d="M239.78,-2.84 L239.78,24.3 L307.92,24.3 L307.92,7.16 L297.92,-2.84 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
-<path d="M297.92,-2.84 L297.92,7.16 L307.92,7.16" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
+<line x1="245.78" y1="24.3" x2="229.78" y2="36.12" fill="none" stroke="#181818" stroke-width="0.5" stroke-dasharray="4,3"/>
+<path d="M245.78,-2.84 L245.78,24.3 L313.92,24.3 L313.92,7.16 L303.92,-2.84 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
+<path d="M303.92,-2.84 L303.92,7.16 L313.92,7.16" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="state-Idle">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
@@ -78,7 +78,7 @@
 </g>
 <g class="note-state-Busy-right-1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="245.78" y="15.23" font-size="13" fill="#000000" textLength="52.14" lengthAdjust="spacing">still right</tspan>
+<tspan x="251.78" y="15.23" font-size="13" fill="#000000" textLength="52.14" lengthAdjust="spacing">still right</tspan>
 </text>
 </g>
 <g class="title" id="title">

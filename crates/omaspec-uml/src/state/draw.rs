@@ -64,7 +64,10 @@ const CHOICE: f32 = 24.0;
 /// the lines keep as clear of it as of one with words ([`choices`]).
 const CHOICE_ROOM: f32 = 34.0;
 /// Between a note and its state.
-const NOTE_GAP: f32 = 10.0;
+/// Between a note and its state: the room its tail runs through.
+const NOTE_GAP: f32 = 16.0;
+/// Between two notes on one side of a state.
+const NOTE_APART: f32 = 6.0;
 const NOTE_PAD: f32 = 6.0;
 /// Arrow heads, the same size as on an activity diagram.
 const HEAD_LENGTH: f32 = 10.0;
@@ -783,10 +786,14 @@ fn place_notes(
         // A self-loop sits on the free side of its state. The note keeps
         // off that line, and still on the side that was asked for.
         let rect = note_anchor(rects[target], edges, &container.edges, target);
+        // Beside its state the notes stand around its middle, where
+        // their tails point.
+        let stack = indices.iter().map(|&index| sized[index].h).sum::<f32>()
+            + NOTE_APART * indices.len().saturating_sub(1) as f32;
         let mut cursor = match side {
             Side::Top => rect.y - NOTE_GAP,
             Side::Bottom => rect.y + rect.h + NOTE_GAP,
-            Side::Left | Side::Right => rect.y,
+            Side::Left | Side::Right => rect.y + (rect.h - stack) / 2.0,
         };
         for (nth, index) in indices.into_iter().enumerate() {
             let note = &mut sized[index];
@@ -800,9 +807,9 @@ fn place_notes(
                 }
             };
             if side != Side::Top {
-                cursor += note.h + 6.0;
+                cursor += note.h + NOTE_APART;
             } else {
-                cursor -= 6.0;
+                cursor -= NOTE_APART;
             }
             placed.push(PlacedNote {
                 x,
@@ -1337,7 +1344,7 @@ fn paint_outline(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
         }
         Kind::Note => {
             let rect = (rect.x, rect.y, rect.w, rect.h);
-            note_shape(canvas, skin, Layer::Frames, rect);
+            note_shape(canvas, skin, Layer::Frames, rect, None);
         }
         Kind::Data => data::paint_outline(canvas, node),
         Kind::Entry | Kind::Exit => paint_point(canvas, node),
@@ -1496,7 +1503,8 @@ fn paint_notes(
     (path, names): (&mut Vec<usize>, &Names),
 ) {
     for (note, part) in scene.notes.iter().zip(note_parts(scene, path, names)) {
-        canvas.part(&part, |canvas| note_box(canvas, skin, note));
+        let tail = note_tail(scene, note);
+        canvas.part(&part, |canvas| note_box(canvas, skin, note, tail.as_ref()));
     }
     for (index, node) in scene.nodes.iter().enumerate() {
         path.push(index);
@@ -1505,41 +1513,74 @@ fn paint_notes(
     }
 }
 
-fn note_box(canvas: &mut Canvas, skin: &Skin, note: &PlacedNote) {
+fn note_box(
+    canvas: &mut Canvas,
+    skin: &Skin,
+    note: &PlacedNote,
+    tail: Option<&crate::sheet::Tail>,
+) {
     if let Some((from, to)) = note.tether {
         let line = Stroke::new(skin.note.border, skin.note.thickness).dashed(4.0, 3.0);
         canvas.line(Layer::Front, from, to, line);
     }
-    note_shape(canvas, skin, Layer::Front, (note.x, note.y, note.w, note.h));
+    let sheet = (note.x, note.y, note.w, note.h);
+    note_shape(canvas, skin, Layer::Front, sheet, tail);
 }
 
-/// A note's sheet with its corner folded, in `layer`.
-fn note_shape(canvas: &mut Canvas, skin: &Skin, layer: Layer, (x, y, w, h): (f32, f32, f32, f32)) {
+/// How far the corner of a note `w` wide and `h` high is folded.
+fn note_fold(w: f32, h: f32) -> f32 {
+    10.0_f32.min(w / 2.0).min(h / 2.0)
+}
+
+/// The tail of `note` toward the state it is about, as PlantUML draws
+/// one. A note that stands off its state has its dashed line, a note on a
+/// transition stands under its words: neither has a tail.
+fn note_tail(scene: &Scene, note: &PlacedNote) -> Option<crate::sheet::Tail> {
+    if note.tether.is_some() || note.on.is_some() {
+        return None;
+    }
+    let node = scene.nodes.get(note.target)?;
+    let sheet = Rect {
+        x: note.x,
+        y: note.y,
+        w: note.w,
+        h: note.h,
+    };
+    let wires = scene.wires();
+    let labels = wires.iter().filter(|edge| has_room(edge)).map(|edge| {
+        let (x, y, w, h) = label_box(edge);
+        Rect { x, y, w, h }
+    });
+    let lines = wires.iter().map(|edge| edge.points.as_slice());
+    crate::sheet::tail(
+        sheet,
+        note_fold(note.w, note.h),
+        node.rect,
+        flat(node.item.kind),
+    )
+    .filter(|tail| tail.clear(sheet, lines, labels))
+}
+
+/// A note's sheet with its corner folded, in `layer`, its `tail` out of
+/// its outline where it points at its state.
+fn note_shape(
+    canvas: &mut Canvas,
+    skin: &Skin,
+    layer: Layer,
+    (x, y, w, h): (f32, f32, f32, f32),
+    tail: Option<&crate::sheet::Tail>,
+) {
     let stroke = Some(Stroke::new(skin.note.border, skin.note.thickness));
-    let fold = 10.0_f32.min(w / 2.0).min(h / 2.0);
-    let body = format!(
-        "M{},{} L{},{} L{},{} L{},{} L{},{} Z",
-        n(x),
-        n(y),
-        n(x),
-        n(y + h),
-        n(x + w),
-        n(y + h),
-        n(x + w),
-        n(y + fold),
-        n(x + w - fold),
-        n(y)
+    let fold = note_fold(w, h);
+    let sheet = Rect { x, y, w, h };
+    canvas.path(
+        layer,
+        &crate::sheet::outline(sheet, fold, tail),
+        crate::sheet::reach(sheet, tail),
+        skin.note.fill,
+        stroke,
     );
-    canvas.path(layer, &body, (x, y, x + w, y + h), skin.note.fill, stroke);
-    let corner = format!(
-        "M{},{} L{},{} L{},{}",
-        n(x + w - fold),
-        n(y),
-        n(x + w - fold),
-        n(y + fold),
-        n(x + w),
-        n(y + fold)
-    );
+    let corner = crate::sheet::corner(sheet, fold);
     canvas.path(layer, &corner, (x, y, x + w, y + h), skin.note.fill, stroke);
 }
 
