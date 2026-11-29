@@ -252,6 +252,21 @@ fn inner_is_arrow(inner: &str) -> bool {
     inner.starts_with(['-', '<'])
 }
 
+/// `page 2x2`, `page 2 x 3`: how many pages across and down.
+fn pages(text: &str) -> bool {
+    let Some(rest) = crate::common::keyword(text, "page") else {
+        return false;
+    };
+    let Some((across, down)) = rest.split_once(['x', 'X']) else {
+        return false;
+    };
+    let count = |n: &str| {
+        let n = n.trim();
+        !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
+    };
+    count(across) && count(down)
+}
+
 /// Parses a structure diagram from the lines [`crate::source::body`] gives.
 pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
     let mut parser = Parser::default();
@@ -884,6 +899,11 @@ impl Parser {
             return Ok(at + 1);
         }
         if squeezed_eq(text, "allowmixing") || squeezed_eq(text, "allow_mixing") {
+            return Ok(at + 1);
+        }
+        // `page 2x2`: PlantUML cuts its PNG into so many pages and draws
+        // its SVG whole, as Omaspec draws it.
+        if pages(text) {
             return Ok(at + 1);
         }
         // `set separator ::`, `set namespaceSeparator none`; a class named
@@ -6109,6 +6129,21 @@ mod tests {
             tspan[start..].split('"').next().unwrap().parse().unwrap()
         };
         assert!(x("bar") < x("foo"), "{svg}");
+    }
+
+    /// `page 2x2` and the pages' skinparams change nothing Omaspec draws,
+    /// as they change nothing in PlantUML's SVG; a page without its count
+    /// is no such line.
+    #[test]
+    fn pages_draw_the_whole_diagram() {
+        for source in [
+            "class A\npage 2x2\nskinparam pageMargin 10\nskinparam pageExternalColor gray\nskinparam pageBorderColor black",
+            "class A\npage 2 x 3",
+            "[A] --> [B]\npage 1x2",
+        ] {
+            diagram(&format!("@startuml\n{source}\n@enduml\n"));
+        }
+        assert!(!pages("page 2x") && !pages("page x2") && !pages("pages 2x2"));
     }
 
     /// A qualifier beside a line's end (`Shop [customerId: long] -->`, `-->

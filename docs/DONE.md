@@ -1348,6 +1348,11 @@ is open and the reasoning around it.
       different: PlantUML draws a class's empty compartments under the
       band; Omaspec draws none. The guide: the class diagram 81 of 84,
       601 of 897.
+- [x] Pages (2026-11-29): `page 2x2` and the pages' skinparams
+      (`pageMargin`, `pageExternalColor`, `pageBorderColor`) draw the
+      whole diagram, as PlantUML draws its SVG. Still different: PlantUML
+      cuts its PNG into the pages; Omaspec's PNG is the whole diagram.
+      The guide: the class diagram 82 of 84, 602 of 897.
 
 ### Step 5: what every diagram shares
 

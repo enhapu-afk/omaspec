@@ -567,7 +567,17 @@ pub const STYLE: &[Element] = &[
 ];
 
 /// These change nothing in the SVG.
-const NO_EFFECT: [&str; 4] = ["dpi", "nodesep", "ranksep", "svglinktarget"];
+/// Skinparams that change nothing Omaspec draws: a PNG's pages
+/// (`page 2x2`) are PlantUML's alone.
+const NO_EFFECT: [&str; 7] = [
+    "dpi",
+    "nodesep",
+    "ranksep",
+    "svglinktarget",
+    "pagemargin",
+    "pageexternalcolor",
+    "pagebordercolor",
+];
 
 /// Boxes and texts that have a font. A longer name is tried first, so
 /// `namespace` is not read as something shorter.
