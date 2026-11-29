@@ -626,7 +626,9 @@ fn measure_element(
         0.0
     };
     let empty = !open && children.width == 0.0 && children.height == 0.0;
-    let gap = if empty { 0.0 } else { COMP_GAP };
+    // A box without a name (`cloud {`) has no band over what it holds.
+    let bare = header_h == 0.0;
+    let gap = if empty || bare { 0.0 } else { COMP_GAP };
 
     let (width, height, banner, gap) = if el.composite {
         match shape {
@@ -645,7 +647,7 @@ fn measure_element(
             }
             Shape::Package | Shape::Folder => {
                 let banner = header_h + 8.0;
-                let below = if empty { COMP_PAD } else { gap };
+                let below = if empty || bare { COMP_PAD } else { gap };
                 let width = (children.width + COMP_PAD * 2.0)
                     .max(header_w + PAD_X * 2.0 + SHOULDER)
                     .max(min_w);

@@ -7,7 +7,7 @@
 
 use super::{
     Crossing, Dash, Diagram, Direction, Element, Group, Head, Link, Member, Note, Shape, Side,
-    Slot, Spot, SpotKind, Text,
+    Slot, Spot, SpotKind, Text, UNNAMED,
 };
 use crate::Declined;
 use crate::color::{Inline, InlineDash};
@@ -628,6 +628,10 @@ type MemberEnds = [Option<(bool, String)>; 2];
 
 struct RawNote {
     target: String,
+    /// Its target was written as a line writes a box (`[Web Server]`,
+    /// `(Log in)`, `:Admin:`, `() HTTP`): found by its name alone, as
+    /// PlantUML finds it, not by the words of one named otherwise.
+    keyed: bool,
     /// The package it is written in, where its target is looked for
     /// first.
     home: Vec<usize>,
@@ -765,6 +769,8 @@ struct Parser {
     /// The circles of `()` on lines made so far ([`Parser::add_relation`]).
     circles: HashSet<String>,
     notes_made: usize,
+    /// The boxes without a name made so far (`cloud {`).
+    unnamed: usize,
 
     /// The last `left to right direction` or `top to bottom direction`,
     /// which holds for the whole diagram, inside packages too, as in
@@ -803,6 +809,7 @@ impl Default for Parser {
             classes: true,
             circles: HashSet::new(),
             notes_made: 0,
+            unnamed: 0,
 
             direction: None,
             together: Vec::new(),
@@ -1188,6 +1195,18 @@ impl Parser {
     }
 
     fn declare(&mut self, mut decl: Decl) -> Result<(), Declined> {
+        // `cloud {`: a box of no name holds others in a description
+        // diagram, each such box another; no line names it.
+        if decl.key.is_empty() {
+            if self.classes {
+                return Err(Declined::at(
+                    decl.line,
+                    "a package without a name in a class diagram is not supported yet",
+                ));
+            }
+            self.unnamed += 1;
+            decl.key = format!("{UNNAMED}{}", self.unnamed);
+        }
         // `#header:`: a class's name band. On another box PlantUML errors in
         // a class diagram (`No such color`, under `allowmixing`) and
         // ignores it in a description diagram.
@@ -2415,6 +2434,12 @@ impl Parser {
         for note in std::mem::take(&mut self.raw_notes) {
             let found = match &note.at {
                 Some(at) => Some(at.clone()),
+                None if note.keyed => Some(
+                    self.find_from(&note.target, Lookup::Key, &note.home, None)
+                        .ok_or_else(|| {
+                            Declined::at(note.line, format!("`{}` is not an element", note.target))
+                        })?,
+                ),
                 None => self.find_from(&note.target, Lookup::Line, &note.home, None),
             };
             let (path, member) = match found {
@@ -2702,6 +2727,7 @@ impl Parser {
                 self.recent = Recent::Note;
                 self.raw_notes.push(RawNote {
                     target,
+                    keyed: false,
                     home: self.here(),
                     at: on,
                     side,
@@ -2723,18 +2749,26 @@ impl Parser {
                     "a style on a note beyond its colors is not supported yet",
                 ));
             }
-            let name = name.trim().trim_matches('"');
+            let (name, keyed) = match boxed(name.trim()) {
+                Some(inner) => (inner, true),
+                None => (name.trim().trim_matches('"'), false),
+            };
             if name.is_empty() {
                 return Err(Declined::at(no, "a note needs an element"));
             }
-            // PlantUML takes a note on a member as a block only.
-            if inline.is_some() && name.contains("::") && self.find(name).is_none() {
-                return Err(Declined::refused(
-                    no,
-                    format!(
-                        "PlantUML takes a note on a member (`{name}`) as a block only, with `end note`"
+            // PlantUML takes a note on a member as a block only; in a
+            // description diagram the words start at the first colon.
+            if inline.is_some() && !keyed && name.contains("::") && self.find(name).is_none() {
+                let why = format!(
+                    "PlantUML takes a note on a member (`{name}`) as a block only, with `end note`"
+                );
+                return Err(match self.classes {
+                    true => Declined::refused(no, why),
+                    false => Declined::at(
+                        no,
+                        format!("a note's words after `::` (`{name}`) are not supported yet"),
                     ),
-                ));
+                });
             }
             let (body, next) = if let Some(text) = inline {
                 (text_at(text, no), at + 1)
@@ -2744,6 +2778,7 @@ impl Parser {
             self.recent = Recent::Note;
             self.raw_notes.push(RawNote {
                 target: name.to_owned(),
+                keyed,
                 home: self.here(),
                 at: None,
                 side,
@@ -3232,6 +3267,17 @@ fn declaration(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
         return Ok(None);
     }
     let mut decl = parse_decl(shape, open, rest, line)?;
+    // PlantUML reads no namespace and no agent without a name, and no
+    // `cloud{`.
+    if decl.key.is_empty() {
+        let spaced = text
+            .trim_end()
+            .strip_suffix('{')
+            .is_some_and(|before| before.ends_with(char::is_whitespace));
+        if shape == Shape::Agent || phrase(text, "namespace").is_some() || !spaced {
+            return Err(Declined::at(line, "a declaration needs a name"));
+        }
+    }
     // `<> D` takes its name alone, as PlantUML reads it.
     let short = text.trim_start().starts_with("<>");
     decl.global = short;
@@ -3341,7 +3387,10 @@ fn parse_decl(shape: Shape, open: Open, rest: &str, line: usize) -> Result<Decl,
         rest = body.trim();
     }
     let (rest, link) = take_link(rest, line)?;
-    if rest.is_empty() {
+    // A box that holds others may have no name (`cloud {`), as PlantUML
+    // reads it: [`Parser::declare`] gives it a key no line can write.
+    let holds = opened && matches!(open, Open::Group) && link.is_none();
+    if rest.is_empty() && !holds {
         return Err(Declined::at(line, "a declaration needs a name"));
     }
     let (rest, stereotypes, own) = take_stereotypes(&rest, line)?;
@@ -3349,18 +3398,23 @@ fn parse_decl(shape: Shape, open: Open, rest: &str, line: usize) -> Result<Decl,
     let spot = own_spot(own, shape, line)?;
     let (rest, fill, line_color, more) = take_colors(&rest, line)?;
     let (name, parents) = take_inherits(rest.trim(), line)?;
-    if name.is_empty() {
-        return Err(Declined::at(line, "a declaration needs a name"));
-    }
-    // `class Crate<T>` is the class Crate, its type parameters shown.
-    let (name, generic) = take_generic(&name);
-    let (key, mut label, _) = split_alias(name, line)?;
-    if let Some(generic) = generic {
-        label = format!("{label}<{generic}>");
-    }
-    if key.is_empty() {
-        return Err(Declined::at(line, "a declaration needs a name"));
-    }
+    let (key, label) = if name.is_empty() && holds && parents.is_empty() {
+        (String::new(), String::new())
+    } else {
+        if name.is_empty() {
+            return Err(Declined::at(line, "a declaration needs a name"));
+        }
+        // `class Crate<T>` is the class Crate, its type parameters shown.
+        let (name, generic) = take_generic(&name);
+        let (key, mut label, _) = split_alias(name, line)?;
+        if let Some(generic) = generic {
+            label = format!("{label}<{generic}>");
+        }
+        if key.is_empty() {
+            return Err(Declined::at(line, "a declaration needs a name"));
+        }
+        (key, label)
+    };
     if opened && matches!(open, Open::None) {
         return Err(Declined::at(
             line,
@@ -3960,6 +4014,20 @@ fn raw_name(token: &str, line: usize) -> Result<RawName, Declined> {
 
 fn strip_wrap(token: &str, open: char, close: char) -> Option<&str> {
     token.strip_prefix(open)?.strip_suffix(close)
+}
+
+/// The name of a box written as a line writes one, for a note on it:
+/// `[Web Server]`, `(Log in)`, `:Admin:`, `() HTTP`, `() "Data Access"`.
+fn boxed(token: &str) -> Option<&str> {
+    if let Some(rest) = token.strip_prefix("()") {
+        let name = rest.trim_start();
+        let name = strip_wrap(name, '"', '"').unwrap_or(name);
+        return (!name.is_empty() && !name.contains('"')).then_some(name);
+    }
+    [('[', ']'), ('(', ')'), (':', ':')]
+        .into_iter()
+        .find_map(|(open, close)| strip_wrap(token, open, close))
+        .filter(|inner| !inner.is_empty())
 }
 
 /// The line `text`, which starts at the byte `at` of the source's line
@@ -5992,6 +6060,114 @@ mod tests {
     /// A note without `of` is on what was made last, as PlantUML counts
     /// it: an element a line names first, not one a member line adds to;
     /// after a note, on that note, which is not drawn yet.
+    /// `note right of [Web Server]`: a note on a box written as a line
+    /// writes one, found by its name alone, as PlantUML finds it.
+    #[test]
+    fn a_note_on_a_box_as_a_line_writes_it() {
+        fn notes(group: &Group) -> usize {
+            group.notes.len()
+                + group
+                    .nodes
+                    .iter()
+                    .map(|n| notes(&n.children))
+                    .sum::<usize>()
+        }
+        for source in [
+            "[First Component]\nnote right of [First Component]\n  two\n  lines\nend note",
+            "[A]\nnote right of [A]: words",
+            "(Use it)\nnote right of (Use it) : words",
+            ":Admin:\n[A]\nnote left of :Admin: #pink : words",
+            "() \"Data Access\"\n[A]\nnote right of () \"Data Access\" : words",
+            "interface I\n[A] - I\nnote right of () I : words",
+            "[A] as a\nnote right of [a] : by its alias",
+            "package P {\n  [In P]\n}\nnote bottom of [In P] : from outside",
+        ] {
+            let d = diagram(&format!("@startuml\n{source}\n@enduml\n"));
+            assert_eq!(notes(&d.root), 1, "{source}");
+        }
+        // By its name alone: the words of a box named otherwise name
+        // none, and neither does a name nothing has.
+        for source in [
+            "[A] as a\nnote right of [A] : words",
+            "component \"Long name\" as c\nnote top of [Long name] : words",
+            "[A]\nnote right of [B] : words",
+        ] {
+            let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
+            assert!(
+                !err.refused && err.reason.contains("is not an element"),
+                "{source}: {err:?}"
+            );
+        }
+        // In a description diagram a note's words start at the first
+        // colon (`A::x : words`): left to PlantUML, which refuses it in a
+        // class diagram alone.
+        let err = declined("@startuml\n[A]\nnote right of A::x : words\n@enduml\n");
+        assert!(!err.refused, "{err:?}");
+        let err = declined("@startuml\nclass A {\n x\n}\nnote right of A::x : words\n@enduml\n");
+        assert!(err.refused, "{err:?}");
+    }
+
+    /// `cloud {`: a box of no name holds others in a description diagram;
+    /// no line names it, and it has no band over what it holds.
+    #[test]
+    fn a_box_without_a_name_holds_others() {
+        let source = "@startuml\ncloud {\n  [A]\n}\ncloud <<big>> #pink {\n  [B]\n}\n[A] --> [B]\n[C] --> cloud\n@enduml\n";
+        let d = diagram(source);
+        let unnamed: Vec<&Element> = d
+            .root
+            .nodes
+            .iter()
+            .filter(|n| crate::structure::unnamed(n))
+            .collect();
+        assert_eq!(unnamed.len(), 2);
+        for node in &unnamed {
+            assert!(node.composite && node.label.value.is_empty(), "{node:?}");
+            assert_eq!(node.children.nodes.len(), 1);
+        }
+        assert_eq!(unnamed[1].stereotypes[0].value, "big");
+        assert!(unnamed[1].fill.is_some());
+        // `cloud` at a line's end is a box of that name.
+        assert!(
+            d.root
+                .nodes
+                .iter()
+                .any(|n| n.key == "cloud" && !n.composite)
+        );
+        // Its part is its kind.
+        let svg = crate::render(source).unwrap();
+        assert!(
+            svg.contains("id=\"cloud\"") && svg.contains("id=\"cloud-2\""),
+            "{svg}"
+        );
+        // As tall as what it holds and its room around it; a name adds
+        // its band.
+        let height = |source: &str| -> f32 {
+            let svg = crate::render(source).unwrap();
+            let rect = &svg[svg.find("<rect ").unwrap()..];
+            let at = rect.find("height=\"").unwrap() + 8;
+            rect[at..at + rect[at..].find('"').unwrap()]
+                .parse()
+                .unwrap()
+        };
+        let bare = height("@startuml\nrectangle {\n  [X]\n}\n@enduml\n");
+        let named = height("@startuml\nrectangle R {\n  [X]\n}\n@enduml\n");
+        assert!(bare + 20.0 < named, "{bare} {named}");
+        // What PlantUML does not read so: no room before the brace, a
+        // namespace, an agent, a link alone, a class diagram's package,
+        // no brace.
+        for source in [
+            "cloud{\n [A]\n}",
+            "namespace {\n [A]\n}",
+            "agent {\n [A]\n}",
+            "cloud [[http://example.com]] {\n [A]\n}",
+            "class K\npackage {\n class A\n}",
+            "cloud\n[A]",
+        ] {
+            let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
+            assert!(!err.refused, "{source}: {err:?}");
+        }
+    }
+
     #[test]
     fn a_note_without_of_is_on_what_was_made_last() {
         let on = |source: &str| {

@@ -109,9 +109,13 @@ impl Names {
 
 /// What a part calls an element: its key; a circle a line made has its
 /// own (`foo()bar`, written as its line joins), apart from the class
-/// lines and interfaces of its name.
+/// lines and interfaces of its name. A box without a name (`cloud {`) is
+/// called nothing: its part is its kind.
 fn called(el: &Element) -> &str {
-    el.key.as_str()
+    match super::super::unnamed(el) {
+        true => "",
+        false => el.key.as_str(),
+    }
 }
 
 /// The element at `within` of `group`, a path down its tree.

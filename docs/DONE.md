@@ -1427,6 +1427,20 @@ is open and the reasoning around it.
       wandering border. An arrow's bracket right before its head is the
       arrow's (`-[#red]|>`, `-[#red]o`); `#header:` on a circle, a diamond
       or a point is ignored, as in PlantUML.
+- [x] A note on a box as a line writes it, and boxes without a name
+      (2026-11-29). `note right of [Web Server]`, `(Log in)`, `:Admin:`,
+      `() HTTP` and `() "Data Access"` name a note's box as a line names
+      it, found by its name alone, as PlantUML finds it: the words of a
+      box named otherwise (`[A] as a`) name none. `cloud {`, `node {`,
+      `database {` and every other box that holds others may have no name
+      in a description diagram: each is a box of its own that no line
+      names, without a band over what it holds, its part its kind
+      (`cloud`, `cloud-2`). Left to PlantUML: `cloud{`, a namespace or an
+      agent without a name, a link alone before the brace, a class
+      diagram's package. In a description diagram `note right of A::x :
+      words` is declined, no longer refused: PlantUML's words start at
+      the first colon there. The guide: the use case diagram 18 of 26,
+      the component diagram 26 of 35, 612 of 897.
 
 ### Step 5: what every diagram shares
 

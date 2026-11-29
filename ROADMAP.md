@@ -72,17 +72,17 @@ Done; what was drawn but different too (docs/DONE.md).
 
 ### Step 4: the other UML diagrams
 
-- [ ] Use case (14 of 26): `:Actor:` on the first line, `actorStyle awesome`
+- [ ] Use case (18 of 26): `:Actor:` on the first line, `actorStyle awesome`
       and `hollow`, business use cases and actors (`(Use)/`, `:Actor:/`), a
       description over several lines in quotes, a name declared as a
-      rectangle and then used as a use case, `note right of (Use)`.
+      rectangle and then used as a use case.
 - [ ] Class (83 of 84): a line between a package and
       one inside it (`foo1.foo2 +-- foo1.foo2.foo3`). Drawn but different: an
       association class outside the package of its pair stands a rank
       below its point, not beside it (a line within a rank across
       packages), and an interface's name is italic.
 - [ ] Object (6 of 13): `map`.
-- [ ] Component and deployment (22 of 35, 9 of 50): ports (`port`,
+- [ ] Component and deployment (26 of 35, 15 of 50): ports (`port`,
       `portin`, `portout`), long descriptions in brackets (`comp1 [ … ]`), a
       body for every element (`queue { … }`), the elements `action`,
       `boundary`, `control`, `entity`, `label` and `actor/`, dotted lines

@@ -255,6 +255,16 @@ pub enum Direction {
     Right,
 }
 
+/// What the key of a box without a name starts with (`cloud {`): a
+/// character no source writes, so no line names the box. Its part is its
+/// kind alone (`cloud`, `cloud-2`).
+pub(crate) const UNNAMED: char = '\u{1}';
+
+/// Whether `el` is a box that holds others and has no name.
+pub(crate) fn unnamed(el: &Element) -> bool {
+    el.shape != Shape::Note && el.key.starts_with(UNNAMED)
+}
+
 /// One element: a class, a use case, a node, a package, …
 #[derive(Debug, Clone, PartialEq)]
 pub struct Element {
