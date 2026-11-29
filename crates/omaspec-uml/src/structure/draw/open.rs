@@ -359,37 +359,60 @@ fn inherits(edge: &Link) -> Option<(usize, bool)> {
     }
 }
 
-/// The room the qualifiers on box `index`'s lines along the flow take on
-/// its busier side, across the flow: a line's first end leaves it after
-/// it along the flow, its second arrives before it.
+/// The room the qualifiers on class box `index`'s lines along the flow
+/// take on its busier side across the flow, with a line's bare end
+/// beside them ([`super::qualifier::BARE`]): a line's first end leaves it
+/// after it along the flow, its second arrives before it. Any other box
+/// keeps its size.
 fn qualified_room(
     group: &Group,
     index: usize,
     skin: &Skin,
     family: Family,
 ) -> Result<f32, Declined> {
-    let (mut before, mut after) = (0.0f32, 0.0f32);
+    use super::Shape;
+    let classy = matches!(
+        group.nodes[index].shape,
+        Shape::Class
+            | Shape::Abstract
+            | Shape::Interface
+            | Shape::Enum
+            | Shape::Entity
+            | Shape::Annotation
+            | Shape::Object
+    );
+    if !classy {
+        return Ok(0.0);
+    }
+    // Each side's qualifiers and its bare ends.
+    let mut sides = [(0.0f32, 0usize); 2];
     for edge in &group.edges {
         if edge.level.is_some() || edge.from == edge.to || edge.hidden {
             continue;
         }
         for (end, at) in [(0, edge.from), (1, edge.to)] {
-            let Some(text) = edge.qualifiers[end].as_ref().filter(|_| at == index) else {
+            if at != index {
                 continue;
-            };
-            let block = text.measure_written(skin.class_box.member, family)?;
-            let (w, h) = super::qualifier::size(&block);
-            let room = match group.direction {
-                Direction::Down => w,
-                Direction::Right => h,
-            };
-            match end {
-                0 => after += room,
-                _ => before += room,
+            }
+            let side = &mut sides[end];
+            match &edge.qualifiers[end] {
+                Some(text) => {
+                    let block = text.measure_written(skin.class_box.member, family)?;
+                    let (w, h) = super::qualifier::size(&block);
+                    side.0 += match group.direction {
+                        Direction::Down => w,
+                        Direction::Right => h,
+                    };
+                }
+                None => side.1 += 1,
             }
         }
     }
-    Ok(before.max(after))
+    Ok(sides
+        .iter()
+        .filter(|(room, _)| *room > 0.0)
+        .map(|&(room, bare)| room + bare as f32 * super::qualifier::BARE)
+        .fold(0.0, f32::max))
 }
 
 /// Whether the name of lollipop `index` of `group` stands before its

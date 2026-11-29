@@ -1353,6 +1353,25 @@ is open and the reasoning around it.
       whole diagram, as PlantUML draws its SVG. Still different: PlantUML
       cuts its PNG into the pages; Omaspec's PNG is the whole diagram.
       The guide: the class diagram 82 of 84, 602 of 897.
+- [x] What the review of the circles and the qualifiers' fixes found
+      (2026-11-29). A circle a line makes is kept by what it joins
+      (`foo()bar`, a second of the same `foo()bar-2`) and its part by its
+      name (`interface-bar`), so a line written before it renames none;
+      `hide bar` and `remove bar` find no such circle, as in PlantUML. It
+      is refused at a member, with a direction or a style, and on a class
+      not known by then; a quoted name keeps its quotes; `bar ()- foo` is
+      a class diagram's alone. A box widens for its qualifiers and its
+      bare line ends on the busier side, a class's alone; the qualifiers
+      on a side stand within it, or about its middle where they cannot,
+      and a straight line moved at one end takes a jog, both its ends on
+      their boxes. A box with a qualified line meets all its lines at its
+      sides, none at a member's row, as PlantUML lays them. In a
+      description diagram a direction in short stands in a whole arrow
+      (`-r->`), `-r>` and `--l B` refused, as PlantUML reads them; `A [k]-->
+      B` and `A [] --> B` are refused. `[A] -->[B]`: a far end right after
+      the head is no bracket of the arrow's. Still different: a note under
+      a box can cover a qualifier there; a circle with lines within its
+      rank on both sides keeps its name after it.
 
 ### Step 5: what every diagram shares
 

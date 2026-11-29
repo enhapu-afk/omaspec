@@ -585,7 +585,9 @@ fn called(el: &Element, whole: Option<&str>, separator: Option<&str>, name: &str
     let made = separator.is_some_and(|sep| {
         el.key != el.label.value && el.key.ends_with(&format!("{sep}{}", el.label.value))
     });
-    el.key == name || whole == Some(name) || (el.label.value == name && !made)
+    // A circle a line made is found by no name: its own is no class's.
+    let circle = super::line_circle(el);
+    el.key == name || whole == Some(name) || (el.label.value == name && !made && !circle)
 }
 
 /// What the directives are read against.

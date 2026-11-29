@@ -56,7 +56,8 @@ impl Names {
     fn nodes_of(&mut self, group: &Group, path: &mut Vec<usize>, given: &mut Given) {
         for (index, node) in group.nodes.iter().enumerate() {
             path.push(index);
-            let name = element(kind_word(node.shape), &node.key);
+            // A circle a line made by its name, as the source calls it.
+            let name = element(kind_word(node.shape), called(node));
             self.nodes.insert(path.clone(), given.unique(name));
             self.nodes_of(&node.children, path, given);
             path.pop();
@@ -78,7 +79,7 @@ impl Names {
             let mut name = String::from("link");
             for end in [&from, &to] {
                 name.push('-');
-                push_written(&mut name, find(group, end).map_or("", |e| e.key.as_str()));
+                push_written(&mut name, find(group, end).map_or("", called));
             }
             let words = said(link);
             if !words.is_empty() {
@@ -102,6 +103,14 @@ impl Names {
 }
 
 /// The element at `within` of `group`, a path down its tree.
+/// What a part calls an element: its key, a circle a line made its name.
+fn called(el: &Element) -> &str {
+    match super::super::line_circle(el) {
+        true => el.label.value.trim_matches('"'),
+        false => el.key.as_str(),
+    }
+}
+
 fn find<'a>(group: &'a Group, within: &[usize]) -> Option<&'a Element> {
     let (&first, rest) = within.split_first()?;
     let node = group.nodes.get(first)?;

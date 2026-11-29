@@ -14,6 +14,12 @@ mod hide;
 mod mermaid;
 mod parse;
 pub(crate) use parse::SIGNED_KINDS;
+
+/// A circle a line made in a class diagram (`foo -() bar`), kept under a
+/// key of its own by what it joins (`foo()bar`): its name is its label.
+pub(crate) fn line_circle(el: &Element) -> bool {
+    el.shape == Shape::Lollipop && el.key.contains("()")
+}
 pub mod requirement;
 mod skin;
 mod spot;
