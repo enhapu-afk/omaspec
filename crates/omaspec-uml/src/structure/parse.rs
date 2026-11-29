@@ -446,6 +446,8 @@ struct Decl {
     open: Open,
     parents: Vec<Inherit>,
     link: Option<crate::text::Link>,
+    /// `-class`: its visibility.
+    visibility: Option<char>,
     line: usize,
 }
 
@@ -1001,7 +1003,20 @@ impl Parser {
             _ => (String::new(), Vec::new()),
         };
         let declared = if tags.is_empty() { text } else { &untagged };
-        if let Some(decl) = declaration(declared, no)? {
+        // `-class "Private" {`: a class with its visibility, its mark
+        // before its name.
+        let (visibility, declared) = match declared.strip_prefix(['-', '#', '~', '+']) {
+            Some(rest)
+                if ["class", "abstract", "interface", "enum"]
+                    .iter()
+                    .any(|word| keyword(rest, word).is_some()) =>
+            {
+                (declared.chars().next(), rest)
+            }
+            _ => (None, declared),
+        };
+        if let Some(mut decl) = declaration(declared, no)? {
+            decl.visibility = visibility;
             self.declare(decl)?;
             if let Some(path) = &self.last {
                 self.tags
@@ -1340,6 +1355,7 @@ impl Parser {
                         thickness: None,
                         text_color: None,
                         border_dash: None,
+                        visibility: None,
                         explicit: false,
                         composite: true,
                         children: Group::default(),
@@ -1429,6 +1445,7 @@ impl Parser {
             link: decl.link.clone(),
             hidden: false,
             spot,
+            visibility: decl.visibility,
             line: decl.line,
         });
         let mut path = here;
@@ -1601,6 +1618,7 @@ impl Parser {
             thickness: None,
             text_color: None,
             border_dash: None,
+            visibility: None,
             explicit: false,
             composite: false,
             children: Group::default(),
@@ -2376,6 +2394,7 @@ impl Parser {
             thickness: None,
             text_color: None,
             border_dash: None,
+            visibility: None,
             explicit: true,
             composite: false,
             children: Group::default(),
@@ -2898,6 +2917,7 @@ fn parse_decl(shape: Shape, open: Open, rest: &str, line: usize) -> Result<Decl,
         open: if opened { open } else { Open::None },
         parents,
         link,
+        visibility: None,
         line,
     })
 }
@@ -2952,6 +2972,7 @@ fn bare(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
         open: if opened { open } else { Open::None },
         parents: Vec::new(),
         link,
+        visibility: None,
         line,
     }))
 }
@@ -3477,20 +3498,6 @@ fn relation(text: &str, line: usize, at: usize) -> Result<RawRel, Declined> {
     let left = lead[..start].trim();
     let arrow = &lead[start..end];
     let right = lead[end..].trim();
-    // `-class "Private" {`: a class with its visibility, not a line.
-    if let Some(rest) = text.strip_prefix(['-', '#', '~', '+'])
-        && ["class", "abstract", "interface", "enum"]
-            .iter()
-            .any(|word| keyword(rest, word).is_some())
-    {
-        return Err(Declined::at(
-            line,
-            format!(
-                "a class's visibility before it (`{}`) is not supported yet",
-                &text[..1 + rest.split_whitespace().next().unwrap_or("").len()]
-            ),
-        ));
-    }
     if left.is_empty() || right.is_empty() {
         return Err(Declined::at(line, "a line needs two elements"));
     }
@@ -5774,8 +5781,10 @@ mod tests {
             (edge.color.as_deref(), edge.bold, edge.style.text.as_deref()),
             (Some("red"), true, Some("blue"))
         );
-        let err = declined("@startuml\n-class \"Private\" {\n}\n@enduml\n");
-        assert!(err.reason.contains("visibility"), "{}", err.reason);
+        // A class with its visibility before it, its mark before its name.
+        let d = diagram("@startuml\n-class \"Private\" {\n}\n#class Kept\n@enduml\n");
+        assert_eq!(d.root.nodes[0].visibility, Some('-'));
+        assert_eq!(d.root.nodes[1].visibility, Some('#'));
     }
 
     /// REQ-060: `() "Clipboard"` is an interface a component diagram draws

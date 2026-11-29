@@ -63,20 +63,29 @@ pub(super) fn measure(el: &Element, skin: &Skin, family: Family) -> Result<Optio
 }
 
 /// The header (`rows[..body]`) with the circle's room before its words,
-/// and high enough to hold the circle: the new start of the members.
-pub(super) fn beside(rows: &mut Vec<Row>, body: usize, spot: &Spot) -> usize {
+/// and high enough to hold the circle: the new start of the members. The
+/// name, the header's last row, takes `mark` before it (`-class`).
+pub(super) fn beside(
+    rows: &mut Vec<Row>,
+    body: usize,
+    spot: &Spot,
+    mark: Option<super::mark::Mark>,
+) -> usize {
     let room = spot.room();
-    for row in &mut rows[..body] {
+    for (at, row) in rows[..body].iter_mut().enumerate() {
+        let mark = mark.filter(|_| at + 1 == body);
         *row = match std::mem::replace(row, Row::Space(0.0)) {
             Row::Center(block) => Row::Spotted {
                 block,
                 left: false,
                 room,
+                mark,
             },
             Row::Left(block) => Row::Spotted {
                 block,
                 left: true,
                 room,
+                mark,
             },
             other => other,
         };
@@ -106,7 +115,7 @@ pub(super) fn paint(
     let words = rows
         .iter()
         .filter_map(|row| match row {
-            Row::Spotted { block, .. } => Some(block.width),
+            Row::Spotted { room, .. } => Some(row.width() - room),
             _ => None,
         })
         .fold(0.0, f32::max);

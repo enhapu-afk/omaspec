@@ -45,12 +45,18 @@ fn renderer() -> Renderer {
 
 /// Diagrams that write colors of their own, for a white page: a box of a
 /// sequence, a swimlane, a note, a state, Mermaid's `rect` and `style`;
-/// and the circle of every kind of class, whose colors the pack sets.
+/// the circle of every kind of class, whose colors the pack sets; and
+/// the marks of visibility, in PlantUML's colors.
 const OWN_COLORS: &[(&str, omaspec_core::Language, &str)] = &[
     (
         "every circle",
         omaspec_core::Language::PlantUml,
         "@startuml\nclass C\ninterface I\nabstract A\nenum E\nannotation N\nentity T {\n  id\n}\nprotocol P\nstruct S\nexception X\nmetaclass M\nrecord R\ndataclass D\n@enduml\n",
+    ),
+    (
+        "every mark of visibility",
+        omaspec_core::Language::PlantUml,
+        "@startuml\n-class C {\n  +a\n  -b\n  #c\n  ~d\n  +e()\n  -f()\n  #g()\n  ~h()\n}\n@enduml\n",
     ),
     (
         "own box",

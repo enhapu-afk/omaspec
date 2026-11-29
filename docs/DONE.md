@@ -1239,6 +1239,19 @@ is open and the reasoning around it.
       nothing; `<>D` is a diamond; `<> "D"`, `class $C1 as A`, a tag
       after a color and a circle of a name a line named before are
       refused, as PlantUML refuses them.
+- [x] The marks of visibility (2026-11-29), as PlantUML draws them: a
+      member's sign is a mark before its words, a circle for `+`, a
+      square for `-`, a diamond for `#`, a triangle for `~`, empty before a
+      field and filled before a method, in PlantUML's colors; the members
+      of a class with one stand beside the column of the marks. `-class
+      "Private"` sets a filled mark before a class's name. Each mark's
+      outline reads on its box in every bundled theme, moved toward black
+      or white where neither of its colors does. `skinparam
+      classAttributeIconSize` sets their size, and at 0 the signs are
+      written, as a Mermaid class diagram writes them. Still different:
+      PlantUML sorts a class's fields above its methods; Omaspec keeps
+      the order they are written in. The guide: the class diagram 76 of
+      84, 594 of 897.
 
 ### Step 5: what every diagram shares
 

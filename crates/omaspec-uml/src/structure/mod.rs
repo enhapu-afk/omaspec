@@ -271,6 +271,8 @@ pub struct Element {
     /// The circle before a class's name, in a class diagram; `hide
     /// circle` takes it away.
     pub spot: Option<Spot>,
+    /// `-class`: the class's visibility, its mark drawn before its name.
+    pub visibility: Option<char>,
     pub line: usize,
 }
 

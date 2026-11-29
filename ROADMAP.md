@@ -76,10 +76,8 @@ Done; what was drawn but different too (docs/DONE.md).
       and `hollow`, business use cases and actors (`(Use)/`, `:Actor:/`), a
       description over several lines in quotes, a name declared as a
       rectangle and then used as a use case, `note right of (Use)`.
-- [ ] Class (75 of 84): `header:` in a box's style, qualified ends
-      (`Shop [customerId: long] ---> …`), `-class` (with the icons of
-      visibility PlantUML draws, which Omaspec writes as `+`, `-`),
-      `page 2x2`, a line between a package and
+- [ ] Class (76 of 84): `header:` in a box's style, qualified ends
+      (`Shop [customerId: long] ---> …`), `page 2x2`, a line between a package and
       one inside it (`foo1.foo2 +-- foo1.foo2.foo3`). Drawn but different: an
       association class outside the package of its pair stands a rank
       below its point, not beside it (a line within a rank across

@@ -21,6 +21,7 @@ use crate::svg::{Align, Canvas, Layer, Stroke, n};
 use crate::text::{self, Block, Family, Font, Style};
 
 mod link_note;
+mod mark;
 mod member_line;
 mod names;
 mod open;
@@ -393,10 +394,19 @@ enum Row {
     Left(Block),
     Rule(Dash),
     /// A header row beside the circle before a class's name, which takes
-    /// `room` before its words ([`spot`]).
+    /// `room` before its words ([`spot`]); the name with the mark of the
+    /// class's visibility before it (`-class`).
     Spotted {
         block: Block,
         left: bool,
+        room: f32,
+        mark: Option<mark::Mark>,
+    },
+    /// A member with the column of the marks of visibility before it,
+    /// `room` wide, its own mark in it where it has one ([`mark`]).
+    Marked {
+        block: Block,
+        mark: Option<mark::Mark>,
         room: f32,
     },
     /// Room above and below a header that holds a circle.
@@ -407,14 +417,20 @@ impl Row {
     fn width(&self) -> f32 {
         match self {
             Row::Center(block) | Row::Left(block) => block.width,
-            Row::Spotted { block, room, .. } => block.width + room,
+            Row::Spotted {
+                block, room, mark, ..
+            } => block.width + room + mark.map_or(0.0, |mark| mark.before_name()),
+            Row::Marked { block, room, .. } => block.width + room,
             Row::Rule(_) | Row::Space(_) => 0.0,
         }
     }
 
     fn height(&self) -> f32 {
         match self {
-            Row::Center(block) | Row::Left(block) | Row::Spotted { block, .. } => block.height,
+            Row::Center(block)
+            | Row::Left(block)
+            | Row::Spotted { block, .. }
+            | Row::Marked { block, .. } => block.height,
             Row::Rule(_) => RULE,
             Row::Space(height) => *height,
         }
@@ -422,7 +438,10 @@ impl Row {
 
     fn block(&self) -> Option<&Block> {
         match self {
-            Row::Center(block) | Row::Left(block) | Row::Spotted { block, .. } => Some(block),
+            Row::Center(block)
+            | Row::Left(block)
+            | Row::Spotted { block, .. }
+            | Row::Marked { block, .. } => Some(block),
             Row::Rule(_) | Row::Space(_) => None,
         }
     }
@@ -494,10 +513,17 @@ fn measure_element(
     }
     // An actor's and a use case's words belong to their figure.
     let left = skin.left && !matches!(el.shape, Shape::Actor | Shape::UseCase | Shape::Lollipop);
+    // The marks of visibility, where the skin draws them, on the box's
+    // fill.
+    let grounds = match color::grounds(fill, gradient) {
+        grounds if grounds.is_empty() => vec![skin.background.unwrap_or(Color::WHITE)],
+        grounds => grounds,
+    };
+    let marks = (skin.icon_size > 0.0).then_some((grounds.as_slice(), skin.icon_size));
     let (mut rows, mut body) = if matches!(el.shape, Shape::Point | Shape::Diamond) {
         (Vec::new(), 0)
     } else {
-        rows_of(el, &look, family, left)?
+        rows_of(el, &look, family, left, marks)?
     };
     // A package holding nothing has its name in the tab and its
     // stereotypes, or what a fold says it holds, in the body, as
@@ -509,7 +535,11 @@ fn measure_element(
     }
     let spot = spot::measure(el, skin, family)?;
     if let Some(spot) = &spot {
-        body = spot::beside(&mut rows, body, spot);
+        let named = el
+            .visibility
+            .zip(marks)
+            .map(|(sign, (grounds, size))| mark::Mark::new(sign, true, grounds, size));
+        body = spot::beside(&mut rows, body, spot, named);
     }
     let children = if el.composite && !open {
         layout_group(&el.children, skin, family)?
@@ -760,11 +790,14 @@ fn min_width(shape: Shape, skin: &Skin) -> f32 {
 
 /// The rows of a box: what it is, its name, its members. `left` starts
 /// the first two at the box's left edge instead of its middle.
+/// `marks`: the grounds and the size the marks of visibility are drawn
+/// on and at, where they are drawn; else the signs are written.
 fn rows_of(
     el: &Element,
     look: &super::skin::Look,
     family: Family,
     left: bool,
+    marks: Option<(&[Color], f32)>,
 ) -> Result<(Vec<Row>, usize), Declined> {
     let head = |block| {
         if left {
@@ -800,19 +833,41 @@ fn rows_of(
         rows.push(head(name));
     }
     let body = rows.len();
+    // Where a member has a sign, the members all stand beside the
+    // column of the marks, as PlantUML draws them.
+    let signed = marks.filter(|_| {
+        el.members
+            .iter()
+            .any(|m| matches!(m, Member::Text { text, .. } if mark::split(text).is_some()))
+    });
     for member in &el.members {
         match member {
             Member::Text {
                 text,
                 italic,
                 underline,
-                ..
+                slot,
             } => {
-                let block = text.measure_written(look.member, family)?;
+                let split = signed.and_then(|_| mark::split(text));
+                let written = split.as_ref().map_or(text, |(_, rest)| rest);
+                let block = written.measure_written(look.member, family)?;
                 let block = restyle(block, look.member, family, *italic, *underline);
-                if !block.is_empty() {
-                    rows.push(Row::Left(block));
+                if block.is_empty() {
+                    continue;
                 }
+                rows.push(match signed {
+                    Some((grounds, size)) => {
+                        let method = *slot == super::Slot::Method;
+                        let mark =
+                            split.map(|(sign, _)| mark::Mark::new(sign, method, grounds, size));
+                        Row::Marked {
+                            block,
+                            mark,
+                            room: size + 4.0,
+                        }
+                    }
+                    None => Row::Left(block),
+                });
             }
             Member::Rule(dash) => rows.push(Row::Rule(*dash)),
             Member::Heading(text) => {
@@ -2142,12 +2197,44 @@ fn paint_row(canvas: &mut Canvas, area: Rect, pad_x: f32, y: f32, row: &Row, sha
                 Align::Center,
             );
         }
-        Row::Spotted { left, room, .. } => {
+        Row::Spotted {
+            left, room, mark, ..
+        } => {
             let (x, align) = spot::words_at(area, pad_x, *left, *room);
-            canvas.text(Layer::Front, block, (x, y), align);
+            match mark {
+                None => canvas.text(Layer::Front, block, (x, y), align),
+                // The mark and the name, side by side where the name alone
+                // would stand.
+                Some(mark) => {
+                    let ahead = mark.before_name();
+                    let start = match align {
+                        Align::Center => x - (ahead + block.width) / 2.0,
+                        _ => x,
+                    };
+                    let cy = mark.middle(y, ascent(block));
+                    mark.paint(canvas, (start + (ahead + 1.0) / 2.0 - 2.0, cy));
+                    canvas.text(Layer::Front, block, (start + ahead, y), Align::Left);
+                }
+            }
+        }
+        Row::Marked { mark, room, .. } => {
+            let x = area.x + pad_x;
+            if let Some(mark) = mark {
+                let cy = mark.middle(y, ascent(block));
+                mark.paint(canvas, (x + mark.room() / 2.0 - 2.0, cy));
+            }
+            canvas.text(Layer::Front, block, (x + room, y), Align::Left);
         }
         Row::Rule(_) | Row::Space(_) => {}
     }
+}
+
+/// How far below its top `block`'s first line has its baseline.
+fn ascent(block: &Block) -> f32 {
+    block
+        .lines
+        .first()
+        .map_or(block.height * 0.8, |line| line.ascent)
 }
 
 fn text_area(node: &Placed) -> (Rect, Place) {
@@ -2875,7 +2962,8 @@ mod tests {
             .map(|line| (number(line, "x2"), number(line, "y2")))
             .collect();
         assert_eq!(tethers.len(), 2, "{svg}");
-        let (x, baseline, length) = words("+void start()");
+        // The sign is the mark before the words.
+        let (x, baseline, length) = words("void start()");
         assert!(
             (tethers[0].0 - (x + length + 2.0)).abs() < 0.5,
             "{tethers:?}"
@@ -2884,8 +2972,12 @@ mod tests {
             (tethers[0].1 - baseline).abs() < 8.0 && tethers[0].1 < baseline,
             "{tethers:?}"
         );
+        // To the start of the row, before the column of the marks.
         let (x, baseline, _) = words("int counter");
-        assert!((tethers[1].0 - (x - 2.0)).abs() < 0.5, "{tethers:?}");
+        assert!(
+            tethers[1].0 < x - 2.0 && tethers[1].0 > x - 20.0,
+            "{tethers:?}"
+        );
         assert!(
             (tethers[1].1 - baseline).abs() < 8.0 && tethers[1].1 < baseline,
             "{tethers:?}"

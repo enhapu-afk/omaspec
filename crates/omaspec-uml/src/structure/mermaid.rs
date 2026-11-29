@@ -876,6 +876,7 @@ impl Parser {
             thickness: None,
             text_color: None,
             border_dash: None,
+            visibility: None,
             explicit: true,
             composite: false,
             children: Group::default(),
@@ -929,6 +930,7 @@ impl Parser {
                 thickness: None,
                 text_color: None,
                 border_dash: None,
+                visibility: None,
                 explicit: true,
                 composite: true,
                 children: Group {
@@ -1088,6 +1090,7 @@ fn note_box(key: String, text: String, line: usize) -> Element {
         thickness: None,
         text_color: None,
         border_dash: None,
+        visibility: None,
         explicit: true,
         composite: false,
         children: Group::default(),

@@ -164,6 +164,7 @@ impl Parser {
                     thickness: None,
                     text_color: None,
                     border_dash: None,
+                    visibility: None,
                     explicit: false,
                     composite: false,
                     children: Group::default(),

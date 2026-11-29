@@ -1,0 +1,204 @@
+//! The marks of visibility before a class's members and its name, as
+//! PlantUML draws them: a circle for public (`+`), a square for private
+//! (`-`), a diamond for protected (`#`), a triangle for package private
+//! (`~`); empty before a field, filled before a method and a class's
+//! name. `skinparam classAttributeIconSize 0` writes the signs instead.
+
+use crate::color::Color;
+use crate::common::Text;
+use crate::svg::{Canvas, Layer, Stroke};
+
+/// How well a mark's outline reads on its box, as a line must.
+const READS: f32 = 3.0;
+
+/// A member's mark, in its colors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Mark {
+    sign: char,
+    stroke: Color,
+    fill: Option<Color>,
+    size: f32,
+}
+
+/// The sign before `text` and the words after it (`+name`, `- name`),
+/// where one of the four stands there before words.
+pub(super) fn split(text: &Text) -> Option<(char, Text)> {
+    let sign = text
+        .value
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '+' | '-' | '#' | '~'))?;
+    let rest = &text.value[1..];
+    let words = rest.trim_start();
+    if words.is_empty() {
+        return None;
+    }
+    let skipped = text.value.len() - words.len();
+    Some((
+        sign,
+        Text {
+            value: words.to_owned(),
+            line: text.line,
+            col: text.col.map(|col| col + skipped),
+        },
+    ))
+}
+
+impl Mark {
+    /// The mark of `sign`, `filled` before a method or a name, `size`
+    /// large, in PlantUML's colors; its outline the light one where the
+    /// dark one would not read on `grounds`, the box's fills.
+    pub(super) fn new(sign: char, filled: bool, grounds: &[Color], size: f32) -> Mark {
+        let (dark, light) = match sign {
+            '+' => (0x038048, 0x84BE84),
+            '-' => (0xC82930, 0xF24D5C),
+            '#' => (0xB38D22, 0xFFFF44),
+            _ => (0x1963A0, 0x4177AF),
+        };
+        let (dark, light) = (Color::hex(dark), Color::hex(light));
+        // The outline that reads on every ground: the dark one, else the
+        // light one, else whichever reads better moved toward black or
+        // white until it reads.
+        let least = |color: Color| {
+            grounds
+                .iter()
+                .map(|&ground| color.contrast(ground))
+                .fold(f32::INFINITY, f32::min)
+        };
+        let stroke = match (least(dark) >= READS, least(light) >= READS) {
+            (true, _) => dark,
+            (false, true) => light,
+            (false, false) => {
+                let better = if least(dark) >= least(light) {
+                    dark
+                } else {
+                    light
+                };
+                let ground = grounds[0];
+                let toward = if ground.is_dark() {
+                    Color::WHITE
+                } else {
+                    Color::BLACK
+                };
+                better.legible_on(ground, toward, READS)
+            }
+        };
+        Mark {
+            sign,
+            stroke,
+            fill: filled.then_some(light),
+            size,
+        }
+    }
+
+    /// The room it takes before a member's words.
+    pub(super) fn room(&self) -> f32 {
+        self.size + 4.0
+    }
+
+    /// The room it takes before a class's name, closer to it, as
+    /// PlantUML draws it.
+    pub(super) fn before_name(&self) -> f32 {
+        self.size - 1.0
+    }
+
+    /// Where its middle stands across a line drawn from `y` whose
+    /// baseline lies `ascent` below: a little above the baseline, as
+    /// PlantUML draws it.
+    pub(super) fn middle(&self, y: f32, ascent: f32) -> f32 {
+        y + ascent - self.size * 0.36
+    }
+
+    /// Paints the mark around `(cx, cy)`.
+    pub(super) fn paint(&self, canvas: &mut Canvas, (cx, cy): (f32, f32)) {
+        let size = self.size;
+        let stroke = Some(Stroke::new(self.stroke, 1.0));
+        let half = size / 2.0 - 1.0;
+        match self.sign {
+            '+' => {
+                let r = size / 2.0 - 2.0;
+                canvas.ellipse(Layer::Front, (cx, cy), (r, r), self.fill, stroke);
+            }
+            '-' => {
+                let s = size / 2.0 - 2.0;
+                let square = [
+                    (cx - s, cy - s),
+                    (cx + s, cy - s),
+                    (cx + s, cy + s),
+                    (cx - s, cy + s),
+                ];
+                canvas.polygon(Layer::Front, &square, self.fill, stroke);
+            }
+            '#' => {
+                let diamond = [
+                    (cx, cy - half),
+                    (cx + half, cy),
+                    (cx, cy + half),
+                    (cx - half, cy),
+                ];
+                canvas.polygon(Layer::Front, &diamond, self.fill, stroke);
+            }
+            _ => {
+                let h = size / 2.0 - 2.0;
+                let triangle = [(cx, cy - h), (cx + half, cy + h), (cx - half, cy + h)];
+                canvas.polygon(Layer::Front, &triangle, self.fill, stroke);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The size PlantUML draws the marks at.
+    const SIZE: f32 = 10.0;
+
+    /// A sign before words is split off them, the words keeping where
+    /// they stand on their line; a sign alone is words.
+    #[test]
+    fn the_sign_is_split_off() {
+        let text = |value: &str| Text {
+            value: value.to_owned(),
+            line: 3,
+            col: Some(2),
+        };
+        let (sign, rest) = split(&text("+ name : String")).unwrap();
+        assert_eq!(
+            (sign, rest.value.as_str(), rest.col),
+            ('+', "name : String", Some(4))
+        );
+        assert!(split(&text("-")).is_none());
+        assert!(split(&text("name")).is_none());
+    }
+
+    /// An empty mark's outline reads on a dark box.
+    #[test]
+    fn an_outline_reads_on_a_dark_box() {
+        let dark = Color::hex(0x1A1B26);
+        for sign in ['+', '-', '#', '~'] {
+            let mark = Mark::new(sign, false, &[dark], SIZE);
+            assert!(mark.stroke.contrast(dark) >= 3.0, "{sign}");
+        }
+    }
+
+    /// Drawn: a mark before each member with a sign, its words without
+    /// it, and the signs written at `classAttributeIconSize 0`.
+    #[test]
+    fn members_are_drawn_with_their_marks_or_their_signs() {
+        let source = "class A {\n  +name\n  -secret()\n  plain\n}\n";
+        let svg = crate::render(&format!("@startuml\n{source}@enduml\n")).unwrap();
+        assert!(
+            svg.contains(">name</tspan>") && !svg.contains(">+name<"),
+            "{svg}"
+        );
+        assert!(svg.contains("rx=\"3\""), "{svg}");
+        assert!(svg.contains("fill=\"#F24D5C\""), "{svg}");
+        let svg = crate::render(&format!(
+            "@startuml\nskinparam classAttributeIconSize 0\n{source}@enduml\n"
+        ))
+        .unwrap();
+        assert!(svg.contains(">+name</tspan>"), "{svg}");
+        assert!(!svg.contains("#F24D5C"), "{svg}");
+    }
+}

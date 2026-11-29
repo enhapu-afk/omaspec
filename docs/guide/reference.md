@@ -1103,7 +1103,11 @@ boxes curve, as PlantUML and Mermaid draw them, and an activity's lines round th
 corners a little, as Omaspec's other lines do; `skinparam linetype ortho` keeps right
 angles. `skinparam componentStyle` (`uml2`, `uml1`, `rectangle`) and `packageStyle`
 (`rectangle`, `folder`, `frame`, `node`, `cloud`, `database`) draw as in PlantUML, and a
-member's visibility may stand before its marks (`+{static} count`). A diagram inside a
+member's visibility may stand before its marks (`+{static} count`). A member's visibility
+is drawn as PlantUML draws it, a mark before its words: a circle for `+`, a square for
+`-`, a diamond for `#`, a triangle for `~`, empty before a field and filled before a
+method; `-class "Private"` sets one before a class's name. `skinparam
+classAttributeIconSize 0` writes the signs instead, as a Mermaid class diagram does. A diagram inside a
 diagram, between a line `{{` (or `{{wbs`, `{{json`, …) and a line `}}` in a note or a
 legend, is drawn as a picture there, in the outer diagram's look. Words take PlantUML's
 Creole: rules across their box (`----`, `====`, `____`, `....`, `--title--`), headings

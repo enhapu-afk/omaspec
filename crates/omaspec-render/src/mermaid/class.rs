@@ -44,6 +44,8 @@ pub(super) fn skin_of(theme: &Theme) -> Option<Vec<Skinparam>> {
         add("defaultFontName", &name);
     }
     add("defaultFontSize", &plain_number(theme.font_size));
+    // Mermaid writes a member's visibility as its sign.
+    add("classAttributeIconSize", "0");
     add("titleFontSize", &plain_number(super::title_size(theme)));
     add("defaultFontColor", &theme.primary_text_color);
     add("backgroundColor", &theme.background);

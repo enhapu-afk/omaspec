@@ -62,6 +62,9 @@ pub struct Skin {
     pub round: f32,
     /// `minClassWidth`. Zero means the text decides.
     pub min_class: f32,
+    /// `skinparam classAttributeIconSize`: how large the marks of
+    /// visibility are drawn; at 0 the signs are written instead.
+    pub icon_size: f32,
     /// `groupInheritance`: from how many lines up into one box under a
     /// triangle (or alike) those lines join into one stem; 0 never.
     pub group_inheritance: usize,
@@ -280,6 +283,7 @@ impl Default for Skin {
             page_gradient: None,
             round: 0.0,
             min_class: 0.0,
+            icon_size: 10.0,
             group_inheritance: 0,
             component_style: ComponentStyle::Uml2,
             package_style: None,
@@ -674,11 +678,9 @@ impl Skin {
                         _ => return Err(p.unsupported()),
                     };
                 }
-                // The members' marks are written as `+ - # ~` here at any
-                // size, as PlantUML writes them at size 0.
-                "classattributeiconsize" => {
-                    p.number(0.0, 100.0)?;
-                }
+                // At 0 the members' signs are written, as PlantUML
+                // writes them.
+                "classattributeiconsize" => skin.icon_size = p.number(0.0, 100.0)?,
                 // How PlantUML lays out and keeps circle labels clear: the
                 // layout here does both its own way.
                 "svek" | "fixcirclelabeloverlapping" => {

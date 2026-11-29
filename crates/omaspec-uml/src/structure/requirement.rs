@@ -253,6 +253,7 @@ impl Reader {
             thickness: None,
             text_color: None,
             border_dash: None,
+            visibility: None,
             explicit: true,
             composite: false,
             children: Group::default(),
