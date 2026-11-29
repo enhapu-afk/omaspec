@@ -13,6 +13,7 @@ mod draw;
 mod hide;
 mod mermaid;
 mod parse;
+pub(crate) use parse::SIGNED_KINDS;
 pub mod requirement;
 mod skin;
 mod spot;
@@ -285,6 +286,9 @@ pub struct Element {
     pub spot: Option<Spot>,
     /// `-class`: the class's visibility, its mark drawn before its name.
     pub visibility: Option<char>,
+    /// The stereotypes `hide stereotype` took off: not drawn, their looks
+    /// kept all the same, as PlantUML draws them.
+    pub hidden_stereotypes: Vec<String>,
     pub line: usize,
 }
 

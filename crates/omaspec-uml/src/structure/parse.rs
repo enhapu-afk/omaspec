@@ -255,6 +255,7 @@ fn inner_is_arrow(inner: &str) -> bool {
 /// Parses a structure diagram from the lines [`crate::source::body`] gives.
 pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
     let mut parser = Parser::default();
+    parser.frame.boxes_by_stereotype = true;
     // A description diagram's (components, use cases, deployment) names
     // stay whole, and its `title : x` is its title, as PlantUML reads it.
     if described(&crate::common::deciding(lines)) {
@@ -444,6 +445,9 @@ struct Decl {
     link: Option<crate::text::Link>,
     /// `-class`: its visibility.
     visibility: Option<char>,
+    /// `<> D`: its name is the whole diagram's, as PlantUML reads the
+    /// short form: another box of it anywhere is refused.
+    global: bool,
     line: usize,
 }
 
@@ -1065,6 +1069,20 @@ impl Parser {
             decl.line_color = None;
             decl.more = More::default();
         }
+        // `<> D` where a `D` stands anywhere, or a line named one:
+        // PlantUML refuses it.
+        if decl.global
+            && (self.find_by(&decl.key, Lookup::Declared).is_some()
+                || self
+                    .pending
+                    .iter()
+                    .any(|item| item.from.key == decl.key || item.to.key == decl.key))
+        {
+            return Err(Declined::refused(
+                decl.line,
+                format!("`{}` exists already", decl.key),
+            ));
+        }
         // A circle or a diamond of a name a line before it named:
         // PlantUML refuses it ([`Self::merge`] where the line made it); a
         // line of another package names another, where names belong to
@@ -1211,10 +1229,9 @@ impl Parser {
 
     fn merge(&mut self, path: &[usize], decl: &Decl) -> Result<(), Declined> {
         let node = self.node_mut(path);
-        // `-class Alpha` after `class Alpha`: the mark is the class's.
-        if decl.visibility.is_some() {
-            node.visibility = decl.visibility;
-        }
+        // The last declaration says the class's mark, or that it has
+        // none (`class Alpha` after `-class Alpha`), as PlantUML reads it.
+        node.visibility = decl.visibility;
         // A circle or a diamond of a name a line made: PlantUML refuses
         // it.
         if !node.explicit && matches!(decl.shape, Shape::Diamond | Shape::Lollipop) {
@@ -1359,6 +1376,7 @@ impl Parser {
                         text_color: None,
                         border_dash: None,
                         visibility: None,
+                        hidden_stereotypes: Vec::new(),
                         explicit: false,
                         composite: true,
                         children: Group::default(),
@@ -1449,6 +1467,7 @@ impl Parser {
             hidden: false,
             spot,
             visibility: decl.visibility,
+            hidden_stereotypes: Vec::new(),
             line: decl.line,
         });
         let mut path = here;
@@ -1622,6 +1641,7 @@ impl Parser {
             text_color: None,
             border_dash: None,
             visibility: None,
+            hidden_stereotypes: Vec::new(),
             explicit: false,
             composite: false,
             children: Group::default(),
@@ -2398,6 +2418,7 @@ impl Parser {
             text_color: None,
             border_dash: None,
             visibility: None,
+            hidden_stereotypes: Vec::new(),
             explicit: true,
             composite: false,
             children: Group::default(),
@@ -2457,24 +2478,27 @@ fn member_name(text: &str) -> &str {
 
 /// What follows a class's visibility before its kind (`-class C`, `#
 /// struct S`), as PlantUML reads it: the declaration.
+/// The kinds of class a visibility's sign may stand before (`-class C`,
+/// `+enum E`), as PlantUML reads them.
+pub(crate) const SIGNED_KINDS: [&str; 13] = [
+    "class",
+    "abstract",
+    "interface",
+    "enum",
+    "protocol",
+    "struct",
+    "exception",
+    "record",
+    "dataclass",
+    "metaclass",
+    "entity",
+    "annotation",
+    "stereotype",
+];
+
 fn signed_kind(text: &str) -> Option<&str> {
-    const KINDS: [&str; 13] = [
-        "class",
-        "abstract",
-        "interface",
-        "enum",
-        "protocol",
-        "struct",
-        "exception",
-        "record",
-        "dataclass",
-        "metaclass",
-        "entity",
-        "annotation",
-        "stereotype",
-    ];
     let rest = text.strip_prefix(['-', '#', '~', '+'])?.trim_start();
-    KINDS
+    SIGNED_KINDS
         .iter()
         .any(|word| keyword(rest, word).is_some())
         .then_some(rest)
@@ -2800,6 +2824,7 @@ fn declaration(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
     let mut decl = parse_decl(shape, open, rest, line)?;
     // `<> D` takes its name alone, as PlantUML reads it.
     let short = text.trim_start().starts_with("<>");
+    decl.global = short;
     if short
         && (decl.fill.is_some()
             || !decl.stereotypes.is_empty()
@@ -2946,6 +2971,7 @@ fn parse_decl(shape: Shape, open: Open, rest: &str, line: usize) -> Result<Decl,
         parents,
         link,
         visibility: None,
+        global: false,
         line,
     })
 }
@@ -3001,6 +3027,7 @@ fn bare(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
         parents: Vec::new(),
         link,
         visibility: None,
+        global: false,
         line,
     }))
 }
@@ -4382,7 +4409,8 @@ fn classifiers(text: &str, line: usize) -> Result<(bool, bool, Option<Slot>, &st
 
 fn rule_of(text: &str) -> Option<Dash> {
     let text = text.trim();
-    if text.chars().count() < 2 {
+    // `...` is words, as PlantUML reads it; `..` and `....` a rule.
+    if text.chars().count() < 2 || text == "..." {
         return None;
     }
     if text.chars().all(|c| c == '-' || c == '=') {
@@ -5715,6 +5743,10 @@ mod tests {
             "class A\n<> \"E e\" as E",
             "[A] --> B\ndiamond D",
             "class A\nA -- X\ncircle X",
+            // `<> D` is refused where a `D` stands anywhere.
+            "package p1 {\n  A -- D\n}\npackage p2 {\n  <> D\n}",
+            "package p1 {\n  class D\n}\npackage p2 {\n  <> D\n}",
+            "A -- D\npackage p {\n  <> D\n}",
         ] {
             let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
             assert!(err.refused, "{source}: {err:?}");
@@ -5776,6 +5808,21 @@ mod tests {
         assert_eq!(node_of(&d, "Pro").visibility, Some('~'));
         assert_eq!(node_of(&d, "Spaced").visibility, Some('-'));
         assert_eq!(node_of(&d, "Tagged").visibility, Some('-'));
+        // The last declaration says the mark; a line or a member line
+        // keeps it.
+        let d = diagram(
+            "@startuml\n-class Beta\nclass Beta\n-class Gamma\nGamma --> Beta\nGamma : +x\n@enduml\n",
+        );
+        assert_eq!(node_of(&d, "Beta").visibility, None);
+        assert_eq!(node_of(&d, "Gamma").visibility, Some('-'));
+        // `...` is words, `..` and `....` rules.
+        let d = diagram("@startuml\nclass A {\n  ..\n  ...\n  ....\n}\n@enduml\n");
+        let rules: Vec<bool> = node_of(&d, "A")
+            .members
+            .iter()
+            .map(|m| matches!(m, Member::Rule(_)))
+            .collect();
+        assert_eq!(rules, [true, false, true]);
         let d = diagram(
             "@startuml\nclass A {\n  {method} -meth\n  -after\n  {field} +notmethod()\n}\n@enduml\n",
         );

@@ -877,6 +877,7 @@ impl Parser {
             text_color: None,
             border_dash: None,
             visibility: None,
+            hidden_stereotypes: Vec::new(),
             explicit: true,
             composite: false,
             children: Group::default(),
@@ -931,6 +932,7 @@ impl Parser {
                 text_color: None,
                 border_dash: None,
                 visibility: None,
+                hidden_stereotypes: Vec::new(),
                 explicit: true,
                 composite: true,
                 children: Group {
@@ -1091,6 +1093,7 @@ fn note_box(key: String, text: String, line: usize) -> Element {
         text_color: None,
         border_dash: None,
         visibility: None,
+        hidden_stereotypes: Vec::new(),
         explicit: true,
         composite: false,
         children: Group::default(),

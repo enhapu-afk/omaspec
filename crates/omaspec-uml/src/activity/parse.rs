@@ -48,18 +48,7 @@ fn list_item(text: &str) -> Option<(usize, &str)> {
             .strip_prefix(word)
             .is_some_and(|after| after.starts_with(char::is_whitespace))
     };
-    let declares = single_dash
-        && [
-            "class",
-            "abstract",
-            "interface",
-            "enum",
-            "protocol",
-            "struct",
-            "record",
-        ]
-        .into_iter()
-        .any(kind);
+    let declares = single_dash && crate::structure::SIGNED_KINDS.into_iter().any(kind);
     (rest.starts_with(char::is_whitespace)
         && !rest.trim().is_empty()
         && !declares

@@ -1136,7 +1136,10 @@ stereotypeCBackgroundColor` and its kin, a style (`spot { spotEntity { Backgroun
 it away. In the Omarchy look the circles take the theme's green, magenta, cyan, yellow and
 red, and its background or text for the letter, whichever reads. A skinparam for a
 stereotype (`skinparam class { BackgroundColor<<Foo>> Wheat }`) colors the boxes that
-carry it, as a style for it does; one for their circles changes nothing, as in PlantUML.
+carry it, as a style for it does, the box's first stereotype over a later one and a hidden
+one's colors kept; each kind of box has its own (`stack`, `card`, `storage` are not a
+node's or a database's), and an interface is a class; one for their circles changes
+nothing, as in PlantUML.
 A note on a line
 (`note on link : words`, `note right on link #pink` and a block up to `end note`) is on
 the line written last and stands by its words, under them or on the side written, as

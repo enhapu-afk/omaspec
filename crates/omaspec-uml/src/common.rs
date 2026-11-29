@@ -201,6 +201,10 @@ pub struct Frame {
     /// stands in one package `a.b`, not in `b` inside `a`; only the class
     /// diagrams take notice of it, as PlantUML does.
     pub flat_packages: bool,
+    /// A structure diagram's: skinparams for a stereotype of its boxes
+    /// (`classBackgroundColor<<Foo>>`) are read, the other diagrams'
+    /// readers declining them.
+    pub boxes_by_stereotype: bool,
 }
 
 /// How a frame's word reads with a colon after it (`title: x`, `title :
@@ -494,6 +498,12 @@ impl Frame {
         Ok(None)
     }
 
+    /// Whether a skinparam for one stereotype (`key`) is read here: a
+    /// state's, an activity's, and a structure diagram's boxes'.
+    fn for_stereotypes(&self, key: &str) -> bool {
+        for_states(key) || (self.boxes_by_stereotype && for_boxes(key))
+    }
+
     /// `skinparam key value`, or a block `skinparam key { Sub value … }`.
     fn skinparam(&mut self, lines: &[Line], at: usize, rest: &str) -> Result<usize, Declined> {
         let no = lines[at].no;
@@ -518,7 +528,7 @@ impl Frame {
                 let (key, value) = skin_pair(line.text)
                     .ok_or_else(|| Declined::at(line.no, "a skinparam needs a value"))?;
                 skinparam_name(key, line.no, true)?;
-                if key.contains("<<") && !for_states(&format!("{prefix}{key}")) {
+                if key.contains("<<") && !self.for_stereotypes(&format!("{prefix}{key}")) {
                     return Err(stereotyped(line.no));
                 }
                 self.skinparams.push(Skinparam {
@@ -533,7 +543,7 @@ impl Frame {
         let (key, value) =
             skin_pair(rest).ok_or_else(|| Declined::at(no, "a skinparam needs a value"))?;
         skinparam_name(key, no, false)?;
-        if rest.contains("<<") && !(key.contains("<<") && for_states(key)) {
+        if rest.contains("<<") && !(key.contains("<<") && self.for_stereotypes(key)) {
             return Err(stereotyped(no));
         }
         self.skinparams.push(Skinparam {
@@ -587,7 +597,12 @@ fn skip_word_dots(text: &str) -> &str {
 /// the new syntax declines it); the others are not drawn yet.
 fn for_states(key: &str) -> bool {
     let key = normalize_key(key);
-    // And the boxes of a structure diagram, and their circles.
+    key.starts_with("state") || key.starts_with("activity")
+}
+
+/// A skinparam for one stereotype of a structure diagram's boxes, or of
+/// their circles.
+fn for_boxes(key: &str) -> bool {
     const BOXES: [&str; 22] = [
         "class",
         "interface",
@@ -612,9 +627,8 @@ fn for_states(key: &str) -> bool {
         "storage",
         "stereotype",
     ];
-    key.starts_with("state")
-        || key.starts_with("activity")
-        || BOXES.iter().any(|b| key.starts_with(b))
+    let key = normalize_key(key);
+    BOXES.iter().any(|b| key.starts_with(b))
 }
 
 /// A skinparam's key and value, a stereotype with spaces in it held in
@@ -1458,6 +1472,10 @@ mod tests {
         for text in [
             "skinparam participant {\n  BackgroundColor<<x>> red\n}",
             "skinparam participantBackgroundColor<<x>> red",
+            // A mind map's node, read where the boxes are not a
+            // structure diagram's.
+            "skinparam nodeBackgroundColor<<x>> red",
+            "skinparam node {\n  BackgroundColor<<x>> red\n}",
             "skinparam state<<x>> {\n  BackgroundColor red\n}",
         ] {
             let err = lines(text).unwrap_err();

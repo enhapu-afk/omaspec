@@ -475,7 +475,12 @@ fn measure_element(
     open: bool,
     direction: Direction,
 ) -> Result<Measured, Declined> {
-    let mut look = skin.look(el.shape, el.stereotypes.iter().map(|s| s.value.as_str()));
+    let stereotypes = el
+        .stereotypes
+        .iter()
+        .map(|s| s.value.as_str())
+        .chain(el.hidden_stereotypes.iter().map(String::as_str));
+    let mut look = skin.look(el.shape, stereotypes);
     if let Some(value) = &el.text_color {
         let color = match color::parse(value).map_err(|err| Declined::at(el.line, err))? {
             Some(color) => color,
@@ -852,13 +857,16 @@ fn rows_of(
         rows.push(head(name));
     }
     let body = rows.len();
-    // Where a member has a sign, the fields or the methods of its block
-    // (between rules and headings) stand beside the column of the marks,
-    // as PlantUML draws them.
+    // Where a member has a sign, the fields or the methods stand beside
+    // the column of the marks; where separators part the members, the
+    // whole block of it does (between rules, headings and titled
+    // separators), as PlantUML draws them.
     let breaks = |member: &Member| match member {
         Member::Rule(_) | Member::Heading(_) => true,
         Member::Text { text, .. } => mark::titled_rule(&text.value),
     };
+    let parted = el.members.iter().any(breaks);
+    let key = |block: usize, slot: super::Slot| (block, (!parted).then_some(slot));
     let mut block = 0;
     let mut signed_in = Vec::new();
     for member in &el.members {
@@ -867,7 +875,7 @@ fn rows_of(
         } else if let Member::Text { text, slot, .. } = member
             && mark::split(text).is_some()
         {
-            signed_in.push((block, *slot));
+            signed_in.push(key(block, *slot));
         }
     }
     let mut block = 0;
@@ -875,8 +883,10 @@ fn rows_of(
         if breaks(member) {
             block += 1;
         }
+        // A separator itself stands where it would without marks.
         let signed = marks.filter(|_| match member {
-            Member::Text { slot, .. } => signed_in.contains(&(block, *slot)),
+            _ if breaks(member) => false,
+            Member::Text { slot, .. } => signed_in.contains(&key(block, *slot)),
             _ => false,
         });
         match member {
@@ -908,10 +918,16 @@ fn rows_of(
                 });
             }
             Member::Rule(dash) => rows.push(Row::Rule(*dash)),
+            // `== Title ==`: the title amid a double rule across the box,
+            // as PlantUML draws it.
             Member::Heading(text) => {
-                let block = text.measure_written(look.member, family)?;
+                let titled = crate::common::Text {
+                    value: format!("== {} ==", text.value),
+                    ..text.clone()
+                };
+                let block = titled.measure_written(look.member, family)?;
                 if !block.is_empty() {
-                    rows.push(Row::Center(block));
+                    rows.push(Row::Left(block));
                 }
             }
         }
@@ -2187,8 +2203,12 @@ fn paint_rows(canvas: &mut Canvas, node: &Placed) {
                 );
                 y += RULE;
             }
+            // A rule among the words (`-- section --`, `== Title ==`)
+            // reaches the box's edges, as the rules between members do.
             other => {
+                let before = canvas.across(Some((area.x, area.x + area.w)));
                 paint_row(canvas, area, pad_x, y, other, node.item.shape);
+                canvas.across(before);
                 y += other.height();
             }
         }

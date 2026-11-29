@@ -165,6 +165,7 @@ impl Parser {
                     text_color: None,
                     border_dash: None,
                     visibility: None,
+                    hidden_stereotypes: Vec::new(),
                     explicit: false,
                     composite: false,
                     children: Group::default(),

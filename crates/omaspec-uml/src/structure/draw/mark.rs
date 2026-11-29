@@ -231,4 +231,25 @@ mod tests {
         };
         assert!(x("plain") < x("alpha") - 5.0, "{svg}");
     }
+
+    /// Where separators part the members, one sign indents its whole
+    /// block, fields and methods alike, and a separator's title stays in
+    /// the middle; without them, the fields and the methods apart.
+    #[test]
+    fn a_block_between_separators_is_indented_whole() {
+        let x = |source: &str, word: &str| -> f32 {
+            let svg = crate::render(&format!("@startuml\n{source}\n@enduml\n")).unwrap();
+            let at = svg.find(&format!(">{word}</tspan>")).unwrap();
+            let tspan = &svg[svg[..at].rfind("<tspan").unwrap()..at];
+            let start = tspan.find(" x=\"").unwrap() + 4;
+            tspan[start..].split('"').next().unwrap().parse().unwrap()
+        };
+        let parted = "class A {\n  +field1\n  plain()\n  --\n  x\n}";
+        assert_eq!(x(parted, "plain()"), x(parted, "field1"));
+        assert!(x(parted, "x") < x(parted, "field1") - 5.0);
+        let apart = "class A {\n  +field1\n  plain()\n}";
+        assert!(x(apart, "plain()") < x(apart, "field1") - 5.0);
+        let titled = |sign: &str| format!("class A {{\n  a\n  -- top --\n  {sign}b\n}}");
+        assert_eq!(x(&titled("+"), "top"), x(&titled(""), "top"));
+    }
 }

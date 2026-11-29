@@ -717,6 +717,8 @@ mod tests {
             ("Entity01 }|..|| Entity02", UmlType::Structure),
             ("Class21 #-- Class22", UmlType::Structure),
             ("-class \"Private\" {\n}", UmlType::Structure),
+            ("- exception Oops", UmlType::Structure),
+            ("- dataclass D\n- stereotype S", UmlType::Structure),
             ("usecase UC1 as \"many\n==\nlines\"\n", UmlType::Structure),
             ("folder f [\n====\nwords\n]", UmlType::Structure),
             (

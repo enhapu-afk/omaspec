@@ -80,7 +80,12 @@ pub struct Skin {
     pub usecase: Look,
     pub actor: Look,
     pub node: Look,
+    pub stack: Look,
+    pub hexagon: Look,
+    pub card: Look,
+    pub file: Look,
     pub database: Look,
+    pub storage: Look,
     pub object: Look,
     pub package: Look,
     pub artifact: Look,
@@ -139,16 +144,22 @@ fn kind_of(shape: Shape) -> &'static str {
         | Shape::Enum
         | Shape::Entity
         | Shape::Annotation
+        | Shape::Interface
         | Shape::Point => "class",
         Shape::Diamond => "diamond",
-        Shape::Interface | Shape::Lollipop => "interface",
+        Shape::Lollipop => "interface",
         Shape::Component => "component",
         Shape::UseCase => "usecase",
         Shape::Actor | Shape::Agent => "actor",
         Shape::Person => "person",
         Shape::Queue => "queue",
-        Shape::Node | Shape::Stack | Shape::Hexagon | Shape::Card | Shape::File => "node",
-        Shape::Database | Shape::Storage => "database",
+        Shape::Node => "node",
+        Shape::Stack => "stack",
+        Shape::Hexagon => "hexagon",
+        Shape::Card => "card",
+        Shape::File => "file",
+        Shape::Database => "database",
+        Shape::Storage => "storage",
         Shape::Object => "object",
         Shape::Package => "package",
         Shape::Artifact => "artifact",
@@ -160,7 +171,9 @@ fn kind_of(shape: Shape) -> &'static str {
     }
 }
 
-/// The kind a skinparam's element belongs to: `storage` is a database.
+/// The kind a skinparam's element belongs to: each its own, as PlantUML
+/// colors them; an enum's, an abstract class's and an annotation's are a
+/// class's.
 fn kind_named(element: &str) -> Option<&'static str> {
     Some(match element {
         "class" | "enum" | "abstract" | "annotation" => "class",
@@ -170,8 +183,13 @@ fn kind_named(element: &str) -> Option<&'static str> {
         "actor" | "agent" => "actor",
         "person" => "person",
         "queue" => "queue",
-        "node" | "stack" | "hexagon" | "card" | "file" => "node",
-        "database" | "storage" => "database",
+        "node" => "node",
+        "stack" => "stack",
+        "hexagon" => "hexagon",
+        "card" => "card",
+        "file" => "file",
+        "database" => "database",
+        "storage" => "storage",
         "object" => "object",
         "package" | "namespace" => "package",
         "artifact" => "artifact",
@@ -195,26 +213,39 @@ impl Skin {
     ) -> Look {
         let mut look = *self.of(shape);
         let kind = kind_of(shape);
-        for rule in &self.rules {
-            if rule.kind != kind
-                || !stereotypes
-                    .clone()
-                    .any(|s| s.trim().eq_ignore_ascii_case(&rule.class))
-            {
-                continue;
-            }
-            match rule.change {
-                Change::Fill(fill, gradient) => {
-                    look.fill = fill;
-                    look.gradient = gradient;
+        // The box's first stereotype last, so it wins, as PlantUML colors
+        // a box of several; a stereotype's own words take its fonts but a
+        // class's.
+        let words = !matches!(kind, "class" | "object");
+        let names: Vec<&str> = stereotypes.collect();
+        for name in names.iter().rev() {
+            for rule in &self.rules {
+                if rule.kind != kind || !name.trim().eq_ignore_ascii_case(&rule.class) {
+                    continue;
                 }
-                Change::Border(color) => look.border = color,
-                Change::Thickness(width) => look.thickness = width,
-                Change::FontColor(color) => look.font.color = color,
-                Change::FontSize(size) => look.font.size = size,
-                Change::FontStyle { bold, italic } => {
-                    look.font.bold = bold;
-                    look.font.italic = italic;
+                match rule.change {
+                    Change::Fill(fill, gradient) => {
+                        look.fill = fill;
+                        look.gradient = gradient;
+                    }
+                    Change::Border(color) => look.border = color,
+                    Change::Thickness(width) => look.thickness = width,
+                    Change::FontColor(color) => {
+                        look.font.color = color;
+                        if words {
+                            look.stereo.color = color;
+                        }
+                    }
+                    Change::FontSize(size) => {
+                        look.font.size = size;
+                        if words {
+                            look.stereo.size = size;
+                        }
+                    }
+                    Change::FontStyle { bold, italic } => {
+                        look.font.bold = bold;
+                        look.font.italic = italic;
+                    }
                 }
             }
         }
@@ -231,16 +262,24 @@ impl Skin {
             | Shape::Enum
             | Shape::Entity
             | Shape::Annotation
+            | Shape::Interface
             | Shape::Point => &self.class_box,
             Shape::Diamond => &self.diamond,
-            Shape::Interface | Shape::Lollipop => &self.interface_box,
+            // A class diagram's interface is a class's box; the circle of
+            // one beside components is the interface's own.
+            Shape::Lollipop => &self.interface_box,
             Shape::Component => &self.component,
             Shape::UseCase => &self.usecase,
             Shape::Actor | Shape::Agent => &self.actor,
             Shape::Person => &self.rectangle,
             Shape::Queue => &self.database,
-            Shape::Node | Shape::Stack | Shape::Hexagon | Shape::Card | Shape::File => &self.node,
-            Shape::Database | Shape::Storage => &self.database,
+            Shape::Node => &self.node,
+            Shape::Stack => &self.stack,
+            Shape::Hexagon => &self.hexagon,
+            Shape::Card => &self.card,
+            Shape::File => &self.file,
+            Shape::Database => &self.database,
+            Shape::Storage => &self.storage,
             Shape::Object => &self.object,
             Shape::Package => &self.package,
             Shape::Artifact => &self.artifact,
@@ -293,7 +332,12 @@ impl Default for Skin {
             usecase: yellow,
             actor,
             node: yellow,
+            stack: yellow,
+            hexagon: yellow,
+            card: yellow,
+            file: yellow,
             database: yellow,
+            storage: yellow,
             object: yellow,
             package: Look {
                 fill: Some(Color::hex(0xEEEEEE)),
@@ -570,6 +614,11 @@ impl Skin {
             let value = p.value.trim();
 
             if OTHER_TYPES.iter().any(|t| key.starts_with(t)) || NO_EFFECT.contains(&key.as_str()) {
+                // One for a stereotype of such a box is not drawn yet (an
+                // entity of a component diagram).
+                if p.key.contains("<<") {
+                    return Err(p.unsupported());
+                }
                 continue;
             }
             // A skinparam for a stereotype (`BackgroundColor<<Foo>>`), as
@@ -895,6 +944,11 @@ fn apply_default(
         "folder",
         "frame",
         "rectangle",
+        "stack",
+        "hexagon",
+        "card",
+        "file",
+        "storage",
         "diamond",
         "note",
     ];
@@ -966,8 +1020,13 @@ fn look_mut<'a>(skin: &'a mut Skin, element: &str) -> Option<&'a mut Look> {
         "component" => &mut skin.component,
         "usecase" => &mut skin.usecase,
         "actor" | "agent" => &mut skin.actor,
-        "node" | "stack" | "hexagon" | "card" | "file" => &mut skin.node,
-        "database" | "storage" => &mut skin.database,
+        "node" => &mut skin.node,
+        "stack" => &mut skin.stack,
+        "hexagon" => &mut skin.hexagon,
+        "card" => &mut skin.card,
+        "file" => &mut skin.file,
+        "database" => &mut skin.database,
+        "storage" => &mut skin.storage,
         "object" => &mut skin.object,
         "package" | "namespace" => &mut skin.package,
         "artifact" => &mut skin.artifact,
@@ -1055,6 +1114,55 @@ mod tests {
         assert!(
             svg.contains("fill=\"#98FB98\"") && !svg.contains("#696969"),
             "{svg}"
+        );
+    }
+
+    /// As PlantUML colors them: an interface box as a class, each kind of
+    /// box apart from the node, the box's first stereotype over a later
+    /// one, and a hidden stereotype's colors kept; an entity's declines.
+    #[test]
+    fn whose_boxes_a_skinparam_for_a_stereotype_colors() {
+        let fills = |text: &str| {
+            let svg = crate::render(&format!("@startuml\n{text}\n@enduml\n")).unwrap();
+            ["#F5DEB3", "#ADD8E6"].map(|fill| svg.contains(&format!("fill=\"{fill}\"")))
+        };
+        let both = "skinparam classBackgroundColor<<A>> Wheat\nskinparam classBackgroundColor<<B>> LightBlue";
+        assert_eq!(
+            fills("skinparam classBackgroundColor<<Foo>> Wheat\ninterface I <<Foo>>"),
+            [true, false]
+        );
+        assert_eq!(
+            fills("skinparam interfaceBackgroundColor<<Foo>> Wheat\ninterface I <<Foo>>"),
+            [false, false]
+        );
+        assert_eq!(
+            fills("skinparam nodeBackgroundColor<<Foo>> Wheat\nstack S <<Foo>>\ncard C <<Foo>>"),
+            [false, false]
+        );
+        assert_eq!(
+            fills("skinparam storageBackgroundColor<<Foo>> Wheat\ndatabase D <<Foo>>\nnode N"),
+            [false, false]
+        );
+        assert_eq!(
+            fills(&format!("{both}\nclass X <<A>> <<B>>")),
+            [true, false]
+        );
+        assert_eq!(
+            fills(&format!("{both}\nclass X <<B>> <<A>>")),
+            [false, true]
+        );
+        assert_eq!(
+            fills("skinparam classBackgroundColor<<Foo>> Wheat\nclass A <<Foo>>\nhide stereotype"),
+            [true, false]
+        );
+        let svg = crate::render(
+            "@startuml\nskinparam classBackgroundColor<<Foo>> Wheat\nclass A <<Foo>>\nhide stereotype\n@enduml\n",
+        )
+        .unwrap();
+        assert!(!svg.contains("Foo"), "{svg}");
+        assert!(
+            crate::render("@startuml\nskinparam entityBackgroundColor<<Foo>> Wheat\nentity E <<Foo>>\n[C]\n@enduml\n")
+                .is_err()
         );
     }
 

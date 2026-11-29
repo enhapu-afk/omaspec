@@ -204,7 +204,15 @@ fn written(line: &str) -> Vec<Color> {
             out.extend(parse(value));
         }
     }
-    let words: Vec<&str> = line.split_whitespace().collect();
+    // A skinparam for a stereotype (`classBackgroundColor<< My Thing >>
+    // Wheat`): the stereotype left out, the key and its value stand.
+    let unstereotyped = match (line.find("<<"), line.find(">>")) {
+        (Some(open), Some(close)) if close > open => {
+            format!("{}{}", &line[..open], &line[close + 2..])
+        }
+        _ => line.to_owned(),
+    };
+    let words: Vec<&str> = unstereotyped.split_whitespace().collect();
     let setting = match words.as_slice() {
         [skin, key, value, ..] if skin.eq_ignore_ascii_case("skinparam") => Some((*key, *value)),
         [key, value, ..] => Some((*key, *value)),
@@ -292,6 +300,20 @@ mod tests {
     use super::*;
 
     const DARK: &str = "@startuml\n' skin: omarchy\nskinparam backgroundColor #1A1B26\nskinparam defaultFontColor #C0CAF5\n' end of skin\nbox #LightBlue\nA -> B\nend box\n@enduml\n";
+
+    /// A skinparam for a stereotype names its color after the
+    /// stereotype, spaces in it or not.
+    #[test]
+    fn the_color_of_a_skinparam_for_a_stereotype() {
+        let wheat = crate::color::parse("Wheat").unwrap().unwrap();
+        for line in [
+            "skinparam classBackgroundColor<<Foo>> Wheat",
+            "skinparam classBackgroundColor<< My Thing >> Wheat",
+            "  BackgroundColor<<Foo>> Wheat",
+        ] {
+            assert_eq!(written(line), [wheat], "{line}");
+        }
+    }
 
     #[test]
     fn a_dark_look_over_a_light_file_turns_its_colors_to_the_other_side() {

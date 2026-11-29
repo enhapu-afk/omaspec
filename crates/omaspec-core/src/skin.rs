@@ -160,9 +160,13 @@ fn diamond_style(s: &Swatch, styled: Styled) -> Option<String> {
     })
 }
 
+/// The kinds of box only a structure diagram's reader knows: another's
+/// declines their skinparams.
+const STRUCTURE_ONLY: [&str; 5] = ["Stack", "Hexagon", "Card", "File", "Storage"];
+
 /// The skinparam lines that paint a swatch, every element kind the native
 /// engine colors.
-fn painted(s: &Swatch) -> Vec<String> {
+fn painted(s: &Swatch, styled: Styled) -> Vec<String> {
     let mut lines = vec![
         format!("skinparam backgroundColor {}", s.paper),
         format!("skinparam defaultFontColor {}", s.text),
@@ -186,17 +190,23 @@ fn painted(s: &Swatch) -> Vec<String> {
         (&["Interface"], s.interface),
         (&["ActivityDiamond"], s.diamond),
         (
-            &["Node", "Package", "Artifact", "Cloud", "Folder", "Frame"],
+            &[
+                "Node", "Package", "Artifact", "Cloud", "Folder", "Frame", "Stack", "Hexagon",
+                "Card", "File",
+            ],
             s.containers,
         ),
         (
             &["Participant", "Actor", "Boundary", "Control", "Entity"],
             s.people,
         ),
-        (&["Database", "Collections", "Queue"], s.stores),
+        (&["Database", "Collections", "Queue", "Storage"], s.stores),
     ];
     for (names, (fill, border)) in kinds {
         for name in names {
+            if STRUCTURE_ONLY.contains(name) && !styled.boxes() {
+                continue;
+            }
             lines.push(format!("skinparam {name}BackgroundColor {fill}"));
             lines.push(format!("skinparam {name}BorderColor {border}"));
         }
@@ -379,8 +389,8 @@ pub fn edit_in(
                 None => code.to_owned(),
             };
             let styled = match styled(&bare) {
-                Styled::Spots => Styled::Spots,
-                _ => Styled::Nothing,
+                Styled::Destroy => Styled::Nothing,
+                other => other,
             };
             plantuml(p, colors, font, styled)
         }
@@ -479,6 +489,16 @@ enum Styled {
     Destroy,
     /// A class diagram: the circles before the names.
     Spots,
+    /// Another structure diagram: the boxes only its reader knows.
+    Boxes,
+}
+
+impl Styled {
+    /// Whether the diagram is a structure diagram, its boxes of every
+    /// kind painted.
+    fn boxes(self) -> bool {
+        matches!(self, Styled::Spots | Styled::Boxes)
+    }
 }
 
 /// What of `code` the Omarchy pack styles. A diagram it includes is not
@@ -502,6 +522,7 @@ fn styled(code: &str) -> Styled {
         {
             Styled::Spots
         }
+        crate::Kind::Structure => Styled::Boxes,
         _ => Styled::Nothing,
     }
 }
@@ -515,7 +536,7 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
                 "skinparam monochrome true".into(),
                 "skinparam shadowing false".into(),
             ];
-            lines.extend(painted(&PLAIN));
+            lines.extend(painted(&PLAIN, styled));
             lines.extend(diamond_style(&PLAIN, styled));
             lines
         }
@@ -533,7 +554,7 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
                 "skinparam shadowing false".into(),
                 "skinparam ArrowThickness 1.5".into(),
             ];
-            lines.extend(painted(&PRESENTATION));
+            lines.extend(painted(&PRESENTATION, styled));
             lines.extend(diamond_style(&PRESENTATION, styled));
             lines
         }
@@ -542,13 +563,13 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
                 "skinparam handwritten true".into(),
                 "skinparam shadowing false".into(),
             ];
-            lines.extend(painted(&SKETCH));
+            lines.extend(painted(&SKETCH, styled));
             lines.extend(diamond_style(&SKETCH, styled));
             lines
         }
         Pack::Vivid => {
             let mut lines = vec!["skinparam shadowing false".into()];
-            lines.extend(painted(&VIVID));
+            lines.extend(painted(&VIVID, styled));
             lines.extend(diamond_style(&VIVID, styled));
             lines
         }
@@ -579,6 +600,11 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
                 "Usecase",
                 // Deployment nodes, and the boxes of mind maps and WBS.
                 "Node",
+                "Stack",
+                "Hexagon",
+                "Card",
+                "File",
+                "Storage",
                 "Package",
                 "Rectangle",
                 "Artifact",
@@ -587,6 +613,9 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
                 "Frame",
                 "Legend",
             ] {
+                if STRUCTURE_ONLY.contains(&element) && !styled.boxes() {
+                    continue;
+                }
                 lines.push(format!("skinparam {element}BackgroundColor {}", c.surface));
                 lines.push(format!("skinparam {element}BorderColor {}", c.accent));
             }
@@ -830,6 +859,37 @@ mod tests {
             )
             .unwrap();
             assert!(!sequence.contains("diamond {"), "{pack:?}: {sequence}");
+        }
+    }
+
+    /// The boxes only a structure diagram has (a stack, a storage) are
+    /// painted there, and left out of another, whose reader declines them.
+    #[test]
+    fn every_look_paints_the_structure_boxes_in_structure_diagrams_only() {
+        for pack in [
+            Pack::Plain,
+            Pack::Vivid,
+            Pack::Sketch,
+            Pack::Presentation,
+            Pack::Omarchy,
+        ] {
+            let painted = |code: &str| {
+                let (_, puml) =
+                    edit_in(code, Language::PlantUml, Some(pack), &COLORS, None).unwrap();
+                STRUCTURE_ONLY
+                    .iter()
+                    .all(|kind| puml.contains(&format!("skinparam {kind}BackgroundColor")))
+            };
+            assert!(
+                painted("@startuml\nstack S\nnode N\nS --> N\n@enduml\n"),
+                "{pack:?}"
+            );
+            assert!(
+                painted("@startuml\nclass A\nstack S\nA --> S\n@enduml\n"),
+                "{pack:?}"
+            );
+            assert!(!painted("@startuml\n[*] --> S\n@enduml\n"), "{pack:?}");
+            assert!(!painted("@startuml\nA -> B\n@enduml\n"), "{pack:?}");
         }
     }
 

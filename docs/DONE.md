@@ -1274,6 +1274,27 @@ is open and the reasoning around it.
       that carry the stereotype, as a style for it does; one for their
       circles (`stereotypeCBackgroundColor<< Foo >>`) changes nothing, as
       in PlantUML. The guide: the class diagram 77 of 84, 597 of 897.
+- [x] What the review of the skinparams for a stereotype found
+      (2026-11-29). They are read in a structure diagram alone: a mind
+      map's, a WBS's and an entity's decline again, for the Java
+      PlantUML to draw. Each kind of box has its look, as PlantUML colors
+      them: `nodeBackgroundColor` colors no stack, hexagon, card or file,
+      `storageBackgroundColor` no database, and a class diagram's
+      interface takes the class's (`classBackgroundColor<<Foo>>`), an
+      interface's circle beside the components its own; the looks paint
+      the new kinds in structure diagrams, where they are read. A box's
+      first stereotype wins over a later one, `hide stereotype` keeps its
+      colors, and a font for a stereotype sets its words beside a
+      component or a use case too. A dark look turns a stereotype
+      skinparam's named color (`Wheat`) as a style's. `<> D` is refused
+      where a `D` stands anywhere, as in PlantUML; `class Beta` after
+      `-class Beta` takes the mark away. Where separators part a class's
+      members, one sign indents its whole block, fields and methods alike,
+      and a separator itself stays where it would; without separators the
+      fields and the methods are apart, as PlantUML draws them. `...` is
+      a member's words, `== Title ==` a double rule with the title, and a
+      rule with a title reaches the box's edges. `- exception X` and the
+      other kinds after a sign are a class, no list of actions.
 
 ### Step 5: what every diagram shares
 

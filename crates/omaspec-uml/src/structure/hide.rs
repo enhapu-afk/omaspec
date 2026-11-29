@@ -756,7 +756,9 @@ impl Plan {
             places = Some(map);
         }
         if !self.stereotype {
-            el.stereotypes.clear();
+            let gone = std::mem::take(&mut el.stereotypes);
+            el.hidden_stereotypes
+                .extend(gone.into_iter().map(|text| text.value));
         }
         if !self.circle {
             el.spot = None;
