@@ -59,6 +59,12 @@ fuzz_target!(|bytes: &[u8]| {
                 to: usize::from(next()) % (n + count),
                 label_width: f32::from(next() % 60),
                 label_height: if kind % 3 == 0 { 14.0 } else { 0.0 },
+                // Now and then the room of a qualifier at an end.
+                ends: if kind % 6 == 0 {
+                    [f32::from(next() % 40), 18.0]
+                } else {
+                    [0.0; 2]
+                },
                 hidden: kind % 11 == 0,
                 apart: kind % 7 == 0,
                 marked: kind % 5 == 0,
@@ -99,6 +105,7 @@ fuzz_target!(|bytes: &[u8]| {
                 to: pair[1],
                 label_width: 0.0,
                 label_height: 0.0,
+                ends: [0.0; 2],
                 hidden: false,
                 apart: false,
                 marked: false,
