@@ -59,6 +59,7 @@ impl Names {
             // A circle a line made by its name, as the source calls it.
             let kind = match node.data {
                 Some(_) => "json",
+                None if super::super::line_circle(node) => "circle",
                 None => kind_word(node.shape),
             };
             let name = element(kind, called(node));
@@ -106,15 +107,14 @@ impl Names {
     }
 }
 
-/// The element at `within` of `group`, a path down its tree.
-/// What a part calls an element: its key, a circle a line made its name.
+/// What a part calls an element: its key; a circle a line made has its
+/// own (`foo()bar`, written as its line joins), apart from the class
+/// lines and interfaces of its name.
 fn called(el: &Element) -> &str {
-    match super::super::line_circle(el) {
-        true => el.label.value.trim_matches('"'),
-        false => el.key.as_str(),
-    }
+    el.key.as_str()
 }
 
+/// The element at `within` of `group`, a path down its tree.
 fn find<'a>(group: &'a Group, within: &[usize]) -> Option<&'a Element> {
     let (&first, rest) = within.split_first()?;
     let node = group.nodes.get(first)?;

@@ -116,22 +116,29 @@ pub fn repair(svg: &str, look: &Look) -> String {
 }
 
 /// The colors of the file's gradients in `svg` that stand on the side of
-/// the file's paper, where the look's words would not read on them.
+/// the file's paper, where the look's words would not read on them. A
+/// gradient turns whole or not at all: one with a stop the file does not
+/// write (a class's header band over its own fill) keeps its colors, as
+/// the words drawn on it were made to read there.
 fn stops(svg: &str, look: &Look) -> HashSet<Color> {
     let dark = look.paper().is_dark();
     let mut out = HashSet::new();
     let mut rest = svg;
-    while let Some(open) = rest.find("<stop ") {
-        let close = rest[open..]
-            .find('>')
-            .map_or(rest.len(), |at| open + at + 1);
-        if let Some(color) = value(&rest[open..close], "stop-color")
-            && look.owns(color)
-            && color.is_dark() != dark
-        {
-            out.insert(color);
+    while let Some(open) = rest.find("<linearGradient") {
+        let end = rest[open..]
+            .find("</linearGradient>")
+            .map_or(rest.len(), |at| open + at);
+        let mut colors = Vec::new();
+        let mut inner = &rest[open..end];
+        while let Some(at) = inner.find("<stop ") {
+            let close = inner[at..].find('>').map_or(inner.len(), |c| at + c + 1);
+            colors.extend(value(&inner[at..close], "stop-color"));
+            inner = &inner[close..];
         }
-        rest = &rest[close..];
+        if colors.iter().all(|&color| look.owns(color)) {
+            out.extend(colors.into_iter().filter(|color| color.is_dark() != dark));
+        }
+        rest = &rest[end..];
     }
     out
 }
@@ -298,6 +305,19 @@ mod tests {
         assert!(!svg.contains("stop-color=\"#FFC0CB\""), "{svg}");
         assert!(!svg.contains("stop-color=\"#FFFFE0\""), "{svg}");
         assert!(svg.contains("<stop "), "{svg}");
+    }
+
+    /// A gradient with a stop the file does not write keeps its colors:
+    /// its words were made to read there (a class's header band).
+    #[test]
+    fn a_gradient_turns_whole_or_not_at_all() {
+        let code = "@startuml\nclass Plain #pink\nclass H #header:pink/lightyellow\n@enduml\n";
+        let svg = drawn(&dark(code));
+        let stops: Vec<&str> = svg
+            .match_indices("stop-color=\"")
+            .map(|(at, _)| &svg[at + 12..at + 19])
+            .collect();
+        assert_eq!(stops, ["#FFC0CB", "#FFFFE0"], "{svg}");
     }
 
     #[test]

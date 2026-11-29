@@ -1389,6 +1389,27 @@ is open and the reasoning around it.
       different: the table is Omaspec's nested JSON drawing (rounded,
       numbered arrays), where PlantUML draws plain cells. The guide: the
       class diagram 83 of 84, the object diagram 6 of 13, 609 of 897.
+- [x] What the review of the two review fixes found (2026-11-29). What
+      the circles and the qualifiers leave to PlantUML is declined, no
+      longer refused: where its class diagram fails PlantUML may read the
+      file as another and draw it. A circle is drawn on a class by its
+      package path (`N.B -() c`) and on a whole name with `::`; a dashed
+      or thick line to one is left to PlantUML, as a class known by its
+      label alone. A qualifier between a multiplicity and the arrow (`A
+      [k] "1"--> B`) is read; one touching the arrow (`-->[k] B`) or of no
+      words is left to PlantUML. A circle's part is named by its key
+      (`circle-foo()bar`, its line `link-foo-foo()bar`), so a circle line
+      renames no class line or interface; `hide` finds it by no name. A
+      bracket after an arrow is the far end's unless more of the arrow
+      follows it: `[A] --[B]`, `-[#red]-[B]`, `<--[B]`, `--o[B]`. A
+      header's band lies within the border, which keeps its shadow; a
+      header on another box is left to PlantUML in a class diagram, which
+      errors, and ignored in a description diagram. The looks turn a
+      gradient's stops only together. A state's style keys are read in
+      any case (`#BACK:pink`). Still different: a class widens for its
+      qualified side's bare line ends, where PlantUML lets a qualifier
+      stand out of a narrow box; a dark look still turns a written
+      gradient (`#pink/lightyellow`) under its dark words.
 
 ### Step 5: what every diagram shares
 

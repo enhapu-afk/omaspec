@@ -1188,6 +1188,30 @@ impl Parser {
     }
 
     fn declare(&mut self, mut decl: Decl) -> Result<(), Declined> {
+        // `#header:`: a class's name band. On another box PlantUML errors in
+        // a class diagram (`No such color`, under `allowmixing`) and
+        // ignores it in a description diagram.
+        let classy = matches!(
+            decl.shape,
+            Shape::Class
+                | Shape::Abstract
+                | Shape::Interface
+                | Shape::Enum
+                | Shape::Entity
+                | Shape::Annotation
+                | Shape::Object
+                | Shape::Package
+                | Shape::Folder
+        );
+        if decl.more.header.is_some() && !classy {
+            if self.classes {
+                return Err(Declined::at(
+                    decl.line,
+                    "`header:` on this kind of box is not supported yet",
+                ));
+            }
+            decl.more.header = None;
+        }
         // An association's diamond is a class diagram's, and takes no
         // color: PlantUML draws it in its own style only.
         if decl.shape == Shape::Diamond {
@@ -1680,7 +1704,7 @@ impl Parser {
         // as PlantUML reads it.
         if rel.arrow.qualifiers.iter().any(Option::is_some) {
             if !self.classes {
-                return Err(Declined::refused(
+                return Err(Declined::at(
                     line,
                     "PlantUML reads no qualifier on a line of a description diagram",
                 ));
@@ -1689,7 +1713,7 @@ impl Parser {
                 .iter()
                 .any(|raw| raw.shape == Some(Shape::Lollipop))
             {
-                return Err(Declined::refused(
+                return Err(Declined::at(
                     line,
                     "PlantUML reads no qualifier on a line to a circle",
                 ));
@@ -1702,7 +1726,7 @@ impl Parser {
         if self.classes {
             let circles = [&rel.from, &rel.to].map(|raw| raw.shape == Some(Shape::Lollipop));
             if circles == [true, true] {
-                return Err(Declined::refused(
+                return Err(Declined::at(
                     line,
                     "PlantUML draws no line from one `()` to another",
                 ));
@@ -1711,33 +1735,45 @@ impl Parser {
                 let other = if at == 0 { &rel.to } else { &rel.from };
                 // On a class known by then, by a line of its own: not at a
                 // member, nor with a direction, a style or a color, as
-                // PlantUML reads it.
-                let why = if other.key.contains("::") {
-                    Some("PlantUML draws no circle at a member".to_owned())
-                } else if rel.arrow.toward.is_some_and(|word| word != BESIDE)
+                // PlantUML reads it. Anything else is left to it: where its
+                // class diagram fails, it may read the file as another.
+                let here = self.here();
+                let whole = self.find_by(&other.key, Lookup::Key).is_some()
+                    || (self.namespaced()
+                        && self.find_near(&other.key, Lookup::Line, &here).is_some());
+                let member = self.separator.as_deref() != Some("::")
+                    && !other.quoted
+                    && !whole
+                    && other.key.contains("::");
+                let styled = rel.arrow.toward.is_some_and(|word| word != BESIDE)
                     || rel.arrow.own.is_some()
                     || rel.arrow.color.is_some()
                     || rel.arrow.hidden
                     || rel.arrow.bold
-                {
-                    Some(
-                        "PlantUML draws no circle on a line with a direction or a style".to_owned(),
-                    )
-                } else if self.find_by(&other.key, Lookup::Line).is_none()
-                    && !self
+                    || rel.arrow.dash != Dash::Solid
+                    || rel.arrow.style.thickness.is_some();
+                let known = whole
+                    || self
                         .pending
                         .iter()
-                        .any(|item| item.from.key == other.key || item.to.key == other.key)
-                {
+                        .any(|item| item.from.key == other.key || item.to.key == other.key);
+                let why = if member {
+                    Some("a circle at a member is not supported yet".to_owned())
+                } else if styled {
+                    Some(
+                        "a circle on a line with a direction or a style is not supported yet"
+                            .to_owned(),
+                    )
+                } else if !known {
                     Some(format!(
-                        "PlantUML knows no class `{}` before this line",
+                        "a circle on `{}`, no class before this line, is not supported yet",
                         other.key
                     ))
                 } else {
                     None
                 };
                 if let Some(why) = why {
-                    return Err(Declined::refused(line, why));
+                    return Err(Declined::at(line, why));
                 }
                 let other = other.key.clone();
                 let circle = if at == 0 { &mut rel.from } else { &mut rel.to };
@@ -1766,7 +1802,11 @@ impl Parser {
         let paired = rel.from.pair().is_some() || rel.to.pair().is_some();
         if self.separator.as_deref() != Some("::") && !paired {
             for (at, raw) in [&mut rel.from, &mut rel.to].into_iter().enumerate() {
-                if raw.quoted || self.find_by(&raw.key, Lookup::Key).is_some() {
+                // A circle's key is its own (`A::B()x`), no member's.
+                if raw.quoted
+                    || raw.shape == Some(Shape::Lollipop)
+                    || self.find_by(&raw.key, Lookup::Key).is_some()
+                {
                     continue;
                 }
                 // A member by its quoted words is a note's, not a line's:
@@ -3878,16 +3918,18 @@ fn relation(text: &str, line: usize, at: usize, classes: bool) -> Result<RawRel,
     }
     let (from, from_card, near_style, from_qualifier) = side(left, true, line, classes)?;
     let (to, to_card, style, to_qualifier) = side(right, false, line, classes)?;
-    // `A [k]--> B`, `A [] --> B`: no qualifier PlantUML reads.
-    let close = !lead[..start].ends_with(char::is_whitespace);
-    if (from_qualifier.is_some() && close)
+    // A qualifier touching the arrow (`A [k]--> B`, `A -->[k] B`), or of
+    // no words (`[]`, `[ ]`), is left to PlantUML.
+    let touches = (from_qualifier.is_some() && lead[..start].ends_with(']'))
+        || (to_qualifier.is_some() && lead[end..].starts_with('['));
+    if touches
         || [&from_qualifier, &to_qualifier]
             .iter()
             .any(|q| q.as_ref().is_some_and(|(value, _)| value.is_empty()))
     {
-        return Err(Declined::refused(
+        return Err(Declined::at(
             line,
-            "PlantUML reads no qualifier written so",
+            "a qualifier written so is not supported yet",
         ));
     }
     if let Some(style) = near_style {
@@ -4339,14 +4381,21 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
         let c = chars[i].1;
         // A bracket is the arrow's within its body (`-[#red]->`); after its
         // head it is the far end's (`[A] -->[B]`).
-        if c == '['
-            && i > 0
-            && matches!(
-                chars[i - 1].1,
-                '>' | '*' | '|' | '}' | '{' | '+' | '^' | '#'
-            )
-        {
-            break;
+        // A bracket is the arrow's where more of the arrow follows it
+        // (`-[#red]->`, `-[#red]l->`); else it is the far end's (`[A]
+        // -->[B]`, `--[B]`, `-[#red]-[B]`).
+        if c == '[' {
+            let close = chars[i + 1..].iter().position(|(_, ch)| *ch == ']');
+            let more = close.is_some_and(|close| {
+                let after = i + close + 2;
+                chars
+                    .get(after)
+                    .is_some_and(|(_, next)| matches!(next, '-' | '.' | '>'))
+                    || direction_chars(chars, after).is_some()
+            });
+            if !more {
+                break;
+            }
         }
         if c == '[' {
             let Some(end) = chars[i + 1..].iter().position(|(_, ch)| *ch == ']') else {
@@ -6341,8 +6390,9 @@ mod tests {
         );
         assert_eq!(circles("class foo\nclass bar\nfoo -() bar"), ["bar"]);
         assert_eq!(circles("[A] -() B\n[A] -() B"), ["B"]);
+        // Left to PlantUML, which may read the file as another diagram.
         let err = declined("@startuml\nclass foo\nfoo ()-() bar\n@enduml\n");
-        assert!(err.refused, "{err:?}");
+        assert!(!err.refused, "{err:?}");
         // Keys by what they join, a second with `-2`; a quoted name keeps
         // its quotes.
         let d =
@@ -6362,36 +6412,56 @@ mod tests {
                 ("foo()a b", "\"a b\"")
             ]
         );
-        // Refused, as PlantUML refuses them: at a member, with a direction
-        // or a style, from a class not known by then.
+        // Left to PlantUML, which refuses them in a class diagram and may
+        // read the file as another: at a member, with a direction or a
+        // style, from a class not known by then.
         for source in [
             "class Foo {\n  x\n}\nFoo::x -() bar",
             "class foo\nfoo -up-() x",
             "class foo\nfoo -[#red]-() x",
+            "class foo\nfoo -[dashed]-() x",
             "class foo\nfoo -() bar #red",
             "class foo\nbar -() baz",
             "class foo\nfoo -() bar\nbar -() x",
+            "class \"Long\" as L\n\"Long\" -() x",
         ] {
             let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
-            assert!(err.refused, "{source}: {err:?}");
+            assert!(!err.refused, "{source}: {err:?}");
         }
-        // A line before it made the class.
-        diagram("@startuml\nclass foo\nfoo --> baz\nbaz -() x\n@enduml\n");
+        // A line before it made the class; one in a package by its path, a
+        // `::` in a whole name.
+        for source in [
+            "class foo\nfoo --> baz\nbaz -() x",
+            "package N {\n  class B\n}\nN.B -() c",
+            "class \"A::B\"\n\"A::B\" -() x",
+        ] {
+            diagram(&format!("@startuml\n{source}\n@enduml\n"));
+        }
         // In a component diagram `()` stands before the name alone.
         let err = declined("@startuml\n[comp]\nI2 ()- comp\n@enduml\n");
         assert!(!err.refused, "{err:?}");
-        // Its part by its name, a second of it with `-2`; `hide bar` hides
-        // the class alone.
+        // Its part by its key, apart from the class lines and interfaces of
+        // its name, a second of it with `-2`; `hide bar` hides the class
+        // alone.
         let svg = crate::render(
-            "@startuml\nclass foo\nclass bar\nfoo -() bar\nfoo -() bar\nhide bar\n@enduml\n",
+            "@startuml\nclass foo\nclass bar\nfoo -() bar\nfoo -() bar\nfoo --> bar\n@enduml\n",
         )
         .unwrap();
+        for id in [
+            "circle-foo_28__29_bar",
+            "circle-foo_28__29_bar_2d_2",
+            "link-foo-foo_28__29_bar",
+            "link-foo-bar",
+        ] {
+            assert!(svg.contains(&format!("id=\"{id}\"")), "{id}: {svg}");
+        }
+        let svg =
+            crate::render("@startuml\nclass foo\nclass bar\nfoo -() bar\nhide bar\n@enduml\n")
+                .unwrap();
         assert!(
-            svg.contains("id=\"interface-bar\"") && svg.contains("id=\"interface-bar-2\""),
+            !svg.contains("class-bar") && svg.contains("circle-foo"),
             "{svg}"
         );
-        assert!(svg.contains("id=\"link-foo-bar\""), "{svg}");
-        assert!(!svg.contains("class-bar"), "{svg}");
         // Its name on the side no line within the rank takes.
         let svg = crate::render("@startuml\nclass foo\nbar ()- foo\n@enduml\n").unwrap();
         let x = |word: &str| -> f32 {
@@ -6497,11 +6567,15 @@ mod tests {
             "[A] [k] --> [B]",
             "class A\nA [k] --() I",
             "class A\nA [k]--> B",
+            "class A\nA -->[k] B",
             "class A\nA [] --> B",
+            "class A\nA [ ] --> B",
         ] {
             let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
-            assert!(err.refused, "{source}: {err:?}");
+            assert!(!err.refused, "{source}: {err:?}");
         }
+        // A multiplicity between the qualifier and the arrow.
+        diagram("@startuml\nclass A\nclass B\nA [k] \"1\"--> B\n@enduml\n");
         for source in [
             "class Shop\nShop \"0..*\" [q] --> C",
             "class Shop\nShop --> [id] \"1\" C",
@@ -6574,7 +6648,10 @@ mod tests {
         // In a description diagram a short direction stands in a whole
         // arrow (`-r->`), as PlantUML reads it; `-r>` it refuses there. A
         // far end right after the head is no bracket of the arrow's.
-        diagram("@startuml\n[A] -r-> [B]\n[A] -->[C]\n[A]-->[D]\n@enduml\n");
+        let d = diagram(
+            "@startuml\n[A] -r-> [B]\n[A] -->[C]\n[A]-->[D]\n[A] --[E]\n[A] -[#red]-[F]\n[A] <--[G]\n[A] --o[H]\n@enduml\n",
+        );
+        assert_eq!(d.root.edges.len() + d.root.crossings.len(), 7);
         let err = declined("@startuml\n[A] -r> [B]\n@enduml\n");
         assert!(err.refused, "{err:?}");
     }

@@ -1712,33 +1712,29 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
         | Shape::Rectangle
         | Shape::Frame
         | Shape::Card => {
-            // Under a header the border comes after its band, once.
-            let border = match node.item.header {
-                Some(_) => None,
-                None => stroke,
-            };
             canvas.rect(
                 Layer::Frames,
                 (rect.x, rect.y, rect.w, rect.h),
                 round,
                 node.item.fill,
-                border,
+                stroke,
             );
         }
     });
-    // The name band in its own fill, the border drawn over it again, as
-    // PlantUML paints it.
+    // The name band in its own fill, within the border, which keeps its
+    // place, as PlantUML paints it.
     if let Some((fill, gradient)) = node.item.header {
-        let band = (rect.x, rect.y, rect.w, band_bottom(node) - rect.y);
+        let inset = node.item.border.width / 2.0;
+        let band = (
+            rect.x + inset,
+            rect.y + inset,
+            (rect.w - 2.0 * inset).max(0.0),
+            (band_bottom(node) - rect.y - inset).max(0.0),
+        );
+        let round = (round - inset).max(0.0);
         canvas.gradient_over(gradient, band, |canvas| {
             let lower = (band.3 - round).max(0.0);
-            canvas.rect(
-                Layer::Frames,
-                (band.0, band.1, band.2, band.3),
-                round,
-                fill,
-                None,
-            );
+            canvas.rect(Layer::Frames, band, round, fill, None);
             if round > 0.0 && band.3 > round {
                 canvas.rect(
                     Layer::Frames,
@@ -1749,7 +1745,6 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
                 );
             }
         });
-        canvas.rect(Layer::Frames, span, round, None, stroke);
     }
     if node.item.shape == Shape::Component {
         match skin.component_style {

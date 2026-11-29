@@ -1956,7 +1956,9 @@ fn description_colon(text: &str) -> Option<usize> {
                     let word = &text[start..index];
                     word.rsplit([';', '#']).next().unwrap_or("")
                 });
-                if !["line", "text", "back"].contains(&key) {
+                // A style's key in any case (`#BACK:pink`).
+                let key = key.to_ascii_lowercase();
+                if !["line", "text", "back", "header"].contains(&key.as_str()) {
                     return Some(index);
                 }
             }

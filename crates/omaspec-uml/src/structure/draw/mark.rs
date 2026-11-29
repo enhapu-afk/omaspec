@@ -299,5 +299,18 @@ mod tests {
         };
         assert_eq!(color("A"), "#000000", "{svg}");
         assert_ne!(color("x"), "#000000", "{svg}");
+        // Its shadow kept; on another box of a class diagram left to
+        // PlantUML, which errors there.
+        let svg = crate::render(
+            "@startuml\nskinparam shadowing true\nclass A #header:pink {\n  x\n}\n@enduml\n",
+        )
+        .unwrap();
+        assert!(svg.contains("opacity="), "{svg}");
+        let err =
+            crate::render("@startuml\nallowmixing\nclass A\ncomponent C #header:pink\n@enduml\n")
+                .unwrap_err();
+        assert!(!err.refused, "{err:?}");
+        // A state's style keys in any case.
+        crate::render("@startuml\n[*] --> S\nstate S #Back:Pink;Line:Red\n@enduml\n").unwrap();
     }
 }
