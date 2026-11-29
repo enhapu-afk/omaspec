@@ -76,7 +76,7 @@ Done; what was drawn but different too (docs/DONE.md).
       and `hollow`, business use cases and actors (`(Use)/`, `:Actor:/`), a
       description over several lines in quotes, a name declared as a
       rectangle and then used as a use case, `note right of (Use)`.
-- [ ] Class (79 of 84): `header:` in a box's style, `page 2x2`, a line between a package and
+- [ ] Class (80 of 84): `header:` in a box's style, `page 2x2`, a line between a package and
       one inside it (`foo1.foo2 +-- foo1.foo2.foo3`). Drawn but different: an
       association class outside the package of its pair stands a rank
       below its point, not beside it (a line within a rank across

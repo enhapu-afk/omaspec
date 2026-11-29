@@ -347,6 +347,10 @@ struct Item {
     /// on it, and the name has the room across the flow
     /// ([`open::lollipop_rooms`]).
     beside: bool,
+    /// The lollipop's name before its circle across the flow (left of it
+    /// in a flow down, over it in one to the right), where a line within
+    /// the rank takes the side after it ([`open::name_before`]).
+    name_before: bool,
     /// `hide Name`: the box keeps its place and is not drawn.
     hidden: bool,
     /// The circle before a class's name.
@@ -737,6 +741,7 @@ fn measure_element(
             composite: el.composite,
             link: el.link.clone(),
             beside: direction == Direction::Down,
+            name_before: false,
             hidden: el.hidden,
             spot,
         },
@@ -1771,9 +1776,13 @@ fn lollipop_name(node: &Placed) -> Rect {
     let rows = &node.item.rows;
     let w = rows.iter().map(Row::width).fold(0.0, f32::max);
     let h: f32 = rows.iter().map(Row::height).sum();
+    let before = node.item.name_before;
     if node.item.beside {
         Rect {
-            x: rect.x + rect.w + LOLLIPOP_GAP,
+            x: match before {
+                true => rect.x - LOLLIPOP_GAP - w,
+                false => rect.x + rect.w + LOLLIPOP_GAP,
+            },
             y: rect.y + (rect.h - h) / 2.0,
             w,
             h,
@@ -1781,7 +1790,10 @@ fn lollipop_name(node: &Placed) -> Rect {
     } else {
         Rect {
             x: rect.x + (rect.w - w) / 2.0,
-            y: rect.y + rect.h + LOLLIPOP_GAP,
+            y: match before {
+                true => rect.y - LOLLIPOP_GAP - h,
+                false => rect.y + rect.h + LOLLIPOP_GAP,
+            },
             w,
             h,
         }

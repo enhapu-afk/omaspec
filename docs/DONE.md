@@ -1308,6 +1308,15 @@ is open and the reasoning around it.
       (`-r->`, `-do->`, `-le->`, `.u.>`), as PlantUML reads it, only
       before more of the arrow, so `A-->D` ends in a name. The guide: the
       class diagram 79 of 84, 599 of 897.
+- [x] A circle beside a line's end (2026-11-29), as PlantUML reads it:
+      `bar ()- foo` as `foo -() bar`. In a class diagram each such line
+      makes a circle of its own, named as written and kept under the
+      class at its other end (`foolol1`), so a class `bar` or the circle
+      of another line is not it; in a component diagram the circle is
+      the name's, as before. A line from one `()` to another is refused.
+      A circle's name stands on the side of it no line within the rank
+      takes (`bar ()- foo`: left of it), where it had kept that line out
+      of the rank. The guide: the class diagram 80 of 84, 600 of 897.
 
 ### Step 5: what every diagram shares
 

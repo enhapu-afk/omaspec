@@ -148,13 +148,15 @@ impl<'a> Nested for Elements<'a> {
     }
 
     fn measure(&self, group: &'a Group, index: usize, open: bool) -> Result<Measured, Declined> {
-        measure_element(
+        let mut measured = measure_element(
             &group.nodes[index],
             self.skin,
             self.family,
             open,
             group.direction,
-        )
+        )?;
+        measured.item.name_before = name_before(group, index);
+        Ok(measured)
     }
 
     fn frame(&self, _group: &'a Group, item: &Measured) -> graph::Frame {
@@ -348,6 +350,40 @@ fn inherits(edge: &Link) -> Option<(usize, bool)> {
     }
 }
 
+/// Whether the name of lollipop `index` of `group` stands before its
+/// circle: a line within the rank takes the side after it, and none the
+/// side before (`bar ()- foo`, `bar -right- foo`).
+pub(super) fn name_before(group: &Group, index: usize) -> bool {
+    if group.nodes[index].shape != super::Shape::Lollipop {
+        return false;
+    }
+    let (mut before, mut after) = (false, false);
+    for edge in &group.edges {
+        let Some(second_after) = edge.level else {
+            continue;
+        };
+        if edge.from == edge.to {
+            continue;
+        }
+        // The first's side toward the second, and the second's back.
+        if edge.from == index {
+            *(if second_after {
+                &mut after
+            } else {
+                &mut before
+            }) = true;
+        }
+        if edge.to == index {
+            *(if second_after {
+                &mut before
+            } else {
+                &mut after
+            }) = true;
+        }
+    }
+    after && !before
+}
+
 /// The room each lollipop of `group` keeps for its name, after it across
 /// the flow: beside the circle in a flow down the page, under it in one
 /// to the right.
@@ -367,9 +403,13 @@ pub(super) fn lollipop_rooms(
             rows.iter().map(super::Row::width).fold(0.0, f32::max),
             rows.iter().map(super::Row::height).sum(),
         );
+        let room = super::lollipop_room(size, group.direction);
         rooms.push((
             index,
-            Room::After(super::lollipop_room(size, group.direction)),
+            match name_before(group, index) {
+                true => Room::Before(room),
+                false => Room::After(room),
+            },
         ));
     }
     Ok(rooms)

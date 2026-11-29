@@ -655,6 +655,8 @@ struct Parser {
     /// A class (or object) diagram, whose names part so; a description
     /// diagram's do not ([`described`]).
     classes: bool,
+    /// The circles of `()` on lines made so far ([`Parser::add_relation`]).
+    circles: usize,
     notes_made: usize,
 
     /// The last `left to right direction` or `top to bottom direction`,
@@ -692,6 +694,7 @@ impl Default for Parser {
             on_members: Vec::new(),
             separator: Some(".".to_owned()),
             classes: true,
+            circles: 0,
             notes_made: 0,
 
             direction: None,
@@ -1483,6 +1486,27 @@ impl Parser {
 
     fn add_relation(&mut self, rel: RawRel, line: usize) -> Result<(), Declined> {
         let mut rel = rel;
+        // `foo -() bar`, `bar ()- foo`: in a class diagram each such line
+        // makes a circle of its own, named as written and kept under the
+        // class at the line's other end, as PlantUML makes it: a class
+        // `bar`, or another line's circle, is not it.
+        if self.classes {
+            let circles = [&rel.from, &rel.to].map(|raw| raw.shape == Some(Shape::Lollipop));
+            if circles == [true, true] {
+                return Err(Declined::refused(
+                    line,
+                    "PlantUML draws no line from one `()` to another",
+                ));
+            }
+            if let Some(at) = circles.iter().position(|&circle| circle) {
+                self.circles += 1;
+                let (circle, other) = match at {
+                    0 => (&mut rel.from, &rel.to),
+                    _ => (&mut rel.to, &rel.from),
+                };
+                circle.key = format!("{}lol{}", other.key, self.circles);
+            }
+        }
         // `Foo::field1`: a line to a member of `Foo`, which meets `Foo` at
         // that member's row, unless `::` parts names into packages.
         let mut ends: MemberEnds = [None, None];
@@ -3699,10 +3723,11 @@ fn side(text: &str, card_last: bool, line: usize) -> Result<Side_, Declined> {
     let mut tokens = tokens_of(text, line)?;
     // `() "Clipboard"`: the interface a component diagram draws as a
     // circle, `()` before its name.
+    // `bar ()- foo`: after the name, beside the line, too.
     let circle = tokens
         .iter()
         .position(|token| token == "()")
-        .filter(|&at| at + 1 < tokens.len());
+        .filter(|&at| at + 1 < tokens.len() || (card_last && at > 0));
     if let Some(at) = circle {
         tokens.remove(at);
     }
@@ -5946,6 +5971,41 @@ mod tests {
             "@startuml\nclass A {\n  -secret\n  -- section --\n  +open\n}\nhide private members\n@enduml\n",
         );
         assert_eq!(node_of(&d, "A").members.len(), 2);
+    }
+
+    /// `foo -() bar`, `bar ()- foo`: in a class diagram each line makes
+    /// a circle of its own, named as written, apart from a class `bar`;
+    /// in a component diagram the circle is the name's. A line from one
+    /// `()` to another is refused, as PlantUML refuses it.
+    #[test]
+    fn a_circle_beside_a_lines_end() {
+        let circles = |source: &str| {
+            let d = diagram(&format!("@startuml\n{source}\n@enduml\n"));
+            d.root
+                .nodes
+                .iter()
+                .filter(|n| n.shape == Shape::Lollipop)
+                .map(|n| n.label.value.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(circles("class foo\nbar ()- foo"), ["bar"]);
+        assert_eq!(
+            circles("class foo\nfoo -() bar\nfoo -() bar"),
+            ["bar", "bar"]
+        );
+        assert_eq!(circles("class foo\nclass bar\nfoo -() bar"), ["bar"]);
+        assert_eq!(circles("[A] -() B\n[A] -() B"), ["B"]);
+        let err = declined("@startuml\nclass foo\nfoo ()-() bar\n@enduml\n");
+        assert!(err.refused, "{err:?}");
+        // Its name on the side no line within the rank takes.
+        let svg = crate::render("@startuml\nclass foo\nbar ()- foo\n@enduml\n").unwrap();
+        let x = |word: &str| -> f32 {
+            let at = svg.find(&format!(">{word}</tspan>")).unwrap();
+            let tspan = &svg[svg[..at].rfind("<tspan").unwrap()..at];
+            let start = tspan.find(" x=\"").unwrap() + 4;
+            tspan[start..].split('"').next().unwrap().parse().unwrap()
+        };
+        assert!(x("bar") < x("foo"), "{svg}");
     }
 
     /// A qualifier beside a line's end (`Shop [customerId: long] -->`, `-->
