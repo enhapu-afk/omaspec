@@ -42,18 +42,27 @@ fn list_item(text: &str) -> Option<(usize, &str)> {
     let depth = text.chars().take_while(|&c| c == mark).count();
     let rest = &text[depth..];
     let single_dash = mark == '-' && depth == 1;
-    // `- class C` is a private class, as PlantUML reads it.
-    let kind = |word: &str| {
-        rest.trim_start()
-            .strip_prefix(word)
-            .is_some_and(|after| after.starts_with(char::is_whitespace))
-    };
-    let declares = single_dash && crate::structure::SIGNED_KINDS.into_iter().any(kind);
     (rest.starts_with(char::is_whitespace)
         && !rest.trim().is_empty()
-        && !declares
         && (mark == '*' || single_dash))
         .then(|| (depth, rest.trim()))
+}
+
+/// An item of a list that marks an activity diagram: `- class C` and the
+/// other kinds of class after a sign declare a private class, as
+/// PlantUML reads them, where nothing else makes the diagram one; in an
+/// activity diagram they are items all the same.
+fn marks_list(text: &str) -> bool {
+    let Some((depth, rest)) = list_item(text) else {
+        return false;
+    };
+    let kind = |word: &str| {
+        rest.strip_prefix(word)
+            .is_some_and(|after| after.starts_with(char::is_whitespace))
+    };
+    let declares =
+        text.starts_with('-') && depth == 1 && crate::structure::SIGNED_KINDS.into_iter().any(kind);
+    !declares
 }
 
 /// `:hello;` is an action. `:User:` and `:User: --> (Login)` are the actor
@@ -95,7 +104,7 @@ fn arrow_ahead(text: &str) -> bool {
 fn marks_activity(text: &str) -> bool {
     let words = squeezed(text);
     starts_action(text)
-        || list_item(text).is_some()
+        || marks_list(text)
         || text.starts_with("(*)")
         || text.starts_with("(*top)")
         || text.ends_with("(*)")
@@ -1737,6 +1746,11 @@ mod tests {
             "@startuml\n:User: as U\n(Login)\n@enduml"
         )));
         assert!(!is_activity(&lines("@startuml\nA -> B\n--\n@enduml")));
+        // A kind of class after the dash is an item where another makes the
+        // list, and alone a private class, as PlantUML reads it.
+        let d = diagram("@startuml\n- entity check\n- first step\n@enduml");
+        assert_eq!(outline(&d.flow), "A(entity check)@0 A(first step)@0");
+        assert!(!is_activity(&lines("@startuml\n- exception Oops\n@enduml")));
     }
 
     #[test]

@@ -35,10 +35,10 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="32.42" y="61.49" font-size="13" fill="#000000" textLength="33.23" lengthAdjust="spacing">items</tspan>
 </text>
-<path d="M0 56.59H29.42" fill="none" stroke="#000000" stroke-width="1"/>
-<path d="M0 58.59H29.42" fill="none" stroke="#000000" stroke-width="1"/>
-<path d="M68.65 56.59H98.07" fill="none" stroke="#000000" stroke-width="1"/>
-<path d="M68.65 58.59H98.07" fill="none" stroke="#000000" stroke-width="1"/>
+<path d="M0 56.59H29.42" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M0 58.59H29.42" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M68.65 56.59H98.07" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M68.65 58.59H98.07" fill="none" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="12" y="78.62" font-size="13" fill="#000000" textLength="74.07" lengthAdjust="spacing">book : Dune</tspan>
 </text>

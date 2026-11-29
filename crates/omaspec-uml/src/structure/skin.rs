@@ -1144,6 +1144,12 @@ mod tests {
             [false, false]
         );
         assert_eq!(
+            fills(
+                "skinparam stackBackgroundColor<<Foo>> Wheat\nstack S <<Foo>>\nhexagon H <<Foo>>"
+            ),
+            [true, false]
+        );
+        assert_eq!(
             fills(&format!("{both}\nclass X <<A>> <<B>>")),
             [true, false]
         );

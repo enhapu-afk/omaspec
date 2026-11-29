@@ -718,6 +718,8 @@ mod tests {
             ("Class21 #-- Class22", UmlType::Structure),
             ("-class \"Private\" {\n}", UmlType::Structure),
             ("- exception Oops", UmlType::Structure),
+            ("- first step\n- entity check\n- last", UmlType::Activity),
+            ("- class check\n- first step", UmlType::Activity),
             ("- dataclass D\n- stereotype S", UmlType::Structure),
             ("usecase UC1 as \"many\n==\nlines\"\n", UmlType::Structure),
             ("folder f [\n====\nwords\n]", UmlType::Structure),

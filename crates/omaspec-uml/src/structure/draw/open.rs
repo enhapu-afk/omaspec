@@ -107,7 +107,8 @@ impl<'a> Nested for Elements<'a> {
         let written = |text: &Option<crate::common::Text>| {
             text.as_ref().is_some_and(|text| !text.value.is_empty())
         };
-        written(&arrow.from_card) || written(&arrow.to_card)
+        // A qualifier, as a multiplicity, keeps its line out of a trunk.
+        written(&arrow.from_card) || written(&arrow.to_card) || arrow.qualifiers.iter().any(written)
     }
 
     /// The head at the end the line arrives at, its stroke, and whether
@@ -156,6 +157,13 @@ impl<'a> Nested for Elements<'a> {
             group.direction,
         )?;
         measured.item.name_before = name_before(group, index);
+        // As wide as the qualifiers on one side of it, side by side, as
+        // PlantUML widens a box for them (as high, in a flow to the right).
+        let room = qualified_room(group, index, self.skin, self.family)?;
+        match group.direction {
+            Direction::Down => measured.width = measured.width.max(room),
+            Direction::Right => measured.height = measured.height.max(room),
+        }
         Ok(measured)
     }
 
@@ -340,6 +348,7 @@ fn inherits(edge: &Link) -> Option<(usize, bool)> {
         || worded(&edge.label)
         || worded(&edge.from_card)
         || worded(&edge.to_card)
+        || edge.qualifiers.iter().any(worded)
     {
         return None;
     }
@@ -348,6 +357,39 @@ fn inherits(edge: &Link) -> Option<(usize, bool)> {
         (Head::None, Head::Triangle) => Some((edge.to, false)),
         _ => None,
     }
+}
+
+/// The room the qualifiers on box `index`'s lines along the flow take on
+/// its busier side, across the flow: a line's first end leaves it after
+/// it along the flow, its second arrives before it.
+fn qualified_room(
+    group: &Group,
+    index: usize,
+    skin: &Skin,
+    family: Family,
+) -> Result<f32, Declined> {
+    let (mut before, mut after) = (0.0f32, 0.0f32);
+    for edge in &group.edges {
+        if edge.level.is_some() || edge.from == edge.to || edge.hidden {
+            continue;
+        }
+        for (end, at) in [(0, edge.from), (1, edge.to)] {
+            let Some(text) = edge.qualifiers[end].as_ref().filter(|_| at == index) else {
+                continue;
+            };
+            let block = text.measure_written(skin.class_box.member, family)?;
+            let (w, h) = super::qualifier::size(&block);
+            let room = match group.direction {
+                Direction::Down => w,
+                Direction::Right => h,
+            };
+            match end {
+                0 => after += room,
+                _ => before += room,
+            }
+        }
+    }
+    Ok(before.max(after))
 }
 
 /// Whether the name of lollipop `index` of `group` stands before its

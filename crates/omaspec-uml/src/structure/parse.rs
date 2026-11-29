@@ -374,7 +374,18 @@ pub(super) fn described(lines: &[Line]) -> bool {
                 Some((_, rest)) => rest.trim_start(),
                 None => rest,
             };
-            bracketed(rest)
+            // `--> [key] Map`: a qualifier before a name, no component
+            // (`[Web] as W` is one).
+            let qualifier = rest
+                .strip_prefix('[')
+                .and_then(|r| r.split_once(']'))
+                .is_some_and(|(_, after)| {
+                    let after = after.trim_start();
+                    crate::common::keyword(after, "as").is_none()
+                        && after
+                            .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '"' | '_'))
+                });
+            bracketed(rest) && !qualifier
         });
         keyword || bracketed(text) || far_end
     })
@@ -1079,8 +1090,9 @@ impl Parser {
         }
         // `<> D` where a `D` stands anywhere, or a line named one:
         // PlantUML refuses it.
+        // A `D` by its key: a label or a note's words are no box of it.
         if decl.global
-            && (self.find_by(&decl.key, Lookup::Declared).is_some()
+            && (self.find_by(&decl.key, Lookup::Key).is_some()
                 || self
                     .pending
                     .iter()
@@ -1486,6 +1498,25 @@ impl Parser {
 
     fn add_relation(&mut self, rel: RawRel, line: usize) -> Result<(), Declined> {
         let mut rel = rel;
+        // A qualifier is a class diagram's, and not beside a circle's end,
+        // as PlantUML reads it.
+        if rel.arrow.qualifiers.iter().any(Option::is_some) {
+            if !self.classes {
+                return Err(Declined::refused(
+                    line,
+                    "PlantUML reads no qualifier on a line of a description diagram",
+                ));
+            }
+            if [&rel.from, &rel.to]
+                .iter()
+                .any(|raw| raw.shape == Some(Shape::Lollipop))
+            {
+                return Err(Declined::refused(
+                    line,
+                    "PlantUML reads no qualifier on a line to a circle",
+                ));
+            }
+        }
         // `foo -() bar`, `bar ()- foo`: in a class diagram each such line
         // makes a circle of its own, named as written and kept under the
         // class at the line's other end, as PlantUML makes it: a class
@@ -1920,6 +1951,21 @@ impl Parser {
                 .position(|m| member_is(m, *quoted, name))
         };
         let members = [place(&from, &item.members[0]), place(&to, &item.members[1])];
+        // A qualifier where the layout keeps no room for it: on a line from
+        // a box to itself, at a package, or between packages (below).
+        let qualified = item.qualifiers.iter().any(Option::is_some);
+        if qualified {
+            let why = if from == to {
+                Some("a qualifier on a line from a box to itself is not supported yet")
+            } else if self.node(&from).composite || self.node(&to).composite {
+                Some("a qualifier on a line at a package is not supported yet")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                return Err(Declined::at(item.line, why));
+            }
+        }
         // A line's own style after its far end, but on a line to a note,
         // as PlantUML takes it.
         let (mut color, mut dash, mut bold, mut style) =
@@ -2022,6 +2068,12 @@ impl Parser {
                 "a line between a box and something inside it is not supported yet",
             ));
         };
+        if qualified {
+            return Err(Declined::at(
+                item.line,
+                "a qualifier on a line between packages is not supported yet",
+            ));
+        }
         let crossing = if forward {
             Crossing {
                 from: from[depth..].to_vec(),
@@ -3605,21 +3657,14 @@ fn relation(text: &str, line: usize, at: usize) -> Result<RawRel, Declined> {
     }
     let mut arrow = parse_arrow(arrow, line)?;
     // Its words stand amid the line's: where they start is kept.
-    let qualifier = |value: String, side: &str, last: bool| {
-        let found = if last {
-            side.rfind(&value)
-        } else {
-            side.find(&value)
-        };
-        Text {
-            col: found.map(|found| at + offset_in(text, side) + found),
-            value,
-            line,
-        }
+    let qualifier = |(value, found): (String, Option<usize>), side: &str| Text {
+        col: found.map(|found| at + offset_in(text, side) + found),
+        value,
+        line,
     };
     arrow.qualifiers = [
-        from_qualifier.map(|value| qualifier(value, left, true)),
-        to_qualifier.map(|value| qualifier(value, right, false)),
+        from_qualifier.map(|found| qualifier(found, left)),
+        to_qualifier.map(|found| qualifier(found, right)),
     ];
     // `A --> B #line:red;line.bold;text:red`: the line's own style, but
     // beside an association's pair, as PlantUML takes it.
@@ -3716,8 +3761,13 @@ fn own_style(
 
 /// One end of a line: its name, its multiplicity, the line's own style
 /// written after it (`#line:red;line.bold`), and its qualifier
-/// (`[customerId: long]`).
-type Side_ = (RawName, Option<String>, Option<String>, Option<String>);
+/// (`[customerId: long]`) with where its words start in the end's text.
+type Side_ = (
+    RawName,
+    Option<String>,
+    Option<String>,
+    Option<(String, Option<usize>)>,
+);
 
 fn side(text: &str, card_last: bool, line: usize) -> Result<Side_, Declined> {
     let mut tokens = tokens_of(text, line)?;
@@ -3738,19 +3788,35 @@ fn side(text: &str, card_last: bool, line: usize) -> Result<Side_, Declined> {
         .skip(1)
         .position(|token| token.starts_with('#') && token.len() > 1)
         .map(|at| tokens.remove(at + 1));
-    // A qualifier beside the name, on the line's side of it (`Shop
-    // [customerId: long] -->`, `--> [key] Map`), as PlantUML reads it.
-    let bracketed = |token: &String| token.starts_with('[') && token.ends_with(']');
-    let qualifier = match card_last {
-        true => tokens.iter().skip(1).position(bracketed).map(|at| at + 1),
+    // A qualifier beside the name, on the line's side of it, as PlantUML
+    // reads it: right after the first end's name (`Shop [customerId:
+    // long] "1" -->`), right before the second's and apart from it (`-->
+    // "1" [key] Map`; `[key]Map` is a name). Its words' place in `text`
+    // is kept.
+    let bracketed =
+        |token: &String| token.len() > 1 && token.starts_with('[') && token.ends_with(']');
+    let at = match card_last {
+        true => (tokens.len() > 1 && bracketed(&tokens[1])).then_some(1),
         false => tokens
-            .iter()
-            .position(bracketed)
-            .filter(|&at| at + 1 < tokens.len()),
-    }
-    .map(|at| {
+            .len()
+            .checked_sub(2)
+            .filter(|&at| bracketed(&tokens[at]))
+            .filter(|&at| {
+                let token = tokens[at].as_str();
+                text.find(token).is_some_and(|found| {
+                    text[found + token.len()..].starts_with(char::is_whitespace)
+                })
+            }),
+    };
+    let qualifier = at.map(|at| {
         let token = tokens.remove(at);
-        token[1..token.len() - 1].trim().to_owned()
+        let found = match card_last {
+            true => text.rfind(token.as_str()),
+            false => text.find(token.as_str()),
+        };
+        let inner = &token[1..token.len() - 1];
+        let lead = inner.len() - inner.trim_start().len();
+        (inner.trim().to_owned(), found.map(|found| found + 1 + lead))
     });
     let (mut name, card) = match tokens.as_slice() {
         [name] => (raw_name(name, line)?, None),
@@ -3993,11 +4059,16 @@ fn find_arrow(text: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// Whether the `[` at `i` is an arrow's own (`-[#red]->`): within the
+/// arrow, after its dash; one apart from it is a name's or a qualifier's
+/// (`[x-coord] -->`).
 fn bracket_is_arrow(chars: &[(usize, char)], i: usize) -> bool {
-    matches!(
-        chars.get(i + 1).map(|(_, c)| *c),
-        Some('#' | '-' | '.' | '<' | '>' | 'o' | 'O' | 'x' | 'X')
-    )
+    i > 0
+        && matches!(chars[i - 1].1, '-' | '.')
+        && matches!(
+            chars.get(i + 1).map(|(_, c)| *c),
+            Some('#' | '-' | '.' | '<' | '>' | 'o' | 'O' | 'x' | 'X')
+        )
 }
 
 fn arrow_at(chars: &[(usize, char)], i: usize) -> bool {
@@ -4164,21 +4235,33 @@ fn direction_chars(chars: &[(usize, char)], i: usize) -> Option<usize> {
     if let Some(n) = direction_full(chars, i) {
         return Some(n);
     }
-    // The short forms (`-r->`, `-do->`), only before more of the line, as
-    // PlantUML reads them: `A-->D` ends in a name.
+    // The short forms (`-r->`, `-do->`, `--d B`, `-r[#red]->`), as
+    // PlantUML reads them: in the arrow's body, after a dash, a dot or its
+    // bracket (`-[#red]l->`) and before its head, with a name still to come; `-->D` and `-->d.Foo`
+    // end in a name.
+    let body = i > 0 && matches!(chars[i - 1].1, '-' | '.' | ']');
     ["do", "le", "ri", "d", "l", "r", "u"]
         .into_iter()
-        .map(str::len)
-        .zip(["do", "le", "ri", "d", "l", "r", "u"])
-        .find(|&(n, word)| {
-            chars.len() > i + n
+        .find(|word| {
+            let n = word.len();
+            let letters = chars.len() >= i + n
                 && word
                     .chars()
                     .enumerate()
-                    .all(|(k, letter)| chars[i + k].1.eq_ignore_ascii_case(&letter))
-                && matches!(chars[i + n].1, '-' | '.')
+                    .all(|(k, letter)| chars[i + k].1.eq_ignore_ascii_case(&letter));
+            let goes_on = match chars.get(i + n).map(|(_, c)| *c) {
+                Some(c) if c.is_whitespace() => {
+                    chars[i + n..].iter().any(|(_, c)| !c.is_whitespace())
+                }
+                Some(c) => matches!(
+                    c,
+                    '-' | '.' | '[' | '>' | '|' | '*' | '#' | '{' | '}' | '+' | '^'
+                ),
+                None => false,
+            };
+            body && letters && goes_on
         })
-        .map(|(n, _)| n)
+        .map(str::len)
 }
 
 fn direction_full(chars: &[(usize, char)], i: usize) -> Option<usize> {
@@ -5870,7 +5953,8 @@ mod tests {
             "class A\n<> \"E e\" as E",
             "[A] --> B\ndiamond D",
             "class A\nA -- X\ncircle X",
-            // `<> D` is refused where a `D` stands anywhere.
+            // `<> D` is refused where a `D` stands anywhere, by its name;
+            // a label `D` or a note's words are none (below).
             "package p1 {\n  A -- D\n}\npackage p2 {\n  <> D\n}",
             "package p1 {\n  class D\n}\npackage p2 {\n  <> D\n}",
             "A -- D\npackage p {\n  <> D\n}",
@@ -5878,6 +5962,7 @@ mod tests {
             let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
             assert!(err.refused, "{source}: {err:?}");
         }
+        diagram("@startuml\nclass \"D\" as X\n<> D\nnote \"Hello\" as N\n<> Hello\n@enduml\n");
         // The diamond's own style.
         let svg = crate::render("@startuml\n<style>\ndiamond {\n  BackgroundColor #ff0000\n}\n</style>\nclass A\ndiamond D\nA -- D\n@enduml\n").unwrap();
         assert!(svg.contains("fill=\"#FF0000\""), "{svg}");
@@ -6029,6 +6114,50 @@ mod tests {
         assert_eq!(edge.to_card.as_ref().map(|c| c.value.as_str()), Some("1"));
         let d = diagram("@startuml\n[Web] --> [DB]\n@enduml\n");
         assert_eq!(d.root.edges[0].qualifiers, [None, None]);
+        // The words a click finds are the qualifier's, not a multiplicity
+        // of the same words.
+        let tied = "@startuml\nclass A\nA --> \"id\" [id] B\nA [x] \"x\" --> C\n@enduml\n";
+        let d = diagram(tied);
+        let lines: Vec<&str> = tied.lines().collect();
+        let to = d.root.edges[0].qualifiers[1].as_ref().unwrap();
+        assert_eq!(&lines[2][to.col.unwrap() - 1..][..3], "[id");
+        let from = d.root.edges[1].qualifiers[0].as_ref().unwrap();
+        assert_eq!(&lines[3][from.col.unwrap() - 1..][..2], "[x");
+        // After `-->` a qualifier makes no description diagram; one with
+        // an arrow's marks in it is its words.
+        let d = diagram("@startuml\ninterface I\nMap --> [key] I\nShop [x-coord] --> I\n@enduml\n");
+        assert!(
+            d.root
+                .nodes
+                .iter()
+                .any(|n| n.key == "I" && n.shape == Shape::Interface)
+        );
+        assert_eq!(
+            d.root.edges[1].qualifiers[0]
+                .as_ref()
+                .map(|q| q.value.as_str()),
+            Some("x-coord")
+        );
+        // Where PlantUML reads none: refused in a description diagram and
+        // beside a circle; left to it out of its places, and where the
+        // layout keeps no room.
+        for source in ["[A] [k] --> [B]", "class A\nA [k] --() I"] {
+            let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
+            assert!(err.refused, "{source}: {err:?}");
+        }
+        for source in [
+            "class Shop\nShop \"0..*\" [q] --> C",
+            "class Shop\nShop --> [id] \"1\" C",
+            "class A\nA [k] --> A",
+            "class A\npackage P {\n  class B\n}\nA [k] --> B",
+            "class A\npackage P {\n  class B\n}\nA [k] --> P",
+        ] {
+            let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
+            assert!(!err.refused, "{source}: {err:?}");
+        }
+        let d =
+            diagram("@startuml\nclass Shop\nclass \"[id]Customer\" as C\nShop --> C\n@enduml\n");
+        assert_eq!(d.root.edges[0].qualifiers, [None, None]);
         // Drawn: a box with the words on the border, the line on its far
         // side.
         let svg = crate::render(source).unwrap();
@@ -6057,6 +6186,29 @@ mod tests {
         assert_eq!(level("E"), Some(false));
         assert_eq!(level("F"), None);
         assert_eq!(level("D"), None);
+        // Before a head, a bracket or a name to come; after the head a
+        // name's (`A-->d.Foo` is `Foo` in `d`).
+        let d = diagram(
+            "@startuml\nclass A\nA -r[#red]-> B\nA -[#red]l-> C\nA --d E\nA -r> F\nA-->d.Foo\n@enduml\n",
+        );
+        let level = |key: &str| {
+            let at = d.root.nodes.iter().position(|n| n.key == key).unwrap();
+            d.root
+                .edges
+                .iter()
+                .find(|e| e.to == at || e.from == at)
+                .unwrap()
+                .level
+        };
+        assert_eq!(level("B"), Some(true));
+        assert_eq!(level("C"), Some(false));
+        assert_eq!(level("E"), None);
+        assert_eq!(level("F"), Some(true));
+        assert!(
+            d.root.nodes.iter().any(|n| n.key == "d" && n.composite),
+            "{:?}",
+            d.root.nodes.iter().map(|n| &n.key).collect::<Vec<_>>()
+        );
     }
 
     /// A name may start with `$`; a `$` word after it is a tag, and

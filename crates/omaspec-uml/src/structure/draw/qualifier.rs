@@ -12,6 +12,9 @@ use crate::text::Block;
 const PAD: (f32, f32) = (2.0, 1.0);
 /// How far past a qualifier a line runs on before it bends.
 const RUN: f32 = 8.0;
+/// The room a line's end without a qualifier keeps beside those on its
+/// side.
+const BARE: f32 = 8.0;
 
 /// A qualifier where it stands, in the colors of the box it is on.
 #[derive(Debug, Clone)]
@@ -36,11 +39,17 @@ pub(super) fn size(block: &Block) -> (f32, f32) {
 }
 
 /// Places the qualifiers of every line in `scene`, each line's end moved
-/// onto the outer side of its qualifier.
+/// onto the outer side of its qualifier; those on one side of a box stand
+/// side by side, their lines' ends moved with them.
 pub(super) fn fit(scene: &mut Scene) {
     let mut boxes = Vec::new();
     collect(scene, &mut boxes);
-    place(scene, &boxes);
+    let mut spots = Vec::new();
+    find(scene, &boxes, &mut Vec::new(), &mut spots);
+    spread(&mut spots);
+    for spot in spots {
+        apply(scene, spot);
+    }
 }
 
 /// A box where it stands, and its colors.
@@ -53,23 +62,42 @@ fn collect(scene: &Scene, out: &mut Vec<Boxed>) {
     }
 }
 
-fn place(scene: &mut Scene, boxes: &[Boxed]) {
-    for edge in &mut scene.edges {
+/// One qualifier to place: its line (by the path to its scene and its
+/// place there), its end, the box it is on and the side, and its box,
+/// first in the middle of the line's end.
+struct Spot {
+    path: Vec<usize>,
+    edge: usize,
+    end: usize,
+    boxed: Boxed,
+    side: Side,
+    rect: Rect,
+    /// How far along the side it moved from the line's end.
+    shift: f32,
+    /// A line's end without a qualifier, which only keeps out of the way
+    /// of those on its side.
+    bare: bool,
+}
+
+fn find(scene: &Scene, boxes: &[Boxed], path: &mut Vec<usize>, out: &mut Vec<Spot>) {
+    for (index, edge) in scene.edges.iter().enumerate() {
         let n = edge.points.len();
         if n < 2 || edge.look.hidden {
             continue;
         }
-        for (end, at_start) in [(0, true), (1, false)] {
+        for end in [0, 1] {
             let block = &edge.look.qualifiers[end];
-            if block.is_empty() {
-                continue;
-            }
-            let (at, before) = if at_start { (0, 1) } else { (n - 1, n - 2) };
+            let bare = block.is_empty();
+            let (at, before) = if end == 0 { (0, 1) } else { (n - 1, n - 2) };
             let (p, q) = (edge.points[at], edge.points[before]);
-            let Some(((rect, fill, border), side)) = met(boxes, p, q) else {
+            let Some((boxed, side)) = met(boxes, p, q) else {
                 continue;
             };
-            let (w, h) = size(block);
+            let rect = boxed.0;
+            let (w, h) = match bare {
+                true => (BARE, BARE),
+                false => size(block),
+            };
             let qualifier = match side {
                 Side::Top => Rect {
                     x: p.0 - w / 2.0,
@@ -96,20 +124,142 @@ fn place(scene: &mut Scene, boxes: &[Boxed]) {
                     h,
                 },
             };
-            past(&mut edge.points, at_start, side, qualifier);
-            let q = edge.points[before];
-            if let Some(out) = leaves(qualifier, p, q) {
-                edge.points[at] = out;
-            }
-            edge.look.qualified[end] = Some(Placed {
+            out.push(Spot {
+                path: path.clone(),
+                edge: index,
+                end,
+                boxed,
+                side,
                 rect: qualifier,
-                fill,
-                border,
+                shift: 0.0,
+                bare,
             });
         }
     }
-    for node in &mut scene.nodes {
-        place(&mut node.children, boxes);
+    for (index, node) in scene.nodes.iter().enumerate() {
+        path.push(index);
+        find(&node.children, boxes, path, out);
+        path.pop();
+    }
+}
+
+/// Where a side runs: across for one at the top or bottom, down for one
+/// left or right.
+fn across(side: Side) -> bool {
+    matches!(side, Side::Top | Side::Bottom)
+}
+
+/// The qualifiers on one side of a box that would overlap stand side by
+/// side, in the order of their lines' ends, within the side where they
+/// fit, as PlantUML widens a box for them.
+fn spread(spots: &mut [Spot]) {
+    let mut done = vec![false; spots.len()];
+    for first in 0..spots.len() {
+        if done[first] {
+            continue;
+        }
+        let key = (spots[first].boxed.0, spots[first].side);
+        let mut group: Vec<usize> = (first..spots.len())
+            .filter(|&at| (spots[at].boxed.0, spots[at].side) == key)
+            .collect();
+        for &at in &group {
+            done[at] = true;
+        }
+        if group.len() < 2 || group.iter().all(|&at| spots[at].bare) {
+            continue;
+        }
+        let row = across(key.1);
+        let start = |r: Rect| if row { r.x } else { r.y };
+        let length = |r: Rect| if row { r.w } else { r.h };
+        group.sort_by(|&a, &b| {
+            let middle = |r: Rect| start(r) + length(r) / 2.0;
+            middle(spots[a].rect).total_cmp(&middle(spots[b].rect))
+        });
+        let overlap = group.windows(2).any(|pair| {
+            let (a, b) = (spots[pair[0]].rect, spots[pair[1]].rect);
+            start(a) + length(a) > start(b) + 0.01
+        });
+        if !overlap {
+            continue;
+        }
+        let total: f32 = group.iter().map(|&at| length(spots[at].rect)).sum();
+        let middles: f32 = group
+            .iter()
+            .map(|&at| start(spots[at].rect) + length(spots[at].rect) / 2.0)
+            .sum::<f32>()
+            / group.len() as f32;
+        let side = key.0;
+        let mut from = middles - total / 2.0;
+        if total <= length(side) {
+            let last = (start(side) + length(side) - total).max(start(side));
+            from = from.clamp(start(side), last);
+        }
+        for &at in &group {
+            let rect = &mut spots[at].rect;
+            let shift = from - start(*rect);
+            if row {
+                rect.x += shift;
+            } else {
+                rect.y += shift;
+            }
+            spots[at].shift = shift;
+            from += length(*rect);
+        }
+    }
+}
+
+/// Moves the line of `spot` onto its qualifier and keeps where it stands;
+/// a bare end only along its side.
+fn apply(scene: &mut Scene, spot: Spot) {
+    if spot.bare && spot.shift.abs() < 0.01 {
+        return;
+    }
+    let mut here = scene;
+    for &index in &spot.path {
+        here = &mut here.nodes[index].children;
+    }
+    let edge = &mut here.edges[spot.edge];
+    let n = edge.points.len();
+    let at_start = spot.end == 0;
+    let (at, before) = if at_start { (0, 1) } else { (n - 1, n - 2) };
+    slide(&mut edge.points, at_start, spot.side, spot.shift);
+    if spot.bare {
+        return;
+    }
+    past(&mut edge.points, at_start, spot.side, spot.rect);
+    let (p, q) = (edge.points[at], edge.points[before]);
+    if let Some(out) = leaves(spot.rect, p, q) {
+        edge.points[at] = out;
+    }
+    let (_, fill, border) = spot.boxed;
+    edge.look.qualified[spot.end] = Some(Placed {
+        rect: spot.rect,
+        fill,
+        border,
+    });
+}
+
+/// The end of a line moved `shift` along `side`, with the run off the box
+/// where it leaves straight and bends.
+fn slide(points: &mut [(f32, f32)], at_start: bool, side: Side, shift: f32) {
+    if shift.abs() < 0.01 {
+        return;
+    }
+    let n = points.len();
+    let (p, q) = if at_start { (0, 1) } else { (n - 1, n - 2) };
+    let row = across(side);
+    let along = |point: (f32, f32)| if row { point.0 } else { point.1 };
+    let straight = (along(points[p]) - along(points[q])).abs() < 0.01;
+    let mut at = |index: usize| {
+        if row {
+            points[index].0 += shift;
+        } else {
+            points[index].1 += shift;
+        }
+    };
+    at(p);
+    if n > 2 && straight {
+        at(q);
     }
 }
 
@@ -272,5 +422,47 @@ mod tests {
         let mut far = vec![(50.0, 19.0), (100.0, 19.0), (100.0, 60.0)];
         past(&mut far, true, Side::Right, qualifier);
         assert_eq!(far[1], (100.0, 19.0));
+    }
+
+    /// The rects of an SVG's qualifiers: the boxes in a line's part.
+    fn qualifiers(svg: &str) -> Vec<Rect> {
+        let num = |rect: &str, key: &str| -> f32 {
+            let at = rect.find(&format!(" {key}=\"")).unwrap() + key.len() + 3;
+            rect[at..].split('"').next().unwrap().parse().unwrap()
+        };
+        svg.split("<g class=\"link-")
+            .skip(1)
+            .filter_map(|part| part.split("</g>").next())
+            .flat_map(|part| part.match_indices("<rect").map(move |(at, _)| &part[at..]))
+            .map(|rect| Rect {
+                x: num(rect, "x"),
+                y: num(rect, "y"),
+                w: num(rect, "width"),
+                h: num(rect, "height"),
+            })
+            .collect()
+    }
+
+    /// Qualifiers on one side of a box stand side by side within it, the
+    /// box as wide as they are; a line without one keeps beside them.
+    #[test]
+    fn qualifiers_on_one_side_stand_side_by_side() {
+        let svg = crate::render(
+            "@startuml\nclass A\nclass B\nclass C\nA [customerId] --> B\nA [orderNumber] --> C\n@enduml\n",
+        )
+        .unwrap();
+        let found = qualifiers(&svg);
+        assert_eq!(found.len(), 2, "{svg}");
+        let (a, b) = (found[0], found[1]);
+        let apart = a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01;
+        assert!(apart, "{a:?} {b:?}");
+        let box_w = svg
+            .split("<g class=\"class-A\"")
+            .nth(1)
+            .and_then(|part| part.split(" width=\"").nth(1))
+            .and_then(|w| w.split('"').next())
+            .and_then(|w| w.parse::<f32>().ok())
+            .unwrap();
+        assert!(box_w + 0.01 >= a.w + b.w, "{box_w} {a:?} {b:?}");
     }
 }

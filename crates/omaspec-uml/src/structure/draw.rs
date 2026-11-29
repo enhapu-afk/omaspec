@@ -916,6 +916,7 @@ fn rows_of(
                 let written = split.as_ref().map_or(text, |(_, rest)| rest);
                 let block = written.measure_written(look.member, family)?;
                 let block = restyle(block, look.member, family, *italic, *underline);
+                let block = ruled(block, look.border);
                 if block.is_empty() {
                     continue;
                 }
@@ -941,7 +942,7 @@ fn rows_of(
                     value: format!("== {} ==", text.value),
                     ..text.clone()
                 };
-                let block = titled.measure_written(look.member, family)?;
+                let block = ruled(titled.measure_written(look.member, family)?, look.border);
                 if !block.is_empty() {
                     rows.push(Row::Left(block));
                 }
@@ -949,6 +950,21 @@ fn rows_of(
         }
     }
     Ok((rows, body))
+}
+
+/// The rules among a box's members (`-- Title --`) in the color of its
+/// border, as the rules between them are, and none thicker than they
+/// are, as PlantUML draws them.
+fn ruled(mut block: Block, border: Color) -> Block {
+    for line in &mut block.lines {
+        if let Some((rule, color)) = &mut line.rule {
+            *color = border;
+            if *rule == crate::text::Rule::Strong {
+                *rule = crate::text::Rule::Single;
+            }
+        }
+    }
+    block
 }
 
 /// `block` in italics or underlined; the line that writes it stays its

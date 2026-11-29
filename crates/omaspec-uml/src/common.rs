@@ -603,7 +603,7 @@ fn for_states(key: &str) -> bool {
 /// A skinparam for one stereotype of a structure diagram's boxes, or of
 /// their circles.
 fn for_boxes(key: &str) -> bool {
-    const BOXES: [&str; 22] = [
+    const BOXES: [&str; 24] = [
         "class",
         "interface",
         "abstract",
@@ -625,6 +625,8 @@ fn for_boxes(key: &str) -> bool {
         "card",
         "file",
         "storage",
+        "stack",
+        "hexagon",
         "stereotype",
     ];
     let key = normalize_key(key);

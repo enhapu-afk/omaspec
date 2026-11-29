@@ -1317,6 +1317,26 @@ is open and the reasoning around it.
       A circle's name stands on the side of it no line within the rank
       takes (`bar ()- foo`: left of it), where it had kept that line out
       of the rank. The guide: the class diagram 80 of 84, 600 of 897.
+- [x] What the review of the qualified ends found (2026-11-29). A
+      qualifier is read where PlantUML reads one: in a class diagram,
+      right after the first end's name and right before the second's,
+      apart from it (`[id]Customer` is a name); a description diagram's,
+      one beside a circle, are refused, and one out of those places, on a
+      line from a box to itself, at a package or between packages is left
+      to PlantUML. `A --> [key] B` leaves the diagram a class diagram, a
+      qualifier with an arrow's marks in it (`[x-coord]`) is its words,
+      and a click finds the qualifier's words, not a multiplicity's. The
+      qualifiers on one side of a box stand side by side, the box as wide
+      as they are, a line without one beside them; a qualified line
+      stays out of a shared trunk and of the tree under one triangle. A
+      direction in short stands in the arrow's body before its head, as
+      PlantUML reads it: `-r>`, `--d B`, `-r[#red]->`, `-[#red]l->`, and
+      `A-->d.Foo` is `Foo` in `d` again. `<> D` is refused by a box's
+      name, not by a label or a note's words. A kind of class after a
+      dash is an item of a list where another line makes it an activity
+      diagram, as PlantUML reads it. `stack` and `hexagon` take
+      skinparams for a stereotype. The rules among a class's members take
+      its border's color, titled or not, none thicker than a plain one.
 
 ### Step 5: what every diagram shares
 

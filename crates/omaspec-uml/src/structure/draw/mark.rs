@@ -252,4 +252,16 @@ mod tests {
         let titled = |sign: &str| format!("class A {{\n  a\n  -- top --\n  {sign}b\n}}");
         assert_eq!(x(&titled("+"), "top"), x(&titled(""), "top"));
     }
+
+    /// The rules among the members, titled or not, take the box's border
+    /// color, as PlantUML draws them.
+    #[test]
+    fn rules_among_members_take_the_border_color() {
+        let svg = crate::render(
+            "@startuml\nskinparam classBorderColor Red\nskinparam classAttributeFontColor Green\nclass A {\n  x\n  -- plain --\n  y\n  == Big ==\n  z\n  __ under __\n  w\n}\n@enduml\n",
+        )
+        .unwrap();
+        assert!(!svg.contains("stroke=\"#008000\""), "{svg}");
+        assert!(!svg.contains("stroke-width=\"2\""), "{svg}");
+    }
 }
