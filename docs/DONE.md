@@ -1454,6 +1454,16 @@ is open and the reasoning around it.
       is about a member (each has its dashed line), and on a note with
       lines of its own. Still different: PlantUML points a note on a
       member at the member's row with a tail.
+- [x] The lines of a use case share its ellipse (2026-11-29). Lines that
+      meet one side of a use case spread along it in the order of their
+      other ends, 16 units apart within three tenths of its width around
+      the middle, each ending on the ellipse; they had all met in the
+      middle of the side, their arrowheads on one another
+      (docs/adr/0012, changed in this). Where the points before two
+      lines lie on one another, straight over the box they head for, the
+      boxes at their other ends say which comes first, so the two do not
+      cross. A circle, a diamond, an actor and the other shapes that are
+      no box are met in the middle, as before.
 
 ### Step 5: what every diagram shares
 

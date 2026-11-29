@@ -76,6 +76,11 @@ pub struct Node {
     /// a circle, a stadium): a line back against the flow may leave or
     /// reach it there ([`corner`]).
     pub round: bool,
+    /// Not `flat`, yet its lines share a side as on a flat box, each
+    /// heading for its other end, within [`OUTLINE_REACH`] of the side's
+    /// middle; the drawer moves their ends onto its outline: an ellipse
+    /// wide enough for them (a use case).
+    pub shares: bool,
 }
 
 /// A connection. `from == to` is a self-loop and takes no rank.
@@ -2246,7 +2251,9 @@ type Meeting = (usize, usize, usize, usize);
 /// too and the two overlap across the flow, the middle of the overlap, so
 /// the line runs straight; otherwise the point facing its other end. A
 /// circle or a diamond is met in the middle of its side; only lines
-/// between the same two boxes lie side by side there. A few more passes
+/// between the same two boxes lie side by side there. An ellipse whose
+/// lines share its sides ([`Node::shares`]) is met as a flat box is, near
+/// its middle. A few more passes
 /// then move each end toward where the other end of its line lies, so a
 /// pair squeezed onto a short side runs straight to a long one too.
 fn ports(
@@ -2261,15 +2268,24 @@ fn ports(
         .iter()
         .map(|slot| slot.real.is_some_and(|real| nodes[real].flat))
         .collect();
+    // An ellipse whose lines share its sides, where it is wide enough
+    // for two of them.
+    let shares: Vec<bool> = slots
+        .iter()
+        .map(|slot| {
+            slot.real.is_some_and(|real| nodes[real].shares)
+                && slot.box_cross * OUTLINE_REACH >= PORT_STEP / 2.0
+        })
+        .collect();
     let sides = meetings(slots.len(), chains, edges, labels, |slot| {
         center(&slots[slot])
     });
     let steps: Vec<[Vec<f32>; 2]> = sides
         .iter()
-        .zip(&flat)
-        .map(|(pair, &flat)| {
+        .zip(flat.iter().zip(&shares))
+        .map(|(pair, (&flat, &shares))| {
             pair.each_ref()
-                .map(|side| port_steps(side, flat, slots, chains, labels))
+                .map(|side| port_steps(side, flat || shares, slots, chains, labels))
         })
         .collect();
     // How far from its middle a line may meet each side.
@@ -2303,7 +2319,7 @@ fn ports(
                     .map(|&(index, .., other)| {
                         let far_flat = flat[other];
                         let at = center(&slots[other]);
-                        if !flat[slot] {
+                        if !flat[slot] && !shares[slot] {
                             0.0
                         } else if !far_flat {
                             at - own
@@ -2438,8 +2454,16 @@ fn meetings(
         sides[chain[0]][0].push((index, chain[1], chain[last], ahead));
         sides[chain[last]][1].push((index, chain[last - 1], chain[0], behind));
     }
+    // Where the points before two lines lie on one another (both straight
+    // over a round box they head for), the boxes at their other ends say
+    // which comes first.
     for side in sides.iter_mut().flatten() {
-        side.sort_by(|a, b| at(a.1).total_cmp(&at(b.1)).then(a.0.cmp(&b.0)));
+        side.sort_by(|a, b| {
+            at(a.1)
+                .total_cmp(&at(b.1))
+                .then(at(a.2).total_cmp(&at(b.2)))
+                .then(a.0.cmp(&b.0))
+        });
     }
     sides
 }
@@ -2733,6 +2757,7 @@ mod tests {
             loop_extra: 0.0,
             flat: true,
             round: false,
+            shares: false,
         }
     }
 
@@ -3126,6 +3151,7 @@ mod tests {
         let diamond = Node {
             flat: false,
             round: true,
+            shares: false,
             ..node(40.0, 40.0)
         };
         let nodes = [diamond, node(60.0, 20.0), node(60.0, 20.0)];

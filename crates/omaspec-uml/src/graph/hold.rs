@@ -411,6 +411,7 @@ mod tests {
             loop_extra: 0.0,
             flat: true,
             round: false,
+            shares: false,
         }
     }
 

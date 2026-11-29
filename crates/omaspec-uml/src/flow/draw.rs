@@ -120,6 +120,7 @@ fn paint(
             loop_extra: 0.0,
             flat: true,
             round: false,
+            shares: false,
         })
         .collect();
     // A wire between two ports of one block is drawn around that block.
@@ -370,6 +371,7 @@ fn measure_subsystem(block: &Block, skin: &Skin, family: Family) -> Result<Block
             loop_extra: 0.0,
             flat: true,
             round: false,
+            shares: false,
         })
         .collect();
     let mut edges = Vec::new();

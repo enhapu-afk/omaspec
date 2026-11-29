@@ -96,6 +96,15 @@ impl<'a> Nested for Elements<'a> {
         group.apart.clone()
     }
 
+    /// The lines of a use case share its sides, each heading for its
+    /// other end, and end on its ellipse ([`Self::clip`]).
+    fn shares(&self, group: &'a Group, index: usize) -> bool {
+        group
+            .nodes
+            .get(index)
+            .is_some_and(|node| node.shape == super::Shape::UseCase && !node.composite)
+    }
+
     fn marked(&self, group: &'a Group, index: usize) -> bool {
         let arrow = match group.edges.get(index) {
             Some(edge) => edge,
@@ -280,12 +289,14 @@ impl<'a> Nested for Elements<'a> {
         }
     }
 
-    /// A line's end on a diamond or a circle moved onto its outline,
-    /// where it meets the box around it off the middle of a side.
+    /// A line's end on a diamond, a circle or a use case's ellipse moved
+    /// onto its outline, where it meets the box around it off the middle
+    /// of a side.
     fn clip(&self, end: &Placed, points: &mut [crate::graph::route::Point], at_start: bool) {
         let ellipse = match end.item.shape {
             super::Shape::Diamond => false,
             super::Shape::Lollipop => true,
+            super::Shape::UseCase if !end.item.composite => true,
             _ => return,
         };
         open::onto_outline(end.rect, ellipse, points, at_start);

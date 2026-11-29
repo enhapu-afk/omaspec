@@ -229,6 +229,13 @@ pub trait Nested {
     fn round(&self, _container: Self::Container, _index: usize) -> bool {
         false
     }
+    /// Member `index` of `container`, a box that is not flat, lets its
+    /// lines share a side as a flat box does, near the side's middle
+    /// ([`Node::shares`]): an ellipse, which [`Nested::clip`] moves their
+    /// ends onto.
+    fn shares(&self, _container: Self::Container, _index: usize) -> bool {
+        false
+    }
     /// Members of `container` whose lines stay out of a bundle.
     fn apart_at(&self, _container: Self::Container) -> Vec<usize> {
         Vec::new()
@@ -671,6 +678,7 @@ impl<C: Nested> Flat<C> {
                     loop_extra: 0.0,
                     flat: item.flat,
                     round: !item.flat && cx.round(container, index),
+                    shares: !item.flat && cx.shares(container, index),
                 });
                 self.spans.push(cx.spans(container, index));
                 self.within.push(frame);

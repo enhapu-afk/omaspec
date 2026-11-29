@@ -264,6 +264,7 @@ mod tests {
             loop_extra: 0.0,
             flat: !round,
             round,
+            shares: false,
         }
     }
 

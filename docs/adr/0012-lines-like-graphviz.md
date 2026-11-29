@@ -27,7 +27,11 @@ followed a handful of rules Omaspec did not.
    16 units apart where the side allows and further where a label lies
    between two of them. A circle or a diamond is met in the middle; only
    lines to the same box lie side by side there, and lines to other boxes
-   keep their order with them.
+   keep their order with them. Since 2026-11-29 the lines of a use case
+   share its ellipse as they share a flat side, within three tenths of
+   its width around the middle, each end moved onto the outline
+   (`graph::Node::shares`): three lines into one use case had met in one
+   point, their arrowheads on one another.
 3. **A line heads for its other end.** Where the two boxes overlap across
    the flow, the line runs straight through the middle of the overlap;
    otherwise it meets each side at the point nearest the other box. A few

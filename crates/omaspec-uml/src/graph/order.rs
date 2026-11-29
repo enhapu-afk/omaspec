@@ -467,6 +467,7 @@ mod tests {
                     loop_extra: 0.0,
                     flat: true,
                     round: false,
+                    shares: false,
                 })
                 .collect();
             let m = n + rng.below(n * 2);

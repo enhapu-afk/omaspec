@@ -3633,6 +3633,85 @@ mod tests {
         layout_group(&diagram.root, &skin, canvas.family()).unwrap()
     }
 
+    /// The lines into a use case share its side in the order of their
+    /// other ends, each ending on the ellipse, not all in its middle
+    /// (docs/adr/0012).
+    #[test]
+    fn the_lines_of_a_use_case_share_its_ellipse() {
+        let scene = scene_of(
+            "@startuml\n:A:\n:B:\n:C:\n(Use the application)\nA --> (Use the application)\nB --> (Use the application)\nC --> (Use the application)\n@enduml\n",
+        );
+        let ellipse = scene
+            .nodes
+            .iter()
+            .find(|node| node.item.shape == Shape::UseCase)
+            .unwrap()
+            .rect;
+        let (cx, cy) = (ellipse.x + ellipse.w / 2.0, ellipse.y + ellipse.h / 2.0);
+        let mut ends: Vec<(f32, f32)> = scene
+            .edges
+            .iter()
+            .map(|edge| *edge.points.last().unwrap())
+            .collect();
+        ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(ends.len(), 3);
+        // Apart along the side, around its middle.
+        assert!(
+            ends[1].0 - ends[0].0 >= 15.0 && ends[2].0 - ends[1].0 >= 15.0,
+            "{ends:?}"
+        );
+        assert!((ends[1].0 - cx).abs() < 0.5, "{ends:?}");
+        for (x, y) in ends {
+            // On the outline: the ellipse's own equation holds.
+            let on =
+                ((x - cx) / (ellipse.w / 2.0)).powi(2) + ((y - cy) / (ellipse.h / 2.0)).powi(2);
+            assert!((on - 1.0).abs() < 0.02, "({x}, {y}) on {ellipse:?}: {on}");
+        }
+        // In the order of the actors: no line crosses another there.
+        let from_left = |edge: &&PlacedEdge| edge.points[0].0;
+        let first = scene
+            .edges
+            .iter()
+            .min_by(|a, b| from_left(a).total_cmp(&from_left(b)));
+        let last = scene
+            .edges
+            .iter()
+            .max_by(|a, b| from_left(a).total_cmp(&from_left(b)));
+        assert!(
+            first.unwrap().points.last().unwrap().0 < last.unwrap().points.last().unwrap().0,
+            "{:?}",
+            scene.edges.iter().map(|e| &e.points).collect::<Vec<_>>()
+        );
+        // Two lines whose points before the use case lie on one another
+        // (both run two ranks down to it) keep the order of their boxes.
+        let scene = scene_of(
+            "@startuml\n:Main Admin: as Admin\n(Use)\nUser -> (Start)\nUser --> (Use)\nAdmin ---> (Use)\n@enduml\n",
+        );
+        let end_of = |from_x: f32| {
+            scene
+                .edges
+                .iter()
+                .filter(|edge| edge.points.len() > 1)
+                .min_by(|a, b| {
+                    (a.points[0].0 - from_x)
+                        .abs()
+                        .total_cmp(&(b.points[0].0 - from_x).abs())
+                })
+                .map(|edge| *edge.points.last().unwrap())
+                .unwrap()
+        };
+        let actor = |key: &str| {
+            let node = scene
+                .nodes
+                .iter()
+                .find(|node| node.item.name == key)
+                .unwrap();
+            node.rect.x + node.rect.w / 2.0
+        };
+        let (admin, user) = (actor("Admin"), actor("User"));
+        assert_eq!(admin < user, end_of(admin).0 < end_of(user).0);
+    }
+
     #[test]
     fn a_loop_s_multiplicities_stand_outside_it() {
         let svg = crate::render(

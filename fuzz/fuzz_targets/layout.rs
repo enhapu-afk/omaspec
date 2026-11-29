@@ -17,13 +17,21 @@ fuzz_target!(|bytes: &[u8]| {
     };
     let n = usize::from(next() % 24) + 1;
     let nodes: Vec<Node> = (0..n)
-        .map(|_| Node {
-            width: 20.0 + f32::from(next() % 120),
-            height: 16.0 + f32::from(next() % 60),
-            before: 0.0,
-            loop_extra: 0.0,
-            flat: next() % 2 == 0,
-            round: next() % 3 == 0,
+        .map(|_| {
+            let width = 20.0 + f32::from(next() % 120);
+            let height = 16.0 + f32::from(next() % 60);
+            let flat = next() % 2 == 0;
+            let round = next();
+            Node {
+                width,
+                height,
+                before: 0.0,
+                loop_extra: 0.0,
+                flat,
+                round: round % 3 == 0,
+                // An ellipse whose lines share its sides, of the same byte.
+                shares: !flat && round % 2 == 0,
+            }
         })
         .collect();
     // Up to three frames, nested or side by side, around some boxes.
