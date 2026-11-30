@@ -393,6 +393,26 @@ left, in the order it is taken:
 - [ ] REQ-143: Mermaid's `component-beta`, once mermaid-js merges it (PR
       8903): its syntax may change until then.
 
+## From the tester's run of 2026-11-30
+
+Checked against 1.3.0. On main since then: REQ-146 (`HeadColor` in a
+`<style>`) and REQ-144's lint (docs/DONE.md, 2026-11-27). The tester
+would take REQ-145 next, which leads the list above. New, in the order
+they are taken:
+
+- [ ] REQ-148: SysML v2 block diagrams (BDD, IBD) in Mermaid's way of
+      writing (mermaid-js issue 6317, no syntax of its own yet). First a
+      lint that says what it is and that Omaspec does not draw it, not
+      "names no kind of diagram".
+- [ ] REQ-147: an onion layout for hexagonal, clean and onion
+      architectures: nested subgraphs as rings around the core, adapters
+      whose arrows lead into the core on one side, those whose arrows
+      lead out on the other (mermaid-js issue 8929; neither dagre nor ELK
+      lays it). Today the subgraphs of such a flowchart lie one above the
+      other.
+- [ ] A C4 diagram narrower: the relations' labels stay off the boxes,
+      but in the internet banking example the picture grows very wide.
+
 ## Next
 
 What comes after 0.4, announced in the README. Lines by hand, projects and
