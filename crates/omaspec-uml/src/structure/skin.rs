@@ -863,8 +863,6 @@ struct Owned {
     /// their own, which the default font's color does not reach.
     member_color: Vec<&'static str>,
     stereo_color: Vec<&'static str>,
-    /// The boxes whose stereotypes have a face of their own.
-    stereo_face: Vec<&'static str>,
 }
 
 fn apply(
@@ -912,32 +910,34 @@ fn apply(
             let name = canonical(element);
             owned.size.push(name);
             font_mut(skin, element).ok_or_else(no_box)?.size = size;
-            if reaches_stereotype
-                && !owned.stereo.contains(&name)
-                && let Some(look) = look_mut(skin, element)
-            {
+            // The later of its size and its stereotype's wins.
+            if reaches_stereotype && let Some(look) = look_mut(skin, element) {
                 owned.stereo.push(name);
                 look.stereo.size = size;
             }
         }
         "fontname" => {
             let face = skin.faces.face(value).ok_or_else(no_box)?;
-            let name = canonical(element);
             font_mut(skin, element).ok_or_else(no_box)?.face = Some(face);
-            if reaches_stereotype
-                && !owned.stereo_face.contains(&name)
-                && let Some(look) = look_mut(skin, element)
-            {
+            // The later of its face and its stereotype's wins.
+            if reaches_stereotype && let Some(look) = look_mut(skin, element) {
                 look.stereo.face = Some(face);
             }
         }
         "attributefontname" => {
             let face = skin.faces.face(value).ok_or_else(no_box)?;
-            look_mut(skin, element).ok_or_else(no_box)?.member.face = Some(face);
+            let look = look_mut(skin, element).ok_or_else(no_box)?;
+            look.member.face = Some(face);
+            // A class's or an object's name takes it too, as its color.
+            if matches!(
+                canonical(element),
+                "class" | "enum" | "abstract" | "annotation" | "object"
+            ) {
+                look.font.face = Some(face);
+            }
         }
         "stereotypefontname" => {
             let face = skin.faces.face(value).ok_or_else(no_box)?;
-            owned.stereo_face.push(canonical(element));
             look_mut(skin, element).ok_or_else(no_box)?.stereo.face = Some(face);
         }
         "fontcolor" => {
@@ -1296,17 +1296,17 @@ mod tests {
 
     /// An element's font names a face of its own, as PlantUML reads it: a
     /// box of a description diagram's reaches its stereotype, with its
-    /// size; a class's is its name's alone; a stereotype's or the members'
-    /// own face stays; the arrows' face is the line's words'. Drawn by
-    /// hand, no face is named.
+    /// size, the later setting winning; a class's is its name's alone, its
+    /// attribute face its name's too; the arrows' face is the line's
+    /// words'. Drawn by hand, no face is named.
     #[test]
     fn an_element_names_a_face_of_its_own() {
         let s = skin(&[
             ("componentFontName", "Courier"),
             ("componentFontSize", "13"),
             ("classFontName", "Courier"),
-            ("nodeStereotypeFontName", "Impact"),
             ("nodeFontName", "Courier"),
+            ("nodeStereotypeFontName", "Impact"),
             ("classAttributeFontName", "Impact"),
             ("componentArrowFontName", "Impact"),
         ])
@@ -1316,8 +1316,18 @@ mod tests {
         assert_eq!(face(s.component.font), face(s.component.stereo));
         assert!(s.component.font.face.is_some());
         assert_eq!(s.component.stereo.size, 13.0);
+        // The later of a size and a stereotype's size wins.
+        let later = skin(&[
+            ("componentStereotypeFontSize", "8"),
+            ("componentFontSize", "18"),
+        ])
+        .unwrap();
+        assert_eq!(later.component.stereo.size, 18.0);
+        let later = skin(&[("componentFontSize", "20"), ("componentFontSize", "30")]).unwrap();
+        assert_eq!(later.component.stereo.size, 30.0);
         assert!(s.class_box.font.face.is_some() && s.class_box.stereo.face.is_none());
-        assert_ne!(face(s.class_box.member), face(s.class_box.font));
+        // A class's attribute face is its name's too.
+        assert_eq!(face(s.class_box.member), face(s.class_box.font));
         assert_ne!(face(s.node.stereo), face(s.node.font));
         assert!(s.arrow_font.face.is_some());
         let s = skin(&[("componentFontName", "Courier"), ("handwritten", "true")]).unwrap();

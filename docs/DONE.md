@@ -1762,6 +1762,31 @@ is open and the reasoning around it.
       PlantUML too); a port on the top right stands over a component's
       mark (as in PlantUML); an actor's stereotype stands under its
       figure, in PlantUML over it.
+- [x] What the review of the ports found (2026-11-30). A line that
+      meets a port from the other side of its border (a `portin` from a
+      box inside it laid before it, a `portout` to one after it, a line
+      from outside under a port on the top), a line within a rank to a
+      port, a line from a port to itself and a note on a port are left to
+      PlantUML: drawn, they ran through the box or ended in the air. A
+      port's name keeps off other ports' names, the names of the boxes
+      that hold others, every box and every line's words, and the page's
+      edge, where it had kept off lines alone; it stands in the look's
+      words, not in a color for its square's fill. A long name no longer
+      widens its box by twice its length: the box keeps at most a little
+      for it on either side, and the name reaches on to the side where it
+      overlaps least. Beside a package's or a folder's tab a port stands
+      on the body under it. A short run moves onto the square, a long one
+      by another box's border no longer does. Lines within a rank between
+      the same two boxes lie evenly apart and run straight while half the
+      usual room lies between them, where the first take of the review
+      above had stepped them; a stepping one keeps a run before its head.
+      The later of a box's `FontSize` and its `StereotypeFontSize` wins
+      for its stereotype, so do the faces; a class's `AttributeFontName`
+      is its name's too. Still different: PlantUML lets a later
+      `defaultFontName` override an element's own as it does the default
+      color and size; Omaspec keeps the element's. A fill of the file's in
+      a middle tone under a dark look has the picture measured, also
+      where nothing turns, which takes longer.
 
 ### Step 5: what every diagram shares
 

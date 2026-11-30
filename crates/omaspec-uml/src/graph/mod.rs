@@ -404,6 +404,8 @@ const LEVEL_MARK: f32 = 28.0;
 const LEVEL_STEP: f32 = 16.0;
 /// How far such a line stays from the corners of its boxes.
 const LEVEL_CORNER: f32 = 8.0;
+/// The straight run a line within a rank keeps before its end, for a head.
+const LEVEL_HEAD: f32 = 12.0;
 /// Between the ends of two lanes on one side of a box, which run over or
 /// under the boxes between their two: a head and room.
 const LEVEL_NEST: f32 = 12.0;
@@ -1332,24 +1334,32 @@ fn level_route(
     // other, the line would meet both near a corner: it steps between
     // their middles instead.
     let cut = a_side != (a.y, a.bottom()) || b_side != (b.y, b.bottom());
-    // Lines between the same two boxes lie `LEVEL_STEP` apart.
-    let shift = (nth as f32 - (count as f32 - 1.0) / 2.0) * LEVEL_STEP;
-    let spread = (count as f32 - 1.0) * LEVEL_STEP;
-    let (points, at) = if top < bottom && (!cut || bottom - top >= 2.0 * LEVEL_CORNER + spread) {
-        let reach = ((bottom - top) / 2.0 - LEVEL_CORNER).max(0.0);
-        let y = (top + bottom) / 2.0 + shift.clamp(-reach, reach);
+    // Lines between the same two boxes lie `LEVEL_STEP` apart, closer
+    // where the room between the corners is short, evenly.
+    let nth_off = nth as f32 - (count as f32 - 1.0) / 2.0;
+    let apart = |length: f32| match count > 1 {
+        true => LEVEL_STEP.min((length - 2.0 * LEVEL_CORNER).max(0.0) / (count as f32 - 1.0)),
+        false => 0.0,
+    };
+    let straight = top < bottom
+        && (!cut || bottom - top >= 2.0 * LEVEL_CORNER)
+        && (!cut || apart(bottom - top) >= LEVEL_STEP / 2.0);
+    let (points, at) = if straight {
+        let y = (top + bottom) / 2.0 + nth_off * apart(bottom - top);
         (vec![(start, y), (end, y)], y)
     } else {
         // Apart on either side, and where they cross between, turning so
-        // that none crosses another: the one below later where they rise.
-        let place = |(low, high): (f32, f32)| {
-            let reach = ((high - low) / 2.0 - LEVEL_CORNER).max(0.0);
-            (low + high) / 2.0 + shift.clamp(-reach, reach)
-        };
+        // that none crosses another: the one below later where they rise;
+        // a run before the head is kept for it.
+        let place = |(low, high): (f32, f32)| (low + high) / 2.0 + nth_off * apart(high - low);
         let (ay, by) = (place(a_side), place(b_side));
-        let room = ((end - start).abs() / 2.0 - LEVEL_CORNER).max(0.0);
-        let turn = if ay > by { shift } else { -shift } * (end - start).signum();
-        let mid = (start + end) / 2.0 + turn.clamp(-room, room);
+        let room = ((end - start).abs() / 2.0 - LEVEL_CORNER - LEVEL_HEAD).max(0.0);
+        let turn = match count > 1 {
+            true => nth_off * LEVEL_STEP.min(2.0 * room / (count as f32 - 1.0)),
+            false => 0.0,
+        };
+        let turn = if ay > by { turn } else { -turn } * (end - start).signum();
+        let mid = (start + end) / 2.0 + turn;
         (
             vec![(start, ay), (mid, ay), (mid, by), (end, by)],
             ay.min(by),
@@ -3311,6 +3321,40 @@ mod tests {
     /// A side whose outline begins only past its start (a closed
     /// package's right side, under its tab) is met there: by the lines
     /// that leave it, and by a line within its rank.
+    /// Found in review (2026-11-30): lines between a package's short side
+    /// and a box beside it ran in steps where they run straight: they keep
+    /// straight while half the usual room lies between them.
+    #[test]
+    fn lines_within_a_rank_run_straight_while_there_is_room() {
+        let tabbed = Node {
+            short: Some(Short {
+                side: Face::After,
+                start: 20.0,
+                end: 0.0,
+            }),
+            ..node(80.0, 80.0)
+        };
+        let level = Edge {
+            level: Some(true),
+            ..edge(0, 1)
+        };
+        let laid = layout(
+            &[tabbed, node(80.0, 80.0)],
+            &[level, level, level, level],
+            Direction::Down,
+        );
+        let mut ys: Vec<f32> = laid.routes.iter().map(|r| r.points[0].1).collect();
+        for route in &laid.routes {
+            assert_eq!(route.points.len(), 2, "{:?}", route.points);
+        }
+        ys.sort_by(f32::total_cmp);
+        assert!(
+            ys.windows(2)
+                .all(|w| w[1] - w[0] >= LEVEL_STEP / 2.0 - 0.01),
+            "{ys:?}"
+        );
+    }
+
     #[test]
     fn a_short_side_is_met_where_its_outline_is() {
         let tabbed = |side| Node {
