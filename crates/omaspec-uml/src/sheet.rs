@@ -66,7 +66,7 @@ pub(crate) fn tail(note: Rect, fold: f32, target: Rect, straight: bool) -> Optio
     let along = match straight {
         true => {
             let inset = INSET.min(side.1 / 2.0);
-            middle.clamp(side.0 + inset, side.0 + side.1 - inset)
+            within(middle, side.0 + inset, side.0 + side.1 - inset)
         }
         false => side.0 + side.1 / 2.0,
     };
@@ -88,10 +88,21 @@ pub(crate) fn tail(note: Rect, fold: f32, target: Rect, straight: bool) -> Optio
     }
     Some(Tail {
         edge,
-        at: along.clamp(from + half + 1.0, to - half - 1.0),
+        at: within(along, from + half + 1.0, to - half - 1.0),
         half,
         tip,
     })
+}
+
+/// `value` between `low` and `high`; their middle where the two have no
+/// room between them: a side as short as its insets (a fork's bar), an
+/// edge as short as the tail is wide, whose ends rounding may swap.
+fn within(value: f32, low: f32, high: f32) -> f32 {
+    if low <= high {
+        value.clamp(low, high)
+    } else {
+        (low + high) / 2.0
+    }
 }
 
 impl Tail {
@@ -294,6 +305,70 @@ mod tests {
         assert_eq!(super::tail(on, 10.0, BOX, true), None);
         let close = Rect { x: 102.0, ..NOTE };
         assert_eq!(super::tail(close, 10.0, BOX, true), None);
+    }
+
+    /// Found in review (2026-11-30): a bar eight units thin, a sheet one
+    /// thin letter wide, at any place: the ends a tail lies between meet,
+    /// and rounding swapped them, which `f32::clamp` takes for a bug.
+    #[test]
+    fn a_thin_box_and_a_thin_note_have_their_tails() {
+        for step in 0..2000 {
+            let off = step as f32 * 0.37 + 509.09598;
+            // Beside a fork's bar.
+            let bar = Rect {
+                x: 0.0,
+                y: off,
+                w: 120.0,
+                h: 8.0,
+            };
+            let note = Rect {
+                x: 140.0,
+                y: off - 11.0,
+                w: 60.0,
+                h: 30.0,
+            };
+            let tail = tail(note, 10.0, bar, true).unwrap();
+            assert!(
+                tail.tip.1 >= bar.y && tail.tip.1 <= bar.y + bar.h,
+                "{tail:?}"
+            );
+            // Under a state, a sheet too narrow for more than its fold.
+            let state = Rect {
+                x: off,
+                y: 0.0,
+                w: 50.0,
+                h: 30.0,
+            };
+            for w in [10.0, 10.9, 11.0, 12.5, 18.0, 21.0] {
+                let thin = Rect {
+                    x: off + 25.0 - w / 2.0,
+                    y: 50.0,
+                    w,
+                    h: 20.0,
+                };
+                if let Some(tail) = super::tail(thin, 10.0_f32.min(w / 2.0), state, true) {
+                    assert!(
+                        tail.at >= thin.x && tail.at <= thin.x + thin.w && tail.half >= 1.5,
+                        "{w}: {tail:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The two diagrams that review found to panic: a note beside a
+    /// fork's bar, a note of one thin letter under a state.
+    #[test]
+    fn a_note_beside_a_bar_and_a_note_of_one_letter_draw() {
+        drawn(
+            "title Orders\nIdle : entry / start()\nIdle : do / work()\nChecking : entry / start()\nChecking : do / work()\nPacking : entry / start()\nPacking : do / work()\nWaiting : entry / start()\nWaiting : do / work()\nstate bar <<fork>>\n[*] --> Idle : next\nIdle --> Checking : next\nChecking --> Packing : next\nPacking --> Waiting : next\nWaiting --> bar\nbar --> Left\nbar --> Right\nnote right of bar : both at once",
+        );
+        drawn("[*] --> S\nnote bottom of S : .");
+        for side in ["left", "right", "top", "bottom"] {
+            drawn(&format!(
+                "state bar <<fork>>\n[*] --> bar\nbar --> A\nbar --> B\nnote {side} of bar : x\nnote {side} of A : ."
+            ));
+        }
     }
 
     #[test]
