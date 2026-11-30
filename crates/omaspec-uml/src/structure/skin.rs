@@ -904,7 +904,8 @@ fn apply(
                 _ => (false, true),
             };
             if let Some(look) = look_mut(skin, element) {
-                if members && (name == "object" || !owned.member_color.contains(&name)) {
+                // The later color wins.
+                if members {
                     owned.member_color.push(name);
                     look.member.color = c;
                 }
@@ -929,9 +930,12 @@ fn apply(
             owned.member_color.push(name);
             let look = look_mut(skin, element).ok_or_else(no_box)?;
             look.member.color = c;
-            // An object's name takes it too: one property with its
-            // `FontColor`, as PlantUML reads it.
-            if name == "object" {
+            // A class's or an object's name takes it too, the later of the
+            // two colors winning, as PlantUML reads them.
+            if matches!(
+                name,
+                "class" | "enum" | "abstract" | "annotation" | "object"
+            ) {
                 owned.color.push(name);
                 look.font.color = c;
             }
@@ -1165,7 +1169,8 @@ mod tests {
         .unwrap();
         assert_eq!(s.class_box.member.color, Color::hex(0x0000FF));
         assert_eq!(s.class_box.stereo.color, Color::hex(0x880000));
-        assert_eq!(s.class_box.font.color, Color::hex(0x00AA00));
+        // The attribute color is the name's too, as PlantUML reads it.
+        assert_eq!(s.class_box.font.color, Color::hex(0x0000FF));
         let s = skin(&[
             ("defaultFontColor", "#00aa00"),
             ("componentFontColor", "blue"),
@@ -1198,6 +1203,21 @@ mod tests {
         .unwrap();
         assert_eq!(s.object.font.color, Color::hex(0xFF0000));
         assert_eq!(s.object.member.color, Color::hex(0xFF0000));
+        // A class's attribute color is its name's too; its `FontColor`
+        // after it is the name's alone.
+        let s = skin(&[
+            ("classFontColor", "blue"),
+            ("classAttributeFontColor", "green"),
+        ])
+        .unwrap();
+        assert_eq!(s.class_box.font.color, Color::hex(0x008000));
+        let s = skin(&[
+            ("classAttributeFontColor", "green"),
+            ("classFontColor", "blue"),
+        ])
+        .unwrap();
+        assert_eq!(s.class_box.font.color, Color::hex(0x0000FF));
+        assert_eq!(s.class_box.member.color, Color::hex(0x008000));
         // A class's style colors its members too.
         let styled = Skinparam {
             key: "classFontColor".into(),
@@ -1210,6 +1230,14 @@ mod tests {
                 diagram: None,
             }),
         };
+        let attribute = Skinparam {
+            key: "classAttributeFontColor".into(),
+            value: "green".into(),
+            line: 0,
+            declared: None,
+        };
+        let s = Skin::from_params(&[attribute, styled.clone()]).unwrap();
+        assert_eq!(s.class_box.member.color, Color::hex(0xFF0000));
         let s = Skin::from_params(&[styled]).unwrap();
         assert_eq!(s.class_box.member.color, Color::hex(0xFF0000));
         assert_ne!(s.class_box.stereo.color, Color::hex(0xFF0000));

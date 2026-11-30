@@ -1332,14 +1332,24 @@ fn level_route(
     // other, the line would meet both near a corner: it steps between
     // their middles instead.
     let cut = a_side != (a.y, a.bottom()) || b_side != (b.y, b.bottom());
-    let (points, at) = if top < bottom && (!cut || bottom - top >= 2.0 * LEVEL_CORNER) {
+    // Lines between the same two boxes lie `LEVEL_STEP` apart.
+    let shift = (nth as f32 - (count as f32 - 1.0) / 2.0) * LEVEL_STEP;
+    let spread = (count as f32 - 1.0) * LEVEL_STEP;
+    let (points, at) = if top < bottom && (!cut || bottom - top >= 2.0 * LEVEL_CORNER + spread) {
         let reach = ((bottom - top) / 2.0 - LEVEL_CORNER).max(0.0);
-        let shift = (nth as f32 - (count as f32 - 1.0) / 2.0) * LEVEL_STEP;
         let y = (top + bottom) / 2.0 + shift.clamp(-reach, reach);
         (vec![(start, y), (end, y)], y)
     } else {
-        let mid = (start + end) / 2.0;
-        let (ay, by) = ((a_side.0 + a_side.1) / 2.0, (b_side.0 + b_side.1) / 2.0);
+        // Apart on either side, and where they cross between, turning so
+        // that none crosses another: the one below later where they rise.
+        let place = |(low, high): (f32, f32)| {
+            let reach = ((high - low) / 2.0 - LEVEL_CORNER).max(0.0);
+            (low + high) / 2.0 + shift.clamp(-reach, reach)
+        };
+        let (ay, by) = (place(a_side), place(b_side));
+        let room = ((end - start).abs() / 2.0 - LEVEL_CORNER).max(0.0);
+        let turn = if ay > by { shift } else { -shift } * (end - start).signum();
+        let mid = (start + end) / 2.0 + turn.clamp(-room, room);
         (
             vec![(start, ay), (mid, ay), (mid, by), (end, by)],
             ay.min(by),
@@ -3336,6 +3346,22 @@ mod tests {
         assert_eq!(points.len(), 4, "{points:?}");
         assert!((points[0].1 - (a.y + 30.0 + (a.h - 30.0) / 2.0)).abs() < 0.5);
         assert!((points[3].1 - (b.y + b.h / 2.0)).abs() < 0.5);
+        // Found in review (2026-11-30): two such lines lay one on the
+        // other; they keep apart, as far as the sides' corners let them,
+        // and do not cross.
+        let laid = layout(&nodes, &[level, level], Direction::Down);
+        let (one, two) = (&laid.routes[0].points, &laid.routes[1].points);
+        assert!((one[0].1 - two[0].1).abs() >= 10.0, "{one:?} {two:?}");
+        assert!((one[3].1 - two[3].1).abs() >= 10.0, "{one:?} {two:?}");
+        let (upper, lower) = if one[0].1 < two[0].1 {
+            (one, two)
+        } else {
+            (two, one)
+        };
+        // Rising to the box after, the one below turns later.
+        if upper[0].1 > upper[3].1 {
+            assert!(lower[1].0 > upper[1].0, "{upper:?} {lower:?}");
+        }
         // A loop stays on the part of the side with an outline.
         let laid = layout(&[tabbed(Face::After)], &[edge(0, 0)], Direction::Down);
         let a = laid.nodes[0];

@@ -1697,9 +1697,10 @@ is open and the reasoning around it.
       gradient is no ground of the first pass: a plain fill of its first
       color keeps its color where its own words read on it, where it had
       turned dark under words made dark for it. Words with a tab in them
-      are found. Of the guide's examples under the dark look 15 read
+      are found. Of the guide's examples under the dark look 14 read
       better than before ac31f95 (an orange band under dark words, a blue
-      name, a group's description) and none worse. An
+      name, a group's description), one worse, which the review below
+      found. An
       interface drawn as a circle colors its stereotype with its
       `FontColor`, a class's style its members too, and an object's
       `FontColor` and `AttributeFontColor` are one, the later winning, as
@@ -1709,9 +1710,31 @@ is open and the reasoning around it.
       opens, is laid into the next rank (also between boxes, as before).
       A line within a rank whose short side leaves too little of the two
       sides facing each other steps between their middles, where it met
-      both near a corner; a box whose short side has many lines grows, as
-      its tab takes room; a self-loop on a closed package stays on the
-      body, the box growing for it.
+      both near a corner; a box whose short side has many lines along the
+      flow grows, as its tab takes room; a self-loop on a closed package
+      stays on the body, the box growing for it.
+- [x] What the review of the stereotypes and the dark words found
+      (2026-11-30). Each text is given an id before it is measured, and
+      its words are found again by it, where they had been found by
+      their place: scaled (`scale 2`) or set in another picture (a
+      diagram in a note), the place was read in other units, and words on
+      white turned white. A gradient of the file's on the look's side
+      under the look's words is a ground again, its stops turning as a
+      fill does, in it alone (a red state's words, guide example 0399);
+      the words are measured again also where nothing else turns, and a
+      plain fill of the file's on the look's side that stands far from
+      its paper is measured too (`state Plain #red`), where it had not
+      been. A character drawn with several glyphs (an emoji, stacked
+      accents) keeps the spans after it measured where they stand. Lines
+      between the same two boxes within a rank that step between their
+      sides' middles keep apart there too, the one below turning later
+      where they rise, so none crosses another; on the straight way they
+      keep as far apart as the sides let them. A class's
+      `AttributeFontColor` colors its name too and a later style its
+      members, the later color winning, as PlantUML reads them. Still
+      different: a Mermaid Gantt chart's title stays black on dark paper;
+      `note right of S1 #lightyellow` in a state diagram is left to
+      PlantUML.
 
 ### Step 5: what every diagram shares
 

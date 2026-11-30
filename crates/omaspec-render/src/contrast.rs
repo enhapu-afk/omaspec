@@ -38,6 +38,8 @@ pub struct Pair {
     /// The gradient a text lies on, by its id, where `on` is one's first
     /// stop.
     pub gradient: Option<String>,
+    /// The id of the text it is in, where that has one.
+    pub text: Option<String>,
 }
 
 impl Pair {
@@ -180,6 +182,7 @@ impl Walk {
                     on,
                     at: (rect.x(), rect.y(), rect.width(), rect.height()),
                     gradient: None,
+                    text: None,
                 });
             }
         }
@@ -195,6 +198,7 @@ impl Walk {
         // out in the order written: words on a band of their own color in
         // a note are not the note's other words.
         let ts = text.abs_transform();
+        let id = (!text.id().is_empty()).then(|| text.id().to_owned());
         let mut glyphs = text.layouted().iter().flat_map(|span| {
             let size = span.font_size.get();
             span.positioned_glyphs
@@ -213,7 +217,9 @@ impl Walk {
                     let Some((glyph, size)) = glyphs.next() else {
                         break;
                     };
-                    taken += glyph.text.len().max(1);
+                    // A character drawn with several glyphs gives its
+                    // text to one of them.
+                    taken += glyph.text.len();
                     let t = glyph.transform();
                     points.push((t.tx, t.ty, size));
                 }
@@ -242,6 +248,7 @@ impl Walk {
                     on,
                     at: (rect.x(), rect.y(), rect.width(), rect.height()),
                     gradient,
+                    text: id.clone(),
                 });
             }
         }
