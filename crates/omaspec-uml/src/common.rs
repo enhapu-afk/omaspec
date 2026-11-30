@@ -908,15 +908,17 @@ pub fn deciding<'a>(lines: &[Line<'a>]) -> Vec<Line<'a>> {
             }
             continue;
         }
-        // `participant P [`: the declaration decides, its words do not.
-        if description_opens(text) {
+        // `participant P [`, `cloud c [this`: the declaration decides,
+        // its words do not.
+        if description_opens(text) || (described_word(text) && open_bracket(text).is_some()) {
             out.push(line);
             until = Some(closes_description);
             continue;
         }
         // `usecase UC1 as "words` and the lines up to the closing quote,
-        // where `--` and `==` are rules of the words.
-        if keyword(text, "usecase").is_some() && text.matches('"').count() % 2 == 1 {
+        // where `--` and `==` are rules of the words; so for every box
+        // whose words may stand so (`cloud c as "this`).
+        if described_word(text) && text.matches('"').count() % 2 == 1 {
             out.push(line);
             until = Some(|l: &str| l.matches('"').count() % 2 == 1);
             continue;
@@ -977,6 +979,30 @@ const DESCRIBED: [&str; 30] = [
     "usecase",
     "port",
 ];
+
+/// Whether `text` starts with the word of an element whose words may
+/// stand in brackets or quotes over several lines.
+pub(crate) fn described_word(text: &str) -> bool {
+    DESCRIBED.iter().any(|word| keyword(text, word).is_some())
+}
+
+/// Where the bracket of `text` opens that nothing on its line closes
+/// (`cloud c [this`, `node n [`): the words of a description start after
+/// it. A link (`[[…]]`) and brackets closed on the line are none.
+pub(crate) fn open_bracket(text: &str) -> Option<usize> {
+    let mut open = Vec::new();
+    for (at, c) in text.char_indices() {
+        match c {
+            '[' => open.push(at),
+            ']' => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    let at = *open.first()?;
+    (open.len() == 1 && !text[..at].ends_with('[')).then_some(at)
+}
 
 /// Whether `line` closes the words of [`description_opens`]: it ends with
 /// a `]` that no `[` on it opens (`beta]` does, `alpha [x]` does not).

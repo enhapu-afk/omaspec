@@ -709,7 +709,9 @@ fn measure_element(
                 (width, height, banner, below)
             }
             Shape::Database | Shape::Storage => {
-                let banner = CAP + COMP_PAD + header_h;
+                // Its name under the cap, whose lower arc lies two caps
+                // down in the middle.
+                let banner = CAP * 2.0 + PAD_Y + header_h;
                 let width = (header_w.max(children.width) + COMP_PAD * 2.0).max(min_w);
                 let height = banner + gap + children.height + COMP_PAD + CAP;
                 (width, height, banner, gap)
@@ -737,9 +739,16 @@ fn measure_element(
             Shape::Diamond => (DIAMOND, DIAMOND, 0.0, 0.0),
             Shape::UseCase => {
                 let mut width = (all_w + PAD_X * 3.0).max(min_w.max(84.0));
-                let height = (all_h + PAD_Y * 3.0).max(40.0);
+                let mut height = (all_h + PAD_Y * 3.0).max(40.0);
                 if width < height * 1.7 {
                     width = height * 1.7;
+                }
+                // Words of several lines stay inside the ellipse at their
+                // corners too: it grows until they do.
+                let reach = ((all_w / width).powi(2) + (all_h / height).powi(2)).sqrt();
+                if reach > 1.0 {
+                    width *= reach;
+                    height *= reach;
                 }
                 (width, height, 0.0, 0.0)
             }
@@ -749,8 +758,10 @@ fn measure_element(
                 (width, height, 0.0, 0.0)
             }
             Shape::Database | Shape::Storage => {
+                // Its words between the caps: under the upper one's lower
+                // arc, over the lower one's.
                 let width = (all_w + PAD_X * 2.0).max(min_w.max(70.0));
-                let height = all_h + PAD_Y * 2.0 + CAP * 2.0;
+                let height = all_h + PAD_Y * 2.0 + CAP * 3.0;
                 (width, height, 0.0, 0.0)
             }
             Shape::Node => {
@@ -2686,6 +2697,8 @@ fn text_area(node: &Placed) -> (Rect, Place) {
             w: rect.w,
             h: (rect.h - 12.0).max(1.0),
         },
+        // A cylinder's words stand under its cap, between the two.
+        Shape::Database | Shape::Storage => words_area(node.item.shape, rect),
         // The name is the tab, not the middle of the whole box.
         Shape::Package | Shape::Folder => {
             let h = if node.item.banner > 1.0 {
@@ -3780,6 +3793,50 @@ mod tests {
             card_rect.h,
             named.rect.h
         );
+    }
+
+    /// A use case's ellipse grows until words of several lines lie inside
+    /// it at their corners too; a name of one line leaves it as it was.
+    #[test]
+    fn an_ellipse_holds_words_of_several_lines() {
+        let scene = scene_of(
+            "@startuml\nusecase UC1 as \"You can use\nseveral lines to define your usecase.\nYou can also use separators.\n--\nSeveral separators are possible.\"\nusecase Short\n@enduml\n",
+        );
+        let of = |key: &str| scene.nodes.iter().find(|n| n.item.name == key).unwrap();
+        let wide = of("UC1");
+        let (w, h) = (
+            wide.item.rows.iter().map(Row::width).fold(0.0, f32::max),
+            wide.item.rows.iter().map(Row::height).sum::<f32>(),
+        );
+        let corner = (w / wide.rect.w).powi(2) + (h / wide.rect.h).powi(2);
+        assert!(corner <= 1.001, "{corner}: {w}x{h} in {:?}", wide.rect);
+        let short = of("Short");
+        assert_eq!(short.rect.h, 40.0);
+    }
+
+    /// A database's words stand under its cap, whose lower arc lies two
+    /// caps down: its name, and what it holds.
+    #[test]
+    fn a_database_s_words_stand_under_its_cap() {
+        let source = "@startuml\n[X]\ndatabase MySql\ndatabase Outer {\n  [In]\n}\ndatabase {\n  [U]\n}\n@enduml\n";
+        let scene = scene_of(source);
+        let of = |key: &str| scene.nodes.iter().find(|n| n.item.name == key).unwrap();
+        // The name of a database alone: between the caps.
+        let alone = of("MySql");
+        let (area, _) = text_area(alone);
+        assert_eq!(area.y, alone.rect.y + 2.0 * CAP);
+        let words: f32 = alone.item.rows.iter().map(Row::height).sum();
+        assert!(area.h >= words + 2.0 * PAD_Y - 0.01, "{area:?} {words}");
+        // What a database holds starts under the arc, named or not.
+        for node in scene.nodes.iter().filter(|n| n.item.composite) {
+            let inner = &node.children.nodes[0];
+            assert!(
+                inner.rect.y >= node.rect.y + 2.0 * CAP + PAD_Y - 0.01,
+                "{:?} in {:?}",
+                inner.rect,
+                node.rect
+            );
+        }
     }
 
     /// A gradient is kept as written under a look (its id ends in

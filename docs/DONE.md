@@ -1513,6 +1513,27 @@ is open and the reasoning around it.
       is as wide as its name beside its icon, which had lain on the
       name. The guide: the component diagram 29 of 35, the deployment
       diagram 17 of 50, 617 of 897.
+- [x] A note beside a bar draws again (2026-11-30). A note beside a
+      fork's or a join's bar, and a note one thin letter wide over or
+      under a state, panicked the drawer since the notes' tails: the two
+      ends a tail lies between met there, rounding swapped them, and
+      `f32::clamp` takes that for a bug. Found by the review of the
+      tails; the rest of what it found follows.
+- [x] An element's words in quotes, and from the bracket's own line
+      (2026-11-30). `cloud c1 as "this` up to the line that ends with the
+      closing quote, and `cloud c2 [this` with its first words on the
+      bracket's line, are a box with those words, read and drawn as words
+      in brackets are; a quote inside a line closes nothing, a stereotype
+      and a color stand before `as`. A box so written alone (`database
+      DB1 as "`) is a deployment diagram's: no sequence diagram writes a
+      participant so. Left to PlantUML, which errors: anything after the
+      closing quote, words in quotes before `as`, a class, an interface
+      or a circle so written, a body. A use case's ellipse grows until
+      words of several lines lie inside it at their corners too. A
+      database's words stand under its cap: its name lay on the cap's
+      lower arc, alone and around what it holds, since the first
+      version. The guide: the use case diagram 19 of 26, the deployment
+      diagram 18 of 50, Creole 27 of 44, 623 of 897.
 
 ### Step 5: what every diagram shares
 

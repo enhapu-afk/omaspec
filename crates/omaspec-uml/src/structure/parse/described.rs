@@ -1,53 +1,111 @@
 //! `component comp1 [`, its words on the lines up to the `]` that closes
-//! them: a box that shows those words in place of its name, as PlantUML
-//! reads it. The words of the closing line before its `]` are its last
-//! (`A.5]`), a blank line among them stays, and none at all is a box
-//! without words.
+//! them, or `cloud c as "this` up to the line that ends with the closing
+//! quote: a box that shows those words in place of its name, as PlantUML
+//! reads it. The words may start on the first line (`cloud c [this`),
+//! those of the closing line before its `]` or `"` are the last (`A.5]`),
+//! a blank line among them stays, and none at all is a box without
+//! words.
 
-use super::{Declined, Line, Lookup, Open, Parser, Text, declaration};
-use crate::common::{closes_description, snippet};
+use super::{Declined, Line, Lookup, Open, Parser, SpotKind, Text, declaration};
+use crate::common::{closes_description, described_word, open_bracket, snippet};
+
+/// How the words of a described box are written: after the bracket, or
+/// the quote, at this byte of its line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Opening {
+    Bracket(usize),
+    Quote(usize),
+}
+
+/// Whether `text` declares a box whose words follow, on its line and the
+/// lines after it: `node n [`, `cloud c [this`, `file f as "`.
+pub(super) fn opening(text: &str) -> Option<Opening> {
+    if !described_word(text) {
+        return None;
+    }
+    if let Some(at) = open_bracket(text) {
+        return Some(Opening::Bracket(at));
+    }
+    // One quote alone, after `as`: its words go on below.
+    let at = text.find('"')?;
+    let alone = text.matches('"').count() == 1;
+    let aliased = text[..at]
+        .trim_end()
+        .strip_suffix("as")
+        .is_some_and(|before| before.ends_with(char::is_whitespace));
+    (alone && aliased).then_some(Opening::Quote(at))
+}
 
 impl Parser {
-    /// The box the line at `at` declares, with its words in brackets, and
-    /// the index of the line after them.
-    pub(super) fn described(&mut self, lines: &[Line], at: usize) -> Result<usize, Declined> {
+    /// The box the line at `at` declares, with its words in brackets or
+    /// in quotes, and the index of the line after them.
+    pub(super) fn described(
+        &mut self,
+        lines: &[Line],
+        at: usize,
+        opening: Opening,
+    ) -> Result<usize, Declined> {
         let Line { no, text, .. } = lines[at];
         let later = |what: &str| Declined::at(no, format!("{what} is not supported yet"));
         // A description diagram's: PlantUML's class diagram reads none.
         if self.classes {
             return Err(later(
-                "an element's words in brackets (`name [ … ]`) in a class diagram",
+                "an element's words over several lines (`name [ … ]`) in a class diagram",
             ));
         }
-        let head = text.trim_end().trim_end_matches('[').trim_end();
+        let (head, first, close) = match opening {
+            Opening::Bracket(open) => (text[..open].trim_end(), &text[open + 1..], ']'),
+            Opening::Quote(open) => {
+                let head = text[..open].trim_end();
+                let head = head.strip_suffix("as").unwrap_or(head).trim_end();
+                (head, &text[open + 1..], '"')
+            }
+        };
         let Some(decl) = declaration(head, no)? else {
             return Err(later(&format!("`{}`", snippet(text))));
         };
         // A plain name, as PlantUML takes one here: no words in quotes
-        // and no alias, no link, no body.
+        // and no alias, no link, no body; no class nor interface.
         if decl.key != decl.label
             || head.contains('"')
             || decl.link.is_some()
             || decl.open != Open::None
             || !decl.parents.is_empty()
+            || SpotKind::of_shape(decl.shape).is_some()
+            || (close == '"' && decl.shape == super::Shape::Lollipop)
         {
             return Err(later(
-                "an element with words in brackets and more than a name, a stereotype and a color",
+                "an element with words over several lines and more than a name, a stereotype and a color",
             ));
         }
         // A box that stands already keeps its words in PlantUML.
         if self.named.contains(&decl.key) || self.find_by(&decl.key, Lookup::Key).is_some() {
             return Err(later(&format!(
-                "words in brackets for `{}`, which is declared already,",
+                "words over several lines for `{}`, which is declared already,",
                 decl.key
             )));
         }
+        // The line that closes them: it ends with a `]` no `[` on it
+        // opens, or with the quote.
+        let closes = |line: &str| match close {
+            ']' => closes_description(line),
+            _ => line.trim_end().ends_with('"'),
+        };
         let end = lines[at + 1..]
             .iter()
-            .position(|line| closes_description(line.text))
+            .position(|line| closes(line.text))
             .map(|found| at + 1 + found)
-            .ok_or_else(|| Declined::at(no, "the element's `[` has no `]` to end it"))?;
+            .ok_or_else(|| {
+                Declined::at(
+                    no,
+                    format!("the element's words have no `{close}` to end them"),
+                )
+            })?;
         let mut words: Vec<&str> = Vec::new();
+        let first = first.trim();
+        if !first.is_empty() {
+            words.push(first);
+        }
         for line in &lines[at + 1..end] {
             words.extend(std::iter::repeat_n("", line.blank_before));
             words.push(line.text);
@@ -55,10 +113,15 @@ impl Parser {
         let last = lines[end];
         words.extend(std::iter::repeat_n("", last.blank_before));
         let before = last.text.trim_end();
-        let before = before.strip_suffix(']').unwrap_or(before).trim_end();
+        let before = before.strip_suffix(close).unwrap_or(before).trim_end();
         if !before.is_empty() {
             words.push(before);
         }
+        // The line its first words stand on.
+        let starts = match first.is_empty() {
+            true => lines[at + 1].no,
+            false => no,
+        };
         // Creole's tree (`|_ child`) would be read as a table's rows.
         if words.iter().any(|line| line.trim_start().starts_with("|_")) {
             return Err(later("a tree in an element's words (`|_`)"));
@@ -68,7 +131,7 @@ impl Parser {
             let node = self.node_mut(&path);
             node.label = Text {
                 value: words.join("\n"),
-                line: lines[at + 1].no,
+                line: starts,
                 col: None,
             };
             node.described = true;
@@ -134,6 +197,36 @@ mod tests {
         assert!(cloud.fill.is_some() && cloud.described);
     }
 
+    /// `cloud c1 as "this` up to the line that ends with the quote, and
+    /// `cloud c2 [this` with its first words on the bracket's line.
+    #[test]
+    fn words_in_quotes_and_from_the_first_line() {
+        let d = read(
+            "node n1\ncloud c1 as \"this\nis\na\ncloud\"\ncloud c2 [this\nis [x] here\n\ncloud]\nc1 -> c2",
+        )
+        .unwrap();
+        let c1 = element(&d, "c1");
+        assert!(c1.described);
+        assert_eq!(c1.label.value, "this\nis\na\ncloud");
+        // Its first words stand on the line that declares it.
+        assert_eq!(c1.label.line, 2);
+        assert_eq!(element(&d, "c2").label.value, "this\nis [x] here\n\ncloud");
+        assert_eq!(d.root.edges.len(), 1);
+        // The quote alone on the first and the last line; a quote inside
+        // a line closes nothing; a stereotype and a color before `as`.
+        let d =
+            read("[A]\ndatabase DB1 <<s>> #pink as \"\nline \\\"one\n----\nline two\n\"").unwrap();
+        let db = element(&d, "DB1");
+        assert_eq!(db.label.value, "line \\\"one\n----\nline two");
+        assert_eq!(db.label.line, 3);
+        assert!(db.fill.is_some() && db.stereotypes[0].value == "s");
+        // No sequence diagram writes a participant so: a database alone
+        // with such words is a deployment diagram's.
+        let source = "@startuml\ndatabase DB1 as \"\nYou can\n====\n..My title..\n\"\n@enduml\n";
+        let (_, lines) = crate::source::body(source).unwrap();
+        assert!(super::super::is_structure(&crate::common::deciding(&lines)));
+    }
+
     #[test]
     fn what_plantuml_reads_otherwise_is_left_to_it() {
         for body in [
@@ -146,6 +239,15 @@ mod tests {
             // declared again takes its name.
             "[A]\ncomponent X\ncomponent X [\nbody\n]",
             "[A]\ncomponent X [\nbody\n]\ncomponent X",
+            // More after the closing quote; words in quotes before `as`;
+            // a class, an interface, a circle; a body.
+            "[A]\nrectangle r as \"\na\nb\n\" #pink",
+            "[A]\nrectangle r as \"\na\nb\n\" as x",
+            "[A]\ncomponent \"multi\nline\" as c",
+            "[A]\ncloud \"c 1\" as \"this\nis\"",
+            "[A]\ninterface i as \"a\nb\"",
+            "[A]\n() j as \"c\nd\"",
+            "[A]\npackage p as \"a\nb\" {\n [X]\n}",
             // No `]`; a tree.
             "[A]\ncomponent X [\nbody",
             "[A]\ncomponent X [\nLevel 1\n|_ Level 2\n]",

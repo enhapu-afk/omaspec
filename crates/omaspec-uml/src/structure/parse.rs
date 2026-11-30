@@ -92,6 +92,11 @@ fn sequence_line(text: &str) -> bool {
 }
 
 fn marks_structure(text: &str) -> bool {
+    // A box whose words stand in quotes over several lines (`database
+    // DB1 as "`): no sequence diagram writes a participant so.
+    if matches!(described::opening(text), Some(described::Opening::Quote(_))) {
+        return true;
+    }
     // A use case's actor alone (`:First Actor:`, `:Actor: as A`), or
     // declared with one (`actor :Last actor: as P`), and a use case
     // whatever follows the word, a description over several lines too.
@@ -1085,8 +1090,8 @@ impl Parser {
             self.hides.push(directive.written_in(self.here()));
             return Ok(at + 1);
         }
-        if crate::common::description_opens(text) {
-            return self.described(lines, at);
+        if let Some(opening) = described::opening(text) {
+            return self.described(lines, at, opening);
         }
         if let Some(rest) = crate::common::keyword(text, "json") {
             return self.json(lines, at, rest);
