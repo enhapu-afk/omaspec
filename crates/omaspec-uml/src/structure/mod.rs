@@ -296,6 +296,10 @@ pub struct Element {
     /// `json name { … }`: data among the boxes, its JSON value as written
     /// from its opening brace to the one that closes it.
     pub data: Option<String>,
+    /// Its words stand in brackets over lines of their own (`node n [ …
+    /// ]`), in place of its name: each tied to its line, at the box's
+    /// left, their rules across the box, as PlantUML draws them.
+    pub described: bool,
     /// Set when the element was named with a keyword or a bracket form.
     /// A name a line invented can still take a real declaration.
     pub explicit: bool,

@@ -82,12 +82,13 @@ Done; what was drawn but different too (docs/DONE.md).
       below its point, not beside it (a line within a rank across
       packages), and an interface's name is italic.
 - [ ] Object (6 of 13): `map`.
-- [ ] Component and deployment (26 of 35, 15 of 50): ports (`port`,
-      `portin`, `portout`), long descriptions in brackets (`comp1 [ … ]`), a
-      body for every element (`queue { … }`), the elements `action`,
-      `boundary`, `control`, `entity`, `label` and `actor/`, dotted lines
-      (`~~`), `left to right direction`, `allowmixing`, a line in several
-      colors (`[#blue;#yellow;#green]`), `[thickness=n]`.
+- [ ] Component and deployment (29 of 35, 17 of 50): ports (`port`,
+      `portin`, `portout`), a description in quotes over several lines
+      (`file f as "…"`), a body for every element (`queue { … }`), the
+      elements `action`, `boundary`, `control`, `entity`, `label` and
+      `actor/`, dotted lines (`~~`), `left to right direction`,
+      `allowmixing`, a line in several colors (`[#blue;#yellow;#green]`),
+      `[thickness=n]`.
 - [ ] Timing (25 of 44): states in braces (`{A,B}`), dates and clock times,
       `mode compact`, a manual time axis, analog ticks, `has … as`, time in
       clock periods (`@clk*2`), `header:`. Drawn but different:

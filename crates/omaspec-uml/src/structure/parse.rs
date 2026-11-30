@@ -19,6 +19,7 @@ use crate::source::{Line, offset_in, starts_with_ci};
 use std::collections::HashSet;
 
 mod association;
+mod described;
 
 use association::Association;
 
@@ -1085,10 +1086,7 @@ impl Parser {
             return Ok(at + 1);
         }
         if crate::common::description_opens(text) {
-            return Err(Declined::at(
-                no,
-                "an element's words in brackets over several lines (`name [ … ]`) are not supported yet",
-            ));
+            return self.described(lines, at);
         }
         if let Some(rest) = crate::common::keyword(text, "json") {
             return self.json(lines, at, rest);
@@ -1510,6 +1508,17 @@ impl Parser {
 
     fn merge(&mut self, path: &[usize], decl: &Decl) -> Result<(), Declined> {
         let node = self.node_mut(path);
+        // Declared again, a box with words in brackets shows its name in
+        // PlantUML: left to it.
+        if node.described {
+            return Err(Declined::at(
+                decl.line,
+                format!(
+                    "`{}` declared again after its words in brackets is not supported yet",
+                    decl.key
+                ),
+            ));
+        }
         // The last declaration says the class's mark, or that it has
         // none (`class Alpha` after `-class Alpha`), as PlantUML reads it.
         node.visibility = decl.visibility;
@@ -1658,6 +1667,7 @@ impl Parser {
                         border_dash: None,
                         header: None,
                         data: None,
+                        described: false,
                         visibility: None,
                         hidden_stereotypes: Vec::new(),
                         explicit: false,
@@ -1745,6 +1755,7 @@ impl Parser {
             border_dash: decl.more.dash,
             header: decl.more.header.clone(),
             data: None,
+            described: false,
             explicit: true,
             composite: matches!(decl.open, Open::Group),
             children: Group::default(),
@@ -2050,6 +2061,7 @@ impl Parser {
             border_dash: None,
             header: None,
             data: None,
+            described: false,
             visibility: None,
             hidden_stereotypes: Vec::new(),
             explicit: false,
@@ -2901,6 +2913,7 @@ impl Parser {
             border_dash: None,
             header: None,
             data: None,
+            described: false,
             visibility: None,
             hidden_stereotypes: Vec::new(),
             explicit: true,

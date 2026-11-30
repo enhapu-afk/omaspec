@@ -365,6 +365,9 @@ struct Item {
     /// `#header:blue/red`: the fill of its name band, and the gradient it
     /// runs as where it is one.
     header: Option<(Paint, Option<color::Gradient>)>,
+    /// Its words stand in brackets over lines of their own (`node n [ …
+    /// ]`) in a box with straight sides: their rules reach its edges.
+    across: bool,
     /// Its words were made to read on its own gradient, on both its ends,
     /// and nothing else lies on it: a look leaves the gradient as written.
     read: bool,
@@ -609,6 +612,11 @@ fn measure_element(
     // stereotypes, or what a fold says it holds, in the body, as
     // PlantUML draws one.
     let tabbed = matches!(shape, Shape::Package | Shape::Folder) && !el.composite;
+    // Words in brackets are no name: they stand in the body, under an
+    // empty tab, as PlantUML draws a folder's.
+    if tabbed && el.described {
+        body = 0;
+    }
     if tabbed && body > el.stereotypes.len() {
         rows[..body].rotate_left(el.stereotypes.len());
         body -= el.stereotypes.len();
@@ -650,8 +658,17 @@ fn measure_element(
     let all_w = rows.iter().map(Row::width).fold(0.0, f32::max);
     let all_h = rows.iter().map(Row::height).sum::<f32>();
     let min_w = min_width(shape, skin);
-    let divider = if !el.composite && (body < rows.len() || shape == Shape::Card) {
+    // A card's rule stands under its name; words in brackets are none.
+    let carded = shape == Shape::Card && !el.described;
+    let divider = if !el.composite && (body < rows.len() || carded) {
         RULE
+    } else {
+        0.0
+    };
+    // The room a component's icon takes at its right, kept at its left
+    // as well where its name stands in the middle.
+    let icon = if shape == Shape::Component && skin.component_style != ComponentStyle::Rectangle {
+        (2.0 * (ICON_W + ICON_EDGE + ICON_AIR) - 2.0 * PAD_X).max(0.0)
     } else {
         0.0
     };
@@ -699,7 +716,9 @@ fn measure_element(
             }
             _ => {
                 let banner = COMP_PAD + header_h;
-                let width = (header_w.max(children.width) + COMP_PAD * 2.0).max(min_w);
+                // Its name clear of its icon, also where it holds
+                // nothing (`component "A" { }`).
+                let width = ((header_w + icon).max(children.width) + COMP_PAD * 2.0).max(min_w);
                 let height = banner + gap + children.height + COMP_PAD;
                 (width, height, banner, gap)
             }
@@ -776,15 +795,6 @@ fn measure_element(
                 (width, height, 0.0, 0.0)
             }
             _ => {
-                // The name is centered in the box, so the room the icon
-                // takes on the right is kept on the left as well.
-                let icon = if shape == Shape::Component
-                    && skin.component_style != ComponentStyle::Rectangle
-                {
-                    (2.0 * (ICON_W + ICON_EDGE + ICON_AIR) - 2.0 * PAD_X).max(0.0)
-                } else {
-                    0.0
-                };
                 let width = (all_w + icon + PAD_X * 2.0).max(min_w);
                 let height = (all_h + divider + PAD_Y * 2.0).max(MIN_H);
                 (width, height, 0.0, 0.0)
@@ -814,10 +824,29 @@ fn measure_element(
             hidden: el.hidden,
             spot,
             header,
+            across: el.described && across_box(el.shape),
             read,
             band_read,
         },
     })
+}
+
+/// Whether words in brackets stand at the left of a box of `shape`, their
+/// rules across it: not in a shape that is round, where they stand in
+/// its middle, their rules as wide as they are.
+fn across_box(shape: Shape) -> bool {
+    !matches!(
+        shape,
+        Shape::UseCase
+            | Shape::Actor
+            | Shape::Lollipop
+            | Shape::Cloud
+            | Shape::Hexagon
+            | Shape::Person
+            | Shape::Queue
+            | Shape::Diamond
+            | Shape::Point
+    )
 }
 
 /// The room an opened container keeps around what it holds, as
@@ -933,7 +962,7 @@ fn rows_of(
     } else {
         look.font
     };
-    let mut name = if el.shape == Shape::Note {
+    let mut name = if el.shape == Shape::Note || el.described {
         el.label.measure_written(name_font, family)?
     } else {
         el.label.measure(name_font, family)?
@@ -941,8 +970,20 @@ fn rows_of(
     if el.shape == Shape::Object {
         name = restyle(name, name_font, family, false, true);
     }
+    // Words in brackets (`node n [ … ]`): their rules in the border's
+    // color, and at the box's left where the box has straight sides.
+    if el.described {
+        for line in &mut name.lines {
+            if let Some((_, color)) = &mut line.rule {
+                *color = look.border;
+            }
+        }
+    }
     if !name.is_empty() {
-        rows.push(head(name));
+        rows.push(match el.described && across_box(el.shape) {
+            true => Row::Left(name),
+            false => head(name),
+        });
     }
     let body = rows.len();
     // Where a member has a sign, the fields or the methods stand beside
@@ -2428,9 +2469,8 @@ fn paint_rows(canvas: &mut Canvas, node: &Placed) {
     } else {
         PAD_X
     };
-    let extra = if node.item.body < node.item.rows.len()
-        || (node.item.shape == Shape::Card && !node.item.rows.is_empty())
-    {
+    let carded = node.item.shape == Shape::Card && !node.item.rows.is_empty() && !node.item.across;
+    let extra = if node.item.body < node.item.rows.len() || carded {
         RULE
     } else {
         0.0
@@ -2442,9 +2482,17 @@ fn paint_rows(canvas: &mut Canvas, node: &Placed) {
     };
     let header = node.item.body.min(node.item.rows.len());
     let top = y;
+    // The rules of words in brackets reach the box's edges.
+    let edges = node
+        .item
+        .across
+        .then(|| canvas.across(Some((area.x, area.x + area.w))));
     for row in &node.item.rows[..header] {
         paint_row(canvas, area, pad_x, y, row, node.item.shape);
         y += row.height();
+    }
+    if let Some(before) = edges {
+        canvas.across(before);
     }
     if let Some(spot) = &node.item.spot {
         spot::paint(
@@ -2515,9 +2563,17 @@ fn paint_tabbed(canvas: &mut Canvas, node: &Placed) {
     for (area, rows) in [(tab, name), (body, rest)] {
         let content = rows.iter().map(Row::height).sum::<f32>();
         let mut y = area.y + (area.h - content) / 2.0;
+        // The rules of words in brackets reach the body's edges.
+        let edges = node
+            .item
+            .across
+            .then(|| canvas.across(Some((area.x, area.x + area.w))));
         for row in rows {
             paint_row(canvas, area, PAD_X, y, row, node.item.shape);
             y += row.height();
+        }
+        if let Some(before) = edges {
+            canvas.across(before);
         }
     }
 }
@@ -3671,6 +3727,59 @@ mod tests {
         let skin = Skin::default();
         let canvas = Canvas::new(&skin.font_name, false);
         layout_group(&diagram.root, &skin, canvas.family()).unwrap()
+    }
+
+    /// Words in brackets (`node n [ … ]`) stand at the box's left, tied
+    /// to their lines, their rules from edge to edge; in a round shape
+    /// in its middle; in a folder's body, under an empty tab.
+    #[test]
+    fn words_in_brackets_stand_at_the_left_with_rules_across() {
+        let source = "@startuml\n[A]\nnode n [\nfirst\n----\nsecond line\n]\nusecase u [\nfirst\n----\nsecond\n]\nfolder f [\nfirst\n]\ncard k [\nfirst\n]\n@enduml\n";
+        let scene = scene_of(source);
+        let item = |key: &str| {
+            let node = scene.nodes.iter().find(|n| n.item.name == key).unwrap();
+            (&node.item, node.rect)
+        };
+        let (node, rect) = item("n");
+        assert!(node.across && matches!(node.rows[0], Row::Left(_)));
+        let (use_case, _) = item("u");
+        assert!(!use_case.across && matches!(use_case.rows[0], Row::Center(_)));
+        let (folder, _) = item("f");
+        assert_eq!(folder.body, 0);
+        // The rule reaches the node's front face from edge to edge.
+        let svg = crate::render(source).unwrap();
+        let rule = format!("<path d=\"M{} ", crate::svg::n(rect.x));
+        let end = format!("H{}\"", crate::svg::n(rect.x + rect.w - DEPTH));
+        assert!(
+            svg.match_indices(&rule).any(|(at, _)| {
+                let tag = &svg[at..at + svg[at..].find('>').unwrap()];
+                tag.contains(&end)
+            }),
+            "{rule} … {end}: {svg}"
+        );
+        // Its words are tied to the lines that write them, from the first.
+        let (_, map) = draw_mapped(&match crate::parse(source).unwrap() {
+            crate::Diagram::Structure(d) => d,
+            _ => panic!("a structure diagram"),
+        })
+        .unwrap();
+        assert!(
+            map.tied.iter().any(|tie| tie.line == 3 && tie.span == 3),
+            "{:?}",
+            map.tied
+        );
+        // A card's rule stands under a name, not under words in brackets:
+        // its box is as high as a node's front face with the same words.
+        let (card, card_rect) = item("k");
+        assert!(card.across);
+        let named = scene_of("@startuml\n[A]\ncard first\n@enduml\n");
+        let named = named.nodes.iter().find(|n| n.item.name == "first").unwrap();
+        assert!(
+            card_rect.h < named.rect.h,
+            "{} {}",
+            card_rect.h,
+            named.rect.h
+        );
     }
 
     /// A gradient is kept as written under a look (its id ends in

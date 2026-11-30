@@ -1495,6 +1495,24 @@ is open and the reasoning around it.
       package, a head after an arrow's second bracket (`-[#red]-[hidden]|>`),
       `<> D #header:pink`; `[thickness=+4]` is refused, as PlantUML
       refuses it.
+- [x] An element's words in brackets (2026-11-30). `component comp1 [`,
+      `node n [`, `folder f [`, `cloud c #pink [` and the other boxes of a
+      description diagram, their words on the lines up to the `]` that
+      closes them, show those words in place of their name, as PlantUML
+      draws them: tied to their lines, at the box's left with their
+      rules (`----`, `====`, `..title..`) from edge to edge, in a round
+      shape (a use case, a cloud) in its middle, in a folder's body
+      under an empty tab. The closing line's words before its `]` are
+      the last, a blank line among them stays, and none at all is a box
+      without words; a stereotype and a color before the bracket are the
+      box's. Left to PlantUML: a quoted name, an alias or a link before
+      the bracket, a box that stands already or is declared again, a
+      tree in the words (`|_`), words on the bracket's own line (`X [
+      first`). Still different: the words lose their indentation. A
+      component that holds nothing in its braces (`component "A.1" { }`)
+      is as wide as its name beside its icon, which had lain on the
+      name. The guide: the component diagram 29 of 35, the deployment
+      diagram 17 of 50, 617 of 897.
 
 ### Step 5: what every diagram shares
 
