@@ -818,8 +818,16 @@ impl Skin {
             skin.data.member.size = size;
             skin.data.stereo.size = (size - 2.0).max(8.0);
         }
+        // Where it reads on the data's own fill: a dark look's light words
+        // on the data's light fill read not, and the data keeps its own.
+        let reads = |color: Color| {
+            skin.data
+                .fill
+                .is_none_or(|fill| color.contrast(fill) >= LEGIBLE)
+        };
         if let Some(color) = font_color
             && data_owned.color.is_empty()
+            && reads(color)
         {
             skin.data.font.color = color;
             skin.data.member.color = color;
@@ -1083,6 +1091,10 @@ fn look_mut<'a>(skin: &'a mut Skin, element: &str) -> Option<&'a mut Look> {
         _ => return None,
     })
 }
+
+/// The least contrast words need on a fill to read (WCAG's for large
+/// words).
+const LEGIBLE: f32 = 3.0;
 
 #[cfg(test)]
 mod tests {

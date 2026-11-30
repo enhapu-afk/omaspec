@@ -1565,6 +1565,25 @@ is open and the reasoning around it.
       along the flow (under a box in a diagram that runs down) gets no
       room of its own in the layout, and where the next box is near it
       lies on that box or on a line into it.
+- [x] What the review of the words in brackets found, first part
+      (2026-11-30). Words in brackets over several lines (`component c [`)
+      make a description diagram only beside no line a class diagram
+      alone has (`class A`, `enum E`, `A : m()`, `<> D`): beside one,
+      PlantUML keeps a class diagram, the class a class, where the class
+      had been drawn as a rectangle; that is left to PlantUML now. The
+      same lines decide whether `note right of A::x : words` is refused,
+      as PlantUML refuses it, or left to it: it was refused wherever a
+      class stood, one a line made too. Their words end on a line whose
+      `]` no other bracket on it comes before (`a] b]` goes on), and a
+      `\n` among them is written out, as PlantUML reads them; a sprite as
+      the stereotype before the bracket is left to PlantUML, as on a box
+      declared alone. They stand at the left in a cloud, a queue, a person
+      and under an actor too, their rules across, as PlantUML writes them,
+      and in a cloud the rules stop where its scallops dip; a folder has
+      its empty tab over them, a package its tab with its name and the
+      words in the middle under it: both had been a plain box. A json
+      element takes a look's font color only where it reads on its own
+      fill: under a dark look its words had been light on light.
 
 ### Step 5: what every diagram shares
 

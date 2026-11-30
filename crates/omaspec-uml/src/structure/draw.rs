@@ -610,10 +610,19 @@ fn measure_element(
     // stereotypes, or what a fold says it holds, in the body, as
     // PlantUML draws one.
     let tabbed = matches!(shape, Shape::Package | Shape::Folder) && !el.composite;
-    // Words in brackets are no name: they stand in the body, under an
-    // empty tab, as PlantUML draws a folder's.
+    // Words in brackets are no name: they stand in the body, under a tab
+    // of its own, as PlantUML draws them: a folder's empty, a package's
+    // with the package's name.
     if tabbed && el.described {
-        body = 0;
+        let tab = match shape == Shape::Package && !super::unnamed(el) {
+            true => Row::Center(
+                text::block(&el.key, look.font, family)
+                    .map_err(|err| Declined::at(el.label.line, err))?,
+            ),
+            false => Row::Space(look.font.size),
+        };
+        rows.insert(0, tab);
+        body = 1;
     }
     if tabbed && body > el.stereotypes.len() {
         rows[..body].rotate_left(el.stereotypes.len());
@@ -833,29 +842,29 @@ fn measure_element(
             hidden: el.hidden,
             spot,
             header,
-            across: el.described && across_box(el.shape),
+            across: el.described && rules_across(el.shape),
             read,
             band_read,
         },
     })
 }
 
-/// Whether words in brackets stand at the left of a box of `shape`, their
-/// rules across it: not in a shape that is round, where they stand in
-/// its middle, their rules as wide as they are.
-fn across_box(shape: Shape) -> bool {
+/// Whether the rules among words in brackets reach across a box of
+/// `shape`: not in a use case, a circle, a hexagon or a diamond, where the
+/// words stand in its middle, their rules as wide as they are.
+fn rules_across(shape: Shape) -> bool {
     !matches!(
         shape,
-        Shape::UseCase
-            | Shape::Actor
-            | Shape::Lollipop
-            | Shape::Cloud
-            | Shape::Hexagon
-            | Shape::Person
-            | Shape::Queue
-            | Shape::Diamond
-            | Shape::Point
+        Shape::UseCase | Shape::Lollipop | Shape::Hexagon | Shape::Diamond | Shape::Point
     )
+}
+
+/// Whether words in brackets stand at the left of a box of `shape`, as
+/// PlantUML writes them in every box their rules cross (a cloud, a queue,
+/// a person, an actor's words under its figure too) but a package, where
+/// they stand in the middle under its tab.
+fn words_left(shape: Shape) -> bool {
+    rules_across(shape) && shape != Shape::Package
 }
 
 /// The room an opened container keeps around what it holds, as
@@ -989,7 +998,7 @@ fn rows_of(
         }
     }
     if !name.is_empty() {
-        rows.push(match el.described && across_box(el.shape) {
+        rows.push(match el.described && words_left(el.shape) {
             true => Row::Left(name),
             false => head(name),
         });
@@ -1965,6 +1974,17 @@ pub(crate) fn words_area(shape: Shape, rect: Rect) -> Rect {
     }
 }
 
+/// How far the rules among words in brackets reach across `area` of a
+/// box of `shape`: to its edges, in a cloud to where its scallops dip,
+/// so none cuts a bump.
+fn rule_span(shape: Shape, area: Rect) -> (f32, f32) {
+    let inset = match shape {
+        Shape::Cloud => CLOUD_DIP,
+        _ => 0.0,
+    };
+    (area.x + inset, area.x + area.w - inset)
+}
+
 /// The height of an actor's stick figure above its words.
 pub(crate) const ACTOR_FIGURE: f32 = 46.0;
 /// How far an actor's arms reach across, the widest of its figure.
@@ -2559,7 +2579,7 @@ fn paint_rows(canvas: &mut Canvas, node: &Placed) {
     let edges = node
         .item
         .across
-        .then(|| canvas.across(Some((area.x, area.x + area.w))));
+        .then(|| canvas.across(Some(rule_span(node.item.shape, area))));
     for row in &node.item.rows[..header] {
         paint_row(canvas, area, pad_x, y, row, node.item.shape);
         y += row.height();
@@ -2611,7 +2631,7 @@ fn paint_rows(canvas: &mut Canvas, node: &Placed) {
             // A rule among the words (`-- section --`, `== Title ==`)
             // reaches the box's edges, as the rules between members do.
             other => {
-                let before = canvas.across(Some((area.x, area.x + area.w)));
+                let before = canvas.across(Some(rule_span(node.item.shape, area)));
                 paint_row(canvas, area, pad_x, y, other, node.item.shape);
                 canvas.across(before);
                 y += other.height();
@@ -2640,7 +2660,7 @@ fn paint_tabbed(canvas: &mut Canvas, node: &Placed) {
         let edges = node
             .item
             .across
-            .then(|| canvas.across(Some((area.x, area.x + area.w))));
+            .then(|| canvas.across(Some(rule_span(node.item.shape, area))));
         for row in rows {
             paint_row(canvas, area, PAD_X, y, row, node.item.shape);
             y += row.height();
@@ -3817,11 +3837,13 @@ mod tests {
     }
 
     /// Words in brackets (`node n [ … ]`) stand at the box's left, tied
-    /// to their lines, their rules from edge to edge; in a round shape
-    /// in its middle; in a folder's body, under an empty tab.
+    /// to their lines, their rules from edge to edge, as in a cloud, a
+    /// queue and a person; in a use case in its middle; in a folder's
+    /// body under an empty tab, in a package's in its middle under a tab
+    /// with its name.
     #[test]
     fn words_in_brackets_stand_at_the_left_with_rules_across() {
-        let source = "@startuml\n[A]\nnode n [\nfirst\n----\nsecond line\n]\nusecase u [\nfirst\n----\nsecond\n]\nfolder f [\nfirst\n]\ncard k [\nfirst\n]\n@enduml\n";
+        let source = "@startuml\n[A]\nnode n [\nfirst\n----\nsecond line\n]\nusecase u [\nfirst\n----\nsecond\n]\nfolder f [\nfirst\n]\ncard k [\nfirst\n]\npackage p [\nfirst\n]\ncloud c [\nfirst\n]\nqueue q [\nfirst\n]\nperson s [\nfirst\n]\n@enduml\n";
         let scene = scene_of(source);
         let item = |key: &str| {
             let node = scene.nodes.iter().find(|n| n.item.name == key).unwrap();
@@ -3832,7 +3854,20 @@ mod tests {
         let (use_case, _) = item("u");
         assert!(!use_case.across && matches!(use_case.rows[0], Row::Center(_)));
         let (folder, _) = item("f");
-        assert_eq!(folder.body, 0);
+        assert_eq!(folder.body, 1);
+        assert!(matches!(folder.rows[0], Row::Space(_)) && matches!(folder.rows[1], Row::Left(_)));
+        let (package, _) = item("p");
+        assert_eq!(package.body, 1);
+        assert!(package.across);
+        assert!(matches!(&package.rows[0], Row::Center(name) if name.width > 0.0));
+        assert!(matches!(package.rows[1], Row::Center(_)));
+        for key in ["c", "q", "s"] {
+            let (round, _) = item(key);
+            assert!(
+                round.across && matches!(round.rows[0], Row::Left(_)),
+                "{key}"
+            );
+        }
         // The rule reaches the node's front face from edge to edge.
         let svg = crate::render(source).unwrap();
         let rule = format!("<path d=\"M{} ", crate::svg::n(rect.x));

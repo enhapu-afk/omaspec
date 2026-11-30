@@ -61,6 +61,10 @@ impl Parser {
                 (head, &text[open + 1..], '"')
             }
         };
+        // As on a box declared on its line alone.
+        if head.contains("<<$") {
+            return Err(later("a sprite as a stereotype (`<<$name>>`)"));
+        }
         let Some(decl) = declaration(head, no)? else {
             return Err(later(&format!("`{}`", snippet(text))));
         };
@@ -129,6 +133,12 @@ impl Parser {
         self.declare(decl)?;
         if let Some(path) = self.last.clone() {
             let node = self.node_mut(&path);
+            // A `\n` among them is written out, as PlantUML writes it: the
+            // lines are their own.
+            let words: Vec<String> = words
+                .iter()
+                .map(|line| line.replace("\\n", "~\\n"))
+                .collect();
             node.label = Text {
                 value: words.join("\n"),
                 line: starts,
@@ -187,8 +197,22 @@ mod tests {
         );
         let empty = element(&d, "Y");
         assert!(empty.described && empty.label.value.is_empty());
-        // Beside a class too: PlantUML reads a description diagram.
-        let d = read("class A\ncomponent X [\nbody\n]").unwrap();
+        // A line with a bracket before its last `]` closes nothing, as
+        // PlantUML reads it; a `\n` among the words is written out.
+        let d = read("[A]\nnode n [\na] b]\n]\nnode m [\none\\ntwo\n]").unwrap();
+        assert_eq!(element(&d, "n").label.value, "a] b]");
+        assert_eq!(element(&d, "m").label.value, "one~\\ntwo");
+        // Beside a class PlantUML keeps a class diagram, the class a
+        // class: left to it, as a sprite before the bracket is.
+        for source in [
+            "class A\ncomponent X [\nbody\n]",
+            "component c <<$s>> [\nwords\n]",
+        ] {
+            let err = read(source).unwrap_err();
+            assert!(!err.refused, "{source}: {err:?}");
+        }
+        // Alone, they make a description diagram.
+        let d = read("component X [\nbody\n]").unwrap();
         assert!(element(&d, "X").described);
         // A stereotype and a color before the bracket are the box's.
         let d = read("[A]\ncloud c <<big>> #pink;line:red [\nwords\n]").unwrap();

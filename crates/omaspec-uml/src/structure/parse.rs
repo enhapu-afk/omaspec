@@ -357,10 +357,13 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
     parser.frame.boxes_by_stereotype = true;
     // A description diagram's (components, use cases, deployment) names
     // stay whole, and its `title : x` is its title, as PlantUML reads it.
-    if described(&crate::common::deciding(lines)) {
+    let deciding = crate::common::deciding(lines);
+    if described(&deciding) {
         parser.classes = false;
         parser.frame.colons = crate::common::Colons::Both;
     }
+    parser.class_only =
+        deciding.iter().any(|line| class_only(line.text.trim())) || mixing(&deciding);
     let mut at = 0;
     while at < lines.len() {
         at = match parser.frame.line(lines, at)? {
@@ -382,12 +385,13 @@ const MAX_DEPTH: usize = 100;
 /// (`Node --> Edge`, `Node : name`). Under `allowmixing` a class diagram
 /// holds them all.
 pub(super) fn described(lines: &[Line]) -> bool {
-    let mixing = lines.iter().any(|line| {
-        squeezed_eq(line.text, "allowmixing") || squeezed_eq(line.text, "allow_mixing")
-    });
-    if mixing {
+    if mixing(lines) {
         return false;
     }
+    // Words in brackets over several lines (`component c [`) make one
+    // only beside no line a class diagram alone has: PlantUML keeps a
+    // class diagram so, a class a class.
+    let classes = lines.iter().any(|line| class_only(line.text.trim()));
     /// What a class diagram never declares alone.
     const LEAVES: [&str; 26] = [
         "component",
@@ -433,6 +437,9 @@ pub(super) fn described(lines: &[Line]) -> bool {
     ];
     lines.iter().any(|line| {
         let text = line.text.trim();
+        if described::opening(text).is_some() {
+            return !classes;
+        }
         let word: String = text
             .chars()
             .take_while(|c| c.is_ascii_alphabetic())
@@ -488,6 +495,72 @@ pub(super) fn described(lines: &[Line]) -> bool {
         });
         keyword || bracketed(text) || far_end
     })
+}
+
+/// Whether `lines` let a class diagram hold the elements of a description
+/// diagram (`allowmixing`).
+fn mixing(lines: &[Line]) -> bool {
+    lines
+        .iter()
+        .any(|line| squeezed_eq(line.text, "allowmixing") || squeezed_eq(line.text, "allow_mixing"))
+}
+
+/// Whether `text` is a line only a class diagram has, as PlantUML reads
+/// one: a class or its kin declared (`class A`, `abstract A`, `enum E`,
+/// `object o`), a diamond (`<> D`), or a member after its class's name
+/// and a colon (`A : m()`, `Node : name`).
+fn class_only(text: &str) -> bool {
+    const KINDS: [&str; 13] = [
+        "stereotype",
+        "class",
+        "abstract",
+        "enum",
+        "object",
+        "annotation",
+        "struct",
+        "record",
+        "exception",
+        "metaclass",
+        "protocol",
+        "dataclass",
+        "entity",
+    ];
+    /// Words before a colon that are no class's name.
+    const NOT_NAMES: [&str; 8] = [
+        "title",
+        "header",
+        "footer",
+        "caption",
+        "legend",
+        "note",
+        "skinparam",
+        "left",
+    ];
+    let word: String = text
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let after = &text[word.len()..];
+    if KINDS.contains(&word.as_str()) && after.starts_with(char::is_whitespace) {
+        return true;
+    }
+    if text
+        .strip_prefix("<>")
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+    {
+        return true;
+    }
+    let name = text
+        .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.')))
+        .map_or(text, |end| &text[..end]);
+    let rest = text[name.len()..].trim_start();
+    !name.is_empty()
+        && !NOT_NAMES.contains(&name.to_ascii_lowercase().as_str())
+        && rest.starts_with(':')
+        && !rest.starts_with("::")
+        && !rest[1..].trim().is_empty()
+        && !rest[1..].trim_start().starts_with(':')
 }
 
 /// Whether `text` starts with a box in brackets: `[Web Server]` (not
@@ -772,6 +845,9 @@ struct Parser {
     /// A class (or object) diagram, whose names part so; a description
     /// diagram's do not ([`described`]).
     classes: bool,
+    /// The diagram has a line only a class diagram has ([`class_only`]):
+    /// PlantUML reads it as one, whatever else it holds.
+    class_only: bool,
     /// The circles of `()` on lines made so far ([`Parser::add_relation`]).
     circles: HashSet<String>,
     notes_made: usize,
@@ -813,6 +889,7 @@ impl Default for Parser {
             on_members: Vec::new(),
             separator: Some(".".to_owned()),
             classes: true,
+            class_only: false,
             circles: HashSet::new(),
             notes_made: 0,
             unnamed: 0,
@@ -2789,19 +2866,11 @@ impl Parser {
             if name.is_empty() {
                 return Err(Declined::at(no, "a note needs an element"));
             }
-            // PlantUML takes a note on a member as a block only, where the
-            // diagram holds a class by then; else it reads a description
-            // diagram, the note's words from the first colon.
+            // PlantUML takes a note on a member as a block only, where a
+            // line only a class diagram has makes it one; else it reads a
+            // description diagram, the note's words from the first colon.
             if inline.is_some() && !keyed && name.contains("::") && self.find(name).is_none() {
-                fn classed(group: &Group) -> bool {
-                    group.nodes.iter().any(|node| {
-                        matches!(
-                            node.shape,
-                            Shape::Class | Shape::Abstract | Shape::Enum | Shape::Object
-                        ) || classed(&node.children)
-                    })
-                }
-                return Err(match classed(&self.root) {
+                return Err(match self.class_only {
                     true => Declined::refused(
                         no,
                         format!(
@@ -6206,6 +6275,20 @@ mod tests {
         }
         let err = declined("@startuml\nclass A {\n x\n}\nnote right of A::x : words\n@enduml\n");
         assert!(err.refused, "{err:?}");
+        // Classes only lines made are no class diagram's own: left to
+        // PlantUML. A line only a class diagram has makes it one, before
+        // the note or after it: refused, as PlantUML refuses it.
+        for (source, refused) in [
+            ("A <|-- B\nnote right of A::x : words", false),
+            ("A \"1\" *-- \"n\" B\nnote right of A::x : words", false),
+            ("A <|-- B\nA : m()\nnote right of A::x : words", true),
+            ("note right of A::x : words\nA <|-- B\nannotation N", true),
+            ("A <|-- B\n<> D\nnote right of A::x : words", true),
+            ("allowmixing\nA <|-- B\nnote right of A::x : words", true),
+        ] {
+            let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
+            assert_eq!(err.refused, refused, "{source}: {err:?}");
+        }
     }
 
     /// `cloud {`: a box of no name holds others in a description diagram;

@@ -1004,11 +1004,13 @@ pub(crate) fn open_bracket(text: &str) -> Option<usize> {
     (open.len() == 1 && !text[..at].ends_with('[')).then_some(at)
 }
 
-/// Whether `line` closes the words of [`description_opens`]: it ends with
-/// a `]` that no `[` on it opens (`beta]` does, `alpha [x]` does not).
+/// Whether `line` closes the words of [`description_opens`], as PlantUML
+/// reads them: it ends with a `]` and holds no other bracket before it
+/// (`beta]` does; `alpha [x]`, `a] b]` and `[a] b]` do not).
 pub(crate) fn closes_description(line: &str) -> bool {
-    let t = line.trim_end();
-    t.ends_with(']') && t.matches(']').count() > t.matches('[').count()
+    line.trim_end()
+        .strip_suffix(']')
+        .is_some_and(|before| !before.contains(['[', ']']))
 }
 
 /// A title, header, footer, caption or main frame written on one line.
