@@ -1494,14 +1494,15 @@ is open and the reasoning around it.
       folded and held by no name. `note right of X::y : words` is
       refused only where the diagram holds a class by then; else it is
       left to PlantUML, which reads a description diagram. Left to
-      PlantUML too, which errors: a box without a name and with a
-      stereotype, two colors or a border's, an archimate box without a
-      name, a note without `of` right after a box without a name, a
-      line that writes U+0001, a note on a box in brackets not made by
-      then or by a circle's form in a class diagram, a circle on a
-      package, a head after an arrow's second bracket (`-[#red]-[hidden]|>`),
-      `<> D #header:pink`; `[thickness=+4]` is refused, as PlantUML
-      refuses it.
+      PlantUML too, which errors: a box without a name and with two
+      colors or a border's, an archimate box without a name, a note on a
+      box in brackets not made by then or by a circle's form in a class
+      diagram, a head after an arrow's second bracket
+      (`-[#red]-[hidden]|>`), `<> D #header:pink`; and, which PlantUML
+      draws (the review below found it), a box without a name and with a
+      stereotype, a note without `of` right after one, a line that
+      writes U+0001 and a circle on a package. `[thickness=+4]` is
+      refused, as PlantUML refuses it.
 - [x] An element's words in brackets (2026-11-30). `component comp1 [`,
       `node n [`, `folder f [`, `cloud c #pink [` and the other boxes of a
       description diagram, their words on the lines up to the `]` that
@@ -1584,6 +1585,17 @@ is open and the reasoning around it.
       words in the middle under it: both had been a plain box. A json
       element takes a look's font color only where it reads on its own
       fill: under a dark look its words had been light on light.
+- [x] What the review of the words in brackets found, second part
+      (2026-11-30). A json element of a name without a dot takes it whole,
+      as PlantUML does (`json J-K`, `$J`, `a::b`, `f()`); only what
+      PlantUML errors on (`J<T>`, `<<J>>`) and a dot it might part
+      otherwise (`.J`) are left to it. What one kind of diagram's style
+      gives its boxes (`componentDiagram { element { … } }`) a json
+      element takes not, as PlantUML draws it; what a style gives every
+      box it takes, its cells' words its font color too. The entry on the
+      boxes without a name said PlantUML errors on four things it draws;
+      the guide's component step listed three things drawn and missed
+      four that are not.
 
 ### Step 5: what every diagram shares
 

@@ -84,9 +84,9 @@ Done; what was drawn but different too (docs/DONE.md).
 - [ ] Component and deployment (29 of 35, 18 of 50): ports (`port`,
       `portin`, `portout`), a body for every element (`queue { … }`), the
       elements `action`, `boundary`, `control`, `entity`, `label` and
-      `actor/`, dotted lines (`~~`), `left to right direction`,
-      `allowmixing`, a line in several colors (`[#blue;#yellow;#green]`),
-      `[thickness=n]`.
+      `actor/`, dotted lines (`~~`), a line in several colors
+      (`[#blue;#yellow;#green]`), a sprite as a stereotype (`<<$s>>`), the
+      heads `-->>` and `0->`, `componentFontName`.
 - [ ] Timing (25 of 44): states in braces (`{A,B}`), dates and clock times,
       `mode compact`, a manual time axis, analog ticks, `has … as`, time in
       clock periods (`@clk*2`), `header:`. Drawn but different:

@@ -143,6 +143,9 @@ pub struct Declared {
     pub selector: String,
     pub property: String,
     pub value: String,
+    /// Inside the selector of a kind of diagram (`componentDiagram {
+    /// element { … } }`): it reaches that diagram's own boxes only.
+    pub in_diagram: bool,
 }
 
 impl fmt::Display for Declared {

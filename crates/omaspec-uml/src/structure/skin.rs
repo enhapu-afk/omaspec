@@ -796,14 +796,17 @@ impl Skin {
                     }
                     apply(&mut skin, &mut owned, element, property, value, p)?;
                     // What a style gives every box (`element { … }`), data
-                    // among the boxes takes too; a rectangle's own it
-                    // does not.
-                    let general = p
-                        .declared
-                        .as_ref()
-                        .is_some_and(|d| !d.selector.eq_ignore_ascii_case("rectangle"));
+                    // among the boxes takes too, its cells' words with
+                    // its name; a rectangle's own it does not, nor what
+                    // one kind of diagram's style gives its boxes.
+                    let general = p.declared.as_ref().is_some_and(|d| {
+                        !d.selector.eq_ignore_ascii_case("rectangle") && !d.in_diagram
+                    });
                     if element == "rectangle" && general {
                         apply(&mut skin, &mut data_owned, "json", property, value, p)?;
+                        if property == "fontcolor" {
+                            skin.data.member.color = skin.data.font.color;
+                        }
                     }
                 }
             }
@@ -1112,6 +1115,17 @@ mod tests {
             })
             .collect();
         Skin::from_params(&params)
+    }
+
+    /// A dark look's light words read not on data's light fill: data
+    /// keeps its own; where they read, it takes them.
+    #[test]
+    fn data_takes_the_default_font_color_where_it_reads() {
+        let light = skin(&[("defaultFontColor", "#e3e5ea")]).unwrap();
+        assert!(light.data.font.color.contrast(light.data.fill.unwrap()) >= LEGIBLE);
+        let dark = skin(&[("defaultFontColor", "#202020")]).unwrap();
+        assert_eq!(dark.data.font.color, Color::hex(0x202020));
+        assert_eq!(dark.data.member.color, Color::hex(0x202020));
     }
 
     #[test]

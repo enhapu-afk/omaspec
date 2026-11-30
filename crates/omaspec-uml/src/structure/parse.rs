@@ -1508,11 +1508,14 @@ impl Parser {
         if name.is_empty() || name.contains(char::is_whitespace) || name.contains('"') {
             return Err(Declined::at(no, "a `json` element needs one name"));
         }
-        // Words of letters, digits and `_`, parted by dots (`a.b`), as
-        // PlantUML reads its name: no `J<T>`, `<<J>>`, `()`, `::`, `a..b`.
+        // Words of letters, digits and `_`, parted by dots (`a.b`), into
+        // packages as PlantUML parts them; or a name of no dot, whole
+        // (`J-K`, `$J`, `a::b`), as it takes one. Not what PlantUML errors
+        // on (`J<T>`, `<<J>>`), nor a dot it might part otherwise (`.J`).
         let worded = name
             .split('.')
-            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_'));
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_'))
+            || (!name.contains(['.', '<', '>', '{', '}', '[', ']']) && !name.starts_with('#'));
         // Nor a name under a box that holds nothing (`json J.K` after
         // `class J`).
         let under_a_box = name.split_once('.').is_some_and(|(first, _)| {
@@ -6989,6 +6992,36 @@ mod tests {
         ] {
             declined(&format!("@startuml\nclass A\n{source}\n@enduml\n"));
         }
+        // A name of no dot whole, as PlantUML takes it.
+        for name in ["J-K", "$J", "a::b", "f()", "J*"] {
+            let d = diagram(&format!(
+                "@startuml\nclass A\njson {name} {{\n  \"a\": 1\n}}\n@enduml\n"
+            ));
+            assert!(
+                d.root
+                    .nodes
+                    .iter()
+                    .any(|n| n.key == name && n.data.is_some()),
+                "{name}: {d:?}"
+            );
+        }
+        // What one kind of diagram's style gives its boxes data takes
+        // not; what a style gives every box it does, its cells' words too.
+        let scoped = crate::render(
+            "@startuml\n<style>\ncomponentDiagram {\n  element {\n    BackGroundColor pink\n  }\n}\n</style>\n[C]\njson J {\n  \"a\": 1\n}\n@enduml\n",
+        )
+        .unwrap();
+        let table = &scoped[scoped.find("id=\"json-J\"").unwrap()..];
+        assert!(
+            !table[..table.find("</g>").unwrap()].contains("#FFC0CB"),
+            "{scoped}"
+        );
+        let every = crate::render(
+            "@startuml\n<style>\nelement {\n  FontColor blue\n}\n</style>\njson J {\n  \"a\": 1\n}\n@enduml\n",
+        )
+        .unwrap();
+        // The name, the key and the value.
+        assert!(every.matches("#0000FF").count() >= 3, "{every}");
         // A dotted name in its package; no rectangle's skinparam.
         let d = diagram("@startuml\nclass J.L\njson J.K {\n  \"a\": 1\n}\n@enduml\n");
         let package = d.root.nodes.iter().find(|n| n.key == "J").unwrap();
