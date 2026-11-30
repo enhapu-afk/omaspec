@@ -261,8 +261,10 @@ impl<'a> Nested for States<'a> {
     }
 
     /// A note beside a state sits in room kept for it: across the flow
-    /// beside it, past its self-loop, when the states run down; along the
-    /// flow in the gap to the next rank.
+    /// beside it, past its self-loop when the states run down; along the
+    /// flow in the gap to the next rank. Laid out against the flow (`BT`,
+    /// `RL`), the layout runs the other way: what is ahead on the page is
+    /// behind in it.
     fn rooms(&self, container: &'a Container) -> Result<Vec<(usize, Room)>, Declined> {
         let mut rooms = Vec::new();
         let down = container.direction == Direction::Down;
@@ -278,7 +280,13 @@ impl<'a> Nested for States<'a> {
                 (true, Side::Bottom) => Room::Behind(NOTE_GAP + h),
                 (false, Side::Left) => Room::Ahead(NOTE_GAP + w),
                 (false, Side::Right) => Room::Behind(NOTE_GAP + w),
-                (false, Side::Top | Side::Bottom) => continue,
+                (false, Side::Top) => Room::Before(NOTE_GAP + h),
+                (false, Side::Bottom) => Room::After(NOTE_GAP + h),
+            };
+            let room = match (container.mirrored, room) {
+                (true, Room::Ahead(length)) => Room::Behind(length),
+                (true, Room::Behind(length)) => Room::Ahead(length),
+                (_, room) => room,
             };
             rooms.push((note.target, room));
         }
@@ -321,6 +329,11 @@ impl<'a> Nested for States<'a> {
 
     /// Notes go beside their states once the labels are placed, so they
     /// step off them.
+    fn outer(&self, container: &'a Container) -> bool {
+        self.outer
+            .is_some_and(|outer| std::ptr::eq(outer, container))
+    }
+
     fn unseen(&self, look: &Look) -> bool {
         look.stroke.width <= 0.0
     }
@@ -329,7 +342,7 @@ impl<'a> Nested for States<'a> {
         &self,
         container: &'a Container,
         scene: &mut Scene,
-        around: &[Vec<(f32, f32)>],
+        around: &graph::open::Around,
     ) -> Result<(), Declined> {
         let rects: Vec<Rect> = scene.nodes.iter().map(|node| node.rect).collect();
         // Inside a state no note reaches over its highest state, into the

@@ -750,7 +750,7 @@ fn place_notes(
     container: &Container,
     (rects, top): (&[Rect], f32),
     edges: &[PlacedEdge],
-    around: &[Vec<(f32, f32)>],
+    around: &crate::graph::open::Around,
     skin: &Skin,
     family: Family,
 ) -> Result<Vec<PlacedNote>, Declined> {
@@ -792,6 +792,7 @@ fn place_notes(
     // The transitions as drawn, their corners curved; a hidden one is in
     // no note's way (`around` holds none).
     let drawn: Vec<Vec<(f32, f32)>> = around
+        .lines
         .iter()
         .map(|line| crate::curve::flatten(line, skin.curve))
         .collect();
@@ -824,13 +825,14 @@ fn place_notes(
             clear_note(&mut placed[last], side, edges, rects);
             // Lines into the state on that side would run under it.
             let (before, note) = placed.split_at_mut(last);
-            let around = Around {
+            let clear = Clear {
                 edges,
                 drawn: &drawn,
                 rects,
                 notes: before,
+                around,
             };
-            clear_lines(&mut note[0], side, rect, &around);
+            clear_lines(&mut note[0], side, rect, &clear);
         }
     }
     Ok(placed)
@@ -861,26 +863,29 @@ fn clear_note(note: &mut PlacedNote, side: Side, edges: &[PlacedEdge], rects: &[
 }
 
 /// What a note keeps off as it is placed: the transitions, as laid and as
-/// drawn, the states, and the notes placed before it.
+/// drawn, the states, and the notes placed before it; and what is around
+/// it in the whole layout, the frame it stands in.
 #[derive(Clone, Copy)]
-struct Around<'a> {
+struct Clear<'a> {
     edges: &'a [PlacedEdge],
     drawn: &'a [Vec<(f32, f32)>],
     rects: &'a [Rect],
     notes: &'a [PlacedNote],
+    around: &'a crate::graph::open::Around<'a>,
 }
 
 /// Moves a note that lies on a line, a label or a state along its side
 /// and further out, to where it covers the fewest, and the nearest such
 /// place; off its state, a dashed line ties it to it. A note under a state
 /// lay on every line that came in from below.
-fn clear_lines(note: &mut PlacedNote, side: Side, state: Rect, around: &Around) {
-    let Around {
+fn clear_lines(note: &mut PlacedNote, side: Side, state: Rect, clear: &Clear) {
+    let Clear {
         edges,
         drawn,
         rects,
         notes,
-    } = *around;
+        around,
+    } = *clear;
     let (w, h) = (note.w, note.h);
     // A line along its edge lies on it too.
     const LINE_CLEAR: f32 = 3.0;
@@ -904,15 +909,27 @@ fn clear_lines(note: &mut PlacedNote, side: Side, state: Rect, around: &Around) 
             .iter()
             .filter(|edge| has_room(edge) && boxes_overlap(area, label_box(edge)))
             .count()
+            + around
+                .labels
+                .iter()
+                .filter(|r| boxes_overlap(area, (r.x, r.y, r.w, r.h)))
+                .count()
             + notes
                 .iter()
                 .filter(|other| boxes_overlap(area, (other.x, other.y, other.w, other.h)))
                 .count();
+        // The states of the whole layout, and out of the frame it stands
+        // in less than on a line.
         let states: f32 = rects
             .iter()
+            .chain(around.boxes)
             .map(|rect| overlap_area(area, (rect.x, rect.y, rect.w, rect.h)))
             .sum();
-        (crossed + labels) as f32 * 10_000.0 + states
+        let out = match around.holds(Rect { x, y, w, h }) {
+            true => 0.0,
+            false => 5_000.0,
+        };
+        (crossed + labels) as f32 * 10_000.0 + states + out
     };
     let (x0, y0) = (note.x, note.y);
     let mut best = (covers(x0, y0), 0.0, x0, y0);

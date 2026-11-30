@@ -1596,6 +1596,20 @@ is open and the reasoning around it.
       boxes without a name said PlantUML errors on four things it draws;
       the guide's component step listed three things drawn and missed
       four that are not.
+- [x] A note along the flow has room of its own (2026-11-30). A note
+      under a box in a diagram that runs down, over it, or beside it in
+      one that runs across, widens the gap to the next rank by as much as
+      it reaches (`Room::Ahead`, `Room::Behind`), as the room beside a box
+      is kept across the flow; a container keeps that room inside it for
+      the notes of its first and its last rank. A note there stands off
+      every line of the whole layout as drawn, those into its container
+      from outside too, moved along its side where one runs through it:
+      it had lain on the next box, on the line into it, or on its
+      container's border, and in a structure diagram notes kept off no
+      line at all. Still different: a note moved along its side to clear
+      a line can reach past its container's side; and (the review of it
+      found it, below) the room was kept only in a container laid out
+      with what is around it.
 - [x] What the review of the readers found (2026-11-30). Words in
       brackets or quotes over several lines make no description diagram:
       PlantUML reads a class diagram where no other line makes one, the
@@ -1615,18 +1629,26 @@ is open and the reasoning around it.
       json, as PlantUML draws it. A json name the separator set parts
       (`a::b` under `set separator ::`) is left to PlantUML, and a `~` in
       one is written out.
-- [x] A note along the flow has room of its own (2026-11-30). A note
-      under a box in a diagram that runs down, over it, or beside it in
-      one that runs across, widens the gap to the next rank by as much as
-      it reaches (`Room::Ahead`, `Room::Behind`), as the room beside a box
-      is kept across the flow; a container keeps that room inside it for
-      the notes of its first and its last rank. A note there stands off
-      every line of the whole layout as drawn, those into its container
-      from outside too, moved along its side where one runs through it:
-      it had lain on the next box, on the line into it, or on its
-      container's border, and in a structure diagram notes kept off no
-      line at all. Still different: a note moved along its side to clear
-      a line can reach past its container's side.
+- [x] What the review of the notes found (2026-11-30). A container
+      laid out on its own, the most common one, grows around the notes of
+      what it holds: a tall note beside its box had reached past it onto
+      the next box, a note under its last box onto the line out of it. A
+      note moved off a line keeps off every box and every line's words of
+      the whole layout, as far apart from the notes of its side as they
+      stand, and stays in the frame it stands in where it can; a note on a
+      member keeps its dashed line to the row from where it stands now.
+      Laid out against the flow (Mermaid's `RL`, `BT`) the room is kept on
+      the side the note is on, and a state diagram that runs across keeps
+      room beside a state for its notes over and under it too. A note's
+      dashed line ends on a use case's ellipse, on a node's front face and
+      under an actor's name, where it ended in the air at the box around
+      them; its tail meets a use case's ellipse where the note faces it,
+      near its middle, not where the lines meet it in the middle. The lines
+      into a use case's narrow end (left to right) meet it near its middle
+      again, each at a point of its own: they had all met in one. Still
+      different: a frame laid out with what is around it does not grow
+      across, so a note there may stand outside it where no place inside
+      is free of lines.
 
 ### Step 5: what every diagram shares
 

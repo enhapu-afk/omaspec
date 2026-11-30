@@ -25,8 +25,9 @@ type Point = (f32, f32);
 
 /// One container after layout: its boxes in the order of its members, its
 /// lines in the order the drawer gave them, and its notes. `width` and
-/// `height` are the graph's, notes excluded, which is what a box around it
-/// is sized from. `N` is what the drawer keeps for a box, `E` for a line.
+/// `height` are the graph's, which is what a box around it is sized from:
+/// a container's take its notes in, the diagram's own do not ([`layout`]).
+/// `N` is what the drawer keeps for a box, `E` for a line.
 #[derive(Debug)]
 pub struct Scene<N, E> {
     pub nodes: Vec<Placed<N, E>>,
@@ -160,6 +161,29 @@ impl Line {
     /// everything is placed, to the outer box's title or from it.
     fn nested(&self) -> bool {
         !self.direct() && (self.from.starts_with(&self.to) || self.to.starts_with(&self.from))
+    }
+}
+
+/// What the notes of a container keep off, of the whole layout: every
+/// line drawn and its words, every box, and the frame the container
+/// stands in, where it is laid out with what is around it.
+#[derive(Debug, Clone, Copy)]
+pub struct Around<'a> {
+    pub lines: &'a [Vec<Point>],
+    pub labels: &'a [Rect],
+    pub boxes: &'a [Rect],
+    pub frame: Option<Rect>,
+}
+
+impl Around<'_> {
+    /// Whether `note` lies inside the frame, where there is one.
+    pub fn holds(&self, note: Rect) -> bool {
+        self.frame.is_none_or(|f| {
+            note.x >= f.x
+                && note.y >= f.y
+                && note.x + note.w <= f.x + f.w
+                && note.y + note.h <= f.y + f.h
+        })
     }
 }
 
@@ -301,19 +325,24 @@ pub trait Nested {
     fn marks(&self, _scene: &Scene<Self::Item, Self::Look>) -> Vec<Rect> {
         Vec::new()
     }
+    /// Whether `container` is the diagram's own, over which only its title
+    /// lies; a container laid out on its own is none, and grows around its
+    /// notes.
+    fn outer(&self, _container: Self::Container) -> bool {
+        true
+    }
     /// Whether a line of `look` is drawn unseen (`-[hidden]->`): in no
     /// note's way.
     fn unseen(&self, _look: &Self::Look) -> bool {
         false
     }
-    /// Places the notes of `container` once its labels are placed;
-    /// `around` are the lines of the whole layout, those that come into
-    /// it from outside too.
+    /// Places the notes of `container` once its labels are placed, off
+    /// what is `around` them in the whole layout.
     fn noted(
         &self,
         _container: Self::Container,
         _scene: &mut Scene<Self::Item, Self::Look>,
-        _around: &[Vec<Point>],
+        _around: &Around,
     ) -> Result<(), Self::Error> {
         Ok(())
     }
@@ -453,8 +482,30 @@ impl<N, E> Scene<N, E> {
         scene.nodes.get(last)
     }
 
-    /// Its lines and those of the containers it opened, in the order their
-    /// labels are placed; not those of the containers laid out on their own.
+    /// Every box in it, through the containers it opened, those laid out
+    /// on their own and what they hold: what a note keeps off.
+    pub fn boxes(&self) -> Vec<Rect> {
+        let mut out = Vec::new();
+        for node in &self.nodes {
+            if !node.opened {
+                out.push(node.rect);
+            }
+            out.extend(node.children.boxes());
+        }
+        out
+    }
+
+    /// Its notes and those of the containers it opened.
+    pub fn all_notes(&self) -> Vec<&Note> {
+        let mut out: Vec<&Note> = self.notes.iter().collect();
+        for node in &self.nodes {
+            if node.opened {
+                out.extend(node.children.all_notes());
+            }
+        }
+        out
+    }
+
     /// Every line drawn in it, through every box in it, laid out with it
     /// or on its own: what a note's tail keeps off, wherever the note is.
     pub fn every_wire(&self) -> Vec<&Wire<E>> {
@@ -465,6 +516,8 @@ impl<N, E> Scene<N, E> {
         out
     }
 
+    /// Its lines and those of the containers it opened, in the order their
+    /// labels are placed; not those of the containers laid out on their own.
     pub fn wires(&self) -> Vec<&Wire<E>> {
         let mut out: Vec<&Wire<E>> = self.edges.iter().collect();
         for node in &self.nodes {
@@ -576,7 +629,7 @@ pub fn layout<C: Nested>(cx: &C, top: C::Container) -> Result<Scene<C::Item, C::
         .iter()
         .map(|wire| (wire.label_at, (wire.label.width, wire.label.height)))
         .collect();
-    let room = route::place_labels(
+    let mut room = route::place_labels(
         &lines,
         &mut labels,
         &boxes,
@@ -586,13 +639,34 @@ pub fn layout<C: Nested>(cx: &C, top: C::Container) -> Result<Scene<C::Item, C::
     for (wire, (at, _)) in wires.into_iter().zip(labels) {
         wire.label_at = at;
     }
-    let around: Vec<Vec<Point>> = scene
+    let seen: Vec<_> = scene
         .every_wire()
         .into_iter()
         .filter(|wire| !cx.unseen(&wire.look))
-        .map(|wire| wire.points.clone())
         .collect();
-    flat.note(cx, top, &mut scene, (&mut Vec::new(), &around))?;
+    let lines: Vec<Vec<Point>> = seen.iter().map(|wire| wire.points.clone()).collect();
+    let labels: Vec<Rect> = seen.iter().filter_map(|wire| wire.label_rect()).collect();
+    let boxes = scene.boxes();
+    let around = Around {
+        lines: &lines,
+        labels: &labels,
+        boxes: &boxes,
+        frame: None,
+    };
+    flat.note(cx, top, &mut scene, (&mut Vec::new(), around))?;
+    // A container laid out on its own holds its notes: it grows around
+    // them. Over the diagram's own room is made above (`Scene::rise`).
+    if !cx.outer(top) {
+        for note in scene.all_notes() {
+            let (x, y) = (room.x.min(note.x), room.y.min(note.y));
+            room = Rect {
+                x,
+                y,
+                w: (room.x + room.w).max(note.x + note.w) - x,
+                h: (room.y + room.h).max(note.y + note.h) - y,
+            };
+        }
+    }
     scene.width = room.w;
     scene.height = room.h;
     scene.offset(-room.x, -room.y);
@@ -1023,15 +1097,19 @@ impl<C: Nested> Flat<C> {
         cx: &C,
         container: C::Container,
         scene: &mut Scene<C::Item, C::Look>,
-        (path, around): (&mut Vec<usize>, &[Vec<Point>]),
+        (path, around): (&mut Vec<usize>, Around),
     ) -> Result<(), C::Error> {
-        cx.noted(container, scene, around)?;
+        cx.noted(container, scene, &around)?;
         for (index, node) in scene.nodes.iter_mut().enumerate() {
             path.push(index);
             if node.opened
                 && let Some(&inner) = self.containers.get(path.as_slice())
             {
-                self.note(cx, inner, &mut node.children, (path, around))?;
+                let within = Around {
+                    frame: Some(node.rect),
+                    ..around
+                };
+                self.note(cx, inner, &mut node.children, (path, within))?;
             }
             path.pop();
         }

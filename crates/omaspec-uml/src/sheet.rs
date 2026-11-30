@@ -66,11 +66,6 @@ pub(crate) fn beside(rect: Rect, side: Side, sizes: &[(f32, f32)], top: f32) -> 
     }
 }
 
-/// The dashed line that ties the note `note` to `target` where it has no
-/// tail (a line runs between the two, it stands aside): from the point of
-/// the note nearest the box's middle to the point of the box nearest the
-/// note's. None where the two all but touch: a note is never left without
-/// a way to its box.
 /// How far a note moves along its side to stand off a line, at most, and
 /// in what steps.
 const SHIFT: f32 = 240.0;
@@ -100,6 +95,41 @@ pub(crate) fn shifted(note: Rect, side: Side, clear: impl Fn(Rect) -> bool) -> R
         .unwrap_or(note)
 }
 
+/// Where the way from `from` to the middle of the ellipse drawn in `rect`
+/// meets its outline.
+pub(crate) fn onto_ellipse(from: (f32, f32), rect: Rect) -> (f32, f32) {
+    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    let (a, b) = ((rect.w / 2.0).max(0.5), (rect.h / 2.0).max(0.5));
+    let (dx, dy) = (from.0 - cx, from.1 - cy);
+    let reach = ((dx / a).powi(2) + (dy / b).powi(2)).sqrt();
+    match reach > 1e-6 {
+        true => (cx + dx / reach, cy + dy / reach),
+        false => (cx, cy),
+    }
+}
+
+/// `tail` with its tip moved onto the outline of the ellipse drawn in
+/// `rect`, along the way it points: a tail aimed at the box around it
+/// meets the ellipse where the note faces it.
+pub(crate) fn onto_outline(mut tail: Tail, rect: Rect) -> Tail {
+    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    let (a, b) = ((rect.w / 2.0).max(0.5), (rect.h / 2.0).max(0.5));
+    let (x, y) = tail.tip;
+    tail.tip = match tail.edge {
+        Edge::Top | Edge::Bottom => {
+            let t = ((x - cx) / a).clamp(-1.0, 1.0);
+            let dy = b * (1.0 - t * t).max(0.0).sqrt();
+            (x, if y < cy { cy - dy } else { cy + dy })
+        }
+        Edge::Left | Edge::Right => {
+            let t = ((y - cy) / b).clamp(-1.0, 1.0);
+            let dx = a * (1.0 - t * t).max(0.0).sqrt();
+            (if x < cx { cx - dx } else { cx + dx }, y)
+        }
+    };
+    tail
+}
+
 /// Whether the boxes `a` and `b` overlap.
 pub(crate) fn overlap(a: Rect, b: Rect) -> bool {
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
@@ -108,6 +138,11 @@ pub(crate) fn overlap(a: Rect, b: Rect) -> bool {
 /// A note's dashed line to its box: from the note, to the box.
 pub(crate) type Tie = ((f32, f32), (f32, f32));
 
+/// The dashed line that ties the note `note` to `target` where it has no
+/// tail (a line runs between the two, it stands aside): from the point of
+/// the note nearest the box's middle to the point of the box nearest the
+/// note's. None where the two all but touch: a note is never left without
+/// a way to its box.
 pub(crate) fn tie<'a>(
     note: Rect,
     target: Rect,

@@ -2357,6 +2357,8 @@ fn ports(
             if flat {
                 let along = slot.box_cross;
                 (along / 2.0 - PORT_CORNER.min(along / 4.0)).max(0.0)
+            } else if shared(nodes, slot) {
+                share_reach(slot)
             } else {
                 // Lines side by side on a circle or a diamond keep where
                 // it is, so their ends move onto its outline.
@@ -2525,16 +2527,27 @@ fn meetings(
 /// side on a circle or a diamond may meet it, and the lines that share a
 /// use case's ellipse.
 const OUTLINE_REACH: f32 = 0.3;
+/// The same for a use case's narrow end that faces the flow (left to
+/// right): its outline stands near upright only around its middle, and a
+/// line further off would graze it with its head.
+const NARROW_REACH: f32 = 0.15;
+
+/// How far from its middle a line may meet the side of the box in `slot`
+/// that faces the flow, where its lines share it ([`shared`]).
+fn share_reach(slot: &Slot) -> f32 {
+    match slot.box_cross >= slot.box_along {
+        true => slot.box_cross * OUTLINE_REACH,
+        false => slot.box_cross * NARROW_REACH,
+    }
+}
 
 /// Whether the lines of the box in `slot` share the side that faces the
-/// flow as they share a flat box's ([`Node::shares`]): its long side, with
-/// room for two of them near its middle. An ellipse is met so from above
-/// and below, where its outline runs along the side; at its narrow ends a
-/// line off the middle would graze it, so those are met in the middle.
+/// flow as they share a flat box's ([`Node::shares`]), each heading for
+/// its other end: a use case's long side near its middle, and its narrow
+/// end closer to it ([`share_reach`]), so no two heads lie on one another
+/// in one point.
 fn shared(nodes: &[Node], slot: &Slot) -> bool {
-    slot.real.is_some_and(|real| nodes[real].shares)
-        && slot.box_cross >= slot.box_along
-        && slot.box_cross * OUTLINE_REACH >= PORT_STEP / 2.0
+    slot.real.is_some_and(|real| nodes[real].shares) && share_reach(slot) >= PORT_STEP / 4.0
 }
 
 /// How far apart the neighbors on `side` of a box keep. On a circle or a

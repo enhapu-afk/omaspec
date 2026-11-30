@@ -340,6 +340,10 @@ impl<'a> Nested for Elements<'a> {
 
     /// Notes go beside their elements once the labels are placed, so they
     /// step off them.
+    fn outer(&self, group: &'a Group) -> bool {
+        self.outer.is_some_and(|outer| std::ptr::eq(outer, group))
+    }
+
     fn unseen(&self, look: &Look) -> bool {
         look.hidden
     }
@@ -348,7 +352,7 @@ impl<'a> Nested for Elements<'a> {
         &self,
         group: &'a Group,
         scene: &mut Scene,
-        around: &[Vec<(f32, f32)>],
+        around: &open::Around,
     ) -> Result<(), Declined> {
         let mut drafts = (0..group.notes.len())
             .map(|index| self.draft(group, index))

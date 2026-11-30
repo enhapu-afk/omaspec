@@ -1427,7 +1427,7 @@ fn place_notes(
     (rects, top): (&[Rect], f32),
     rows: &[&Placed],
     edges: &[PlacedEdge],
-    around: &[Vec<(f32, f32)>],
+    around: &crate::graph::open::Around,
 ) -> Vec<PlacedNote> {
     let mut groups: Vec<(usize, Side, Vec<usize>)> = Vec::new();
     for (index, note) in drafts.iter().enumerate() {
@@ -1442,6 +1442,7 @@ fn place_notes(
     }
     // The lines of the whole layout as drawn, their corners curved.
     let drawn: Vec<Vec<(f32, f32)>> = around
+        .lines
         .iter()
         .map(|line| crate::curve::flatten(line, crate::curve::RADIUS))
         .collect();
@@ -1495,19 +1496,33 @@ fn place_notes(
                 !drawn.iter().any(|line| {
                     line.windows(2)
                         .any(|w| crate::sheet::crosses(w[0], w[1], near))
-                }) && !rects.iter().any(|r| crate::sheet::overlap(*r, at))
+                }) && !rects
+                    .iter()
+                    .chain(around.boxes)
+                    .any(|r| crate::sheet::overlap(*r, at))
+                    && !around.labels.iter().any(|r| crate::sheet::overlap(*r, at))
                     && !before.iter().any(|other| {
+                        // As far apart as the notes of one side stand.
                         let other = Rect {
-                            x: other.x,
-                            y: other.y,
-                            w: other.w,
-                            h: other.h,
+                            x: other.x - crate::sheet::APART,
+                            y: other.y - crate::sheet::APART,
+                            w: other.w + 2.0 * crate::sheet::APART,
+                            h: other.h + 2.0 * crate::sheet::APART,
                         };
                         crate::sheet::overlap(other, at)
                     })
             };
-            let moved = crate::sheet::shifted(sheet, side, clear);
+            // Inside the frame it stands in where it can be, else past it.
+            let inside = crate::sheet::shifted(sheet, side, |at| clear(at) && around.holds(at));
+            let moved = match clear(inside) && around.holds(inside) {
+                true => inside,
+                false => crate::sheet::shifted(sheet, side, clear),
+            };
             (last.x, last.y) = (moved.x, moved.y);
+            // A note on a member leads to its row from where it stands now.
+            if let Some((from, _)) = &mut last.tether {
+                *from = note_side(last.x, last.y, last.w, last.h, side);
+            }
         }
     }
     placed
@@ -2280,6 +2295,10 @@ fn header_width(node: &Placed) -> f32 {
         .fold(0.0, f32::max)
 }
 
+/// How far from a use case's middle, of its width or height, a note's
+/// tail meets its ellipse: where the outline still faces the note.
+const ELLIPSE_REACH: f32 = 0.3;
+
 /// How far beside a package's tab a note's tail may come down to its
 /// body, not over the tab's corner.
 const TAB_CLEAR: f32 = 8.0;
@@ -2452,13 +2471,26 @@ fn note_tail(scene: &Scene, note: &PlacedNote, ways: &Ways) -> Option<crate::she
     }
     let node = scene.nodes.get(note.target)?;
     let rect = note_rect(note);
-    crate::sheet::tail(
-        rect,
-        fold_of(rect),
-        note_target(scene, note)?,
-        is_flat(node.item.shape),
-    )
-    .filter(|tail| {
+    let target = note_target(scene, note)?;
+    // A use case's ellipse is met where the note faces it, not in the
+    // middle of a side, where its lines meet it: near the middle as on a
+    // box with straight sides, then on its outline.
+    let ellipse = node.item.shape == Shape::UseCase && !node.item.composite;
+    let tail = match ellipse {
+        true => {
+            let (cx, cy) = (target.x + target.w / 2.0, target.y + target.h / 2.0);
+            let inner = Rect {
+                x: cx - target.w * ELLIPSE_REACH,
+                y: cy - target.h * ELLIPSE_REACH,
+                w: target.w * 2.0 * ELLIPSE_REACH,
+                h: target.h * 2.0 * ELLIPSE_REACH,
+            };
+            crate::sheet::tail(rect, fold_of(rect), inner, true)
+                .map(|tail| crate::sheet::onto_outline(tail, target))
+        }
+        false => crate::sheet::tail(rect, fold_of(rect), target, is_flat(node.item.shape)),
+    };
+    tail.filter(|tail| {
         tail.clear(
             rect,
             ways.lines.iter().copied(),
@@ -2913,12 +2945,42 @@ fn paint_notes(
         let tie = note.tether.or_else(|| {
             let target =
                 note_target(scene, note).filter(|_| tail.is_none() && note.on.is_none())?;
-            crate::sheet::tie(
+            let (from, to) = crate::sheet::tie(
                 note_rect(note),
                 target,
                 ways.lines.iter().copied(),
                 &ways.labels,
-            )
+            )?;
+            // On to what is drawn: a use case's outline, a node's front
+            // face.
+            let shape = scene.nodes.get(note.target).map(|node| node.item.shape);
+            Some(match shape {
+                Some(Shape::UseCase) => (from, crate::sheet::onto_ellipse(from, target)),
+                // From below, under its name, as wide as the name is.
+                Some(Shape::Actor) if note.side == Side::Bottom => {
+                    let node = &scene.nodes[note.target];
+                    let half = header_width(node) / 2.0;
+                    let middle = target.x + target.w / 2.0;
+                    let x = from.0.clamp(middle - half, middle + half);
+                    (from, (x, target.y + target.h))
+                }
+                Some(Shape::Node) => {
+                    let face = Rect {
+                        y: target.y + DEPTH,
+                        w: target.w - DEPTH,
+                        h: target.h - DEPTH,
+                        ..target
+                    };
+                    (
+                        from,
+                        (
+                            from.0.clamp(face.x, face.x + face.w),
+                            from.1.clamp(face.y, face.y + face.h),
+                        ),
+                    )
+                }
+                _ => (from, to),
+            })
         });
         canvas.part(&part, |canvas| {
             if let Some((from, to)) = tie {
@@ -3875,6 +3937,86 @@ mod tests {
         let skin = Skin::default();
         let canvas = Canvas::new(&skin.font_name, false);
         layout_group(&diagram.root, &skin, canvas.family(), true).unwrap()
+    }
+
+    /// Left to right, the lines into a use case's narrow end meet it near
+    /// its middle, each at a point of its own, on the ellipse.
+    #[test]
+    fn the_lines_into_a_use_case_s_narrow_end_stand_apart() {
+        let scene = scene_of(
+            "@startuml\nleft to right direction\n:A1:\n:A2:\n:A3:\n(Use it) as U\nA1 --> U\nA2 --> U\nA3 --> U\n@enduml\n",
+        );
+        let ellipse = scene
+            .nodes
+            .iter()
+            .find(|node| node.item.shape == Shape::UseCase)
+            .unwrap()
+            .rect;
+        let (cx, cy) = (ellipse.x + ellipse.w / 2.0, ellipse.y + ellipse.h / 2.0);
+        let mut ends: Vec<(f32, f32)> = scene
+            .edges
+            .iter()
+            .map(|edge| *edge.points.last().unwrap())
+            .collect();
+        ends.sort_by(|a, b| a.1.total_cmp(&b.1));
+        assert!(ends.windows(2).all(|w| w[1].1 - w[0].1 > 2.0), "{ends:?}");
+        for (x, y) in ends {
+            let on =
+                ((x - cx) / (ellipse.w / 2.0)).powi(2) + ((y - cy) / (ellipse.h / 2.0)).powi(2);
+            assert!((on - 1.0).abs() < 0.02, "({x}, {y}) on {ellipse:?}: {on}");
+            assert!(
+                (y - cy).abs() <= ellipse.h * 0.15 + 0.5,
+                "({x}, {y}) near the middle"
+            );
+        }
+    }
+
+    /// A container laid out on its own grows around the notes of what it
+    /// holds; a note's dashed line to a use case ends on its ellipse.
+    #[test]
+    fn a_container_holds_its_notes_and_ties_end_on_what_is_drawn() {
+        let scene = scene_of(
+            "@startuml\npackage P {\n  class A\n  note right of A\n    one\n    two\n    three\n    four\n    five\n  end note\n}\nclass Q\nP --> Q\n@enduml\n",
+        );
+        let package = scene.nodes.iter().find(|n| n.item.name == "P").unwrap();
+        let note = &package.children.notes[0];
+        let r = package.rect;
+        assert!(
+            note.x >= r.x
+                && note.y >= r.y
+                && note.x + note.w <= r.x + r.w
+                && note.y + note.h <= r.y + r.h,
+            "{note:?} in {r:?}"
+        );
+        let svg = crate::render(
+            "@startuml\n:A1:\n:A2:\n:A3:\n(Use the application) as U\nA1 --> U\nA2 --> U\nA3 --> U\nnote top of U : over the use case\n@enduml\n",
+        )
+        .unwrap();
+        let use_case = scene_of(
+            "@startuml\n:A1:\n:A2:\n:A3:\n(Use the application) as U\nA1 --> U\nA2 --> U\nA3 --> U\nnote top of U : over the use case\n@enduml\n",
+        );
+        let ellipse = use_case
+            .nodes
+            .iter()
+            .find(|n| n.item.shape == Shape::UseCase)
+            .unwrap()
+            .rect;
+        let (cx, cy) = (ellipse.x + ellipse.w / 2.0, ellipse.y + ellipse.h / 2.0);
+        // The note's part: its dashed line, or its tail, ends on the ellipse.
+        let part = &svg[svg
+            .find("class=\"note-usecase-U-top-1\"")
+            .expect("the note's part")..];
+        let part = &part[..part.find("</g>").expect("its end")];
+        let numbers: Vec<f32> = part
+            .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        let touches = numbers.windows(2).any(|p| {
+            let on = ((p[0] - cx) / (ellipse.w / 2.0)).powi(2)
+                + ((p[1] - cy) / (ellipse.h / 2.0)).powi(2);
+            (on - 1.0).abs() < 0.03
+        });
+        assert!(touches, "{part}");
     }
 
     /// A note along the flow has room of its own between the ranks: on
