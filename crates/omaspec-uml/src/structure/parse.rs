@@ -1933,14 +1933,8 @@ impl Parser {
                         .pending
                         .iter()
                         .any(|item| item.from.key == other.key || item.to.key == other.key);
-                let package = self
-                    .find_by(&other.key, Lookup::Key)
-                    .or_else(|| self.find_near(&other.key, Lookup::Line, &here))
-                    .is_some_and(|path| self.node(&path).composite);
                 let why = if member {
                     Some("a circle at a member is not supported yet".to_owned())
-                } else if package {
-                    Some("a circle on a package is not supported yet".to_owned())
                 } else if styled {
                     Some(
                         "a circle on a line with a direction or a style is not supported yet"

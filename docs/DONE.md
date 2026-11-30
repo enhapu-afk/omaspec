@@ -1664,6 +1664,21 @@ is open and the reasoning around it.
       different: a sequence diagram's participant keeps its stereotype in
       the default color when only its `FontColor` is set; PlantUML colors
       it with the name.
+- [x] Lines meet a package where its outline is (2026-11-30, found in
+      review). A circle on a package (`N -() c`) is drawn beside it, as
+      PlantUML draws it, where it had been left to PlantUML. A closed
+      package's or folder's right side begins under its tab, and the
+      layout knows it (`graph::Short`): left to right, its lines leave
+      the body, where they had left from the corner under the tab or from
+      the air beside it, and a line within its rank meets the body. A line
+      from above that meets its top beside the tab, as one into an opened
+      package does, runs on down to the body under it, where it had ended
+      in the air. A line out of an opened container of one rank, in every
+      diagram that opens them (state diagrams too), leaves it at its
+      bottom: it had started at its top, where lines come in, and run down
+      through it. Still different: a circle beside an empty package is met
+      a little under the tab, not at the middle of the body as in
+      PlantUML; the circle stands level with the whole box.
 
 ### Step 5: what every diagram shares
 

@@ -2282,17 +2282,17 @@ fn tab_path(rect: Rect, tab_w: f32, banner: f32, r: f32) -> String {
 /// The name band of a package or folder. Members, when a class has them,
 /// start after it.
 fn header_width(node: &Placed) -> f32 {
-    let n = if node.item.body == 0 {
-        node.item.rows.len()
+    name_width(&node.item)
+}
+
+/// The width of the rows that name `item`.
+fn name_width(item: &Item) -> f32 {
+    let n = if item.body == 0 {
+        item.rows.len()
     } else {
-        node.item.body
+        item.body
     };
-    node.item
-        .rows
-        .iter()
-        .take(n)
-        .map(Row::width)
-        .fold(0.0, f32::max)
+    item.rows.iter().take(n).map(Row::width).fold(0.0, f32::max)
 }
 
 /// How far from a use case's middle, of its width or height, a note's
@@ -2305,15 +2305,36 @@ const TAB_CLEAR: f32 = 8.0;
 
 /// A package's or a folder's tab as [`paint_tab`] draws it.
 fn drawn_tab(node: &Placed) -> Rect {
-    let rect = node.rect;
-    let banner = match node.item.banner > 1.0 {
-        true => node.item.banner.min(rect.h - 1.0).max(1.0),
+    tab_of(node.rect, &node.item)
+}
+
+/// The tab of package or folder `item` drawn in `rect`, as [`paint_tab`]
+/// draws it; as wide as `rect` where it draws none.
+fn tab_of(rect: Rect, item: &Item) -> Rect {
+    let banner = match item.banner > 1.0 {
+        true => item.banner.min(rect.h - 1.0).max(1.0),
         false => (rect.h * 0.4).max(1.0),
     };
     Rect {
-        w: tab_width(rect.w, header_width(node)),
+        w: tab_width(rect.w, name_width(item)),
         h: banner,
         ..rect
+    }
+}
+
+/// A line's end on the top of a package or a folder beside its tab,
+/// moved down onto the body under it, where its outline is.
+fn onto_tab(end: &Placed, points: &mut [crate::graph::route::Point], at_start: bool) {
+    let tab = drawn_tab(end);
+    let n = points.len();
+    if tab.w >= end.rect.w - 0.5 || n < 2 {
+        return;
+    }
+    let (at, next) = if at_start { (0, 1) } else { (n - 1, n - 2) };
+    let (x, y) = points[at];
+    let down = (points[next].0 - x).abs() < 0.5 && points[next].1 < y;
+    if down && (y - end.rect.y).abs() < 0.5 && x > tab.x + tab.w {
+        points[at].1 = end.rect.y + tab.h;
     }
 }
 
@@ -3969,6 +3990,44 @@ mod tests {
                 "({x}, {y}) near the middle"
             );
         }
+    }
+
+    /// Lines meet a closed package or folder where its outline is: out of
+    /// its right side under the tab, onto its body beside the tab from
+    /// above, not in the air over it; a circle stands on a package.
+    #[test]
+    fn lines_meet_a_package_where_its_outline_is() {
+        let scene = scene_of(
+            "@startuml\nleft to right direction\nfolder F\n[A]\n[B]\nF --> A\nF --> B\n@enduml\n",
+        );
+        let folder = scene.nodes.iter().find(|n| n.item.name == "F").unwrap();
+        let tab = drawn_tab(folder);
+        for edge in &scene.edges {
+            let (x, y) = edge.points[0];
+            assert!(
+                (x - folder.rect.x - folder.rect.w).abs() < 0.5,
+                "({x}, {y})"
+            );
+            assert!(y > tab.y + tab.h + 1.0, "({x}, {y}) under {tab:?}");
+        }
+        let scene =
+            scene_of("@startuml\nfolder F\n[A]\n[B]\n[C]\nA --> F\nB --> F\nC --> F\n@enduml\n");
+        let folder = scene.nodes.iter().find(|n| n.item.name == "F").unwrap();
+        let tab = drawn_tab(folder);
+        for edge in &scene.edges {
+            let (x, y) = *edge.points.last().unwrap();
+            let on = match x > tab.x + tab.w {
+                true => tab.y + tab.h,
+                false => tab.y,
+            };
+            assert!((y - on).abs() < 0.5, "({x}, {y}) on {tab:?}");
+        }
+        let scene = scene_of("@startuml\nclass A\npackage N {\n}\nN -() c\n@enduml\n");
+        let package = scene.nodes.iter().find(|n| n.item.name == "N").unwrap();
+        let tab = drawn_tab(package);
+        let (_, y) = scene.edges[0].points[0];
+        assert!(y > tab.y + tab.h + 1.0, "{y} under {tab:?}");
+        assert!(scene.nodes.iter().any(|n| n.item.shape == Shape::Lollipop));
     }
 
     /// A container laid out on its own grows around the notes of what it

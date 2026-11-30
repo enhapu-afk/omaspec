@@ -33,6 +33,7 @@ fuzz_target!(|bytes: &[u8]| {
                 round: round % 3 == 0,
                 // An ellipse whose lines share its sides, of the same byte.
                 shares: !flat && round % 2 == 0,
+                short: None,
             }
         })
         .collect();

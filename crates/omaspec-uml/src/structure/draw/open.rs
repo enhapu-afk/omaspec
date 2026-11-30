@@ -7,7 +7,7 @@ use super::{
     Block, Declined, Direction, Draft, Family, Group, Item, Look, Measured, NOTE_GAP, Placed, Rect,
     Scene, Side, Skin, arrow_stroke, card_rects, child_origin, containers, frame_of, graph,
     graph_direction, legible_on, link_blocks, measure_element, name_band, note_colors, note_size,
-    place_notes,
+    onto_tab, place_notes, tab_of,
 };
 use crate::graph::open::{self, Line, Nested, Room};
 
@@ -318,9 +318,30 @@ impl<'a> Nested for Elements<'a> {
             super::Shape::Diamond => false,
             super::Shape::Lollipop => true,
             super::Shape::UseCase if !end.item.composite => true,
+            super::Shape::Package | super::Shape::Folder => {
+                return onto_tab(end, points, at_start);
+            }
             _ => return,
         };
         open::onto_outline(end.rect, ellipse, points, at_start);
+    }
+
+    /// A closed package's or folder's tab: lines meet its body under it.
+    fn tab(&self, item: &Measured) -> Option<f32> {
+        if !matches!(
+            item.item.shape,
+            super::Shape::Package | super::Shape::Folder
+        ) {
+            return None;
+        }
+        let rect = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: item.width,
+            h: item.height,
+        };
+        let tab = tab_of(rect, &item.item);
+        (tab.w < rect.w - 0.5).then_some(tab.h)
     }
 
     fn band(&self, node: &Placed) -> Rect {

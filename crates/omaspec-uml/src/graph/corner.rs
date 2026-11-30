@@ -267,6 +267,7 @@ mod tests {
             flat: !round,
             round,
             shares: false,
+            short: None,
         }
     }
 

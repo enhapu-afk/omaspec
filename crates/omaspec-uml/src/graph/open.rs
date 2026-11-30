@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::hold::{Held, Hold, Unheld};
-use super::{Direction, Edge, Frame, Layout, Node, Rect, route, span};
+use super::{Direction, Edge, Face, Frame, Layout, Node, Rect, Short, route, span};
 use crate::text::Block;
 
 type Point = (f32, f32);
@@ -316,6 +316,13 @@ pub trait Nested {
     }
     /// Moves what a box laid out on its own holds into `rect`.
     fn settle(&self, _item: &mut Measured<Self::Item, Self::Look>, _rect: Rect) {}
+    /// How high the tab over the left of the top of `item`'s box stands
+    /// (a closed package, a folder): its right side begins under it, and
+    /// lines meet it only there ([`Short`]); a line that meets its top
+    /// beside the tab ends on the body under it ([`Nested::clip`]).
+    fn tab(&self, _item: &Measured<Self::Item, Self::Look>) -> Option<f32> {
+        None
+    }
     /// Ends a line on the outline of `end` instead of its box.
     fn clip(&self, _end: &Placed<Self::Item, Self::Look>, _points: &mut [Point], _at_start: bool) {}
     /// The band of an opened member's name, which labels keep off.
@@ -577,6 +584,7 @@ pub fn layout<C: Nested>(cx: &C, top: C::Container) -> Result<Scene<C::Item, C::
         within: Vec::new(),
         edges: Vec::new(),
         levels: HashMap::new(),
+        flow: (axis, mirrored),
     };
     flat.gather(cx, top, &mut Vec::new(), None)?;
     let apart = flat.apart_nodes(cx);
@@ -758,6 +766,8 @@ struct Flat<C: Nested> {
     within: Vec<Option<usize>>,
     edges: Vec<Edge>,
     levels: HashMap<Vec<usize>, Vec<Pending<C::Look>>>,
+    /// Which way the whole layout runs, and whether against it.
+    flow: (Direction, bool),
 }
 
 impl<C: Nested> Flat<C> {
@@ -801,6 +811,7 @@ impl<C: Nested> Flat<C> {
                     flat: item.flat,
                     round: !item.flat && cx.round(container, index),
                     shares: !item.flat && cx.shares(container, index),
+                    short: cx.tab(&item).map(|tab| beside_tab(self.flow, tab)),
                 });
                 self.spans.push(cx.spans(container, index));
                 self.within.push(frame);
@@ -1129,6 +1140,31 @@ fn placed_in<'a, N, E>(nodes: &'a [Placed<N, E>], path: &[usize]) -> Option<&'a 
 
 /// Mirrors the layout top to bottom, through the containers it opened; one
 /// laid out on its own moves as a whole.
+/// The right side of a box with a tab `high` over the left of its top, as
+/// the layout lays it before it turns it: under the tab its outline
+/// begins.
+fn beside_tab((axis, mirrored): (Direction, bool), high: f32) -> Short {
+    match (axis, mirrored) {
+        // Turned upside down after: the tab is laid under the box.
+        (Direction::Down, true) => Short {
+            side: Face::After,
+            start: 0.0,
+            end: high,
+        },
+        (Direction::Down, false) => Short {
+            side: Face::After,
+            start: high,
+            end: 0.0,
+        },
+        // Turned left for right after: the box's right side is laid ahead.
+        (Direction::Right, mirrored) => Short {
+            side: if mirrored { Face::Ahead } else { Face::Behind },
+            start: high,
+            end: 0.0,
+        },
+    }
+}
+
 fn flip_y<N, E>(scene: &mut Scene<N, E>, height: f32) {
     for node in &mut scene.nodes {
         let old = node.rect.y;
@@ -1361,6 +1397,30 @@ mod tests {
         // What it holds was laid out on its own and moved into its box.
         let (outer, inner) = (scene.nodes[1].rect, scene.nodes[1].children.nodes[0].rect);
         assert!(inner.x >= outer.x && inner.y >= outer.y);
+    }
+
+    /// Found in review (2026-11-30): a line out of an opened frame of one
+    /// rank started at its top, where lines come in, and ran down
+    /// through it.
+    #[test]
+    fn a_line_leaves_a_frame_of_one_rank_at_its_bottom() {
+        let top = Group {
+            members: vec![
+                None,
+                Some(Group {
+                    members: vec![None, None],
+                    lines: Vec::new(),
+                }),
+                None,
+            ],
+            lines: vec![line(&[0], &[1, 0], false), line(&[1], &[2], false)],
+        };
+        let scene = layout(&Boxes(PhantomData), &top).unwrap();
+        let frame = &scene.nodes[1];
+        assert!(frame.opened);
+        let (_, y) = scene.edges[1].points[0];
+        let bottom = frame.rect.y + frame.rect.h;
+        assert!((y - bottom).abs() < 0.5, "{y}: {:?}", frame.rect);
     }
 
     #[test]

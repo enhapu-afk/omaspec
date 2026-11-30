@@ -1173,6 +1173,7 @@ mod tests {
             flat: true,
             round: false,
             shares: false,
+            short: None,
         }
     }
 

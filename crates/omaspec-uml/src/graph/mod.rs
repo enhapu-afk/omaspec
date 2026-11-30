@@ -87,6 +87,43 @@ pub struct Node {
     /// ellipse wide enough for them (a use case). Its short sides are met
     /// in the middle, as a circle is.
     pub shares: bool,
+    /// A side of its box whose outline does not run its whole length:
+    /// lines meet it only where its outline is ([`Short`]).
+    pub short: Option<Short>,
+}
+
+/// A side of a box, as laid out: `Ahead` of it along the flow (over it
+/// when the flow runs down), `Behind` it, `Before` it across the flow
+/// (left of it when the flow runs down, over it when across), `After` it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Face {
+    Ahead,
+    Behind,
+    Before,
+    After,
+}
+
+/// Where a side of a box holds no outline: how far from its start (its
+/// left or its top end, as laid out) and from its end; a closed package's
+/// right side begins under its tab.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Short {
+    pub side: Face,
+    pub start: f32,
+    pub end: f32,
+}
+
+impl Short {
+    /// The part of `side` of a box, from `low` to `high`, where its
+    /// outline is.
+    fn span(short: Option<Short>, side: Face, (low, high): (f32, f32)) -> (f32, f32) {
+        match short {
+            Some(short) if short.side == side && short.start + short.end < high - low => {
+                (low + short.start, high - short.end)
+            }
+            _ => (low, high),
+        }
+    }
 }
 
 /// A connection. `from == to` is a self-loop and takes no rank.
@@ -822,7 +859,10 @@ fn in_ranks(
             .filter(|f| within.get(edge.to).copied().flatten() == Some(*f))
             .and_then(|f| Some((*frame_rects.get(f)?, frames.get(f)?.name.height)));
         level_routes[index] = Some(level_route(
-            (rects[edge.from], rects[edge.to]),
+            [
+                (rects[edge.from], nodes[edge.from].short),
+                (rects[edge.to], nodes[edge.to].short),
+            ],
             &others,
             bound,
             edge,
@@ -837,8 +877,10 @@ fn in_ranks(
         .iter()
         .map(|slot| match (slot.real, slot.anchor) {
             (Some(real), _) => Some(rects[real]),
-            (None, Some((frame, at))) => frame_rects.get(frame).map(|rect| {
-                let entered = spans[frame].is_some_and(|(first, _)| first == at);
+            (None, Some((frame, _))) => frame_rects.get(frame).map(|rect| {
+                // Where its line comes in, the border it meets first; where
+                // it leaves, the last: a frame of one rank is both.
+                let entered = !slot.preds.is_empty();
                 let cross = slot.cross;
                 match direction {
                     Direction::Down => Rect {
@@ -1242,7 +1284,7 @@ struct Level {
 /// within `bound`, the frame both stand in and the height of its name,
 /// a line takes the side it fits on.
 fn level_route(
-    (a, b): (Rect, Rect),
+    [(a, a_short), (b, b_short)]: [(Rect, Option<Short>); 2],
     others: &[Rect],
     bound: Option<(Rect, f32)>,
     edge: &Edge,
@@ -1270,7 +1312,14 @@ fn level_route(
     } else {
         (a.x, b.right())
     };
-    let (top, bottom) = (a.y.max(b.y), a.bottom().min(b.bottom()));
+    // Each meets the other's side where its outline is.
+    let (a_face, b_face) = match a.x <= b.x {
+        true => (Face::After, Face::Before),
+        false => (Face::Before, Face::After),
+    };
+    let a_side = Short::span(a_short, a_face, (a.y, a.bottom()));
+    let b_side = Short::span(b_short, b_face, (b.y, b.bottom()));
+    let (top, bottom) = (a_side.0.max(b_side.0), a_side.1.min(b_side.1));
     let (points, at) = if top < bottom {
         let reach = ((bottom - top) / 2.0 - LEVEL_CORNER).max(0.0);
         let shift = (nth as f32 - (count as f32 - 1.0) / 2.0) * LEVEL_STEP;
@@ -1278,9 +1327,10 @@ fn level_route(
         (vec![(start, y), (end, y)], y)
     } else {
         let mid = (start + end) / 2.0;
+        let (ay, by) = ((a_side.0 + a_side.1) / 2.0, (b_side.0 + b_side.1) / 2.0);
         (
-            vec![(start, a.cy()), (mid, a.cy()), (mid, b.cy()), (end, b.cy())],
-            a.cy().min(b.cy()),
+            vec![(start, ay), (mid, ay), (mid, by), (end, by)],
+            ay.min(by),
         )
     };
     // The middle of the room before the second box; where the hold is
@@ -2375,8 +2425,14 @@ fn ports(
     for pass in 0..PORT_PASSES {
         for &slot in &order {
             let own = center(&slots[slot]);
-            let half = reach[slot];
             for (end, side) in sides[slot].iter().enumerate() {
+                // The lines leaving a box meet the side behind it, those
+                // arriving the side ahead; where its outline is.
+                let (face, far) = match end {
+                    0 => (Face::Behind, Face::Ahead),
+                    _ => (Face::Ahead, Face::Behind),
+                };
+                let (mid, half) = outline(nodes, &slots[slot], face).unwrap_or((0.0, reach[slot]));
                 let wants: Vec<f32> = side
                     .iter()
                     .map(|&(index, .., other)| {
@@ -2395,9 +2451,11 @@ fn ports(
                             };
                             at + there - own
                         } else {
+                            let (there, reach) =
+                                outline(nodes, &slots[other], far).unwrap_or((0.0, reach[other]));
                             let (lo, hi) = (
-                                (own - half).max(at - reach[other]),
-                                (own + half).min(at + reach[other]),
+                                (own + mid - half).max(at + there - reach),
+                                (own + mid + half).min(at + there + reach),
                             );
                             if lo <= hi {
                                 ((own + at) / 2.0).clamp(lo, hi) - own
@@ -2406,8 +2464,11 @@ fn ports(
                             }
                         }
                     })
+                    .map(|want| want - mid)
                     .collect();
-                let offsets = share(&wants, &steps[slot][end], half);
+                let offsets = share(&wants, &steps[slot][end], half)
+                    .into_iter()
+                    .map(|offset| offset + mid);
                 for (&(index, ..), offset) in side.iter().zip(offsets) {
                     if end == 0 {
                         ports[index].start = offset;
@@ -2419,6 +2480,22 @@ fn ports(
         }
     }
     ports
+}
+
+/// Where side `face` of the box in `slot` holds its outline, where that
+/// does not run the side's whole length ([`Short`]): its middle, from the
+/// middle of the box across the flow, and how far from it a line may
+/// meet it, its corners kept.
+fn outline(nodes: &[Node], slot: &Slot, face: Face) -> Option<(f32, f32)> {
+    let short = slot.real.and_then(|real| nodes[real].short)?;
+    let half = slot.box_cross / 2.0;
+    let (low, high) = Short::span(Some(short), face, (-half, half));
+    if (low, high) == (-half, half) {
+        return None;
+    }
+    let length = high - low;
+    let reach = (length / 2.0 - PORT_CORNER.min(length / 4.0)).max(0.0);
+    Some(((low + high) / 2.0, reach))
 }
 
 /// The room of the labels that lie between two lines side by side, the
@@ -2473,10 +2550,16 @@ fn room_for_labels(
             continue;
         }
         let mut need: f32 = 0.0;
-        for side in pair {
+        for (side, face) in pair.iter().zip([Face::Behind, Face::Ahead]) {
             let steps = port_steps(side, true, slots, chains, labels);
+            // A side whose outline is short needs what it lacks too.
+            let lacks = slots[slot]
+                .real
+                .and_then(|real| nodes[real].short)
+                .filter(|short| short.side == face)
+                .map_or(0.0, |short| short.start + short.end);
             if steps.iter().any(|&step| step > PORT_STEP) {
-                need = need.max(steps.iter().sum::<f32>() + 2.0 * PORT_CORNER);
+                need = need.max(steps.iter().sum::<f32>() + 2.0 * PORT_CORNER + lacks);
             }
         }
         let more = need - slots[slot].box_cross;
@@ -2838,6 +2921,7 @@ mod tests {
             flat: true,
             round: false,
             shares: false,
+            short: None,
         }
     }
 
@@ -3205,6 +3289,37 @@ mod tests {
     /// Lines leaving one side spread along it in the order of where they
     /// go, and two boxes that overlap across the flow are joined by a
     /// straight line.
+    /// A side whose outline begins only past its start (a closed
+    /// package's right side, under its tab) is met there: by the lines
+    /// that leave it, and by a line within its rank.
+    #[test]
+    fn a_short_side_is_met_where_its_outline_is() {
+        let tabbed = |side| Node {
+            short: Some(Short {
+                side,
+                start: 30.0,
+                end: 0.0,
+            }),
+            ..node(80.0, 60.0)
+        };
+        let nodes = [tabbed(Face::Behind), node(60.0, 20.0), node(60.0, 20.0)];
+        let laid = layout(&nodes, &[edge(0, 1), edge(0, 2)], Direction::Right);
+        let top = laid.nodes[0].y;
+        for route in &laid.routes {
+            assert!(route.points[0].1 > top + 30.0, "{:?}", route.points);
+        }
+        let nodes = [tabbed(Face::After), node(60.0, 60.0)];
+        let level = Edge {
+            level: Some(true),
+            ..edge(0, 1)
+        };
+        let laid = layout(&nodes, &[level], Direction::Down);
+        let (a, b) = (laid.nodes[0], laid.nodes[1]);
+        assert!(a.x < b.x);
+        let (_, y) = laid.routes[0].points[0];
+        assert!(y > a.y + 30.0 && y < a.y + a.h, "{y}: {a:?}");
+    }
+
     #[test]
     fn lines_share_a_side_and_run_straight_where_boxes_overlap() {
         let nodes = [node(120.0, 20.0), node(60.0, 20.0), node(60.0, 20.0)];
@@ -3232,6 +3347,7 @@ mod tests {
             flat: false,
             round: true,
             shares: false,
+            short: None,
             ..node(40.0, 40.0)
         };
         let nodes = [diamond, node(60.0, 20.0), node(60.0, 20.0)];
