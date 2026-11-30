@@ -30,6 +30,9 @@ const TEXT: f32 = 4.5;
 /// Least contrast of a line with the paper.
 const LINE: f32 = 3.0;
 
+/// Words turned by their color and what they say.
+type Said = HashMap<(Color, String), Color>;
+
 /// `svg`, drawn from a source with `look` laid over it, with what does not
 /// read turned to read; as it is when everything reads, or when it cannot
 /// be measured.
@@ -108,11 +111,38 @@ pub fn repair(svg: &str, look: &Look) -> String {
     for stop in stops {
         fills.entry(stop).or_insert_with(|| look.turn(stop));
     }
+    // The words on the grounds as they are now: a gradient that turned, a
+    // fill of one of its colors, under words the drawer made dark for the
+    // light ground they had. Words that read not there turn too, each by
+    // its color and its words, so the same color stays where it reads (a
+    // class's letter on its light circle).
+    let drawn = |c: Color, map: &HashMap<Color, Color>| *map.get(&c).unwrap_or(&c);
+    let mut grounds_of: HashMap<(Color, String), Vec<Color>> = HashMap::new();
+    for pair in &pairs {
+        if let Kind::Text(words) = &pair.kind {
+            grounds_of
+                .entry((color(pair.color), words.clone()))
+                .or_default()
+                .push(drawn(color(pair.on), &fills));
+        }
+    }
+    let mut each: Said = HashMap::new();
+    for ((ink, words), on) in grounds_of {
+        let now = drawn(ink, &inks);
+        let reading_on = |c: Color| on.iter().filter(|&&g| c.contrast(g) >= TEXT).count();
+        if reading_on(now) == on.len() {
+            continue;
+        }
+        let turned = reading(look, ink, &on, TEXT);
+        if reading_on(turned) > reading_on(now) {
+            each.insert((ink, words), turned);
+        }
+    }
     let strokes: HashMap<Color, Color> = lines
         .iter()
         .map(|&ink| (ink, reading(look, ink, &[look.paper()], LINE)))
         .collect();
-    recolored(svg, &fills, &inks, &strokes)
+    recolored(svg, &fills, (&inks, &each), &strokes)
 }
 
 /// The colors of the file's gradients in `svg` that stand on the side of
@@ -219,7 +249,7 @@ fn reading(look: &Look, color: Color, others: &[Color], least: f32) -> Color {
 fn recolored(
     svg: &str,
     fills: &HashMap<Color, Color>,
-    inks: &HashMap<Color, Color>,
+    (inks, each): (&HashMap<Color, Color>, &Said),
     strokes: &HashMap<Color, Color>,
 ) -> String {
     let mut out = String::with_capacity(svg.len());
@@ -247,7 +277,17 @@ fn recolored(
         }
         let name = name.trim_end_matches('/');
         let words = matches!(name, "text" | "tspan");
-        let tag = attribute(tag, "fill", if words { inks } else { fills });
+        // Words turned by what they say, else by their color.
+        let said = unescaped(rest[close..].split('<').next().unwrap_or_default());
+        let ink = value(tag, "fill");
+        let own = ink.and_then(|ink| each.get(&(ink, said.trim().to_owned())));
+        let tag = match (words, ink, own) {
+            (true, Some(ink), Some(&turned)) => {
+                attribute(tag, "fill", &HashMap::from([(ink, turned)]))
+            }
+            (true, ..) => attribute(tag, "fill", inks),
+            (false, ..) => attribute(tag, "fill", fills),
+        };
         let tag = match name {
             "stop" if !kept => attribute(&tag, "stop-color", fills),
             _ => tag,
@@ -261,6 +301,16 @@ fn recolored(
 
 /// `tag` with its attribute `name` turned by `turns`, where it names a
 /// color there.
+/// `text` with the entities an SVG writes in words read back.
+fn unescaped(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
 fn attribute(tag: &str, name: &str, turns: &HashMap<Color, Color>) -> String {
     if turns.is_empty() {
         return tag.to_owned();
@@ -352,6 +402,29 @@ mod tests {
         );
     }
 
+    /// Found in review (2026-11-29): words on a gradient that turned, or
+    /// on a fill of one of its colors, kept the dark the drawer chose for
+    /// the light ground, and the file's own dark words stayed dark. They
+    /// read once it turned; the same color stays where it reads, as a
+    /// class's letter on its light circle.
+    #[test]
+    fn the_words_on_a_ground_that_turned_read() {
+        for code in [
+            "@startuml\nskinparam classBackgroundColor #pink/lightyellow\nskinparam classFontColor red\nclass A {\n field\n}\n@enduml\n",
+            "@startuml\nskinparam classBackgroundColor #pink/lightyellow\nskinparam defaultFontColor black\nclass A {\n field\n}\n@enduml\n",
+            "@startuml\nskinparam classBackgroundColor pink/lightyellow\nskinparam classFontColor #333333\nclass A {\n field\n}\nclass B\n@enduml\n",
+            "@startuml\nclass A #pink {\n field\n}\nrectangle R #pink/lightyellow {\n class B\n}\n@enduml\n",
+            "@startuml\nactor U #pink/lightblue\nrectangle R #pink\nnode N #lightblue\nU --> R\n@enduml\n",
+        ] {
+            let svg = drawn(&dark(code));
+            for pair in contrast::pairs(&svg).unwrap() {
+                if let Kind::Text(words) = &pair.kind {
+                    assert!(pair.ratio() >= TEXT, "{code}: {words}: {pair:?}");
+                }
+            }
+        }
+    }
+
     /// The stops of the gradients in `svg`, in their order.
     fn stops_of(svg: &str) -> Vec<&str> {
         svg.match_indices("stop-color=\"")
@@ -400,7 +473,12 @@ mod tests {
             r##"<rect fill="#FFC0CB"/></svg>"##
         );
         let fills = HashMap::from([(Color(0xFF, 0xC0, 0xCB), Color(0x57, 0x26, 0x32))]);
-        let out = recolored(svg, &fills, &HashMap::new(), &HashMap::new());
+        let out = recolored(
+            svg,
+            &fills,
+            (&HashMap::new(), &HashMap::new()),
+            &HashMap::new(),
+        );
         assert_eq!(stops_of(&out), ["#FFC0CB", "#FFFFE0", "#572632"], "{out}");
         assert!(out.contains(r##"<rect fill="#572632"/>"##), "{out}");
     }

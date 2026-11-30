@@ -1649,6 +1649,21 @@ is open and the reasoning around it.
       different: a frame laid out with what is around it does not grow
       across, so a note there may stand outside it where no place inside
       is free of lines.
+- [x] Words on a gradient that turned, under a dark look (2026-11-30,
+      found in review). Once the file's grounds and gradients have turned,
+      the words on them are measured again as they now lie: words the
+      drawer had made dark for the light gradient, the file's own dark
+      words, a container's name and a note on a fill of the gradient's
+      colors had stayed dark on the dark ground. Each turns by its color
+      and its words together, so the same color stays where it reads (a
+      class's letter on its light circle). A class's `FontColor` is its
+      name's alone, as PlantUML reads it: its members and stereotype take
+      the default font's color (the look's, under a look), where they had
+      kept the black of no color at all; an object's `FontColor` reaches
+      its members, any other box's its stereotype, as in PlantUML. Still
+      different: a sequence diagram's participant keeps its stereotype in
+      the default color when only its `FontColor` is set; PlantUML colors
+      it with the name.
 
 ### Step 5: what every diagram shares
 

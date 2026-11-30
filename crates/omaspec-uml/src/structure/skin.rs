@@ -846,6 +846,10 @@ struct Owned {
     color: Vec<&'static str>,
     member: Vec<&'static str>,
     stereo: Vec<&'static str>,
+    /// The boxes whose members' or stereotypes' words have a color of
+    /// their own, which the default font's color does not reach.
+    member_color: Vec<&'static str>,
+    stereo_color: Vec<&'static str>,
 }
 
 fn apply(
@@ -887,8 +891,27 @@ fn apply(
         }
         "fontcolor" => {
             let c = p.solid()?;
-            owned.color.push(canonical(element));
+            let name = canonical(element);
+            owned.color.push(name);
             font_mut(skin, element).ok_or_else(no_box)?.color = c;
+            // As PlantUML reads it: a class's color is its name's alone,
+            // an object's reaches its members, any other box's its
+            // stereotype.
+            let (members, stereotype) = match name {
+                "class" | "interface" => (false, false),
+                "object" => (true, false),
+                _ => (false, true),
+            };
+            if let Some(look) = look_mut(skin, element) {
+                if members && !owned.member_color.contains(&name) {
+                    owned.member_color.push(name);
+                    look.member.color = c;
+                }
+                if stereotype && !owned.stereo_color.contains(&name) {
+                    owned.stereo_color.push(name);
+                    look.stereo.color = c;
+                }
+            }
         }
         "fontstyle" => {
             set_style(font_mut(skin, element).ok_or_else(no_box)?, value)
@@ -900,6 +923,7 @@ fn apply(
             look_mut(skin, element).ok_or_else(no_box)?.member.size = size;
         }
         "attributefontcolor" => {
+            owned.member_color.push(canonical(element));
             look_mut(skin, element).ok_or_else(no_box)?.member.color = p.solid()?
         }
         "attributefontstyle" => {
@@ -915,6 +939,7 @@ fn apply(
             look_mut(skin, element).ok_or_else(no_box)?.stereo.size = size;
         }
         "stereotypefontcolor" => {
+            owned.stereo_color.push(canonical(element));
             look_mut(skin, element).ok_or_else(no_box)?.stereo.color = p.solid()?
         }
         "stereotypefontstyle" => {
@@ -1014,12 +1039,16 @@ fn apply_default(
                 look.stereo.size = (size - 2.0).max(8.0);
             }
         }
-        if let Some(c) = font_color
-            && !owned.color.contains(&element)
-        {
-            look.font.color = c;
-            look.member.color = c;
-            look.stereo.color = c;
+        if let Some(c) = font_color {
+            if !owned.color.contains(&element) {
+                look.font.color = c;
+            }
+            if !owned.member_color.contains(&element) {
+                look.member.color = c;
+            }
+            if !owned.stereo_color.contains(&element) {
+                look.stereo.color = c;
+            }
         }
     }
     if let Some(size) = font_size
@@ -1106,6 +1135,40 @@ mod tests {
             })
             .collect();
         Skin::from_params(&params)
+    }
+
+    /// A class's `FontColor` is its name's alone, as PlantUML reads it:
+    /// the default font's color reaches its members and stereotype,
+    /// unless they have a color of their own. An object's reaches its
+    /// members, any other box's its stereotype.
+    #[test]
+    fn a_box_s_font_color_is_its_name_s() {
+        let s = skin(&[("defaultFontColor", "#00aa00"), ("classFontColor", "red")]).unwrap();
+        assert_eq!(s.class_box.font.color, Color::hex(0xFF0000));
+        assert_eq!(s.class_box.member.color, Color::hex(0x00AA00));
+        assert_eq!(s.class_box.stereo.color, Color::hex(0x00AA00));
+        let s = skin(&[
+            ("classAttributeFontColor", "blue"),
+            ("classStereotypeFontColor", "#880000"),
+            ("defaultFontColor", "#00aa00"),
+        ])
+        .unwrap();
+        assert_eq!(s.class_box.member.color, Color::hex(0x0000FF));
+        assert_eq!(s.class_box.stereo.color, Color::hex(0x880000));
+        assert_eq!(s.class_box.font.color, Color::hex(0x00AA00));
+        let s = skin(&[
+            ("defaultFontColor", "#00aa00"),
+            ("componentFontColor", "blue"),
+            ("objectFontColor", "blue"),
+            ("nodeStereotypeFontColor", "red"),
+            ("nodeFontColor", "blue"),
+        ])
+        .unwrap();
+        assert_eq!(s.component.stereo.color, Color::hex(0x0000FF));
+        assert_eq!(s.object.member.color, Color::hex(0x0000FF));
+        assert_eq!(s.object.stereo.color, Color::hex(0x00AA00));
+        assert_eq!(s.node.stereo.color, Color::hex(0xFF0000));
+        assert_eq!(s.node.font.color, Color::hex(0x0000FF));
     }
 
     /// Data takes the default font color the file gives, and a fill of
