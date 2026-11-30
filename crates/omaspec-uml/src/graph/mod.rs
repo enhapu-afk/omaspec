@@ -920,8 +920,16 @@ fn in_ranks(
                 edge.marked,
                 direction,
             );
+            // Around the middle of the side after the box, where its
+            // outline is.
+            let rect = rects[edge.from];
+            let side = match direction {
+                Direction::Down => (rect.y, rect.bottom()),
+                Direction::Right => (rect.x, rect.right()),
+            };
+            let (low, high) = Short::span(nodes[edge.from].short, Face::After, side);
             let points = orthogonal(
-                &self_loop(rects[edge.from], half, reach, direction),
+                &self_loop((rect, (low + high) / 2.0), half, reach, direction),
                 direction,
             );
             let label_at = loop_label(&points, edge, direction);
@@ -1320,7 +1328,11 @@ fn level_route(
     let a_side = Short::span(a_short, a_face, (a.y, a.bottom()));
     let b_side = Short::span(b_short, b_face, (b.y, b.bottom()));
     let (top, bottom) = (a_side.0.max(b_side.0), a_side.1.min(b_side.1));
-    let (points, at) = if top < bottom {
+    // Where a short side leaves too little of the two sides facing each
+    // other, the line would meet both near a corner: it steps between
+    // their middles instead.
+    let cut = a_side != (a.y, a.bottom()) || b_side != (b.y, b.bottom());
+    let (points, at) = if top < bottom && (!cut || bottom - top >= 2.0 * LEVEL_CORNER) {
         let reach = ((bottom - top) / 2.0 - LEVEL_CORNER).max(0.0);
         let shift = (nth as f32 - (count as f32 - 1.0) / 2.0) * LEVEL_STEP;
         let y = (top + bottom) / 2.0 + shift.clamp(-reach, reach);
@@ -2558,7 +2570,7 @@ fn room_for_labels(
                 .and_then(|real| nodes[real].short)
                 .filter(|short| short.side == face)
                 .map_or(0.0, |short| short.start + short.end);
-            if steps.iter().any(|&step| step > PORT_STEP) {
+            if steps.iter().any(|&step| step > PORT_STEP) || lacks > 0.0 {
                 need = need.max(steps.iter().sum::<f32>() + 2.0 * PORT_CORNER + lacks);
             }
         }
@@ -3286,9 +3298,6 @@ mod tests {
         assert!((tip.0 - laid.routes[0].points[0].0).abs() >= PORT_STEP - 0.1);
     }
 
-    /// Lines leaving one side spread along it in the order of where they
-    /// go, and two boxes that overlap across the flow are joined by a
-    /// straight line.
     /// A side whose outline begins only past its start (a closed
     /// package's right side, under its tab) is met there: by the lines
     /// that leave it, and by a line within its rank.
@@ -3318,8 +3327,29 @@ mod tests {
         assert!(a.x < b.x);
         let (_, y) = laid.routes[0].points[0];
         assert!(y > a.y + 30.0 && y < a.y + a.h, "{y}: {a:?}");
+        // Too little left facing a short box: it steps between the
+        // middles, near no corner.
+        let nodes = [tabbed(Face::After), node(60.0, 30.0)];
+        let laid = layout(&nodes, &[level], Direction::Down);
+        let (a, b) = (laid.nodes[0], laid.nodes[1]);
+        let points = &laid.routes[0].points;
+        assert_eq!(points.len(), 4, "{points:?}");
+        assert!((points[0].1 - (a.y + 30.0 + (a.h - 30.0) / 2.0)).abs() < 0.5);
+        assert!((points[3].1 - (b.y + b.h / 2.0)).abs() < 0.5);
+        // A loop stays on the part of the side with an outline.
+        let laid = layout(&[tabbed(Face::After)], &[edge(0, 0)], Direction::Down);
+        let a = laid.nodes[0];
+        let top = laid.routes[0]
+            .points
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MAX, f32::min);
+        assert!(top > a.y + 30.0, "{:?} on {a:?}", laid.routes[0].points);
     }
 
+    /// Lines leaving one side spread along it in the order of where they
+    /// go, and two boxes that overlap across the flow are joined by a
+    /// straight line.
     #[test]
     fn lines_share_a_side_and_run_straight_where_boxes_overlap() {
         let nodes = [node(120.0, 20.0), node(60.0, 20.0), node(60.0, 20.0)];

@@ -1650,13 +1650,12 @@ is open and the reasoning around it.
       across, so a note there may stand outside it where no place inside
       is free of lines.
 - [x] Words on a gradient that turned, under a dark look (2026-11-30,
-      found in review). Once the file's grounds and gradients have turned,
-      the words on them are measured again as they now lie: words the
-      drawer had made dark for the light gradient, the file's own dark
-      words, a container's name and a note on a fill of the gradient's
-      colors had stayed dark on the dark ground. Each turns by its color
-      and its words together, so the same color stays where it reads (a
-      class's letter on its light circle). A class's `FontColor` is its
+      found in review). Once the file's gradients have turned, the words
+      on them are measured again as they now lie: words the drawer had
+      made dark for the light gradient, the file's own dark words and a
+      container's name had stayed dark on the dark ground (as the review
+      below found, a first take turned words by their color and words
+      alone, and words that read elsewhere with them). A class's `FontColor` is its
       name's alone, as PlantUML reads it: its members and stereotype take
       the default font's color (the look's, under a look), where they had
       kept the black of no color at all; an object's `FontColor` reaches
@@ -1680,7 +1679,39 @@ is open and the reasoning around it.
       bottom: it had started at its top, where lines come in, and run down
       through it. Still different: a circle beside an empty package is met
       a little under the tab, not at the middle of the body as in
-      PlantUML; the circle stands level with the whole box.
+      PlantUML; the circle stands level with the whole box (the review
+      below found more).
+- [x] What the review of the dark words and the package lines found
+      (2026-11-30). Under a dark look each text is measured again on its
+      ground as it now is (a gradient that turned, one kept for its words,
+      a plain fill as turned) and turned where it lies, by its color, its
+      words and its place (`contrast::Pair::gradient` names the gradient
+      it lies on): the same words in the same color on white, on a light
+      circle or on a gradient kept for its words stay as they read, where
+      they had turned with the others and become light on light. Each
+      span of a text is measured where its own glyphs stand, where the
+      middle of the whole text had stood for all: the look's words on a
+      note stay, though a band of the file's color lies under some of
+      them (guide example 0029), and the words on the band turn; a span
+      that inherits its color is given one of its own where it turns. A
+      gradient is no ground of the first pass: a plain fill of its first
+      color keeps its color where its own words read on it, where it had
+      turned dark under words made dark for it. Words with a tab in them
+      are found. Of the guide's examples under the dark look 15 read
+      better than before ac31f95 (an orange band under dark words, a blue
+      name, a group's description) and none worse. An
+      interface drawn as a circle colors its stereotype with its
+      `FontColor`, a class's style its members too, and an object's
+      `FontColor` and `AttributeFontColor` are one, the later winning, as
+      PlantUML reads them. A circle on a package in another package, or on
+      one that opens, is left to PlantUML, which draws it beside the
+      package: a line within a rank out of a container, or to one that
+      opens, is laid into the next rank (also between boxes, as before).
+      A line within a rank whose short side leaves too little of the two
+      sides facing each other steps between their middles, where it met
+      both near a corner; a box whose short side has many lines grows, as
+      its tab takes room; a self-loop on a closed package stays on the
+      body, the box growing for it.
 
 ### Step 5: what every diagram shares
 

@@ -894,16 +894,17 @@ fn apply(
             let name = canonical(element);
             owned.color.push(name);
             font_mut(skin, element).ok_or_else(no_box)?.color = c;
-            // As PlantUML reads it: a class's color is its name's alone,
-            // an object's reaches its members, any other box's its
-            // stereotype.
+            // As PlantUML reads it: a class's skinparam colors its name
+            // alone, its style its members too; an object's color is its
+            // members' (one property with `objectAttributeFontColor`, the
+            // later winning); any other box's reaches its stereotype.
             let (members, stereotype) = match name {
-                "class" | "interface" => (false, false),
+                "class" | "enum" | "abstract" | "annotation" => (p.declared.is_some(), false),
                 "object" => (true, false),
                 _ => (false, true),
             };
             if let Some(look) = look_mut(skin, element) {
-                if members && !owned.member_color.contains(&name) {
+                if members && (name == "object" || !owned.member_color.contains(&name)) {
                     owned.member_color.push(name);
                     look.member.color = c;
                 }
@@ -923,8 +924,17 @@ fn apply(
             look_mut(skin, element).ok_or_else(no_box)?.member.size = size;
         }
         "attributefontcolor" => {
-            owned.member_color.push(canonical(element));
-            look_mut(skin, element).ok_or_else(no_box)?.member.color = p.solid()?
+            let c = p.solid()?;
+            let name = canonical(element);
+            owned.member_color.push(name);
+            let look = look_mut(skin, element).ok_or_else(no_box)?;
+            look.member.color = c;
+            // An object's name takes it too: one property with its
+            // `FontColor`, as PlantUML reads it.
+            if name == "object" {
+                owned.color.push(name);
+                look.font.color = c;
+            }
         }
         "attributefontstyle" => {
             set_style(
@@ -1169,6 +1179,40 @@ mod tests {
         assert_eq!(s.object.stereo.color, Color::hex(0x00AA00));
         assert_eq!(s.node.stereo.color, Color::hex(0xFF0000));
         assert_eq!(s.node.font.color, Color::hex(0x0000FF));
+        // An interface drawn as a circle colors its stereotype too; an
+        // object's two colors are one, the later winning.
+        let s = skin(&[
+            ("defaultFontColor", "#00aa00"),
+            ("interfaceFontColor", "#888800"),
+            ("objectFontColor", "red"),
+            ("objectAttributeFontColor", "blue"),
+        ])
+        .unwrap();
+        assert_eq!(s.interface_box.stereo.color, Color::hex(0x888800));
+        assert_eq!(s.object.font.color, Color::hex(0x0000FF));
+        assert_eq!(s.object.member.color, Color::hex(0x0000FF));
+        let s = skin(&[
+            ("objectAttributeFontColor", "blue"),
+            ("objectFontColor", "red"),
+        ])
+        .unwrap();
+        assert_eq!(s.object.font.color, Color::hex(0xFF0000));
+        assert_eq!(s.object.member.color, Color::hex(0xFF0000));
+        // A class's style colors its members too.
+        let styled = Skinparam {
+            key: "classFontColor".into(),
+            value: "red".into(),
+            line: 0,
+            declared: Some(crate::common::Declared {
+                selector: "class".into(),
+                property: "FontColor".into(),
+                value: "red".into(),
+                diagram: None,
+            }),
+        };
+        let s = Skin::from_params(&[styled]).unwrap();
+        assert_eq!(s.class_box.member.color, Color::hex(0xFF0000));
+        assert_ne!(s.class_box.stereo.color, Color::hex(0xFF0000));
     }
 
     /// Data takes the default font color the file gives, and a fill of

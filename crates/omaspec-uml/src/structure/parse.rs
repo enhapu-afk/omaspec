@@ -1933,8 +1933,19 @@ impl Parser {
                         .pending
                         .iter()
                         .any(|item| item.from.key == other.key || item.to.key == other.key);
+                // A package in another container than the line: PlantUML
+                // draws the circle beside it, a line within a rank that
+                // the layout does not lay out of a container.
+                let elsewhere = self
+                    .find_by(&other.key, Lookup::Key)
+                    .or_else(|| self.find_near(&other.key, Lookup::Line, &here))
+                    .is_some_and(|path| {
+                        self.node(&path).composite && path[..path.len() - 1] != here[..]
+                    });
                 let why = if member {
                     Some("a circle at a member is not supported yet".to_owned())
+                } else if elsewhere {
+                    Some("a circle on a package in another package is not supported yet".to_owned())
                 } else if styled {
                     Some(
                         "a circle on a line with a direction or a style is not supported yet"

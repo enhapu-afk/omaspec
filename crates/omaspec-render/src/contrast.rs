@@ -35,6 +35,9 @@ pub struct Pair {
     pub on: Rgb,
     /// Where it is, in the picture's units: `(x, y, width, height)`.
     pub at: (f32, f32, f32, f32),
+    /// The gradient a text lies on, by its id, where `on` is one's first
+    /// stop.
+    pub gradient: Option<String>,
 }
 
 impl Pair {
@@ -91,6 +94,8 @@ struct Filled {
     rect: usvg::Rect,
     color: Rgb,
     opacity: f32,
+    /// Its gradient's id, where it is filled with one.
+    gradient: Option<String>,
 }
 
 struct Walk {
@@ -140,10 +145,16 @@ impl Walk {
                 {
                     self.paper = color;
                 }
+                let gradient = match fill.paint() {
+                    Paint::LinearGradient(g) => Some(g.id().to_owned()),
+                    Paint::RadialGradient(g) => Some(g.id().to_owned()),
+                    _ => None,
+                };
                 self.filled.push(Filled {
                     rect,
                     color,
                     opacity,
+                    gradient,
                 });
             }
         }
@@ -168,6 +179,7 @@ impl Walk {
                     color: blend(color, on, opacity),
                     on,
                     at: (rect.x(), rect.y(), rect.width(), rect.height()),
+                    gradient: None,
                 });
             }
         }
@@ -179,9 +191,36 @@ impl Walk {
             rect.x() + rect.width() / 2.0,
             rect.y() + rect.height() / 2.0,
         );
-        let on = self.under(middle);
+        // Each span is measured where its own glyphs stand, which are laid
+        // out in the order written: words on a band of their own color in
+        // a note are not the note's other words.
+        let ts = text.abs_transform();
+        let mut glyphs = text.layouted().iter().flat_map(|span| {
+            let size = span.font_size.get();
+            span.positioned_glyphs
+                .iter()
+                .map(move |glyph| (glyph, size))
+        });
         for chunk in text.chunks() {
             for span in chunk.spans() {
+                let slice = chunk
+                    .text()
+                    .get(span.start()..span.end())
+                    .unwrap_or_default();
+                let mut taken = 0;
+                let mut points = Vec::new();
+                while taken < slice.len() {
+                    let Some((glyph, size)) = glyphs.next() else {
+                        break;
+                    };
+                    taken += glyph.text.len().max(1);
+                    let t = glyph.transform();
+                    points.push((t.tx, t.ty, size));
+                }
+                let at = match taken == slice.len() {
+                    true => span_middle(&points, ts).unwrap_or(middle),
+                    false => middle,
+                };
                 if !span.is_visible() {
                     continue;
                 }
@@ -191,45 +230,65 @@ impl Walk {
                 let Some(color) = color(fill.paint()) else {
                     continue;
                 };
-                let words = chunk
-                    .text()
-                    .get(span.start()..span.end())
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned();
+                let words = slice.trim().to_owned();
                 if words.is_empty() {
                     continue;
                 }
+                let (on, gradient) = self.ground(at);
                 let opacity = opacity * fill.opacity().get();
                 self.pairs.push(Pair {
                     kind: Kind::Text(words),
                     color: blend(color, on, opacity),
                     on,
                     at: (rect.x(), rect.y(), rect.width(), rect.height()),
+                    gradient,
                 });
             }
         }
     }
 
     /// The color at `point` of what was filled so far.
-    fn under(&self, (x, y): (f32, f32)) -> Rgb {
+    fn under(&self, point: (f32, f32)) -> Rgb {
+        self.ground(point).0
+    }
+
+    /// The color at `point` of what was filled so far, and the gradient
+    /// it is, where the first opaque shape there has one and nothing lies
+    /// over it.
+    fn ground(&self, (x, y): (f32, f32)) -> (Rgb, Option<String>) {
         let layers = self.filled.iter().rev().filter(|f| {
             f.rect.left() <= x && x <= f.rect.right() && f.rect.top() <= y && y <= f.rect.bottom()
         });
         // From the top down to the first opaque one, then blended upwards.
-        let mut base = self.paper;
+        let (mut base, mut gradient) = (self.paper, None);
         let mut over = Vec::new();
         for layer in layers {
             if layer.opacity >= 1.0 {
                 base = layer.color;
+                gradient = layer.gradient.clone().filter(|_| over.is_empty());
                 break;
             }
             over.push(layer);
         }
-        over.iter()
+        let color = over
+            .iter()
             .rev()
-            .fold(base, |below, f| blend(f.color, below, f.opacity))
+            .fold(base, |below, f| blend(f.color, below, f.opacity));
+        (color, gradient)
     }
+}
+
+/// The middle of the glyphs standing at `points` (their origins on the
+/// baseline, with their size), on the picture: halfway along them, a
+/// third of their size over the baseline.
+fn span_middle(points: &[(f32, f32, f32)], ts: usvg::Transform) -> Option<(f32, f32)> {
+    let (first, last) = (points.first()?, points.last()?);
+    let size = points.iter().map(|p| p.2).fold(0.0, f32::max);
+    let x = (first.0.min(last.0) + first.0.max(last.0) + size * 0.5) / 2.0;
+    let y = points.iter().map(|p| p.1).sum::<f32>() / points.len() as f32 - size / 3.0;
+    let mut point = usvg::tiny_skia_path::Point::from_xy(x, y);
+    ts.map_point(&mut point);
+    Some((point.x, point.y))
 }
 
 fn color(paint: &Paint) -> Option<Rgb> {
@@ -284,6 +343,31 @@ mod tests {
         );
         assert!(border.ratio() < 1.2);
         assert!((ratio((0, 0, 0), WHITE) - 21.0).abs() < 0.01);
+    }
+
+    /// A text on a gradient knows which: the colors that turn with it are
+    /// read from its stops.
+    #[test]
+    fn a_text_knows_the_gradient_it_lies_on() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+            <defs><linearGradient id="g7"><stop offset="0" stop-color="#FFC0CB"/>
+            <stop offset="1" stop-color="#FFFFE0"/></linearGradient></defs>
+            <rect x="0" y="0" width="100" height="100" fill="url(#g7)"/>
+            <rect x="100" y="0" width="100" height="100" fill="#FFC0CB"/>
+            <text x="20" y="50" font-size="12" fill="#000000">on it</text>
+            <text x="120" y="50" font-size="12" fill="#000000">beside</text>
+        </svg>"##;
+        let pairs = pairs(svg).unwrap();
+        let of = |words: &str| {
+            pairs
+                .iter()
+                .find(|p| p.kind == Kind::Text(words.into()))
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(of("on it").gradient.as_deref(), Some("g7"));
+        assert_eq!(of("on it").on, (0xFF, 0xC0, 0xCB));
+        assert_eq!(of("beside").gradient, None);
     }
 
     #[test]

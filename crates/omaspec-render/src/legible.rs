@@ -30,8 +30,12 @@ const TEXT: f32 = 4.5;
 /// Least contrast of a line with the paper.
 const LINE: f32 = 3.0;
 
-/// Words turned by their color and what they say.
-type Said = HashMap<(Color, String), Color>;
+/// Words on a gradient that turned, by their color and what they say:
+/// where each such text lies, and the color it takes there, if it turns.
+type Said = HashMap<(Color, String), Vec<(Rect, Option<Color>)>>;
+
+/// Where a text lies: `(x, y, width, height)`.
+type Rect = (f32, f32, f32, f32);
 
 /// `svg`, drawn from a source with `look` laid over it, with what does not
 /// read turned to read; as it is when everything reads, or when it cannot
@@ -46,7 +50,9 @@ pub fn repair(svg: &str, look: &Look) -> String {
     let color = |(r, g, b): Rgb| Color(r, g, b);
     // The grounds of the file's that words do not read on; the colors of
     // the file's words that do not read on the look's grounds; the
-    // file's lines that do not read on the paper.
+    // file's lines that do not read on the paper. A gradient is no such
+    // ground: it turns whole, or keeps its colors ([`turning`]), and a
+    // plain fill of its first color is a ground of its own.
     let mut grounds: HashSet<Color> = HashSet::new();
     let mut words: HashMap<Color, Vec<Color>> = HashMap::new();
     let mut lines: HashSet<Color> = HashSet::new();
@@ -54,6 +60,9 @@ pub fn repair(svg: &str, look: &Look) -> String {
         let (ink, on) = (color(pair.color), color(pair.on));
         match pair.kind {
             Kind::Text(_) if pair.ratio() < TEXT => {
+                if pair.gradient.is_some() {
+                    continue;
+                }
                 if look.owns(on) {
                     grounds.insert(on);
                 } else if look.owns(ink) {
@@ -68,14 +77,17 @@ pub fn repair(svg: &str, look: &Look) -> String {
     }
     // A gradient of the file's on the paper's side is turned as a ground
     // under the look's words is: words on it are not measured.
-    let stops = stops(svg, look);
-    if grounds.is_empty() && words.is_empty() && lines.is_empty() && stops.is_empty() {
+    let turning = turning(svg, look);
+    if grounds.is_empty() && words.is_empty() && lines.is_empty() && turning.is_empty() {
         return svg.to_owned();
     }
     // Every text on a ground that turns, so the ground reads under all.
     let mut on_ground: HashMap<Color, Vec<Color>> = HashMap::new();
     for pair in &pairs {
-        if matches!(pair.kind, Kind::Text(_)) && grounds.contains(&color(pair.on)) {
+        if matches!(pair.kind, Kind::Text(_))
+            && pair.gradient.is_none()
+            && grounds.contains(&color(pair.on))
+        {
             on_ground
                 .entry(color(pair.on))
                 .or_default()
@@ -108,59 +120,76 @@ pub fn repair(svg: &str, look: &Look) -> String {
             *fill = reading(look, *ground, &inks_on, TEXT);
         }
     }
-    for stop in stops {
-        fills.entry(stop).or_insert_with(|| look.turn(stop));
-    }
-    // The words on the grounds as they are now: a gradient that turned, a
-    // fill of one of its colors, under words the drawer made dark for the
-    // light ground they had. Words that read not there turn too, each by
-    // its color and its words, so the same color stays where it reads (a
-    // class's letter on its light circle).
-    let drawn = |c: Color, map: &HashMap<Color, Color>| *map.get(&c).unwrap_or(&c);
-    let mut grounds_of: HashMap<(Color, String), Vec<Color>> = HashMap::new();
-    for pair in &pairs {
-        if let Kind::Text(words) = &pair.kind {
-            grounds_of
-                .entry((color(pair.color), words.clone()))
-                .or_default()
-                .push(drawn(color(pair.on), &fills));
+    // A gradient's stops turn with it; a plain fill of one of its colors
+    // keeps its color, where its words read on it.
+    let dark = look.paper().is_dark();
+    let mut stop_fills = fills.clone();
+    for &stop in turning.values().flatten() {
+        if stop.is_dark() != dark {
+            stop_fills.entry(stop).or_insert_with(|| look.turn(stop));
         }
     }
+    // Every text measured again on its ground as it is now: a gradient
+    // that turned (all its stops), one kept as written, a plain fill as
+    // turned. Words the drawer made dark for a gradient that turned, the
+    // file's own dark words, words the drawer colored for a ground of no
+    // one's that does not read under them, or that a turned ground could
+    // not read under with all its words. Each text turns where it lies,
+    // so the same words in the same color stay where they read (on white,
+    // on a light circle, on a gradient kept for them).
     let mut each: Said = HashMap::new();
-    for ((ink, words), on) in grounds_of {
-        let now = drawn(ink, &inks);
-        let reading_on = |c: Color| on.iter().filter(|&&g| c.contrast(g) >= TEXT).count();
-        if reading_on(now) == on.len() {
+    for pair in &pairs {
+        let Kind::Text(words) = &pair.kind else {
             continue;
-        }
-        let turned = reading(look, ink, &on, TEXT);
-        if reading_on(turned) > reading_on(now) {
-            each.insert((ink, words), turned);
-        }
+        };
+        let ink = color(pair.color);
+        let on: Vec<Color> = match pair.gradient.as_ref().and_then(|id| turning.get(id)) {
+            Some(stops) => stops
+                .iter()
+                .map(|c| *stop_fills.get(c).unwrap_or(c))
+                .collect(),
+            None if pair.gradient.is_some() => vec![color(pair.on)],
+            None => vec![*fills.get(&color(pair.on)).unwrap_or(&color(pair.on))],
+        };
+        let reading_on = |c: Color| on.iter().filter(|&&g| c.contrast(g) >= TEXT).count();
+        let now = *inks.get(&ink).unwrap_or(&ink);
+        let turned = (reading_on(now) < on.len())
+            .then(|| reading(look, ink, &on, TEXT))
+            .filter(|&turned| reading_on(turned) > reading_on(now));
+        each.entry((ink, normal(words)))
+            .or_default()
+            .push((pair.at, turned));
     }
+    each.retain(|_, texts| texts.iter().any(|(_, turned)| turned.is_some()));
     let strokes: HashMap<Color, Color> = lines
         .iter()
         .map(|&ink| (ink, reading(look, ink, &[look.paper()], LINE)))
         .collect();
-    recolored(svg, &fills, (&inks, &each), &strokes)
+    recolored(svg, (&fills, &stop_fills), (&inks, &each), &strokes)
 }
 
-/// The colors of the file's gradients in `svg` that stand on the side of
-/// the file's paper, where the look's words would not read on them. A
-/// gradient turns whole or not at all: one with a stop the file does not
-/// write (a class's header band over its own fill) keeps its colors, as
-/// the words drawn on it were made to read there.
-fn stops(svg: &str, look: &Look) -> HashSet<Color> {
+/// `words` as a picture shows them: each run of white space one space.
+fn normal(words: &str) -> String {
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The file's gradients in `svg` that turn, by their id, with their stops'
+/// colors: those with a stop on the side of the file's paper, where the
+/// look's words would not read on them. A gradient turns whole or not at
+/// all: one with a stop the file does not write (a class's header band
+/// over its own fill) keeps its colors, as the words drawn on it were made
+/// to read there; so does one whose words the drawer made read on it.
+fn turning(svg: &str, look: &Look) -> HashMap<String, Vec<Color>> {
     let dark = look.paper().is_dark();
-    let mut out = HashSet::new();
+    let mut out = HashMap::new();
     let mut rest = svg;
     while let Some(open) = rest.find("<linearGradient") {
         let end = rest[open..]
             .find("</linearGradient>")
             .map_or(rest.len(), |at| open + at);
-        // One whose words the drawer made read on it keeps its colors.
         let tag_end = rest[open..].find('>').map_or(end, |at| open + at);
-        if value_str(&rest[open..tag_end], "id").is_some_and(|id| id.ends_with("-read")) {
+        let id = value_str(&rest[open..tag_end], "id").unwrap_or_default();
+        if id.ends_with("-read") {
             rest = &rest[end..];
             continue;
         }
@@ -171,8 +200,10 @@ fn stops(svg: &str, look: &Look) -> HashSet<Color> {
             colors.extend(value(&inner[at..close], "stop-color"));
             inner = &inner[close..];
         }
-        if colors.iter().all(|&color| look.owns(color)) {
-            out.extend(colors.into_iter().filter(|color| color.is_dark() != dark));
+        if colors.iter().all(|&color| look.owns(color))
+            && colors.iter().any(|color| color.is_dark() != dark)
+        {
+            out.insert(id.to_owned(), colors);
         }
         rest = &rest[end..];
     }
@@ -244,11 +275,12 @@ fn reading(look: &Look, color: Color, others: &[Color], least: f32) -> Color {
         .unwrap_or(turned)
 }
 
-/// `svg` with the `fill` of its shapes turned by `fills`, of its words by
-/// `inks`, and the `stroke` of either by `strokes`.
+/// `svg` with the `fill` of its shapes turned by `fills`, its gradients'
+/// stops by `stops`, its words by `inks` (and, on a gradient that turned,
+/// each where it lies by `each`), and the `stroke` of either by `strokes`.
 fn recolored(
     svg: &str,
-    fills: &HashMap<Color, Color>,
+    (fills, stops): (&HashMap<Color, Color>, &HashMap<Color, Color>),
     (inks, each): (&HashMap<Color, Color>, &Said),
     strokes: &HashMap<Color, Color>,
 ) -> String {
@@ -258,6 +290,12 @@ fn recolored(
     // every stop, also one whose color turns as a ground elsewhere, so it
     // is never turned by half.
     let mut kept = false;
+    // Where a text stands: the groups' shifts around it, and its own place.
+    let mut shifts: Vec<(f32, f32)> = Vec::new();
+    let mut place = (0.0, 0.0);
+    // The color the texts and spans around inherit: as written, and as
+    // drawn now.
+    let mut around: Vec<(Option<Color>, Option<Color>)> = Vec::new();
     while let Some(open) = rest.find('<') {
         out.push_str(&rest[..open]);
         let close = rest[open..]
@@ -275,21 +313,64 @@ fn recolored(
             "/linearGradient" => kept = false,
             _ => {}
         }
+        let closed = tag.ends_with("/>");
         let name = name.trim_end_matches('/');
-        let words = matches!(name, "text" | "tspan");
-        // Words turned by what they say, else by their color.
-        let said = unescaped(rest[close..].split('<').next().unwrap_or_default());
-        let ink = value(tag, "fill");
-        let own = ink.and_then(|ink| each.get(&(ink, said.trim().to_owned())));
-        let tag = match (words, ink, own) {
-            (true, Some(ink), Some(&turned)) => {
-                attribute(tag, "fill", &HashMap::from([(ink, turned)]))
+        match name {
+            "g" if !closed => shifts.push(shift(tag)),
+            "/g" => {
+                shifts.pop();
             }
-            (true, ..) => attribute(tag, "fill", inks),
-            (false, ..) => attribute(tag, "fill", fills),
+            _ => {}
+        }
+        let words = matches!(name, "text" | "tspan");
+        if words {
+            let (dx, dy) = shifts
+                .iter()
+                .fold((0.0, 0.0), |(x, y), (a, b)| (x + a, y + b));
+            let x = number(tag, "x").map_or(place.0, |x| x + dx);
+            let y = number(tag, "y").map_or(place.1, |y| y + dy);
+            place = (x, y);
+        }
+        if matches!(name, "/text" | "/tspan") {
+            around.pop();
+        }
+        // Words by what they say and where they stand, else by their color;
+        // a span without a color of its own inherits one.
+        let tag = if words {
+            let said = normal(&unescaped(
+                rest[close..].split('<').next().unwrap_or_default(),
+            ));
+            let own_fill = value(tag, "fill");
+            let (inherited, drawn_around) = around.last().copied().unwrap_or((None, None));
+            let ink = own_fill.or(inherited);
+            let turned = ink
+                .and_then(|ink| each.get(&(ink, said)))
+                .and_then(|texts| nearest(texts, place));
+            let by_color = ink.map(|ink| *inks.get(&ink).unwrap_or(&ink));
+            let drawn = turned.or(by_color);
+            let tag = match (own_fill, turned) {
+                (Some(own), Some(turned)) => {
+                    attribute(tag, "fill", &HashMap::from([(own, turned)]))
+                }
+                (Some(_), None) => attribute(tag, "fill", inks),
+                // Inherited: given its color where it differs from what it
+                // would inherit now.
+                (None, _) if drawn.is_some() && drawn != drawn_around => {
+                    let at = 1 + name.len();
+                    let color = drawn.expect("a color");
+                    format!("{} fill=\"{color}\"{}", &tag[..at], &tag[at..])
+                }
+                (None, _) => tag.to_owned(),
+            };
+            if !closed {
+                around.push((ink, drawn));
+            }
+            tag
+        } else {
+            attribute(tag, "fill", fills)
         };
         let tag = match name {
-            "stop" if !kept => attribute(&tag, "stop-color", fills),
+            "stop" if !kept => attribute(&tag, "stop-color", stops),
             _ => tag,
         };
         out.push_str(&attribute(&tag, "stroke", strokes));
@@ -299,8 +380,43 @@ fn recolored(
     out
 }
 
-/// `tag` with its attribute `name` turned by `turns`, where it names a
-/// color there.
+/// The color the text nearest `place` among `texts` takes, if it turns.
+fn nearest(texts: &[(Rect, Option<Color>)], (x, y): (f32, f32)) -> Option<Color> {
+    let off = |&((left, top, w, h), _): &(Rect, Option<Color>)| {
+        let dx = (left - x).max(x - left - w).max(0.0);
+        let dy = (top - y).max(y - top - h).max(0.0);
+        dx * dx + dy * dy
+    };
+    texts
+        .iter()
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
+        .and_then(|(_, turned)| *turned)
+}
+
+/// The shift a group's `translate` gives what it holds.
+fn shift(tag: &str) -> (f32, f32) {
+    let Some(args) = value_str(tag, "transform")
+        .and_then(|t| t.trim().strip_prefix("translate("))
+        .and_then(|t| t.strip_suffix(')'))
+    else {
+        return (0.0, 0.0);
+    };
+    let mut parts = args
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.parse::<f32>().unwrap_or(0.0));
+    (parts.next().unwrap_or(0.0), parts.next().unwrap_or(0.0))
+}
+
+/// The first number of attribute `name` of `tag`.
+fn number(tag: &str, name: &str) -> Option<f32> {
+    value_str(tag, name)?
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .find(|p| !p.is_empty())?
+        .parse()
+        .ok()
+}
+
 /// `text` with the entities an SVG writes in words read back.
 fn unescaped(text: &str) -> String {
     text.replace("&lt;", "<")
@@ -311,6 +427,8 @@ fn unescaped(text: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// `tag` with its attribute `name` turned by `turns`, where it names a
+/// color there.
 fn attribute(tag: &str, name: &str, turns: &HashMap<Color, Color>) -> String {
     if turns.is_empty() {
         return tag.to_owned();
@@ -402,6 +520,52 @@ mod tests {
         );
     }
 
+    /// Found in review (2026-11-30): each text on a gradient that turned
+    /// is turned where it lies, not every text of its color and words; a
+    /// gradient kept for its words keeps them, though a gradient of its
+    /// colors turned; a plain fill of a turned gradient's color keeps its
+    /// color where its words read; words with a tab in them are found.
+    #[test]
+    fn each_text_reads_where_it_lies() {
+        for code in [
+            "@startuml\ncomponent C #pink/lightyellow\npackage P #pink/lightyellow {\n  component X\n}\n@enduml\n",
+            "@startuml\nskinparam defaultFontColor #222222\nskinparam classBackgroundColor #pink/lightyellow\nclass A {\n id\n}\nclass B {\n id\n}\nclass C #white {\n id\n}\n@enduml\n",
+            "@startuml\nskinparam classBackgroundColor #pink/lightyellow\nskinparam defaultFontColor #222222\nclass A\nabstract class X #white\nnote \"hello\" as N1 #pink\nnote \"hello\" as N2 #lightblue\nrectangle R #pink/lightyellow {\n class Q\n}\n@enduml\n",
+            "@startuml\nskinparam defaultFontColor #222222\nskinparam classBackgroundColor #pink/lightyellow\nclass A {\n tab\there\n}\n@enduml\n",
+        ] {
+            let svg = drawn(&dark(code));
+            for pair in contrast::pairs(&svg).unwrap() {
+                if let Kind::Text(words) = &pair.kind {
+                    assert!(pair.ratio() >= TEXT, "{code}: {words}: {pair:?}");
+                }
+            }
+        }
+    }
+
+    /// Found in review (2026-11-30): the look's own words on a note of its
+    /// own stay as they are, though a band of the file's color under some
+    /// of them turned.
+    #[test]
+    fn the_look_s_words_on_its_own_ground_stay() {
+        let code = "@startuml\nskinparam NoteBorderColor #444444\nparticipant Alice\nnote right of Alice\n This is <back:cadetblue><size:18>displayed</size></back>\n left of Alice.\nend note\n@enduml\n";
+        let source = dark(code);
+        let look = omaspec_uml::repaint::look_of(&source).expect("a dark look");
+        let raw = omaspec_uml::render(&source).unwrap();
+        let fixed = repair(&raw, &look);
+        let fill = |svg: &str| {
+            let at = svg.find("left of Alice.").expect("the words");
+            let open = svg[..at].rfind("fill=\"").unwrap() + 6;
+            svg[open..open + 7].to_owned()
+        };
+        assert_eq!(fill(&fixed), fill(&raw));
+        // Each span is measured where it stands: all of them read.
+        for pair in contrast::pairs(&fixed).unwrap() {
+            if let Kind::Text(words) = &pair.kind {
+                assert!(pair.ratio() >= TEXT, "{words}: {pair:?}");
+            }
+        }
+    }
+
     /// Found in review (2026-11-29): words on a gradient that turned, or
     /// on a fill of one of its colors, kept the dark the drawer chose for
     /// the light ground, and the file's own dark words stayed dark. They
@@ -475,12 +639,36 @@ mod tests {
         let fills = HashMap::from([(Color(0xFF, 0xC0, 0xCB), Color(0x57, 0x26, 0x32))]);
         let out = recolored(
             svg,
-            &fills,
+            (&fills, &fills),
             (&HashMap::new(), &HashMap::new()),
             &HashMap::new(),
         );
         assert_eq!(stops_of(&out), ["#FFC0CB", "#FFFFE0", "#572632"], "{out}");
         assert!(out.contains(r##"<rect fill="#572632"/>"##), "{out}");
+    }
+
+    /// A span without a color of its own that turns where it lies is
+    /// given its color; one that does not keeps what it inherited, though
+    /// the text around it turned.
+    #[test]
+    fn a_span_that_inherits_its_color_turns_alone() {
+        let light = Color(0xE3, 0xE5, 0xEA);
+        let dark = Color(0x29, 0x2B, 0x2E);
+        let at = (0.0, 0.0, 100.0, 20.0);
+        let svg =
+            r##"<svg><text x="10" y="15" fill="#E3E5EA">outer <tspan>inner</tspan></text></svg>"##;
+        let each: Said = HashMap::from([((light, "inner".into()), vec![(at, Some(dark))])]);
+        let none = HashMap::new();
+        let out = recolored(svg, (&none, &none), (&none, &each), &none);
+        assert!(
+            out.contains(r##"<text x="10" y="15" fill="#E3E5EA">"##),
+            "{out}"
+        );
+        assert!(out.contains(r##"<tspan fill="#292B2E">inner"##), "{out}");
+        let each: Said = HashMap::from([((light, "outer".into()), vec![(at, Some(dark))])]);
+        let out = recolored(svg, (&none, &none), (&none, &each), &none);
+        assert!(out.contains(r##"fill="#292B2E">outer"##), "{out}");
+        assert!(out.contains(r##"<tspan fill="#E3E5EA">inner"##), "{out}");
     }
 
     #[test]

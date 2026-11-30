@@ -141,10 +141,10 @@ fn around(words: f32) -> f32 {
     curved.max(words + LOOP_WORDS)
 }
 
-/// A self-loop on the free side of `rect`: `half` to either side of the
-/// middle of that side, reaching `reach` out.
+/// A self-loop on the free side of `rect`: `half` to either side of
+/// `middle` along that side, reaching `reach` out.
 pub(super) fn self_loop(
-    rect: Rect,
+    (rect, middle): (Rect, f32),
     half: f32,
     reach: f32,
     direction: Direction,
@@ -152,7 +152,7 @@ pub(super) fn self_loop(
     match direction {
         Direction::Down => {
             let x = rect.right();
-            let y = rect.cy();
+            let y = middle;
             vec![
                 (x, y - half),
                 (x + reach, y - half),
@@ -161,7 +161,7 @@ pub(super) fn self_loop(
             ]
         }
         Direction::Right => {
-            let x = rect.cx();
+            let x = middle;
             let y = rect.bottom();
             vec![
                 (x - half, y),

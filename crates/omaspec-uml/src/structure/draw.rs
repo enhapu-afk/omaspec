@@ -103,6 +103,7 @@ fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declin
         family,
     )?;
     let mut scene = layout_group(&diagram.root, &skin, family, true)?;
+    circles_beside(&diagram.root, &scene)?;
     link_crossings(&diagram.root, &mut scene, &skin, family)?;
     member_line::link(&diagram.root, &mut scene);
     let hands = &diagram.frame.by_hand;
@@ -2303,6 +2304,33 @@ const ELLIPSE_REACH: f32 = 0.3;
 /// body, not over the tab's corner.
 const TAB_CLEAR: f32 = 8.0;
 
+/// Declines a circle on a package that opens: PlantUML draws it beside
+/// the package, and a line within a rank to a container that opens is
+/// laid into the next rank.
+fn circles_beside(group: &Group, scene: &Scene) -> Result<(), Declined> {
+    for edge in group.edges.iter().filter(|edge| edge.level.is_some()) {
+        let ends = [edge.from, edge.to].map(|at| (group.nodes.get(at), scene.nodes.get(at)));
+        let circle = ends
+            .iter()
+            .any(|(node, _)| node.is_some_and(|node| node.shape == Shape::Lollipop));
+        let opened = ends
+            .iter()
+            .any(|(_, placed)| placed.is_some_and(|placed| placed.opened));
+        if circle && opened {
+            return Err(Declined::at(
+                edge.line,
+                "a circle on a package that opens is not supported yet",
+            ));
+        }
+    }
+    for (node, placed) in group.nodes.iter().zip(&scene.nodes) {
+        if placed.opened {
+            circles_beside(&node.children, &placed.children)?;
+        }
+    }
+    Ok(())
+}
+
 /// A package's or a folder's tab as [`paint_tab`] draws it.
 fn drawn_tab(node: &Placed) -> Rect {
     tab_of(node.rect, &node.item)
@@ -4028,6 +4056,38 @@ mod tests {
         let (_, y) = scene.edges[0].points[0];
         assert!(y > tab.y + tab.h + 1.0, "{y} under {tab:?}");
         assert!(scene.nodes.iter().any(|n| n.item.shape == Shape::Lollipop));
+    }
+
+    /// Found in review (2026-11-30): PlantUML draws a circle beside its
+    /// package also where the package stands in another or opens; the
+    /// layout would lay it into the next rank, so it is left to PlantUML.
+    /// Written beside the package, in the same container, it is drawn.
+    #[test]
+    fn a_circle_stands_beside_its_package_or_is_left_to_plantuml() {
+        for (source, why) in [
+            (
+                "@startuml\npackage Outer {\n  package Inner {\n    class A\n  }\n}\nInner -() c\n@enduml\n",
+                "in another package",
+            ),
+            (
+                "@startuml\npackage N {\n  class A\n}\nN -() c\nA --> X\n@enduml\n",
+                "that opens",
+            ),
+        ] {
+            let err = crate::render(source).unwrap_err();
+            assert!(err.reason.contains(why), "{source}: {err:?}");
+        }
+        let scene = scene_of(
+            "@startuml\npackage Outer {\n  package Inner {\n    class A\n  }\n  Inner -() c\n}\n@enduml\n",
+        );
+        let outer = &scene.nodes[0].children;
+        let inner = outer.nodes.iter().find(|n| n.item.name == "Inner").unwrap();
+        let circle = outer
+            .nodes
+            .iter()
+            .find(|n| n.item.shape == Shape::Lollipop)
+            .unwrap();
+        assert!(circle.rect.x > inner.rect.x + inner.rect.w, "beside it");
     }
 
     /// A container laid out on its own grows around the notes of what it

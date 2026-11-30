@@ -932,7 +932,12 @@ impl<C: Nested> Flat<C> {
                 let node = &mut self.nodes[from];
                 node.loop_extra = node.loop_extra.max(loops[member].room());
                 if node.flat {
-                    let side = loops[member].side();
+                    // The part of the side without an outline too.
+                    let lacks = node
+                        .short
+                        .filter(|short| short.side == Face::After)
+                        .map_or(0.0, |short| short.start + short.end);
+                    let side = loops[member].side() + lacks;
                     match axis {
                         Direction::Down => node.height = node.height.max(side),
                         Direction::Right => node.width = node.width.max(side),
@@ -1138,8 +1143,6 @@ fn placed_in<'a, N, E>(nodes: &'a [Placed<N, E>], path: &[usize]) -> Option<&'a 
     }
 }
 
-/// Mirrors the layout top to bottom, through the containers it opened; one
-/// laid out on its own moves as a whole.
 /// The right side of a box with a tab `high` over the left of its top, as
 /// the layout lays it before it turns it: under the tab its outline
 /// begins.
@@ -1165,6 +1168,8 @@ fn beside_tab((axis, mirrored): (Direction, bool), high: f32) -> Short {
     }
 }
 
+/// Mirrors the layout top to bottom, through the containers it opened; one
+/// laid out on its own moves as a whole.
 fn flip_y<N, E>(scene: &mut Scene<N, E>, height: f32) {
     for node in &mut scene.nodes {
         let old = node.rect.y;
