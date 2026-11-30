@@ -586,7 +586,7 @@ const NO_EFFECT: [&str; 7] = [
 
 /// Boxes and texts that have a font. A longer name is tried first, so
 /// `namespace` is not read as something shorter.
-const ELEMENTS: [&str; 29] = [
+const ELEMENTS: [&str; 30] = [
     "rectangle",
     "component",
     "interface",
@@ -614,6 +614,7 @@ const ELEMENTS: [&str; 29] = [
     "agent",
     "card",
     "file",
+    "json",
     "node",
     "note",
 ];
@@ -798,9 +799,11 @@ impl Skin {
                     // What a style gives every box (`element { … }`), data
                     // among the boxes takes too, its cells' words with
                     // its name; a rectangle's own it does not, nor what
-                    // one kind of diagram's style gives its boxes.
+                    // another kind of diagram's style gives its boxes: an
+                    // object diagram's it takes, as PlantUML draws it.
                     let general = p.declared.as_ref().is_some_and(|d| {
-                        !d.selector.eq_ignore_ascii_case("rectangle") && !d.in_diagram
+                        !d.selector.eq_ignore_ascii_case("rectangle")
+                            && d.diagram.as_deref().is_none_or(|d| d == "objectdiagram")
                     });
                     if element == "rectangle" && general {
                         apply(&mut skin, &mut data_owned, "json", property, value, p)?;
@@ -821,16 +824,8 @@ impl Skin {
             skin.data.member.size = size;
             skin.data.stereo.size = (size - 2.0).max(8.0);
         }
-        // Where it reads on the data's own fill: a dark look's light words
-        // on the data's light fill read not, and the data keeps its own.
-        let reads = |color: Color| {
-            skin.data
-                .fill
-                .is_none_or(|fill| color.contrast(fill) >= LEGIBLE)
-        };
         if let Some(color) = font_color
             && data_owned.color.is_empty()
-            && reads(color)
         {
             skin.data.font.color = color;
             skin.data.member.color = color;
@@ -1095,10 +1090,6 @@ fn look_mut<'a>(skin: &'a mut Skin, element: &str) -> Option<&'a mut Look> {
     })
 }
 
-/// The least contrast words need on a fill to read (WCAG's for large
-/// words).
-const LEGIBLE: f32 = 3.0;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1117,15 +1108,18 @@ mod tests {
         Skin::from_params(&params)
     }
 
-    /// A dark look's light words read not on data's light fill: data
-    /// keeps its own; where they read, it takes them.
+    /// Data takes the default font color the file gives, and a fill of
+    /// its own (`JsonBackgroundColor`, which a look gives it).
     #[test]
-    fn data_takes_the_default_font_color_where_it_reads() {
-        let light = skin(&[("defaultFontColor", "#e3e5ea")]).unwrap();
-        assert!(light.data.font.color.contrast(light.data.fill.unwrap()) >= LEGIBLE);
-        let dark = skin(&[("defaultFontColor", "#202020")]).unwrap();
-        assert_eq!(dark.data.font.color, Color::hex(0x202020));
-        assert_eq!(dark.data.member.color, Color::hex(0x202020));
+    fn data_takes_the_default_font_color_and_a_fill_of_its_own() {
+        let s = skin(&[
+            ("defaultFontColor", "#e3e5ea"),
+            ("JsonBackgroundColor", "#23272f"),
+        ])
+        .unwrap();
+        assert_eq!(s.data.font.color, Color::hex(0xE3E5EA));
+        assert_eq!(s.data.member.color, Color::hex(0xE3E5EA));
+        assert_eq!(s.data.fill, Some(Color::hex(0x23272F)));
     }
 
     #[test]

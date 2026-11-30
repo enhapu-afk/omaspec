@@ -162,7 +162,9 @@ fn diamond_style(s: &Swatch, styled: Styled) -> Option<String> {
 
 /// The kinds of box only a structure diagram's reader knows: another's
 /// declines their skinparams.
-const STRUCTURE_ONLY: [&str; 5] = ["Stack", "Hexagon", "Card", "File", "Storage"];
+/// What only a structure diagram's engine colors; `Json` (data among its
+/// boxes) PlantUML takes without a word and leaves as it is.
+const STRUCTURE_ONLY: [&str; 6] = ["Stack", "Hexagon", "Card", "File", "Storage", "Json"];
 
 /// The skinparam lines that paint a swatch, every element kind the native
 /// engine colors.
@@ -184,6 +186,7 @@ fn painted(s: &Swatch, styled: Styled) -> Vec<String> {
                 "Usecase",
                 "Rectangle",
                 "Legend",
+                "Json",
             ],
             s.boxes,
         ),
@@ -607,6 +610,7 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
                 "Storage",
                 "Package",
                 "Rectangle",
+                "Json",
                 "Artifact",
                 "Cloud",
                 "Folder",

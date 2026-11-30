@@ -388,10 +388,9 @@ pub(super) fn described(lines: &[Line]) -> bool {
     if mixing(lines) {
         return false;
     }
-    // Words in brackets over several lines (`component c [`) make one
-    // only beside no line a class diagram alone has: PlantUML keeps a
-    // class diagram so, a class a class.
-    let classes = lines.iter().any(|line| class_only(line.text.trim()));
+    // Words in brackets or quotes over several lines (`component c [`)
+    // make none: PlantUML reads a class diagram where nothing else does,
+    // the box drawn in it as in a description diagram.
     /// What a class diagram never declares alone.
     const LEAVES: [&str; 26] = [
         "component",
@@ -438,7 +437,7 @@ pub(super) fn described(lines: &[Line]) -> bool {
     lines.iter().any(|line| {
         let text = line.text.trim();
         if described::opening(text).is_some() {
-            return !classes;
+            return false;
         }
         let word: String = text
             .chars()
@@ -510,7 +509,7 @@ fn mixing(lines: &[Line]) -> bool {
 /// `object o`), a diamond (`<> D`), or a member after its class's name
 /// and a colon (`A : m()`, `Node : name`).
 fn class_only(text: &str) -> bool {
-    const KINDS: [&str; 13] = [
+    const KINDS: [&str; 12] = [
         "stereotype",
         "class",
         "abstract",
@@ -523,10 +522,10 @@ fn class_only(text: &str) -> bool {
         "metaclass",
         "protocol",
         "dataclass",
-        "entity",
     ];
     /// Words before a colon that are no class's name.
-    const NOT_NAMES: [&str; 8] = [
+    const NOT_NAMES: [&str; 9] = [
+        "mainframe",
         "title",
         "header",
         "footer",
@@ -555,10 +554,16 @@ fn class_only(text: &str) -> bool {
         .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.')))
         .map_or(text, |end| &text[..end]);
     let rest = text[name.len()..].trim_start();
+    // Not an actor or a use case of colons (`actor :User:`, `usecase :x:
+    // as U`): their name stands between the two.
+    let colons = rest
+        .get(1..)
+        .is_some_and(|after| !after.starts_with(char::is_whitespace) && after.contains(':'));
     !name.is_empty()
         && !NOT_NAMES.contains(&name.to_ascii_lowercase().as_str())
         && rest.starts_with(':')
         && !rest.starts_with("::")
+        && !colons
         && !rest[1..].trim().is_empty()
         && !rest[1..].trim_start().starts_with(':')
 }
@@ -1522,7 +1527,13 @@ impl Parser {
             self.find_by(first, Lookup::Key)
                 .is_some_and(|path| !self.node(&path).composite)
         });
-        if !worded || under_a_box {
+        // A name the separator set parts into packages (`a::b` under
+        // `set separator ::`), as PlantUML parts it: left to it.
+        let parted = self
+            .separator
+            .as_deref()
+            .is_some_and(|sep| sep != "." && name.contains(sep));
+        if !worded || under_a_box || parted {
             return Err(Declined::at(
                 no,
                 format!("`{name}` as the name of a `json` element is not supported yet"),
@@ -1562,7 +1573,8 @@ impl Parser {
         let before = self.root.counts().0;
         self.declare(Decl {
             key: name.to_owned(),
-            label: name.to_owned(),
+            // Its name as written: a `~` is no escape there.
+            label: name.replace('~', "~~"),
             shape: Shape::Class,
             stereotypes: Vec::new(),
             spot: None,
@@ -6288,6 +6300,13 @@ mod tests {
             ("note right of A::x : words\nA <|-- B\nannotation N", true),
             ("A <|-- B\n<> D\nnote right of A::x : words", true),
             ("allowmixing\nA <|-- B\nnote right of A::x : words", true),
+            // An actor or a use case of colons, an entity, a main frame
+            // belong to a description diagram too.
+            ("actor :User:\n[A]\nnote right of A::x : words", false),
+            ("actor :User: as U\n[A]\nnote right of A::x : words", false),
+            ("usecase :x:\n[A]\nnote right of A::x : words", false),
+            ("node A\nentity E\nnote right of A::x : words", false),
+            ("[A]\nmainframe : x\nnote right of A::x : words", false),
         ] {
             let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
             assert_eq!(err.refused, refused, "{source}: {err:?}");
@@ -6992,6 +7011,12 @@ mod tests {
         ] {
             declined(&format!("@startuml\nclass A\n{source}\n@enduml\n"));
         }
+        // Under `set separator ::` a name with it is parted, as PlantUML
+        // parts it: left to it. A `~` in a name is written out.
+        declined("@startuml\nset separator ::\n[A]\njson a::b {\n  \"a\": 1\n}\n@enduml\n");
+        let d = diagram("@startuml\nclass A\njson J~K {\n  \"a\": 1\n}\n@enduml\n");
+        let tilde = d.root.nodes.iter().find(|n| n.key == "J~K").unwrap();
+        assert_eq!(tilde.label.value, "J~~K");
         // A name of no dot whole, as PlantUML takes it.
         for name in ["J-K", "$J", "a::b", "f()", "J*"] {
             let d = diagram(&format!(

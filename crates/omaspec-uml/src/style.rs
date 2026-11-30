@@ -768,9 +768,10 @@ fn flatten(
                     selector: selector.to_owned(),
                     property: p.name.clone(),
                     value: p.value.clone(),
-                    in_diagram: path[..path.len().saturating_sub(1)]
+                    diagram: path[..path.len().saturating_sub(1)]
                         .iter()
-                        .any(|s| s.raw.to_ascii_lowercase().ends_with("diagram")),
+                        .map(|s| s.raw.to_ascii_lowercase())
+                        .find(|s| s.ends_with("diagram")),
                 },
                 line: p.line,
             });

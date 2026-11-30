@@ -1533,10 +1533,11 @@ is open and the reasoning around it.
       bracket's line, are a box with those words, read and drawn as words
       in brackets are; a quote inside a line closes nothing, a stereotype
       and a color stand before `as`. A box so written alone (`database
-      DB1 as "`) is a deployment diagram's: no sequence diagram writes a
-      participant so. Left to PlantUML, which errors: anything after the
-      closing quote, words in quotes before `as`, a class, an interface
-      or a circle so written, a body. A use case's ellipse grows until
+      DB1 as "`) is a structure diagram's: no sequence diagram writes a
+      participant so (PlantUML reads a class diagram). Left to PlantUML,
+      which errors: anything after the closing quote, words in quotes
+      before `as`, a class so written, a body; and an interface or a
+      circle so written, which it draws. A use case's ellipse grows until
       words of several lines lie inside it at their corners too. A
       database's words stand under its cap: its name lay on the cap's
       lower arc, alone and around what it holds, since the first
@@ -1569,7 +1570,8 @@ is open and the reasoning around it.
       make a description diagram only beside no line a class diagram
       alone has (`class A`, `enum E`, `A : m()`, `<> D`): beside one,
       PlantUML keeps a class diagram, the class a class, where the class
-      had been drawn as a rectangle; that is left to PlantUML now. The
+      had been drawn as a rectangle; that is left to PlantUML now (and
+      drawn since, below). The
       same lines decide whether `note right of A::x : words` is refused,
       as PlantUML refuses it, or left to it: it was refused wherever a
       class stood, one a line made too. Their words end on a line whose
@@ -1594,6 +1596,25 @@ is open and the reasoning around it.
       boxes without a name said PlantUML errors on four things it draws;
       the guide's component step listed three things drawn and missed
       four that are not.
+- [x] What the review of the readers found (2026-11-30). Words in
+      brackets or quotes over several lines make no description diagram:
+      PlantUML reads a class diagram where no other line makes one, the
+      box drawn in it as in a description diagram, a class beside it a
+      class; both are drawn so now, where the words in quotes and on the
+      bracket's line had made bare names circles. A note on `A::x :
+      words` is refused only where a line only a class diagram has makes
+      one: an actor or a use case of colons (`actor :User:`), an entity
+      and a main frame had refused it, as PlantUML draws it. A box whose
+      words follow is left to PlantUML where it errors: a name of more
+      than a code (`node n-1 [`, `actor :User: as "`), a color before the
+      stereotype. A bracket in quotes opens no words (`component "a [b"
+      as c`, drawn again), and a `~\n` among them stays as written. The
+      default font color the file gives reaches json again; a look gives
+      json a fill of its own (`JsonBackgroundColor`, which PlantUML takes
+      and leaves), so its words read. An object diagram's style reaches
+      json, as PlantUML draws it. A json name the separator set parts
+      (`a::b` under `set separator ::`) is left to PlantUML, and a `~` in
+      one is written out.
 - [x] A note along the flow has room of its own (2026-11-30). A note
       under a box in a diagram that runs down, over it, or beside it in
       one that runs across, widens the gap to the next rank by as much as

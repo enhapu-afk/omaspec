@@ -143,9 +143,10 @@ pub struct Declared {
     pub selector: String,
     pub property: String,
     pub value: String,
-    /// Inside the selector of a kind of diagram (`componentDiagram {
-    /// element { … } }`): it reaches that diagram's own boxes only.
-    pub in_diagram: bool,
+    /// The selector of a kind of diagram it stands inside, in lower case
+    /// (`componentdiagram` for `componentDiagram { element { … } }`): it
+    /// reaches that diagram's own boxes only.
+    pub diagram: Option<String>,
 }
 
 impl fmt::Display for Declared {
@@ -991,13 +992,16 @@ pub(crate) fn described_word(text: &str) -> bool {
 
 /// Where the bracket of `text` opens that nothing on its line closes
 /// (`cloud c [this`, `node n [`): the words of a description start after
-/// it. A link (`[[…]]`) and brackets closed on the line are none.
+/// it. A link (`[[…]]`), brackets closed on the line and a bracket in
+/// quotes (`component "a [b" as c`) are none.
 pub(crate) fn open_bracket(text: &str) -> Option<usize> {
     let mut open = Vec::new();
+    let mut quoted = false;
     for (at, c) in text.char_indices() {
         match c {
-            '[' => open.push(at),
-            ']' => {
+            '"' => quoted = !quoted,
+            '[' if !quoted => open.push(at),
+            ']' if !quoted => {
                 open.pop();
             }
             _ => {}

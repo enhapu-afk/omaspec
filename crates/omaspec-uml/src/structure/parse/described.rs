@@ -36,6 +36,22 @@ pub(super) fn opening(text: &str) -> Option<Opening> {
     (alone && aliased).then_some(Opening::Quote(at))
 }
 
+/// `line` with each `\n` in it escaped (`~\n`), so it is written out, not
+/// a break; one escaped already stays as it is.
+fn written_out(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut escaped = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' && !escaped && chars.peek() == Some(&'n') {
+            out.push('~');
+        }
+        escaped = c == '~' && !escaped;
+        out.push(c);
+    }
+    out
+}
+
 impl Parser {
     /// The box the line at `at` declares, with its words in brackets or
     /// in quotes, and the index of the line after them.
@@ -47,12 +63,6 @@ impl Parser {
     ) -> Result<usize, Declined> {
         let Line { no, text, .. } = lines[at];
         let later = |what: &str| Declined::at(no, format!("{what} is not supported yet"));
-        // A description diagram's: PlantUML's class diagram reads none.
-        if self.classes {
-            return Err(later(
-                "an element's words over several lines (`name [ … ]`) in a class diagram",
-            ));
-        }
         let (head, first, close) = match opening {
             Opening::Bracket(open) => (text[..open].trim_end(), &text[open + 1..], ']'),
             Opening::Quote(open) => {
@@ -64,6 +74,24 @@ impl Parser {
         // As on a box declared on its line alone.
         if head.contains("<<$") {
             return Err(later("a sprite as a stereotype (`<<$name>>`)"));
+        }
+        // A plain code for a name (`node n1`), a stereotype before a
+        // color, as PlantUML starts such a box: it errors on the others
+        // (`node n-1 [`, `actor :User: as "`, `node n #pink <<s>> [`).
+        let code = head.split_whitespace().nth(1).unwrap_or_default();
+        let plain = !code.is_empty()
+            && code
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
+        let color_first = match (head.find('#'), head.find("<<")) {
+            (Some(color), Some(stereotype)) => color < stereotype,
+            _ => false,
+        };
+        if !plain || color_first {
+            return Err(later(&format!(
+                "`{}` before an element's words over several lines",
+                snippet(head)
+            )));
         }
         let Some(decl) = declaration(head, no)? else {
             return Err(later(&format!("`{}`", snippet(text))));
@@ -135,10 +163,7 @@ impl Parser {
             let node = self.node_mut(&path);
             // A `\n` among them is written out, as PlantUML writes it: the
             // lines are their own.
-            let words: Vec<String> = words
-                .iter()
-                .map(|line| line.replace("\\n", "~\\n"))
-                .collect();
+            let words: Vec<String> = words.iter().map(|line| written_out(line)).collect();
             node.label = Text {
                 value: words.join("\n"),
                 line: starts,
@@ -202,18 +227,28 @@ mod tests {
         let d = read("[A]\nnode n [\na] b]\n]\nnode m [\none\\ntwo\n]").unwrap();
         assert_eq!(element(&d, "n").label.value, "a] b]");
         assert_eq!(element(&d, "m").label.value, "one~\\ntwo");
-        // Beside a class PlantUML keeps a class diagram, the class a
-        // class: left to it, as a sprite before the bracket is.
+        // They make no description diagram: PlantUML reads a class
+        // diagram, a class beside them a class, the box drawn in it as
+        // in a description diagram.
+        let d = read("class A\ncomponent X [\nbody\n]\nB --> C").unwrap();
+        assert!(element(&d, "X").described);
+        for key in ["A", "B"] {
+            assert_eq!(element(&d, key).shape, super::super::Shape::Class, "{key}");
+        }
+        // Left to PlantUML: a sprite before the bracket, a name of more
+        // than a code, a color before the stereotype, as PlantUML errors.
         for source in [
-            "class A\ncomponent X [\nbody\n]",
             "component c <<$s>> [\nwords\n]",
+            "[A]\nnode n-1 [\nwords\n]",
+            "[A]\nactor :User: as \"\nwords\n\"",
+            "[A]\nnode n #pink <<s>> [\nwords\n]",
         ] {
             let err = read(source).unwrap_err();
             assert!(!err.refused, "{source}: {err:?}");
         }
-        // Alone, they make a description diagram.
-        let d = read("component X [\nbody\n]").unwrap();
-        assert!(element(&d, "X").described);
+        // An escaped `\n` stays as written: `~\n`.
+        let d = read("[A]\nrectangle r [\none~\\ntwo\n]").unwrap();
+        assert_eq!(element(&d, "r").label.value, "one~\\ntwo");
         // A stereotype and a color before the bracket are the box's.
         let d = read("[A]\ncloud c <<big>> #pink;line:red [\nwords\n]").unwrap();
         let cloud = element(&d, "c");
