@@ -422,7 +422,9 @@ fn element_line(shape: Shape, name: &str) -> Option<String> {
     let word = match shape {
         Shape::Component => return Some(format!("[{name}]")),
         Shape::UseCase => return Some(format!("({name})")),
-        Shape::Note | Shape::Point => return None,
+        // A port is declared in its component, not where a color is
+        // added.
+        Shape::Note | Shape::Point | Shape::PortIn | Shape::PortOut => return None,
         Shape::Class | Shape::Abstract => "class",
         Shape::Interface | Shape::Lollipop => "interface",
         // PlantUML gives a diamond no color of its own.

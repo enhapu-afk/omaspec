@@ -1735,6 +1735,33 @@ is open and the reasoning around it.
       different: a Mermaid Gantt chart's title stays black on dark paper;
       `note right of S1 #lightyellow` in a state diagram is left to
       PlantUML.
+- [x] Ports, and a face for one kind of box (2026-11-30, REQ-145).
+      `port`, `portin` and `portout` in a component, a node or another
+      box that holds others: a small square on its border, `portin` (and
+      `port`) on the top, `portout` on the bottom, as PlantUML draws
+      them, its color the square's fill, its stereotype not drawn. The
+      layout lays a port as a small box in the box's first rank or its
+      last; its square is then set on the border, and the ends of its
+      lines run on to the square, straight where they can, stepping
+      across past the port's name where they come from aside. The name
+      stands beside the square on the side fewer lines cross, outside
+      the box; the box's own name moves off the lines that cross its band.
+      A port outside a box, or in a diagram left to right, is left to
+      PlantUML. `componentFontName Courier` and the other boxes' font
+      names, their `AttributeFontName` and `StereotypeFontName`, and
+      `ArrowFontName` (also in a `skinparam component { … }` block) name
+      a face of their own (`text::Faces`), as a sequence diagram's
+      elements do; a box of a description diagram's font, its size too,
+      reaches its stereotype, a class's is its name's alone. A name and a
+      stereotype alone (`User << Human >>`) declare an actor in a
+      description diagram, as PlantUML makes it, where Omaspec had drawn a
+      box. The guide draws 11 more examples: the component chapter's 34
+      of 35 (a sprite as a stereotype is left), four of the deployment
+      chapter's, two of the skinparam chapter's. Still different: where
+      little room lies over a box, a port's name may touch a line (in
+      PlantUML too); a port on the top right stands over a component's
+      mark (as in PlantUML); an actor's stereotype stands under its
+      figure, in PlantUML over it.
 
 ### Step 5: what every diagram shares
 

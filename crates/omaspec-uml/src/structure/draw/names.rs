@@ -148,6 +148,7 @@ fn kind_word(shape: Shape) -> &'static str {
         Shape::Entity => "entity",
         Shape::Annotation => "annotation",
         Shape::Component => "component",
+        Shape::PortIn | Shape::PortOut => "port",
         Shape::UseCase => "usecase",
         Shape::Actor => "actor",
         Shape::Person => "person",

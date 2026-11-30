@@ -479,6 +479,12 @@ pub enum Shape {
     /// several classes meet, a small diamond without its name, as
     /// PlantUML draws it.
     Diamond,
+    /// `port` or `portin` in a component: a small square on its top
+    /// border, its name over it, where lines from outside come in.
+    PortIn,
+    /// `portout` in a component: a small square on its bottom border,
+    /// its name under it, where lines go out.
+    PortOut,
     /// The middle of a line an association class meets (`(A, B) .. C`),
     /// as PlantUML makes one: laid out as a box of no size, drawn as
     /// nothing. The line between the two runs through it, and the class's

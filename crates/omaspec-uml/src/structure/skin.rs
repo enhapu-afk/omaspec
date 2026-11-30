@@ -42,6 +42,8 @@ pub struct Look {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skin {
     pub font_name: String,
+    /// The faces its elements' fonts name (`componentFontName Courier`).
+    pub faces: crate::text::Faces,
     pub monochrome: bool,
     /// `skinparam handwritten true`: shapes drawn by hand (docs/adr/0023).
     pub sketch: bool,
@@ -153,6 +155,7 @@ fn kind_of(shape: Shape) -> &'static str {
         Shape::Diamond => "diamond",
         Shape::Lollipop => "interface",
         Shape::Component => "component",
+        Shape::PortIn | Shape::PortOut => "port",
         Shape::UseCase => "usecase",
         Shape::Actor | Shape::Agent => "actor",
         Shape::Person => "person",
@@ -272,7 +275,7 @@ impl Skin {
             // A class diagram's interface is a class's box; the circle of
             // one beside components is the interface's own.
             Shape::Lollipop => &self.interface_box,
-            Shape::Component => &self.component,
+            Shape::Component | Shape::PortIn | Shape::PortOut => &self.component,
             Shape::UseCase => &self.usecase,
             Shape::Actor | Shape::Agent => &self.actor,
             Shape::Person => &self.rectangle,
@@ -317,6 +320,7 @@ impl Default for Skin {
         };
         Skin {
             font_name: crate::FACE.into(),
+            faces: Default::default(),
             monochrome: false,
             sketch: false,
             shadow: false,
@@ -792,9 +796,6 @@ impl Skin {
                     if element == "diamond" && p.declared.is_none() {
                         continue;
                     }
-                    if property.contains("fontname") {
-                        return Err(p.unsupported());
-                    }
                     apply(&mut skin, &mut owned, element, property, value, p)?;
                     // What a style gives every box (`element { … }`), data
                     // among the boxes takes too, its cells' words with
@@ -815,6 +816,18 @@ impl Skin {
             }
         }
         apply_default(&mut skin, font_size, font_color, &owned);
+        // Faces, but none where the hand writes every word.
+        if skin.sketch {
+            skin.faces = Default::default();
+            for element in ELEMENTS {
+                if let Some(look) = look_mut(&mut skin, element) {
+                    for font in [&mut look.font, &mut look.member, &mut look.stereo] {
+                        font.face = None;
+                    }
+                }
+            }
+            skin.arrow_font.face = None;
+        }
         // Data has no settings of its own for the default font to yield
         // to, but what a style gave it.
         if let Some(size) = font_size {
@@ -850,6 +863,8 @@ struct Owned {
     /// their own, which the default font's color does not reach.
     member_color: Vec<&'static str>,
     stereo_color: Vec<&'static str>,
+    /// The boxes whose stereotypes have a face of their own.
+    stereo_face: Vec<&'static str>,
 }
 
 fn apply(
@@ -867,8 +882,16 @@ fn apply(
             | "borderthickness"
             | "attributefontsize"
             | "attributefontcolor"
+            | "attributefontname"
             | "stereotypefontsize"
             | "stereotypefontcolor"
+            | "stereotypefontname"
+    );
+    // As PlantUML reads it: the font of a box of a description diagram
+    // is its stereotype's too, a class's or an object's its name's alone.
+    let reaches_stereotype = !matches!(
+        canonical(element),
+        "class" | "enum" | "abstract" | "annotation" | "object"
     );
     // A box or font this diagram does not have, named by the line.
     let no_box = || p.unsupported();
@@ -886,8 +909,36 @@ fn apply(
         }
         "fontsize" => {
             let size = p.number(4.0, 100.0)?;
-            owned.size.push(canonical(element));
+            let name = canonical(element);
+            owned.size.push(name);
             font_mut(skin, element).ok_or_else(no_box)?.size = size;
+            if reaches_stereotype
+                && !owned.stereo.contains(&name)
+                && let Some(look) = look_mut(skin, element)
+            {
+                owned.stereo.push(name);
+                look.stereo.size = size;
+            }
+        }
+        "fontname" => {
+            let face = skin.faces.face(value).ok_or_else(no_box)?;
+            let name = canonical(element);
+            font_mut(skin, element).ok_or_else(no_box)?.face = Some(face);
+            if reaches_stereotype
+                && !owned.stereo_face.contains(&name)
+                && let Some(look) = look_mut(skin, element)
+            {
+                look.stereo.face = Some(face);
+            }
+        }
+        "attributefontname" => {
+            let face = skin.faces.face(value).ok_or_else(no_box)?;
+            look_mut(skin, element).ok_or_else(no_box)?.member.face = Some(face);
+        }
+        "stereotypefontname" => {
+            let face = skin.faces.face(value).ok_or_else(no_box)?;
+            owned.stereo_face.push(canonical(element));
+            look_mut(skin, element).ok_or_else(no_box)?.stereo.face = Some(face);
         }
         "fontcolor" => {
             let c = p.solid()?;
@@ -1243,6 +1294,36 @@ mod tests {
         assert_ne!(s.class_box.stereo.color, Color::hex(0xFF0000));
     }
 
+    /// An element's font names a face of its own, as PlantUML reads it: a
+    /// box of a description diagram's reaches its stereotype, with its
+    /// size; a class's is its name's alone; a stereotype's or the members'
+    /// own face stays; the arrows' face is the line's words'. Drawn by
+    /// hand, no face is named.
+    #[test]
+    fn an_element_names_a_face_of_its_own() {
+        let s = skin(&[
+            ("componentFontName", "Courier"),
+            ("componentFontSize", "13"),
+            ("classFontName", "Courier"),
+            ("nodeStereotypeFontName", "Impact"),
+            ("nodeFontName", "Courier"),
+            ("classAttributeFontName", "Impact"),
+            ("componentArrowFontName", "Impact"),
+        ])
+        .unwrap();
+        assert_eq!(s.faces.0, ["Courier", "Impact"]);
+        let face = |font: Font| font.face.map(|f| f.family);
+        assert_eq!(face(s.component.font), face(s.component.stereo));
+        assert!(s.component.font.face.is_some());
+        assert_eq!(s.component.stereo.size, 13.0);
+        assert!(s.class_box.font.face.is_some() && s.class_box.stereo.face.is_none());
+        assert_ne!(face(s.class_box.member), face(s.class_box.font));
+        assert_ne!(face(s.node.stereo), face(s.node.font));
+        assert!(s.arrow_font.face.is_some());
+        let s = skin(&[("componentFontName", "Courier"), ("handwritten", "true")]).unwrap();
+        assert!(s.faces.0.is_empty() && s.component.font.face.is_none());
+    }
+
     /// Data takes the default font color the file gives, and a fill of
     /// its own (`JsonBackgroundColor`, which a look gives it).
     #[test]
@@ -1406,7 +1487,7 @@ mod tests {
     #[test]
     fn declines_what_would_change_the_picture() {
         for (key, value) in [
-            ("ClassFontName", "Courier"),
+            ("ClassFontName", "Cour<ier"),
             ("ClassBorderColor", "#red/blue"),
             ("ClassBackgroundColor", "#red/nocolor"),
             ("defaultFontStyle", "bold"),

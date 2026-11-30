@@ -855,6 +855,10 @@ struct Parser {
     class_only: bool,
     /// The circles of `()` on lines made so far ([`Parser::add_relation`]).
     circles: HashSet<String>,
+    /// The boxes declared by a name and a stereotype alone (`User <<
+    /// Human >>`): actors in a description diagram, as PlantUML makes
+    /// them.
+    bare_named: Vec<String>,
     notes_made: usize,
     /// The boxes without a name made so far (`cloud {`).
     unnamed: usize,
@@ -896,6 +900,7 @@ impl Default for Parser {
             classes: true,
             class_only: false,
             circles: HashSet::new(),
+            bare_named: Vec::new(),
             notes_made: 0,
             unnamed: 0,
 
@@ -986,6 +991,16 @@ impl Parser {
         unanchored(&mut self.root);
         self.place_notes()?;
         if !self.classes {
+            // A name and a stereotype alone declare an actor there.
+            for key in std::mem::take(&mut self.bare_named) {
+                if let Some(path) = self.find_by(&key, Lookup::Key) {
+                    let node = self.node_mut(&path);
+                    if node.shape == Shape::Class && !node.composite && node.members.is_empty() {
+                        node.shape = Shape::Actor;
+                        node.spot = None;
+                    }
+                }
+            }
             // Beside a use case or an actor an actor, as PlantUML makes
             // one; else an interface.
             fn acting(group: &Group) -> bool {
@@ -1259,7 +1274,14 @@ impl Parser {
             return Ok(at + 1);
         }
         if let Some(decl) = bare(text, no)? {
+            let plain = !decl.stereotypes.is_empty()
+                && decl.shape == Shape::Class
+                && !text.trim_start().starts_with(['(', '[', ':']);
+            let key = decl.key.clone();
             self.declare(decl)?;
+            if plain {
+                self.bare_named.push(key);
+            }
             return Ok(at + 1);
         }
         Err(Declined::at(
@@ -3159,9 +3181,6 @@ fn rejected(text: &str) -> Option<&'static str> {
         "link",
         "map",
         "json",
-        "port",
-        "portin",
-        "portout",
         "boundary",
         "control",
         "collections",
@@ -3214,6 +3233,9 @@ fn leading_shape(text: &str) -> Option<(Shape, Open, &str)> {
         ("enum", Shape::Enum, Open::Members),
         ("card", Shape::Card, Open::Group),
         ("file", Shape::File, Open::Group),
+        ("portout", Shape::PortOut, Open::None),
+        ("portin", Shape::PortIn, Open::None),
+        ("port", Shape::PortIn, Open::None),
         ("()", Shape::Lollipop, Open::None),
         ("circle", Shape::Lollipop, Open::None),
         ("diamond", Shape::Diamond, Open::None),
@@ -3330,11 +3352,17 @@ fn lollipops(root: &mut Group, classes: bool) {
         circles(root);
     }
     // A circle is drawn with its name alone, its members left out, as
-    // PlantUML draws it.
+    // PlantUML draws it; a port with its name alone, its stereotypes not
+    // drawn but their looks kept.
     fn bare(group: &mut Group) {
         for node in &mut group.nodes {
             if node.shape == Shape::Lollipop {
                 node.members.clear();
+            }
+            if matches!(node.shape, Shape::PortIn | Shape::PortOut) {
+                let gone = std::mem::take(&mut node.stereotypes);
+                node.hidden_stereotypes
+                    .extend(gone.into_iter().map(|text| text.value));
             }
             bare(&mut node.children);
         }
@@ -3367,6 +3395,7 @@ fn shape_word(shape: Shape) -> &'static str {
         Shape::Entity => "entity",
         Shape::Annotation => "annotation",
         Shape::Component => "component",
+        Shape::PortIn | Shape::PortOut => "port",
         Shape::UseCase => "use case",
         Shape::Actor => "actor",
         Shape::Node => "node",
@@ -7290,6 +7319,29 @@ mod tests {
         assert_eq!(shown, ["$C1"]);
     }
 
+    /// A name and a stereotype alone declare an actor in a description
+    /// diagram, as PlantUML makes it; beside it, what lines alone name
+    /// is an actor too.
+    #[test]
+    fn a_name_and_a_stereotype_alone_are_an_actor() {
+        let shape = |source: &str, key: &str| {
+            diagram(source)
+                .root
+                .nodes
+                .iter()
+                .find(|node| node.key == key)
+                .map(|node| node.shape)
+        };
+        let source = "@startuml\nUser << Human >>\nUser -> (Start)\n@enduml\n";
+        assert_eq!(shape(source, "User"), Some(Shape::Actor));
+        let source = "@startuml\nUser << Human >>\n[C] --> D\n@enduml\n";
+        assert_eq!(shape(source, "User"), Some(Shape::Actor));
+        assert_eq!(shape(source, "D"), Some(Shape::Actor));
+        let source =
+            "@startuml\n\"Main Database\" as DB << Application >>\nDB --> (Use)\n@enduml\n";
+        assert_eq!(shape(source, "DB"), Some(Shape::Actor));
+    }
+
     #[test]
     fn unknown_lines_name_themselves() {
         let err = declined("@startuml\nclass Foo\ntogether {\nclass Bar\n@enduml\n");
@@ -7297,8 +7349,8 @@ mod tests {
         assert!(err.reason.contains("together"), "{}", err.reason);
         let err = declined("@startuml\nclass A\nA -[hidden,bold]-> B\n@enduml\n");
         assert!(err.reason.contains("hidden"), "{}", err.reason);
-        let err = declined("@startuml\ncomponent C {\n  port p\n}\n@enduml\n");
-        assert!(err.reason.contains("port"), "{}", err.reason);
+        let err = declined("@startuml\ncomponent C {\n  collections p\n}\n@enduml\n");
+        assert!(err.reason.contains("collections"), "{}", err.reason);
         let err = declined("@startuml\nmap Data {\n}\n@enduml\n");
         assert!(err.reason.contains("a `map`"), "{}", err.reason);
         // What stands beside a name and is no cardinality says what it is.

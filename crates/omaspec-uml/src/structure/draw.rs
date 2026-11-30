@@ -68,6 +68,19 @@ const ACTOR_H: f32 = 50.0;
 const ACTOR_W: f32 = 40.0;
 /// How wide a lollipop's circle is, and the gap under it to its name.
 const LOLLIPOP: f32 = 16.0;
+/// The side of a port's square.
+const PORT: f32 = 12.0;
+/// Between a port's square and its name.
+const PORT_GAP: f32 = 3.0;
+/// How far from a port's square a line steps across to it: past the
+/// port's name beside the square.
+const PORT_STEP_OFF: f32 = 24.0;
+/// The room a component's mark takes at its top right corner, which its
+/// name keeps off.
+const COMPONENT_MARK: f32 = 24.0;
+/// How far a port's name may reach past its box into the room beside it,
+/// which the layout keeps between two boxes anyway.
+const PORT_NAME_ROOM: f32 = 20.0;
 const LOLLIPOP_GAP: f32 = 3.0;
 /// The side of an association's diamond (`<> D`), as PlantUML draws it.
 const DIAMOND: f32 = 24.0;
@@ -91,6 +104,7 @@ fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declin
     canvas.page_gradient(skin.page_gradient.filter(|_| !crate::embedded::inside()));
     canvas.sketch(skin.sketch);
     canvas.shadows(skin.shadow);
+    canvas.faces(&skin.faces);
     let family = canvas.family();
     let annotations = Annotations::new(
         &diagram.frame,
@@ -106,6 +120,7 @@ fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declin
     circles_beside(&diagram.root, &scene)?;
     link_crossings(&diagram.root, &mut scene, &skin, family)?;
     member_line::link(&diagram.root, &mut scene);
+    ports(&diagram.root, &mut scene)?;
     let hands = &diagram.frame.by_hand;
     let mut arrows = if mapped || !hands.is_empty() {
         arrows(&diagram.root)
@@ -372,6 +387,12 @@ struct Item {
     read: bool,
     /// The same of its name band's gradient.
     band_read: bool,
+    /// How far a container's name stands off the middle of its band:
+    /// beside the lines of the ports on its top border ([`ports`]).
+    name_dx: f32,
+    /// A port's name stands right of its square, the line from outside
+    /// coming from the left ([`ports`]).
+    name_right: bool,
 }
 
 /// What a line keeps for painting, besides its label.
@@ -742,6 +763,12 @@ fn measure_element(
             }
             // The circle alone: its name has the room beside it.
             Shape::Lollipop => (LOLLIPOP, LOLLIPOP, 0.0, 0.0),
+            // A port's square, with room for its name beside it, but for
+            // what the room beside the box takes ([`port_name`]).
+            Shape::PortIn | Shape::PortOut => {
+                let name = (all_w + PORT / 2.0 + PORT_GAP - PORT_NAME_ROOM).max(0.0);
+                (PORT + 2.0 * name, PORT, 0.0, 0.0)
+            }
             // A point on a line, no box: the lines meet there.
             Shape::Point => (0.0, 0.0, 0.0, 0.0),
             Shape::Diamond => (DIAMOND, DIAMOND, 0.0, 0.0),
@@ -846,6 +873,8 @@ fn measure_element(
             across: el.described && rules_across(el.shape),
             read,
             band_read,
+            name_dx: 0.0,
+            name_right: false,
         },
     })
 }
@@ -1721,6 +1750,8 @@ fn is_flat(shape: Shape) -> bool {
             | Shape::Storage
             | Shape::Hexagon
             | Shape::Lollipop
+            | Shape::PortIn
+            | Shape::PortOut
             | Shape::Diamond
             | Shape::Point
     )
@@ -1828,6 +1859,14 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
             }
             Shape::Actor => paint_actor(canvas, rect, node.item.fill, node.item.border),
             Shape::Lollipop => paint_lollipop(canvas, rect, node.item.fill, node.item.border),
+            // Its square, on the border its lines meet ([`ports`]).
+            Shape::PortIn | Shape::PortOut => canvas.rect(
+                Layer::Frames,
+                (rect.x, rect.y, rect.w, rect.h),
+                0.0,
+                node.item.fill,
+                stroke,
+            ),
             Shape::Point => {}
             Shape::Node => paint_node(canvas, rect, node.item.fill, node.item.border),
             Shape::Database | Shape::Storage => {
@@ -2092,6 +2131,326 @@ fn paint_lollipop(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) 
         fill,
         Some(stroke),
     );
+}
+
+/// Where a port's name stands: over its square on the top border, under
+/// it on the bottom one, left of the square, so the line that meets the
+/// square and its head pass it.
+fn port_name(node: &Placed) -> Rect {
+    let rect = node.rect;
+    let w = header_width(node);
+    let h: f32 = node.item.rows.iter().map(Row::height).sum();
+    Rect {
+        x: match node.item.name_right {
+            true => rect.x + rect.w + PORT_GAP,
+            false => rect.x - PORT_GAP - w,
+        },
+        y: match node.item.shape {
+            Shape::PortOut => rect.y + rect.h + PORT_GAP,
+            _ => rect.y - PORT_GAP - h,
+        },
+        w,
+        h,
+    }
+}
+
+/// Sets each port on the border of the box that holds it, the top one or
+/// the bottom one, as PlantUML draws it: the layout laid it as a small
+/// box inside, in the box's first rank or its last; the ends of its lines
+/// run on to its square. One outside a box, or in a diagram left to
+/// right, is left to PlantUML.
+fn ports(group: &Group, scene: &mut Scene) -> Result<(), Declined> {
+    let mut moved = Vec::new();
+    if let Some(node) = group
+        .nodes
+        .iter()
+        .find(|node| matches!(node.shape, Shape::PortIn | Shape::PortOut))
+    {
+        return Err(Declined::at(
+            node.line,
+            "a port outside a component is not supported yet",
+        ));
+    }
+    set_ports(group, scene, &mut moved)?;
+    if moved.is_empty() {
+        return Ok(());
+    }
+    if group.direction == super::Direction::Right {
+        return Err(Declined::at(
+            moved[0].2,
+            "a port in a diagram left to right is not supported yet",
+        ));
+    }
+    every_wire(scene, &mut |points| {
+        for &(old, square, _) in &moved {
+            for at_start in [true, false] {
+                onto_port(points, (old, square), at_start);
+            }
+        }
+    });
+    // The names of the ports on the side their lines from outside do not
+    // come from; those of the boxes with ports on their top off the lines
+    // that cross their bands.
+    let mut wires = Vec::new();
+    every_wire(scene, &mut |points| wires.push(points.clone()));
+    port_sides(&mut scene.nodes, &wires);
+    let squares: Vec<Rect> = moved.iter().map(|&(_, square, _)| square).collect();
+    names_off_lines(&mut scene.nodes, &wires, &squares);
+    Ok(())
+}
+
+/// Puts each port's name on the side of its square where fewer lines
+/// cross it; of two as free, the side the line meeting its outer side
+/// (the top of one on the top border) does not come from.
+fn port_sides(nodes: &mut [Placed], wires: &[Vec<crate::graph::route::Point>]) {
+    for node in nodes {
+        port_sides(&mut node.children.nodes, wires);
+        let edge = match node.item.shape {
+            Shape::PortIn => node.rect.y,
+            Shape::PortOut => node.rect.y + node.rect.h,
+            _ => continue,
+        };
+        let cx = node.rect.x + node.rect.w / 2.0;
+        let mut from_left = false;
+        for points in wires {
+            for line in [points.clone(), points.iter().rev().copied().collect()] {
+                let Some(&(x, y)) = line.last() else {
+                    continue;
+                };
+                if (x - cx).abs() > 0.5 || (y - edge).abs() > 0.5 {
+                    continue;
+                }
+                if let Some(&(from, _)) = line.iter().rev().find(|p| (p.0 - cx).abs() > 0.5) {
+                    from_left = from < cx;
+                }
+            }
+        }
+        let mut crossings = |right: bool| {
+            node.item.name_right = right;
+            let r = port_name(node);
+            wires
+                .iter()
+                .flat_map(|points| points.windows(2))
+                .filter(|pair| {
+                    let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+                    x0.max(x1) > r.x
+                        && x0.min(x1) < r.x + r.w
+                        && y0.max(y1) > r.y
+                        && y0.min(y1) < r.y + r.h
+                })
+                .count()
+        };
+        let (left, right) = (crossings(false), crossings(true));
+        node.item.name_right = match left.cmp(&right) {
+            std::cmp::Ordering::Less => false,
+            std::cmp::Ordering::Greater => true,
+            std::cmp::Ordering::Equal => from_left,
+        };
+    }
+}
+
+/// Moves the name of each box that holds a port on its top border to the
+/// free place in its band nearest the middle, where a line from a port,
+/// or one passing, would cross it; left where none is free.
+fn names_off_lines(
+    nodes: &mut [Placed],
+    wires: &[Vec<crate::graph::route::Point>],
+    squares: &[Rect],
+) {
+    for node in nodes {
+        names_off_lines(&mut node.children.nodes, wires, squares);
+        if !node.item.composite || matches!(node.item.shape, Shape::Package | Shape::Folder) {
+            continue;
+        }
+        let rect = node.rect;
+        let ported = squares.iter().any(|sq| {
+            (sq.y + sq.h / 2.0 - rect.y).abs() < 0.5
+                && sq.x >= rect.x - 1.0
+                && sq.x <= rect.x + rect.w
+        });
+        if !ported {
+            continue;
+        }
+        let band = name_band(node);
+        // What crosses the band: lines running down through it, and the
+        // squares on the border over it.
+        let mut taken: Vec<(f32, f32)> = squares
+            .iter()
+            .filter(|sq| (sq.y + sq.h / 2.0 - rect.y).abs() < 0.5)
+            .map(|sq| (sq.x - PORT_GAP, sq.x + sq.w + PORT_GAP))
+            .collect();
+        for points in wires {
+            for pair in points.windows(2) {
+                let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+                if (x0 - x1).abs() < 0.5
+                    && y0.min(y1) < band.y + band.h
+                    && y0.max(y1) > band.y
+                    && x0 > rect.x
+                    && x0 < rect.x + rect.w
+                {
+                    taken.push((x0 - PORT_GAP, x0 + PORT_GAP));
+                }
+            }
+        }
+        // The name's words, a little room around them, in the middle of
+        // the band.
+        let w = header_width(node) + 2.0 * PORT_GAP;
+        let at = band.x + (band.w - w) / 2.0;
+        let free = |x: f32| taken.iter().all(|&(lo, hi)| x + w <= lo || x >= hi);
+        if free(at) {
+            continue;
+        }
+        // Beside each thing taken, inside the box and off its corner's
+        // mark.
+        let mark = if node.item.shape == Shape::Component {
+            COMPONENT_MARK
+        } else {
+            0.0
+        };
+        let (low, high) = (rect.x + PORT_GAP, rect.x + rect.w - PORT_GAP - mark - w);
+        let best = taken
+            .iter()
+            .flat_map(|&(lo, hi)| [hi, lo - w])
+            .filter(|&x| x >= low && x <= high && free(x))
+            .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()));
+        if let Some(x) = best {
+            node.item.name_dx = x - at;
+        }
+    }
+}
+
+/// The ports in the boxes of `scene`, set on their borders: where each
+/// was laid, its square, and its line.
+fn set_ports(
+    group: &Group,
+    scene: &mut Scene,
+    moved: &mut Vec<(Rect, Rect, usize)>,
+) -> Result<(), Declined> {
+    for (node, placed) in group.nodes.iter().zip(scene.nodes.iter_mut()) {
+        let border = placed.rect;
+        for (inner, port) in node
+            .children
+            .nodes
+            .iter()
+            .zip(placed.children.nodes.iter_mut())
+        {
+            let out = match inner.shape {
+                Shape::PortIn => false,
+                Shape::PortOut => true,
+                _ => continue,
+            };
+            let old = port.rect;
+            let y = if out { border.y + border.h } else { border.y };
+            port.rect = Rect {
+                x: old.x + old.w / 2.0 - PORT / 2.0,
+                y: y - PORT / 2.0,
+                w: PORT,
+                h: PORT,
+            };
+            moved.push((old, port.rect, inner.line));
+        }
+        set_ports(&node.children, &mut placed.children, moved)?;
+    }
+    Ok(())
+}
+
+/// Every line of `scene` and of what its boxes hold.
+fn every_wire(scene: &mut Scene, each: &mut impl FnMut(&mut Vec<crate::graph::route::Point>)) {
+    for edge in &mut scene.edges {
+        each(&mut edge.points);
+    }
+    for node in &mut scene.nodes {
+        every_wire(&mut node.children, each);
+    }
+}
+
+/// A line's end where a port was laid, run on to its square: down from
+/// above or up from below where the square lies past the end, cut back
+/// where it lies before it, a step over the square, so the line meets it
+/// straight.
+fn onto_port(
+    points: &mut Vec<crate::graph::route::Point>,
+    (old, square): (Rect, Rect),
+    at_start: bool,
+) {
+    if points.len() < 2 {
+        return;
+    }
+    if at_start {
+        points.reverse();
+    }
+    let n = points.len();
+    let (x, y) = points[n - 1];
+    let inside = x >= old.x - 0.5
+        && x <= old.x + old.w + 0.5
+        && y >= old.y - 0.5
+        && y <= old.y + old.h + 0.5;
+    let near = points[n - 2];
+    if inside && (near.0 - x).abs() < 0.5 && (near.1 - y).abs() > 0.5 {
+        let cx = square.x + square.w / 2.0;
+        let from_above = near.1 < y;
+        let target = if from_above {
+            square.y
+        } else {
+            square.y + square.h
+        };
+        // The square lies past the end: the line runs on to it.
+        let past = if from_above { target >= y } else { target <= y };
+        if past {
+            points[n - 1].1 = target;
+        } else {
+            // Before the end: cut back to where the line is outside, past
+            // the port's name, then a step to the square there.
+            let beyond = |p: &(f32, f32)| match from_above {
+                true => p.1 > target - PORT_STEP_OFF,
+                false => p.1 < target + PORT_STEP_OFF,
+            };
+            while points.len() > 1 && points.last().is_some_and(beyond) {
+                points.pop();
+            }
+            // A run across at the end, outside the name: on to over the
+            // square, or gone where the turn before it is over the square
+            // already (it led beside a box's name).
+            let n = points.len();
+            if n >= 2 && (points[n - 1].1 - points[n - 2].1).abs() < 0.5 {
+                if (points[n - 2].0 - cx).abs() < 0.5 && n >= 3 {
+                    points.pop();
+                } else {
+                    points[n - 1].0 = cx;
+                }
+            }
+            // A run down only a little beside the square moves onto it.
+            let n = points.len();
+            if n >= 2
+                && (points[n - 1].0 - cx).abs() < PORT
+                && (points[n - 2].0 - points[n - 1].0).abs() < 0.5
+            {
+                points[n - 1].0 = cx;
+                points[n - 2].0 = cx;
+            }
+            let q = *points.last().expect("a point");
+            if (q.0 - cx).abs() < 0.5 {
+                points.push((cx, target));
+            } else {
+                // Past the port's name, where there is room before the
+                // line's last turn; else halfway.
+                let past_name = match from_above {
+                    true => target - PORT_STEP_OFF,
+                    false => target + PORT_STEP_OFF,
+                };
+                let room = (q.1 - past_name).abs() >= PORT_GAP && (q.1 < past_name) == from_above;
+                let bend = if room {
+                    past_name
+                } else {
+                    (q.1 + target) / 2.0
+                };
+                points.extend([(q.0, bend), (cx, bend), (cx, target)]);
+            }
+        }
+    }
+    if at_start {
+        points.reverse();
+    }
 }
 
 /// Where a lollipop's name stands: beside its circle, or under it.
@@ -2866,6 +3225,8 @@ fn text_area(node: &Placed) -> (Rect, Place) {
             | Shape::Person
             | Shape::Queue
             | Shape::Actor
+            | Shape::PortIn
+            | Shape::PortOut
             | Shape::Lollipop => Place::Center,
             _ => Place::Top,
         }
@@ -2893,6 +3254,7 @@ fn text_area(node: &Placed) -> (Rect, Place) {
             h: (rect.h - ACTOR_H).max(1.0),
         },
         Shape::Lollipop => lollipop_name(node),
+        Shape::PortIn | Shape::PortOut => port_name(node),
         Shape::Person => shapes::body_of(rect),
         Shape::Queue => shapes::queue_area(rect),
         Shape::Agent if !node.item.composite => Rect {
@@ -2921,6 +3283,11 @@ fn text_area(node: &Placed) -> (Rect, Place) {
             );
         }
         _ => rect,
+    };
+    // A container's name beside the lines of its ports.
+    let area = Rect {
+        x: area.x + node.item.name_dx,
+        ..area
     };
     (area, place)
 }
@@ -3988,6 +4355,19 @@ mod tests {
         layout_group(&diagram.root, &skin, canvas.family(), true).unwrap()
     }
 
+    /// `source` laid out, its lines across boxes linked and its ports set
+    /// on their borders, as [`drawn`] does.
+    fn ported_scene(source: &str) -> Scene {
+        let (_, lines) = crate::source::body(source).unwrap();
+        let diagram = parse(&lines).unwrap_or_else(|err| panic!("{err:?}"));
+        let skin = Skin::default();
+        let canvas = Canvas::new(&skin.font_name, false);
+        let mut scene = layout_group(&diagram.root, &skin, canvas.family(), true).unwrap();
+        link_crossings(&diagram.root, &mut scene, &skin, canvas.family()).unwrap();
+        ports(&diagram.root, &mut scene).unwrap();
+        scene
+    }
+
     /// Left to right, the lines into a use case's narrow end meet it near
     /// its middle, each at a point of its own, on the ellipse.
     #[test]
@@ -4056,6 +4436,115 @@ mod tests {
         let (_, y) = scene.edges[0].points[0];
         assert!(y > tab.y + tab.h + 1.0, "{y} under {tab:?}");
         assert!(scene.nodes.iter().any(|n| n.item.shape == Shape::Lollipop));
+    }
+
+    /// A port stands on its component's border, as PlantUML draws it:
+    /// `portin` (and `port`) on the top, `portout` on the bottom, its
+    /// name beside the line that meets its square; the lines meet the
+    /// square; the component's name keeps off those lines. One outside a
+    /// component, or in a diagram left to right, is left to PlantUML.
+    #[test]
+    fn ports_stand_on_their_component_s_border() {
+        let scene = ported_scene(
+            "@startuml\n[i]\ncomponent C {\n  portin p1\n  portout po\n  component c1\n}\n[o]\ni --> p1\np1 --> c1\nc1 --> po\npo --> o\n@enduml\n",
+        );
+        let frame = scene.nodes.iter().find(|n| n.item.name == "C").unwrap();
+        let port = |name: &str| {
+            frame
+                .children
+                .nodes
+                .iter()
+                .find(|n| n.item.name == name)
+                .unwrap()
+                .rect
+        };
+        let (p1, po) = (port("p1"), port("po"));
+        let r = frame.rect;
+        assert!((p1.y + p1.h / 2.0 - r.y).abs() < 0.5, "{p1:?} on {r:?}");
+        assert!(
+            (po.y + po.h / 2.0 - (r.y + r.h)).abs() < 0.5,
+            "{po:?} on {r:?}"
+        );
+        assert_eq!((p1.w, p1.h), (PORT, PORT));
+        // Every end that meets a port meets its square's top or bottom.
+        let mut wires = Vec::new();
+        let mut scene = scene;
+        every_wire(&mut scene, &mut |points| wires.push(points.clone()));
+        for square in [p1, po] {
+            let cx = square.x + square.w / 2.0;
+            let on = |&(x, y): &(f32, f32)| {
+                (x - cx).abs() < 0.5
+                    && ((y - square.y).abs() < 0.5 || (y - square.y - square.h).abs() < 0.5)
+            };
+            let ends = wires
+                .iter()
+                .flat_map(|w| [w[0], w[w.len() - 1]])
+                .filter(on)
+                .count();
+            assert_eq!(ends, 2, "{square:?}: {wires:?}");
+        }
+        // Lines meet the squares straight, without a step aside left over.
+        for w in &wires {
+            assert!(w.len() <= 4, "{w:?}");
+        }
+        // The name over the square stands left of the line into it.
+        let frame = scene.nodes.iter().find(|n| n.item.name == "C").unwrap();
+        let name = port_name(
+            frame
+                .children
+                .nodes
+                .iter()
+                .find(|n| n.item.name == "p1")
+                .unwrap(),
+        );
+        assert!(
+            name.x + name.w < p1.x + p1.w / 2.0 - 5.0,
+            "{name:?} by {p1:?}"
+        );
+        assert!(name.y + name.h <= p1.y, "{name:?} over {p1:?}");
+        for (source, why) in [
+            (
+                "@startuml\nport p\n[A] --> p\n@enduml\n",
+                "outside a component",
+            ),
+            (
+                "@startuml\nleft to right direction\ncomponent C {\n  portin p\n}\n[A] --> p\n@enduml\n",
+                "left to right",
+            ),
+        ] {
+            let err = crate::render(source).unwrap_err();
+            assert!(err.reason.contains(why), "{source}: {err:?}");
+        }
+        // A stereotype of a port is not drawn.
+        let svg =
+            crate::render("@startuml\ncomponent C {\n  portin p <<st>>\n}\n[A] --> p\n@enduml\n")
+                .unwrap();
+        assert!(!svg.contains("st»"), "{svg}");
+    }
+
+    /// The component's name keeps off the line of a port under it.
+    #[test]
+    fn a_component_s_name_keeps_off_its_ports_lines() {
+        let mut scene = ported_scene(
+            "@startuml\ncomponent C {\n  portin p1\n  portout p2\n}\np1 --> p2\n@enduml\n",
+        );
+        let mut wires = Vec::new();
+        every_wire(&mut scene, &mut |points| wires.push(points.clone()));
+        let frame = scene.nodes.iter().find(|n| n.item.name == "C").unwrap();
+        let (area, _) = text_area(frame);
+        let w = header_width(frame);
+        let (x0, x1) = (area.x + (area.w - w) / 2.0, area.x + (area.w + w) / 2.0);
+        for points in &wires {
+            for pair in points.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                if (a.0 - b.0).abs() < 0.5 {
+                    assert!(
+                        a.0 < x0 - 1.0 || a.0 > x1 + 1.0,
+                        "{a:?} through the name {x0}..{x1}"
+                    );
+                }
+            }
+        }
     }
 
     /// Found in review (2026-11-30): PlantUML draws a circle beside its

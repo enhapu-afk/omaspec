@@ -81,12 +81,12 @@ Done; what was drawn but different too (docs/DONE.md).
       below its point, not beside it (a line within a rank across
       packages), and an interface's name is italic.
 - [ ] Object (6 of 13): `map`.
-- [ ] Component and deployment (29 of 35, 18 of 50): ports (`port`,
-      `portin`, `portout`), a body for every element (`queue { … }`), the
-      elements `action`, `boundary`, `control`, `entity`, `label` and
-      `actor/`, dotted lines (`~~`), a line in several colors
+- [ ] Component and deployment (34 of 35, 22 of 50): ports left to right
+      (`left to right direction`), a body for every element (`queue { …
+      }`), the elements `action`, `boundary`, `control`, `entity`, `label`
+      and `actor/`, dotted lines (`~~`), a line in several colors
       (`[#blue;#yellow;#green]`), a sprite as a stereotype (`<<$s>>`), the
-      heads `-->>` and `0->`, `componentFontName`.
+      heads `-->>` and `0->`.
 - [ ] Timing (25 of 44): states in braces (`{A,B}`), dates and clock times,
       `mode compact`, a manual time axis, analog ticks, `has … as`, time in
       clock periods (`@clk*2`), `header:`. Drawn but different:
@@ -385,8 +385,6 @@ Checked against main: REQ-132 (ids from the source) was done after
 1.3.0 ([0037](docs/adr/0037-an-id-for-every-box-and-line.md)). What is
 left, in the order it is taken:
 
-- [ ] REQ-145: `portin` and `portout` drawn natively, `portout` on the
-      bottom border: with the component diagram of the guide's step 4.
 - [ ] REQ-144: a Mermaid subgraph in a shape (`@{ shape: hex }`) drawn
       once mermaid.js draws one (mermaid-js PR 8912); until then lint
       tells it (docs/DONE.md).
@@ -397,8 +395,8 @@ left, in the order it is taken:
 
 Checked against 1.3.0. On main since then: REQ-146 (`HeadColor` in a
 `<style>`) and REQ-144's lint (docs/DONE.md, 2026-11-27). The tester
-would take REQ-145 next, which leads the list above. New, in the order
-they are taken:
+took REQ-145 next; it is on main now (docs/DONE.md, 2026-11-30). New, in
+the order they are taken:
 
 - [ ] REQ-148: SysML v2 block diagrams (BDD, IBD) in Mermaid's way of
       writing (mermaid-js issue 6317, no syntax of its own yet). First a
