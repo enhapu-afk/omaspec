@@ -1800,6 +1800,26 @@ is open and the reasoning around it.
       diagram; both had reached every diagram. Still different: PlantUML's
       queue's ends bow less; a component's mark takes the component's
       style in PlantUML, its own fill in Omaspec.
+- [x] What the review of the queues and the port names found
+      (2026-12-01). A port's name never stands on another port's name,
+      where an edge of the page it would not leave (the page grows for it)
+      had turned two names inward onto each other; of two free sides the
+      one with more room to the next port is taken, so the names of ports
+      side by side stand apart. Hidden lines neither count as lines to a
+      port's name nor make a loop on a port. Lines within a rank between
+      the same two boxes keep a step apart, their words' room where they
+      have words, the boxes growing along the flow for them, where six of
+      them had run a few units apart, their heads one wedge; three or more
+      have their words on one side, one in each gap, where they had taken
+      turns and two had stood in one gap; whether they pass a box between
+      is decided for all of them by the band they take (the multiplicities
+      of guide example 0156 stand apart). A queue has a look of its own:
+      `skinparam queueBackgroundColor` and `<style> queue { … }` color it,
+      where they went unread as a sequence diagram's; a line meeting its
+      side off the middle starts on its round end. An object diagram's
+      style reaches objects and data alone, as PlantUML reads it, where it
+      had reached every box. A class's `AttributeFontSize` is its name's
+      too, as its color and face are.
 
 ### Step 5: what every diagram shares
 

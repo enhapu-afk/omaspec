@@ -321,6 +321,7 @@ impl<'a> Nested for Elements<'a> {
             super::Shape::Package | super::Shape::Folder => {
                 return onto_tab(end, points, at_start);
             }
+            super::Shape::Queue => return super::shapes::onto_queue(end.rect, points, at_start),
             _ => return,
         };
         open::onto_outline(end.rect, ellipse, points, at_start);

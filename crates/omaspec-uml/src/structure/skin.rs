@@ -87,6 +87,7 @@ pub struct Skin {
     pub card: Look,
     pub file: Look,
     pub database: Look,
+    pub queue: Look,
     pub storage: Look,
     pub object: Look,
     pub package: Look,
@@ -279,7 +280,7 @@ impl Skin {
             Shape::UseCase => &self.usecase,
             Shape::Actor | Shape::Agent => &self.actor,
             Shape::Person => &self.rectangle,
-            Shape::Queue => &self.database,
+            Shape::Queue => &self.queue,
             Shape::Node => &self.node,
             Shape::Stack => &self.stack,
             Shape::Hexagon => &self.hexagon,
@@ -345,6 +346,7 @@ impl Default for Skin {
             card: yellow,
             file: yellow,
             database: yellow,
+            queue: yellow,
             storage: yellow,
             object: yellow,
             package: Look {
@@ -382,7 +384,7 @@ impl Default for Skin {
 }
 
 /// Skinparams of other diagram types, by the start of their key.
-const OTHER_TYPES: [&str; 21] = [
+const OTHER_TYPES: [&str; 20] = [
     "activity",
     "boundary",
     "box",
@@ -395,7 +397,6 @@ const OTHER_TYPES: [&str; 21] = [
     "mindmap",
     "participant",
     "partition",
-    "queue",
     "responsemessagebelowarrow",
     "sequence",
     "state",
@@ -461,6 +462,7 @@ pub const STYLE: &[Element] = &[
     boxed!("actor", "Actor"),
     boxed!("node", "Node"),
     boxed!("database", "Database"),
+    boxed!("queue", "Queue"),
     boxed!("object", "Object"),
     boxed!("package", "Package"),
     boxed!("artifact", "Artifact"),
@@ -590,7 +592,7 @@ const NO_EFFECT: [&str; 7] = [
 
 /// Boxes and texts that have a font. A longer name is tried first, so
 /// `namespace` is not read as something shorter.
-const ELEMENTS: [&str; 30] = [
+const ELEMENTS: [&str; 31] = [
     "rectangle",
     "component",
     "interface",
@@ -609,6 +611,7 @@ const ELEMENTS: [&str; 30] = [
     "object",
     "footer",
     "actor",
+    "queue",
     "arrow",
     "class",
     "cloud",
@@ -796,7 +799,15 @@ impl Skin {
                     if element == "diamond" && p.declared.is_none() {
                         continue;
                     }
-                    apply(&mut skin, &mut owned, element, property, value, p)?;
+                    // An object diagram's style reaches objects and data
+                    // alone: what it gives a rectangle is data's.
+                    let objects_only = p.declared.as_ref().is_some_and(|d| {
+                        d.diagram.as_deref() == Some("objectdiagram")
+                            || d.selector.eq_ignore_ascii_case("objectdiagram")
+                    });
+                    if !(objects_only && element == "rectangle") {
+                        apply(&mut skin, &mut owned, element, property, value, p)?;
+                    }
                     // What a style gives every box (`element { … }`), data
                     // among the boxes takes too, its cells' words with
                     // its name; a rectangle's own it does not, nor what
@@ -972,8 +983,18 @@ fn apply(
         }
         "attributefontsize" => {
             let size = p.number(4.0, 100.0)?;
-            owned.member.push(canonical(element));
-            look_mut(skin, element).ok_or_else(no_box)?.member.size = size;
+            let name = canonical(element);
+            owned.member.push(name);
+            let look = look_mut(skin, element).ok_or_else(no_box)?;
+            look.member.size = size;
+            // A class's or an object's name takes it too, as its color.
+            if matches!(
+                name,
+                "class" | "enum" | "abstract" | "annotation" | "object"
+            ) {
+                owned.size.push(name);
+                look.font.size = size;
+            }
         }
         "attributefontcolor" => {
             let c = p.solid()?;
@@ -1076,6 +1097,7 @@ fn apply_default(
         "actor",
         "node",
         "database",
+        "queue",
         "object",
         "package",
         "artifact",
@@ -1169,6 +1191,7 @@ fn look_mut<'a>(skin: &'a mut Skin, element: &str) -> Option<&'a mut Look> {
         "card" => &mut skin.card,
         "file" => &mut skin.file,
         "database" => &mut skin.database,
+        "queue" => &mut skin.queue,
         "storage" => &mut skin.storage,
         "object" => &mut skin.object,
         "package" | "namespace" => &mut skin.package,
@@ -1326,12 +1349,31 @@ mod tests {
         let later = skin(&[("componentFontSize", "20"), ("componentFontSize", "30")]).unwrap();
         assert_eq!(later.component.stereo.size, 30.0);
         assert!(s.class_box.font.face.is_some() && s.class_box.stereo.face.is_none());
+        let sized = skin(&[("classAttributeFontSize", "20")]).unwrap();
+        assert_eq!(
+            (sized.class_box.font.size, sized.class_box.member.size),
+            (20.0, 20.0)
+        );
         // A class's attribute face is its name's too.
         assert_eq!(face(s.class_box.member), face(s.class_box.font));
         assert_ne!(face(s.node.stereo), face(s.node.font));
         assert!(s.arrow_font.face.is_some());
         let s = skin(&[("componentFontName", "Courier"), ("handwritten", "true")]).unwrap();
         assert!(s.faces.0.is_empty() && s.component.font.face.is_none());
+    }
+
+    /// A queue has a look of its own, as PlantUML reads its settings, where
+    /// they had gone unread as a sequence diagram's.
+    #[test]
+    fn a_queue_has_a_look_of_its_own() {
+        let s = skin(&[
+            ("queueBackgroundColor", "#90EE90"),
+            ("queueBorderColor", "red"),
+        ])
+        .unwrap();
+        assert_eq!(s.of(Shape::Queue).fill, Some(Color::hex(0x90EE90)));
+        assert_eq!(s.of(Shape::Queue).border, Color::hex(0xFF0000));
+        assert_ne!(s.of(Shape::Database).fill, Some(Color::hex(0x90EE90)));
     }
 
     /// Data takes the default font color the file gives, and a fill of

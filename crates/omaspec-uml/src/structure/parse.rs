@@ -1049,7 +1049,15 @@ impl Parser {
             };
             match diagram.as_str() {
                 "classdiagram" => !described,
-                "componentdiagram" | "usecasediagram" | "deploymentdiagram" => described,
+                "componentdiagram" => described,
+                // An object diagram's reaches objects and data alone; data
+                // takes what it gives a rectangle (`Skin`).
+                "objectdiagram" => {
+                    let key = p.key.to_ascii_lowercase();
+                    ["object", "json", "map", "rectangle"]
+                        .iter()
+                        .any(|kind| key.starts_with(kind))
+                }
                 _ => true,
             }
         });
@@ -7396,6 +7404,24 @@ mod tests {
         );
         assert!(kept(&source("classDiagram", "node N {\n}\nartifact A {\n}")) > 0);
         assert!(kept(&source("componentDiagram", "node N {\n [x]\n}")) > 0);
+        // An object diagram's style reaches objects alone.
+        let objects = |body: &str| {
+            diagram(&source("objectDiagram", body))
+                .frame
+                .skinparams
+                .iter()
+                .filter(|p| p.declared.is_some())
+                .map(|p| p.key.to_ascii_lowercase())
+                .collect::<Vec<_>>()
+        };
+        let keys = objects("class A\nobject O");
+        assert!(
+            !keys.is_empty()
+                && keys
+                    .iter()
+                    .all(|k| k.starts_with("object") || k.starts_with("rectangle")),
+            "{keys:?}"
+        );
     }
 
     /// A name and a stereotype alone declare an actor in a description

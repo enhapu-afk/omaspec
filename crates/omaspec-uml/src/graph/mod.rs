@@ -406,6 +406,8 @@ const LEVEL_STEP: f32 = 16.0;
 const LEVEL_CORNER: f32 = 8.0;
 /// The straight run a line within a rank keeps before its end, for a head.
 const LEVEL_HEAD: f32 = 12.0;
+/// Between the words of one line within a rank and the next line.
+const LEVEL_WORDS_AIR: f32 = 4.0;
 /// Between the ends of two lanes on one side of a box, which run over or
 /// under the boxes between their two: a head and room.
 const LEVEL_NEST: f32 = 12.0;
@@ -454,6 +456,8 @@ pub fn spaced(
     direction: Direction,
     spacing: Spacing,
 ) -> Layout {
+    let grown = level_room(nodes, edges, direction);
+    let nodes = grown.as_slice();
     let n = nodes.len();
     let mut same: Vec<(usize, hold::Same)> = Vec::new();
     let mut along: Vec<(usize, usize, usize)> = Vec::new();
@@ -1265,6 +1269,56 @@ impl Lanes {
 }
 
 /// Whether two lines join the same two boxes, either way.
+/// The room between two lines within a rank that join the same two
+/// boxes: [`LEVEL_STEP`], or where they have words, those words' room.
+fn level_step(words: f32) -> f32 {
+    match words > 0.0 {
+        true => LEVEL_STEP.max(words + LEVEL_WORDS_AIR),
+        false => LEVEL_STEP,
+    }
+}
+
+/// `nodes`, each grown along the flow where the lines within a rank to
+/// one other box need more of its side than it has: each its step apart
+/// ([`level_step`]), the corners kept, a short side's missing part too.
+fn level_room(nodes: &[Node], edges: &[Edge], direction: Direction) -> Vec<Node> {
+    let mut grown = nodes.to_vec();
+    let n = nodes.len();
+    let level: Vec<&Edge> = edges
+        .iter()
+        .filter(|e| e.level.is_some() && !e.hidden && e.from < n && e.to < n && e.from != e.to)
+        .collect();
+    for edge in &level {
+        let pair: Vec<&&Edge> = level
+            .iter()
+            .filter(|other| same_pair(other, edge))
+            .collect();
+        if pair.len() < 2 {
+            continue;
+        }
+        let words = pair
+            .iter()
+            .map(|e| match direction {
+                Direction::Down => e.label_height,
+                Direction::Right => e.label_width,
+            })
+            .fold(0.0, f32::max);
+        let need = (pair.len() as f32 - 1.0) * level_step(words) + 2.0 * LEVEL_CORNER;
+        for at in [edge.from, edge.to] {
+            let node = &mut grown[at];
+            let lacks = node
+                .short
+                .filter(|short| matches!(short.side, Face::Before | Face::After))
+                .map_or(0.0, |short| short.start + short.end);
+            match direction {
+                Direction::Down => node.height = node.height.max(need + lacks),
+                Direction::Right => node.width = node.width.max(need + lacks),
+            }
+        }
+    }
+    grown
+}
+
 fn same_pair(a: &Edge, b: &Edge) -> bool {
     (a.from, a.to) == (b.from, b.to) || (a.from, a.to) == (b.to, b.from)
 }
@@ -1334,16 +1388,22 @@ fn level_route(
     // other, the line would meet both near a corner: it steps between
     // their middles instead.
     let cut = a_side != (a.y, a.bottom()) || b_side != (b.y, b.bottom());
-    // Lines between the same two boxes lie `LEVEL_STEP` apart, closer
-    // where the room between the corners is short, evenly.
+    // Lines between the same two boxes lie their step apart, closer
+    // where the room between the corners is short, evenly; straight while
+    // a head, or their words, fit between them.
+    let step = level_step(widest);
     let nth_off = nth as f32 - (count as f32 - 1.0) / 2.0;
     let apart = |length: f32| match count > 1 {
-        true => LEVEL_STEP.min((length - 2.0 * LEVEL_CORNER).max(0.0) / (count as f32 - 1.0)),
+        true => step.min((length - 2.0 * LEVEL_CORNER).max(0.0) / (count as f32 - 1.0)),
         false => 0.0,
+    };
+    let least = match widest > 0.0 {
+        true => widest + 2.0,
+        false => LEVEL_STEP / 2.0,
     };
     let straight = top < bottom
         && (!cut || bottom - top >= 2.0 * LEVEL_CORNER)
-        && (!cut || apart(bottom - top) >= LEVEL_STEP / 2.0);
+        && (count < 2 || apart(bottom - top) >= least);
     let (points, at) = if straight {
         let y = (top + bottom) / 2.0 + nth_off * apart(bottom - top);
         (vec![(start, y), (end, y)], y)
@@ -1378,10 +1438,22 @@ fn level_route(
         Direction::Right => (edge.label_height, edge.label_width),
     };
     let (low, high) = (start.min(end), start.max(end));
+    // The band all the lines between the two take, straight: a box in it
+    // is passed by all of them, so all take the lanes.
+    let (band_low, band_high) = match straight {
+        true => {
+            let half = (count as f32 - 1.0) / 2.0 * apart(bottom - top);
+            let middle = (top + bottom) / 2.0;
+            (middle - half, middle + half)
+        }
+        false => (at, at),
+    };
     let passed: Vec<Rect> = others
         .iter()
         .map(|&other| turn(other))
-        .filter(|o| o.x < high && o.right() > low && o.y < at + 1.0 && o.bottom() > at - 1.0)
+        .filter(|o| {
+            o.x < high && o.right() > low && o.y < band_high + 1.0 && o.bottom() > band_low - 1.0
+        })
         .collect();
     if !passed.is_empty() {
         // The lines between the same two take turns over the boxes and
@@ -1501,8 +1573,10 @@ fn level_route(
             label_height: edge.label_height,
         };
     }
+    // Two lines between the same boxes have their words outside, one
+    // over, one under; more have them all on one side, one in each gap.
     let chosen = edge.label_before.unwrap_or(direction == Direction::Down);
-    let before = chosen != (nth % 2 == 1);
+    let before = chosen != (count <= 2 && nth % 2 == 1);
     let beside = if before {
         at - along - LEVEL_LABEL
     } else {
@@ -3321,6 +3395,55 @@ mod tests {
     /// A side whose outline begins only past its start (a closed
     /// package's right side, under its tab) is met there: by the lines
     /// that leave it, and by a line within its rank.
+    /// Found in review (2026-11-30): six lines within a rank between a
+    /// small box and a tall one ran a few units apart, their heads one
+    /// wedge: the small box grows until each has its step.
+    #[test]
+    fn many_lines_within_a_rank_have_room() {
+        let level = Edge {
+            level: Some(true),
+            ..edge(0, 1)
+        };
+        let laid = layout(
+            &[node(60.0, 30.0), node(60.0, 120.0)],
+            &[level; 6],
+            Direction::Down,
+        );
+        assert!(
+            laid.nodes[0].h >= 5.0 * LEVEL_STEP + 2.0 * LEVEL_CORNER - 0.01,
+            "{:?}",
+            laid.nodes[0]
+        );
+        let mut ys: Vec<f32> = laid.routes.iter().map(|r| r.points[0].1).collect();
+        ys.sort_by(f32::total_cmp);
+        assert!(
+            ys.windows(2).all(|w| w[1] - w[0] >= LEVEL_STEP - 0.01),
+            "{ys:?}"
+        );
+        // With words, their room between them, all on one side.
+        let worded = Edge {
+            label_width: 20.0,
+            label_height: 14.0,
+            ..level
+        };
+        let laid = layout(
+            &[node(60.0, 30.0), node(60.0, 30.0)],
+            &[worded; 3],
+            Direction::Down,
+        );
+        let mut lines: Vec<(f32, f32)> = laid
+            .routes
+            .iter()
+            .map(|r| (r.points[0].1, r.label_at.1))
+            .collect();
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(
+            lines.windows(2).all(|w| w[1].0 - w[0].0 >= 14.0),
+            "{lines:?}"
+        );
+        assert!(lines.iter().all(|&(y, words)| words < y), "{lines:?}");
+    }
+
     /// Found in review (2026-11-30): lines between a package's short side
     /// and a box beside it ran in steps where they run straight: they keep
     /// straight while half the usual room lies between them.

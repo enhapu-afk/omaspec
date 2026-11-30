@@ -74,6 +74,32 @@ pub(super) fn paint_queue(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: 
     canvas.ellipse(Layer::Frames, (right, cy), (rx, ry), fill, Some(stroke));
 }
 
+/// A line's end on a queue's side moved onto its round end there, where
+/// it meets the side off its middle: the end bows back from the box.
+pub(super) fn onto_queue(rect: Rect, points: &mut [(f32, f32)], at_start: bool) {
+    let n = points.len();
+    if n < 2 {
+        return;
+    }
+    let (at, next) = if at_start { (0, 1) } else { (n - 1, n - 2) };
+    let (x, y) = points[at];
+    if (points[next].1 - y).abs() > 0.5 {
+        return;
+    }
+    let rx = BOW.min(rect.w * 0.2).max(1.0);
+    let ry = rect.h / 2.0;
+    let dy = (y - (rect.y + ry)) / ry;
+    if dy.abs() >= 1.0 {
+        return;
+    }
+    let bow = rx * (1.0 - dy * dy).sqrt();
+    if (x - (rect.x + rect.w)).abs() < 0.5 {
+        points[at].0 = rect.x + rect.w - rx + bow;
+    } else if (x - rect.x).abs() < 0.5 {
+        points[at].0 = rect.x + rx - bow;
+    }
+}
+
 /// The words of a queue stay between its round ends.
 pub(super) fn queue_area(rect: Rect) -> Rect {
     let rx = BOW.min(rect.w * 0.2).max(1.0);

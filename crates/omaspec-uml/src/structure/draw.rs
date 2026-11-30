@@ -2239,9 +2239,13 @@ fn ports(group: &Group, scene: &mut Scene) -> Result<(), Declined> {
     every_wire(scene, &mut |points| wires.push(points.clone()));
     let mut taken = Vec::new();
     obstacles(scene, &mut taken);
-    let page = (scene.width, scene.height);
-    port_sides(&mut scene.nodes, &wires, &mut taken, page);
     let squares: Vec<Rect> = moved.iter().map(|port| port.square).collect();
+    port_sides(
+        &mut scene.nodes,
+        &wires,
+        (&taken, &mut Vec::new()),
+        &squares,
+    );
     names_off_lines(&mut scene.nodes, &wires, &squares);
     Ok(())
 }
@@ -2269,19 +2273,20 @@ fn obstacles(scene: &Scene, out: &mut Vec<Rect>) {
     }
 }
 
-/// Puts each port's name on the side of its square where it overlaps
-/// fewer of the things `taken` (another port's name, a box, a line's
-/// words) and fewer lines cross it; of two as free, the side the line
-/// meeting its outer side (the top of one on the top border) does not
-/// come from. Each name set is taken.
+/// Puts each port's name on the side of its square where it overlaps no
+/// other port's name, fewer of the things `taken` (a box, a line's
+/// words) and fewer lines cross it; of two as free, the side with more
+/// room to the next square on its border, then the side the line meeting
+/// its outer side (the top of one on the top border) does not come from.
+/// Each name set is kept in `names`.
 fn port_sides(
     nodes: &mut [Placed],
     wires: &[Vec<crate::graph::route::Point>],
-    taken: &mut Vec<Rect>,
-    (width, height): (f32, f32),
+    (taken, names): (&[Rect], &mut Vec<Rect>),
+    squares: &[Rect],
 ) {
     for node in nodes {
-        port_sides(&mut node.children.nodes, wires, taken, (width, height));
+        port_sides(&mut node.children.nodes, wires, (taken, names), squares);
         let edge = match node.item.shape {
             Shape::PortIn => node.rect.y,
             Shape::PortOut => node.rect.y + node.rect.h,
@@ -2316,23 +2321,38 @@ fn port_sides(
                         && y0.min(y1) < r.y + r.h
                 })
                 .count();
-            let over = taken
-                .iter()
-                .filter(|t| {
-                    t.x < r.x + r.w && r.x < t.x + t.w && t.y < r.y + r.h && r.y < t.y + t.h
-                })
-                .count();
-            // Off the page it would be cut.
-            let off = r.x < 0.0 || r.y < 0.0 || r.x + r.w > width || r.y + r.h > height;
-            lines + 3 * over + if off { 10 } else { 0 }
+            let meets = |t: &&Rect| {
+                t.x < r.x + r.w && r.x < t.x + t.w && t.y < r.y + r.h && r.y < t.y + t.h
+            };
+            let over = taken.iter().filter(meets).count();
+            let named = names.iter().filter(meets).count();
+            lines + 3 * over + 100 * named
         };
         let (left, right) = (crossings(false), crossings(true));
+        // The room to the next square on the same border, either side.
+        let square = node.rect;
+        let room = |right: bool| {
+            squares
+                .iter()
+                .filter(|other| {
+                    (other.y - square.y).abs() < 0.5 && (other.x - square.x).abs() > 0.5
+                })
+                .filter_map(|other| match right {
+                    true => (other.x > square.x).then_some(other.x - (square.x + square.w)),
+                    false => (other.x < square.x).then_some(square.x - (other.x + other.w)),
+                })
+                .fold(f32::INFINITY, f32::min)
+        };
         node.item.name_right = match left.cmp(&right) {
             std::cmp::Ordering::Less => false,
             std::cmp::Ordering::Greater => true,
-            std::cmp::Ordering::Equal => from_left,
+            std::cmp::Ordering::Equal => match room(true).total_cmp(&room(false)) {
+                std::cmp::Ordering::Greater => true,
+                std::cmp::Ordering::Less => false,
+                std::cmp::Ordering::Equal => from_left,
+            },
         };
-        taken.push(port_name(node));
+        names.push(port_name(node));
     }
 }
 
@@ -2445,6 +2465,7 @@ fn loop_on_port(group: &Group) -> Option<usize> {
         .iter()
         .find(|edge| {
             edge.from == edge.to
+                && !edge.hidden
                 && group
                     .nodes
                     .get(edge.from)
@@ -2502,9 +2523,9 @@ fn set_ports(group: &Group, scene: &mut Scene, moved: &mut Vec<Port>) -> Result<
     Ok(())
 }
 
-/// Every line of `scene` and of what its boxes hold.
+/// Every line of `scene` and of what its boxes hold that is drawn.
 fn every_wire(scene: &mut Scene, each: &mut impl FnMut(&mut Vec<crate::graph::route::Point>)) {
-    for edge in &mut scene.edges {
+    for edge in scene.edges.iter_mut().filter(|edge| !edge.look.hidden) {
         each(&mut edge.points);
     }
     for node in &mut scene.nodes {
@@ -4753,8 +4774,30 @@ mod tests {
             port_name(find(&scene.nodes, key).unwrap())
         };
         let (a, b) = (name("aout"), name("bin"));
-        let apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
-        assert!(apart, "{a:?} {b:?}");
+        let apart = |a: Rect, b: Rect| {
+            a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
+        };
+        assert!(apart(a, b), "{a:?} {b:?}");
+        // Found in review (2026-11-30): long names of ports side by side
+        // stood one on the other.
+        let scene = ported_scene(
+            "@startuml\ncomponent C {\n portin portnameislong\n component c1\n}\ncomponent D {\n portin otherlongname\n component d1\n}\n[x] --> portnameislong\n[x] --> otherlongname\nportnameislong --> c1\notherlongname --> d1\n@enduml\n",
+        );
+        let named = |key: &str| {
+            fn find<'a>(nodes: &'a [Placed], key: &str) -> Option<&'a Placed> {
+                nodes.iter().find_map(|n| match n.item.name == key {
+                    true => Some(n),
+                    false => find(&n.children.nodes, key),
+                })
+            }
+            port_name(find(&scene.nodes, key).unwrap())
+        };
+        let (a, b) = (named("portnameislong"), named("otherlongname"));
+        assert!(apart(a, b), "{a:?} {b:?}");
+        // A hidden line from a port to itself is no line.
+        assert!(
+            crate::render("@startuml\ncomponent C {\n portin p1\n component c1\n}\n[x] --> p1\np1 --> c1\np1 -[hidden]-> p1\n@enduml\n").is_ok()
+        );
         let svg = crate::render(
             "@startuml\ncomponent C {\n portin p1 #navy\n component c1\n}\n[x] --> p1\np1 --> c1\n@enduml\n",
         )
@@ -4762,6 +4805,27 @@ mod tests {
         let at = svg.find(">p1<").unwrap();
         let fill = svg[..at].rfind("fill=\"").unwrap() + 6;
         assert_eq!(&svg[fill..fill + 7], "#000000", "{svg}");
+    }
+
+    /// Found in review (2026-11-30): a line meeting a queue's side off its
+    /// middle started in the air beside its round end; it meets the end.
+    #[test]
+    fn a_line_meets_a_queue_s_round_end() {
+        let rect = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 80.0,
+        };
+        let mut points = vec![(100.0, 10.0), (150.0, 10.0)];
+        shapes::onto_queue(rect, &mut points, true);
+        assert!(
+            points[0].0 < 100.0 && points[0].0 > 100.0 - shapes::BOW,
+            "{points:?}"
+        );
+        let mut middle = vec![(100.0, 40.0), (150.0, 40.0)];
+        shapes::onto_queue(rect, &mut middle, true);
+        assert!((middle[0].0 - 100.0).abs() < 0.01, "{middle:?}");
     }
 
     /// The component's name keeps off the line of a port under it.
