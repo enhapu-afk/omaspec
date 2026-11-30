@@ -71,6 +71,11 @@ pub struct Node {
     pub height: f32,
     pub before: f32,
     pub loop_extra: f32,
+    /// Room kept along the flow for a note: `ahead` of the box (over it
+    /// when the flow runs down), `behind` it (under it). The gap to the
+    /// rank before it, or after it, grows by it ([`note_room`]).
+    pub ahead: f32,
+    pub behind: f32,
     pub flat: bool,
     /// Its outline reaches the middle of each side of its box (a diamond,
     /// a circle, a stadium): a line back against the flow may leave or
@@ -134,6 +139,32 @@ pub struct Edge {
 /// end's mark takes there ([`Edge::ends`]); a line across one gap alone
 /// keeps both. `chains` are the slots each line passes, its first and
 /// last its boxes, `rows` the slots of each rank.
+/// Room for the notes along the flow: a gap holds those behind the boxes
+/// of the rank before it and those ahead of the boxes of the rank after
+/// it, each as far as its note reaches, and [`NOTE_AIR`] to the boxes
+/// past them: without it a note lay on the next box or a line into it.
+fn note_room(gaps: &mut [f32], nodes: &[Node], slots: &[Slot], rows: &[Vec<usize>]) {
+    let reach = |row: &[usize], pick: fn(&Node) -> f32| {
+        row.iter()
+            .filter_map(|&slot| slots[slot].real)
+            .filter_map(|node| nodes.get(node))
+            .map(pick)
+            .fold(0.0, f32::max)
+    };
+    for (index, gap) in gaps.iter_mut().enumerate() {
+        let (Some(this), Some(next)) = (rows.get(index), rows.get(index + 1)) else {
+            continue;
+        };
+        let room = reach(this, |node| node.behind) + reach(next, |node| node.ahead);
+        if room > 0.0 {
+            *gap = gap.max(room + NOTE_AIR);
+        }
+    }
+}
+
+/// Between a note along the flow and the boxes of the next rank.
+const NOTE_AIR: f32 = 16.0;
+
 fn end_room(gaps: &mut [f32], edges: &[Edge], chains: &[Vec<usize>], rows: &[Vec<usize>]) {
     if edges.iter().all(|edge| edge.ends == [0.0; 2]) {
         return;
@@ -729,13 +760,14 @@ fn in_ranks(
     // Lines within a rank that pass boxes between their two run over and
     // under them in lanes (`level_route`): the gaps beside their rank, or
     // the frame they stand in where it begins or ends there, keep room.
-    let lanes = Lanes::of(
+    let mut lanes = Lanes::of(
         &level,
         written,
         (&rank, &rows, &slots),
         (within, frames, &spans),
         direction,
     );
+    lanes.keep_notes((nodes, &slots, &rows), (within, &spans));
     // Where frames end and begin, a gap grows by their room; lines bend
     // past the frames that end there.
     let stacks = tree
@@ -751,6 +783,7 @@ fn in_ranks(
     }
     join::room(&mut gaps, edges, &chains, &rows, n);
     end_room(&mut gaps, edges, &chains, &rows);
+    note_room(&mut gaps, nodes, &slots, &rows);
     let bands = place_along(&mut slots, &rows, &gaps);
     let rects: Vec<Rect> = (0..n).map(|i| rect_of(&slots, i, direction)).collect();
     let frame_rects: Vec<Rect> = match (&tree, &stacks) {
@@ -1074,6 +1107,35 @@ struct Lanes {
 }
 
 impl Lanes {
+    /// A note along the flow of a box in a frame's first or last rank lies
+    /// inside the frame: the frame keeps its room there, as the lanes'.
+    fn keep_notes(
+        &mut self,
+        (nodes, slots, rows): (&[Node], &[Slot], &[Vec<usize>]),
+        (within, spans): (&[Option<usize>], &[nest::Span]),
+    ) {
+        let frames = spans.len();
+        self.above.resize(frames.max(self.above.len()), 0.0);
+        self.below.resize(frames.max(self.below.len()), 0.0);
+        for (frame, span) in spans.iter().enumerate() {
+            let Some((first, last)) = *span else {
+                continue;
+            };
+            let room = |rank: usize, pick: fn(&Node) -> f32| {
+                rows.get(rank)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|&slot| slots[slot].real)
+                    .filter(|&node| within.get(node).copied().flatten() == Some(frame))
+                    .filter_map(|node| nodes.get(node))
+                    .map(pick)
+                    .fold(0.0, f32::max)
+            };
+            self.above[frame] = self.above[frame].max(room(first, |node| node.ahead));
+            self.below[frame] = self.below[frame].max(room(last, |node| node.behind));
+        }
+    }
+
     fn of(
         level: &[Option<Level>],
         written: &[Edge],
@@ -2758,6 +2820,8 @@ mod tests {
             height: h,
             before: 0.0,
             loop_extra: 0.0,
+            ahead: 0.0,
+            behind: 0.0,
             flat: true,
             round: false,
             shares: false,

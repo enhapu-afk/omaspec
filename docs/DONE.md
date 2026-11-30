@@ -1562,10 +1562,8 @@ is open and the reasoning around it.
       (`sheet::tie`), past any words on the way and, at a choice, on to
       the diamond: a note shifted under a choice had had neither. A
       state's note keeps off the lines as drawn, their corners curved,
-      and a little off a line along its edge. Still different: a note
-      along the flow (under a box in a diagram that runs down) gets no
-      room of its own in the layout, and where the next box is near it
-      lies on that box or on a line into it.
+      and a little off a line along its edge. Still different then (and
+      done since, below): a note along the flow got no room of its own.
 - [x] What the review of the words in brackets found, first part
       (2026-11-30). Words in brackets over several lines (`component c [`)
       make a description diagram only beside no line a class diagram
@@ -1596,6 +1594,18 @@ is open and the reasoning around it.
       boxes without a name said PlantUML errors on four things it draws;
       the guide's component step listed three things drawn and missed
       four that are not.
+- [x] A note along the flow has room of its own (2026-11-30). A note
+      under a box in a diagram that runs down, over it, or beside it in
+      one that runs across, widens the gap to the next rank by as much as
+      it reaches (`Room::Ahead`, `Room::Behind`), as the room beside a box
+      is kept across the flow; a container keeps that room inside it for
+      the notes of its first and its last rank. A note there stands off
+      every line of the whole layout as drawn, those into its container
+      from outside too, moved along its side where one runs through it:
+      it had lain on the next box, on the line into it, or on its
+      container's border, and in a structure diagram notes kept off no
+      line at all. Still different: a note moved along its side to clear
+      a line can reach past its container's side.
 
 ### Step 5: what every diagram shares
 

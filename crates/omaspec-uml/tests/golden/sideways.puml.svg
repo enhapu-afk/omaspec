@@ -1,79 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="377" height="128" viewBox="0 0 377 128" data-omaspec="parts">
+<svg xmlns="http://www.w3.org/2000/svg" width="461" height="110" viewBox="0 0 461 110" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
 <g class="start" id="start">
-<ellipse cx="11" cy="81.4" rx="11" ry="11" fill="#181818" stroke="#181818" stroke-width="1"/>
+<ellipse cx="11" cy="63.86" rx="11" ry="11" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="state-Idle" id="state-Idle">
-<rect x="54" y="65.25" width="52.89" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
+<rect x="54" y="47.71" width="52.89" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="state-Busy" id="state-Busy">
-<rect x="167.52" y="65.25" width="62.26" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
+<rect x="167.52" y="47.71" width="62.26" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="state-Done" id="state-Done">
-<rect x="292.55" y="65.25" width="63.76" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
+<rect x="376.69" y="47.71" width="63.76" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g id="lines">
 <g class="transition-start-Idle" id="transition-start-Idle">
-<polyline points="22,81.4 44,81.4" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="22,63.86 44,63.86" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="transition-Idle-Busy-go" id="transition-Idle-Busy-go">
-<polyline points="106.89,73.4 157.52,73.4" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="106.89,55.86 157.52,55.86" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="transition-Busy-Idle-done" id="transition-Busy-Idle-done">
-<polyline points="167.52,89.4 116.89,89.4" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="167.52,71.86 116.89,71.86" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="transition-Busy-Done-finish" id="transition-Busy-Done-finish">
-<polyline points="229.78,81.4 282.55,81.4" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="229.78,63.86 366.69,63.86" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="transition-start-Idle">
-<polygon points="44,85.4 54,81.4 44,77.4 48,81.4" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="44,67.86 54,63.86 44,59.86 48,63.86" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="transition-Idle-Busy-go">
-<polygon points="157.52,77.4 167.52,73.4 157.52,69.4 161.52,73.4" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="157.52,59.86 167.52,55.86 157.52,51.86 161.52,55.86" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="transition-Busy-Idle-done">
-<polygon points="116.89,85.4 106.89,89.4 116.89,93.4 112.89,89.4" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="116.89,67.86 106.89,71.86 116.89,75.86 112.89,71.86" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="transition-Busy-Done-finish">
-<polygon points="282.55,85.4 292.55,81.4 282.55,77.4 286.55,81.4" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="366.69,67.86 376.69,63.86 366.69,59.86 370.69,63.86" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
 <g class="note-state-Busy-right-1" id="note-state-Busy-right-1">
-<line x1="245.78" y1="53.43" x2="229.78" y2="65.25" fill="none" stroke="#181818" stroke-width="0.5" stroke-dasharray="4,3"/>
-<path d="M245.78,26.3 L245.78,53.43 L313.92,53.43 L313.92,36.3 L303.92,26.3 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
+<path d="M245.78,26.3 L245.78,43.43 L229.78,54.71 L245.78,52.43 L245.78,53.43 L313.92,53.43 L313.92,36.3 L303.92,26.3 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
 <path d="M303.92,26.3 L303.92,36.3 L313.92,36.3" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="state-Idle">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="68" y="86.24" font-size="14" fill="#000000" font-weight="bold" textLength="24.89" lengthAdjust="spacing">Idle</tspan>
+<tspan x="68" y="68.71" font-size="14" fill="#000000" font-weight="bold" textLength="24.89" lengthAdjust="spacing">Idle</tspan>
 </text>
 </g>
 <g class="state-Busy">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="181.52" y="86.24" font-size="14" fill="#000000" font-weight="bold" textLength="34.26" lengthAdjust="spacing">Busy</tspan>
+<tspan x="181.52" y="68.71" font-size="14" fill="#000000" font-weight="bold" textLength="34.26" lengthAdjust="spacing">Busy</tspan>
 </text>
 </g>
 <g class="state-Done">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="306.55" y="86.24" font-size="14" fill="#000000" font-weight="bold" textLength="35.76" lengthAdjust="spacing">Done</tspan>
+<tspan x="390.69" y="68.71" font-size="14" fill="#000000" font-weight="bold" textLength="35.76" lengthAdjust="spacing">Done</tspan>
 </text>
 </g>
 <g class="transition-Idle-Busy-go">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="129.93" y="66.56" font-size="12" fill="#000000" textLength="14.56" lengthAdjust="spacing">go</tspan>
+<tspan x="129.93" y="49.03" font-size="12" fill="#000000" textLength="14.56" lengthAdjust="spacing">go</tspan>
 </text>
 </g>
 <g class="transition-Busy-Idle-done">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="122.89" y="104.53" font-size="12" fill="#000000" textLength="28.63" lengthAdjust="spacing">done</tspan>
+<tspan x="122.89" y="87" font-size="12" fill="#000000" textLength="28.63" lengthAdjust="spacing">done</tspan>
 </text>
 </g>
 <g class="transition-Busy-Done-finish">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="245.78" y="74.56" font-size="12" fill="#000000" textLength="30.77" lengthAdjust="spacing">finish</tspan>
+<tspan x="329.92" y="57.03" font-size="12" fill="#000000" textLength="30.77" lengthAdjust="spacing">finish</tspan>
 </text>
 </g>
 <g class="note-state-Busy-right-1">
@@ -83,7 +82,7 @@
 </g>
 <g class="title" id="title">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="144.94" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="66.43" lengthAdjust="spacing">Sideways</tspan>
+<tspan x="187.01" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="66.43" lengthAdjust="spacing">Sideways</tspan>
 </text>
 </g>
 </g>

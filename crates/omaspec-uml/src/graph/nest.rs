@@ -1168,6 +1168,8 @@ mod tests {
             height: h,
             before: 0.0,
             loop_extra: 0.0,
+            ahead: 0.0,
+            behind: 0.0,
             flat: true,
             round: false,
             shares: false,

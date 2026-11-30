@@ -71,6 +71,40 @@ pub(crate) fn beside(rect: Rect, side: Side, sizes: &[(f32, f32)], top: f32) -> 
 /// the note nearest the box's middle to the point of the box nearest the
 /// note's. None where the two all but touch: a note is never left without
 /// a way to its box.
+/// How far a note moves along its side to stand off a line, at most, and
+/// in what steps.
+const SHIFT: f32 = 240.0;
+const SHIFT_STEP: f32 = 8.0;
+
+/// The note `note` on `side` of its box where `clear` holds for it: where
+/// it stands, else the nearest place along that side, up to [`SHIFT`]
+/// away; where none is clear it stays.
+pub(crate) fn shifted(note: Rect, side: Side, clear: impl Fn(Rect) -> bool) -> Rect {
+    if clear(note) {
+        return note;
+    }
+    let steps = (SHIFT / SHIFT_STEP) as usize;
+    (1..=steps)
+        .flat_map(|k| [k as f32 * SHIFT_STEP, -(k as f32) * SHIFT_STEP])
+        .map(|along| match side {
+            Side::Top | Side::Bottom => Rect {
+                x: note.x + along,
+                ..note
+            },
+            Side::Left | Side::Right => Rect {
+                y: note.y + along,
+                ..note
+            },
+        })
+        .find(|&at| clear(at))
+        .unwrap_or(note)
+}
+
+/// Whether the boxes `a` and `b` overlap.
+pub(crate) fn overlap(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
 /// A note's dashed line to its box: from the note, to the box.
 pub(crate) type Tie = ((f32, f32), (f32, f32));
 

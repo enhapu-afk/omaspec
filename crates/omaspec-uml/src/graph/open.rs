@@ -163,12 +163,15 @@ impl Line {
     }
 }
 
-/// Room a box keeps across the flow for a note: `Before` it, or `After`
-/// it, past its self-loops.
+/// Room a box keeps for a note: across the flow `Before` it, or `After`
+/// it, past its self-loops; along the flow `Ahead` of it (over it when the
+/// flow runs down), or `Behind` it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Room {
     Before(f32),
     After(f32),
+    Ahead(f32),
+    Behind(f32),
 }
 
 /// What a drawer tells the layout about its containers.
@@ -298,11 +301,19 @@ pub trait Nested {
     fn marks(&self, _scene: &Scene<Self::Item, Self::Look>) -> Vec<Rect> {
         Vec::new()
     }
-    /// Places the notes of `container` once its labels are placed.
+    /// Whether a line of `look` is drawn unseen (`-[hidden]->`): in no
+    /// note's way.
+    fn unseen(&self, _look: &Self::Look) -> bool {
+        false
+    }
+    /// Places the notes of `container` once its labels are placed;
+    /// `around` are the lines of the whole layout, those that come into
+    /// it from outside too.
     fn noted(
         &self,
         _container: Self::Container,
         _scene: &mut Scene<Self::Item, Self::Look>,
+        _around: &[Vec<Point>],
     ) -> Result<(), Self::Error> {
         Ok(())
     }
@@ -575,7 +586,13 @@ pub fn layout<C: Nested>(cx: &C, top: C::Container) -> Result<Scene<C::Item, C::
     for (wire, (at, _)) in wires.into_iter().zip(labels) {
         wire.label_at = at;
     }
-    flat.note(cx, top, &mut scene, &mut Vec::new())?;
+    let around: Vec<Vec<Point>> = scene
+        .every_wire()
+        .into_iter()
+        .filter(|wire| !cx.unseen(&wire.look))
+        .map(|wire| wire.points.clone())
+        .collect();
+    flat.note(cx, top, &mut scene, (&mut Vec::new(), &around))?;
     scene.width = room.w;
     scene.height = room.h;
     scene.offset(-room.x, -room.y);
@@ -705,6 +722,8 @@ impl<C: Nested> Flat<C> {
                     height: item.height,
                     before: 0.0,
                     loop_extra: 0.0,
+                    ahead: 0.0,
+                    behind: 0.0,
                     flat: item.flat,
                     round: !item.flat && cx.round(container, index),
                     shares: !item.flat && cx.shares(container, index),
@@ -876,6 +895,8 @@ impl<C: Nested> Flat<C> {
             match room {
                 Room::Before(width) => node.before = node.before.max(width),
                 Room::After(width) => node.loop_extra += width,
+                Room::Ahead(length) => node.ahead = node.ahead.max(length),
+                Room::Behind(length) => node.behind = node.behind.max(length),
             }
         }
         self.levels.insert(path.clone(), level);
@@ -1002,15 +1023,15 @@ impl<C: Nested> Flat<C> {
         cx: &C,
         container: C::Container,
         scene: &mut Scene<C::Item, C::Look>,
-        path: &mut Vec<usize>,
+        (path, around): (&mut Vec<usize>, &[Vec<Point>]),
     ) -> Result<(), C::Error> {
-        cx.noted(container, scene)?;
+        cx.noted(container, scene, around)?;
         for (index, node) in scene.nodes.iter_mut().enumerate() {
             path.push(index);
             if node.opened
                 && let Some(&inner) = self.containers.get(path.as_slice())
             {
-                self.note(cx, inner, &mut node.children, path)?;
+                self.note(cx, inner, &mut node.children, (path, around))?;
             }
             path.pop();
         }

@@ -744,10 +744,13 @@ fn hidden(edge: &PlacedEdge) -> bool {
 
 /// `top`: how high the notes beside a state may reach, the top of its
 /// highest state where a container's head lies above it.
+/// `around` are the transitions of the whole layout, which the notes
+/// keep off: those into a nested state from outside too.
 fn place_notes(
     container: &Container,
     (rects, top): (&[Rect], f32),
     edges: &[PlacedEdge],
+    around: &[Vec<(f32, f32)>],
     skin: &Skin,
     family: Family,
 ) -> Result<Vec<PlacedNote>, Declined> {
@@ -787,11 +790,10 @@ fn place_notes(
         }
     }
     // The transitions as drawn, their corners curved; a hidden one is in
-    // no note's way.
-    let drawn: Vec<Vec<(f32, f32)>> = edges
+    // no note's way (`around` holds none).
+    let drawn: Vec<Vec<(f32, f32)>> = around
         .iter()
-        .filter(|edge| !hidden(edge))
-        .map(|edge| crate::curve::flatten(&edge.points, skin.curve))
+        .map(|line| crate::curve::flatten(line, skin.curve))
         .collect();
     let mut placed = Vec::with_capacity(sized.len());
     for (target, side, indices) in groups {
@@ -3135,9 +3137,15 @@ mod tests {
         assert_eq!(scene.notes.len(), 1);
         let note = &scene.notes[0];
         assert!(note.x + 0.1 >= right(busy.rect));
-        // A hairline at the top stroke can remain. The sheet must not sit on Done.
-        let overlap_h = (note.y + note.h).min(bottom(done.rect)) - note.y.max(done.rect.y);
-        assert!(overlap_h < 1.0, "note covers Done by {overlap_h}");
+        // The sheet must not sit on Done: in the room kept for it between
+        // the two.
+        let sheet = (note.x, note.y, note.w, note.h);
+        let done_box = (done.rect.x, done.rect.y, done.rect.w, done.rect.h);
+        assert!(
+            !boxes_overlap(sheet, done_box),
+            "{sheet:?} on Done {done_box:?}"
+        );
+        assert!(note.x + note.w <= done.rect.x, "{sheet:?} before Done");
         let text = note_text_box(note);
         for edge in &scene.edges {
             if edge.label.is_empty() {

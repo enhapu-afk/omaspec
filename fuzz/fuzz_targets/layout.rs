@@ -27,6 +27,8 @@ fuzz_target!(|bytes: &[u8]| {
                 height,
                 before: 0.0,
                 loop_extra: 0.0,
+                ahead: 0.0,
+                behind: 0.0,
                 flat,
                 round: round % 3 == 0,
                 // An ellipse whose lines share its sides, of the same byte.

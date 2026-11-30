@@ -260,24 +260,27 @@ impl<'a> Nested for States<'a> {
         ))
     }
 
-    /// A note left or right of a state, when the states run down, sits in
-    /// room kept beside it, past its self-loop.
+    /// A note beside a state sits in room kept for it: across the flow
+    /// beside it, past its self-loop, when the states run down; along the
+    /// flow in the gap to the next rank.
     fn rooms(&self, container: &'a Container) -> Result<Vec<(usize, Room)>, Declined> {
         let mut rooms = Vec::new();
-        if container.direction != Direction::Down {
-            return Ok(rooms);
-        }
+        let down = container.direction == Direction::Down;
         for note in &container.notes {
-            let room = match note.side {
-                Side::Left => Room::Before,
-                Side::Right => Room::After,
-                Side::Top | Side::Bottom => continue,
-            };
             let text = note
                 .text
                 .measure_written(self.skin.note.font, self.family)?;
-            let (w, _) = note_size(&text);
-            rooms.push((note.target, room(NOTE_GAP + w)));
+            let (w, h) = note_size(&text);
+            let room = match (down, note.side) {
+                (true, Side::Left) => Room::Before(NOTE_GAP + w),
+                (true, Side::Right) => Room::After(NOTE_GAP + w),
+                (true, Side::Top) => Room::Ahead(NOTE_GAP + h),
+                (true, Side::Bottom) => Room::Behind(NOTE_GAP + h),
+                (false, Side::Left) => Room::Ahead(NOTE_GAP + w),
+                (false, Side::Right) => Room::Behind(NOTE_GAP + w),
+                (false, Side::Top | Side::Bottom) => continue,
+            };
+            rooms.push((note.target, room));
         }
         Ok(rooms)
     }
@@ -318,7 +321,16 @@ impl<'a> Nested for States<'a> {
 
     /// Notes go beside their states once the labels are placed, so they
     /// step off them.
-    fn noted(&self, container: &'a Container, scene: &mut Scene) -> Result<(), Declined> {
+    fn unseen(&self, look: &Look) -> bool {
+        look.stroke.width <= 0.0
+    }
+
+    fn noted(
+        &self,
+        container: &'a Container,
+        scene: &mut Scene,
+        around: &[Vec<(f32, f32)>],
+    ) -> Result<(), Declined> {
         let rects: Vec<Rect> = scene.nodes.iter().map(|node| node.rect).collect();
         // Inside a state no note reaches over its highest state, into the
         // head; over the diagram's own room is made.
@@ -335,6 +347,7 @@ impl<'a> Nested for States<'a> {
             container,
             (&rects, top),
             &scene.edges,
+            around,
             self.skin,
             self.family,
         )?;

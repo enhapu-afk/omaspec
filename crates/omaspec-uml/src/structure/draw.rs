@@ -1421,11 +1421,13 @@ fn member_end(node: &Placed, member: usize, side: Side) -> Option<(f32, f32)> {
 /// `rows` are the placed elements, for a note on a member to find its row.
 /// `top`: how high the notes beside a box may reach, the top of its
 /// highest box where a container's head lies above it.
+/// `around` are the lines of the whole layout, which the notes keep off.
 fn place_notes(
     drafts: &mut [Draft],
     (rects, top): (&[Rect], f32),
     rows: &[&Placed],
     edges: &[PlacedEdge],
+    around: &[Vec<(f32, f32)>],
 ) -> Vec<PlacedNote> {
     let mut groups: Vec<(usize, Side, Vec<usize>)> = Vec::new();
     for (index, note) in drafts.iter().enumerate() {
@@ -1438,6 +1440,11 @@ fn place_notes(
             groups.push((note.target, note.side, vec![index]));
         }
     }
+    // The lines of the whole layout as drawn, their corners curved.
+    let drawn: Vec<Vec<(f32, f32)>> = around
+        .iter()
+        .map(|line| crate::curve::flatten(line, crate::curve::RADIUS))
+        .collect();
     let mut placed = Vec::with_capacity(drafts.len());
     for (target, side, indices) in groups {
         let Some(rect) = rects.get(target) else {
@@ -1470,10 +1477,44 @@ fn place_notes(
                 colors: note.colors,
             });
             nudge(placed.last_mut().expect("just pushed"), side, edges);
+            // Off the lines as drawn and the boxes, along its side.
+            let (last, before) = placed.split_last_mut().expect("just pushed");
+            let sheet = Rect {
+                x: last.x,
+                y: last.y,
+                w: last.w,
+                h: last.h,
+            };
+            let clear = |at: Rect| {
+                let near = Rect {
+                    x: at.x - LINE_CLEAR,
+                    y: at.y - LINE_CLEAR,
+                    w: at.w + 2.0 * LINE_CLEAR,
+                    h: at.h + 2.0 * LINE_CLEAR,
+                };
+                !drawn.iter().any(|line| {
+                    line.windows(2)
+                        .any(|w| crate::sheet::crosses(w[0], w[1], near))
+                }) && !rects.iter().any(|r| crate::sheet::overlap(*r, at))
+                    && !before.iter().any(|other| {
+                        let other = Rect {
+                            x: other.x,
+                            y: other.y,
+                            w: other.w,
+                            h: other.h,
+                        };
+                        crate::sheet::overlap(other, at)
+                    })
+            };
+            let moved = crate::sheet::shifted(sheet, side, clear);
+            (last.x, last.y) = (moved.x, moved.y);
         }
     }
     placed
 }
+
+/// How far a note keeps off a line along its edge.
+const LINE_CLEAR: f32 = 3.0;
 
 /// Steps a note off an edge label, away from its element.
 fn nudge(note: &mut PlacedNote, side: Side, edges: &[PlacedEdge]) {
@@ -3834,6 +3875,57 @@ mod tests {
         let skin = Skin::default();
         let canvas = Canvas::new(&skin.font_name, false);
         layout_group(&diagram.root, &skin, canvas.family(), true).unwrap()
+    }
+
+    /// A note along the flow has room of its own between the ranks: on
+    /// no box and on no line, in a container too, and when the flow runs
+    /// across.
+    #[test]
+    fn a_note_along_the_flow_has_room_of_its_own() {
+        fn gather(scene: &Scene, boxes: &mut Vec<Rect>, notes: &mut Vec<Rect>) {
+            for node in &scene.nodes {
+                if !node.item.composite {
+                    boxes.push(node.rect);
+                }
+                gather(&node.children, boxes, notes);
+            }
+            notes.extend(scene.notes.iter().map(|n| Rect {
+                x: n.x,
+                y: n.y,
+                w: n.w,
+                h: n.h,
+            }));
+        }
+        for source in [
+            "class A\nclass B\nA --> B\nnote bottom of A : under A",
+            "package P {\n  class A\n  note bottom of A : under A\n}\nclass B\nA --> B",
+            "class A\nclass B\nA -[hidden]--> B\nnote bottom of A : under A",
+            "left to right direction\n[A] --> [B]\nnote right of A : beside A",
+        ] {
+            let scene = scene_of(&format!("@startuml\n{source}\n@enduml\n"));
+            let (mut boxes, mut notes) = (Vec::new(), Vec::new());
+            gather(&scene, &mut boxes, &mut notes);
+            let [note] = notes.as_slice() else {
+                panic!("{source}: one note, {notes:?}");
+            };
+            for rect in &boxes {
+                assert!(
+                    !crate::sheet::overlap(*note, *rect),
+                    "{source}: {note:?} on {rect:?}"
+                );
+            }
+            for wire in scene.every_wire() {
+                if wire.look.hidden {
+                    continue;
+                }
+                for pair in wire.points.windows(2) {
+                    assert!(
+                        !crate::sheet::crosses(pair[0], pair[1], *note),
+                        "{source}: {pair:?} through {note:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// Words in brackets (`node n [ … ]`) stand at the box's left, tied

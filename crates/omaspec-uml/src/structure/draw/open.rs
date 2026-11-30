@@ -279,8 +279,9 @@ impl<'a> Nested for Elements<'a> {
         Ok((blocks.label, look))
     }
 
-    /// Room kept across the flow, so a note there is not covered by the
-    /// next element. The other two sides hang off the box.
+    /// Room kept for each note, so it is not covered by the next element:
+    /// across the flow beside its box, along it in the gap to the next
+    /// rank.
     fn rooms(&self, group: &'a Group) -> Result<Vec<(usize, Room)>, Declined> {
         let mut rooms = Vec::new();
         for index in 0..group.notes.len() {
@@ -290,7 +291,11 @@ impl<'a> Nested for Elements<'a> {
                 (Direction::Down, Side::Right) => Room::After(NOTE_GAP + draft.w),
                 (Direction::Right, Side::Top) => Room::Before(NOTE_GAP + draft.h),
                 (Direction::Right, Side::Bottom) => Room::After(NOTE_GAP + draft.h),
-                _ => continue,
+                // Along the flow, in the gap to the next rank.
+                (Direction::Down, Side::Top) => Room::Ahead(NOTE_GAP + draft.h),
+                (Direction::Down, Side::Bottom) => Room::Behind(NOTE_GAP + draft.h),
+                (Direction::Right, Side::Left) => Room::Ahead(NOTE_GAP + draft.w),
+                (Direction::Right, Side::Right) => Room::Behind(NOTE_GAP + draft.w),
             };
             rooms.push((draft.target, room));
         }
@@ -335,7 +340,16 @@ impl<'a> Nested for Elements<'a> {
 
     /// Notes go beside their elements once the labels are placed, so they
     /// step off them.
-    fn noted(&self, group: &'a Group, scene: &mut Scene) -> Result<(), Declined> {
+    fn unseen(&self, look: &Look) -> bool {
+        look.hidden
+    }
+
+    fn noted(
+        &self,
+        group: &'a Group,
+        scene: &mut Scene,
+        around: &[Vec<(f32, f32)>],
+    ) -> Result<(), Declined> {
         let mut drafts = (0..group.notes.len())
             .map(|index| self.draft(group, index))
             .collect::<Result<Vec<_>, _>>()?;
@@ -364,7 +378,7 @@ impl<'a> Nested for Elements<'a> {
             true => f32::NEG_INFINITY,
             false => rects.iter().map(|r| r.y).fold(f32::INFINITY, f32::min),
         };
-        scene.notes = place_notes(&mut drafts, (&rects, top), &rows, &scene.edges);
+        scene.notes = place_notes(&mut drafts, (&rects, top), &rows, &scene.edges, around);
         Ok(())
     }
 }
