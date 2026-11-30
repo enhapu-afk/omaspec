@@ -1787,6 +1787,19 @@ is open and the reasoning around it.
       color and size; Omaspec keeps the element's. A fill of the file's in
       a middle tone under a dark look has the picture measured, also
       where nothing turns, which takes longer.
+- [x] A queue that holds others, and a style for one kind of diagram
+      (2026-11-30). `queue Q { … }` holds what it says between its round
+      ends, its name over it, as PlantUML draws it, where a queue had no
+      body: the deployment chapter's examples of every element with a
+      body draw (guide examples 0338, 0356 to 0359, the chapter 27 of 50,
+      the guide 639 of 897). A style for one kind of diagram
+      (`componentDiagram { … }`, `classDiagram { … }`) reaches that kind
+      alone, as PlantUML tells them apart: a diagram that holds an element
+      of a description diagram that is no container is one, a diagram of
+      containers alone (`node N { }`, `artifact A { }`) is a class
+      diagram; both had reached every diagram. Still different: PlantUML's
+      queue's ends bow less; a component's mark takes the component's
+      style in PlantUML, its own fill in Omaspec.
 
 ### Step 5: what every diagram shares
 

@@ -1033,6 +1033,26 @@ impl Parser {
         if let Some(direction) = self.direction {
             run_all(&mut self.root, direction);
         }
+        // A style for one kind of diagram reaches that kind alone, as
+        // PlantUML tells them: a description diagram holds an element of
+        // one that is no container; what holds only containers (`node N
+        // { }`) is a class diagram.
+        let described = !self.classes && leaf_described(&self.root);
+        self.frame.skinparams.retain(|p| {
+            // Around it, or the selector it stands in itself.
+            let Some(diagram) = p.declared.as_ref().and_then(|d| {
+                d.diagram.clone().or_else(|| {
+                    Some(d.selector.to_ascii_lowercase()).filter(|s| s.ends_with("diagram"))
+                })
+            }) else {
+                return true;
+            };
+            match diagram.as_str() {
+                "classdiagram" => !described,
+                "componentdiagram" | "usecasediagram" | "deploymentdiagram" => described,
+                _ => true,
+            }
+        });
         Ok(Diagram {
             root: self.root,
             frame: self.frame,
@@ -3224,7 +3244,7 @@ fn leading_shape(text: &str) -> Option<(Shape, Open, &str)> {
         ("cloud", Shape::Cloud, Open::Group),
         ("frame", Shape::Frame, Open::Group),
         ("person", Shape::Person, Open::None),
-        ("queue", Shape::Queue, Open::None),
+        ("queue", Shape::Queue, Open::Group),
         ("actor", Shape::Actor, Open::None),
         ("agent", Shape::Agent, Open::Group),
         ("stack", Shape::Stack, Open::Group),
@@ -3284,6 +3304,39 @@ fn phrase<'a>(text: &'a str, word: &str) -> Option<&'a str> {
         }
         _ => None,
     }
+}
+
+/// Whether `group` holds, at any depth, an element only a description
+/// diagram has that is no container.
+fn leaf_described(group: &Group) -> bool {
+    group.nodes.iter().any(|node| {
+        (!node.composite
+            && matches!(
+                node.shape,
+                Shape::Component
+                    | Shape::UseCase
+                    | Shape::Actor
+                    | Shape::Node
+                    | Shape::Artifact
+                    | Shape::Cloud
+                    | Shape::Database
+                    | Shape::Folder
+                    | Shape::File
+                    | Shape::Card
+                    | Shape::Storage
+                    | Shape::Stack
+                    | Shape::Hexagon
+                    | Shape::Agent
+                    | Shape::Queue
+                    | Shape::Person
+                    | Shape::Lollipop
+                    | Shape::Rectangle
+                    | Shape::Frame
+                    | Shape::PortIn
+                    | Shape::PortOut
+            ))
+            || leaf_described(&node.children)
+    })
 }
 
 /// What a description diagram's lines alone name (`[A] --> B`) is of
@@ -7317,6 +7370,32 @@ mod tests {
             .map(|n| n.key.as_str())
             .collect();
         assert_eq!(shown, ["$C1"]);
+    }
+
+    /// A style for one kind of diagram reaches that kind alone, as
+    /// PlantUML tells them; what holds only containers is a class diagram.
+    #[test]
+    fn a_style_for_a_kind_of_diagram_reaches_that_kind_alone() {
+        let kept = |source: &str| {
+            diagram(source)
+                .frame
+                .skinparams
+                .iter()
+                .filter(|p| p.declared.is_some())
+                .count()
+        };
+        let style =
+            |kind: &str| format!("<style>\n{kind} {{\n  BackGroundColor pink\n}}\n</style>\n");
+        let source =
+            |kind: &str, body: &str| format!("@startuml\n{}{body}\n@enduml\n", style(kind));
+        assert!(kept(&source("componentDiagram", "component C")) > 0);
+        assert_eq!(kept(&source("classDiagram", "component C")), 0);
+        assert_eq!(
+            kept(&source("componentDiagram", "node N {\n}\nartifact A {\n}")),
+            0
+        );
+        assert!(kept(&source("classDiagram", "node N {\n}\nartifact A {\n}")) > 0);
+        assert!(kept(&source("componentDiagram", "node N {\n [x]\n}")) > 0);
     }
 
     /// A name and a stereotype alone declare an actor in a description

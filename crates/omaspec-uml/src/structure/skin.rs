@@ -1520,7 +1520,9 @@ mod tests {
         let skin = Skin::from_params(&diagram.frame.skinparams).unwrap();
         assert_eq!(skin.class_box.fill, Some(Color::hex(0xddeeff)));
         assert_eq!(skin.class_box.border, Color::hex(0x000080));
-        assert_eq!(skin.database.fill, Some(Color::hex(0xffd700)));
+        // A component diagram's style does not reach a class diagram, as
+        // PlantUML reads it.
+        assert_ne!(skin.database.fill, Some(Color::hex(0xffd700)));
         assert_eq!(
             (skin.arrow.color, skin.arrow.width),
             (Color::hex(0xff0000), 2.0)

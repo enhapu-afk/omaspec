@@ -516,6 +516,8 @@ fn child_origin(rect: Rect, item: &Measured) -> (f32, f32) {
     let (x, w) = match item.item.shape {
         Shape::Node => (rect.x, rect.w - DEPTH),
         Shape::Stack => (rect.x, rect.w - STACK * 2.0),
+        // Between its round ends.
+        Shape::Queue => (rect.x + shapes::BOW, rect.w - 3.0 * shapes::BOW),
         _ => (rect.x, rect.w),
     };
     let ox = x + (w - item.children.width) / 2.0;
@@ -745,6 +747,14 @@ fn measure_element(
                 let height = banner + below + children.height + COMP_PAD;
                 (width, height, banner, below)
             }
+            // What it holds between its round ends, its name over it.
+            Shape::Queue => {
+                let banner = COMP_PAD + header_h;
+                let width =
+                    (header_w.max(children.width) + COMP_PAD * 2.0 + 3.0 * shapes::BOW).max(min_w);
+                let height = banner + gap + children.height + COMP_PAD;
+                (width, height, banner, gap)
+            }
             Shape::Database | Shape::Storage => {
                 // Its name under the cap, whose lower arc lies two caps
                 // down in the middle.
@@ -915,6 +925,11 @@ fn frame_of(item: &Item, skin: &Skin) -> graph::Frame {
         .fold(0.0, f32::max);
     let min_w = min_width(item.shape, skin);
     let top = item.banner + item.gap;
+    // A queue's round ends, the one at its right showing whole.
+    let left = match item.shape {
+        Shape::Queue => COMP_PAD + shapes::BOW,
+        _ => COMP_PAD,
+    };
     let (bottom, right, min_width) = match item.shape {
         Shape::Node => (
             COMP_PAD,
@@ -935,6 +950,11 @@ fn frame_of(item: &Item, skin: &Skin) -> graph::Frame {
             COMP_PAD + CAP,
             COMP_PAD,
             (header_w + COMP_PAD * 2.0).max(min_w),
+        ),
+        Shape::Queue => (
+            COMP_PAD,
+            COMP_PAD + 2.0 * shapes::BOW,
+            (header_w + COMP_PAD * 2.0 + 3.0 * shapes::BOW).max(min_w),
         ),
         _ => (COMP_PAD, COMP_PAD, (header_w + COMP_PAD * 2.0).max(min_w)),
     };
@@ -961,7 +981,7 @@ fn frame_of(item: &Item, skin: &Skin) -> graph::Frame {
         parent: None,
         top,
         bottom,
-        left: COMP_PAD,
+        left,
         right,
         min_width,
         name,
