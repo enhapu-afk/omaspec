@@ -387,6 +387,25 @@ impl<N, E> Scene<N, E> {
         out
     }
 
+    /// How far its notes stand out over its top, through the boxes laid
+    /// out in it: notes are placed once the layout's room is known, so a
+    /// note over the top box stands above it, where a title would lie.
+    pub fn rise(&self) -> f32 {
+        fn highest<N, E>(scene: &Scene<N, E>) -> f32 {
+            let own = scene
+                .notes
+                .iter()
+                .map(|note| note.y)
+                .fold(f32::INFINITY, f32::min);
+            scene
+                .nodes
+                .iter()
+                .map(|node| highest(&node.children))
+                .fold(own, f32::min)
+        }
+        (-highest(self)).max(0.0)
+    }
+
     pub fn offset(&mut self, dx: f32, dy: f32) {
         if dx == 0.0 && dy == 0.0 {
             return;
@@ -425,6 +444,16 @@ impl<N, E> Scene<N, E> {
 
     /// Its lines and those of the containers it opened, in the order their
     /// labels are placed; not those of the containers laid out on their own.
+    /// Every line drawn in it, through every box in it, laid out with it
+    /// or on its own: what a note's tail keeps off, wherever the note is.
+    pub fn every_wire(&self) -> Vec<&Wire<E>> {
+        let mut out: Vec<&Wire<E>> = self.edges.iter().collect();
+        for node in &self.nodes {
+            out.extend(node.children.every_wire());
+        }
+        out
+    }
+
     pub fn wires(&self) -> Vec<&Wire<E>> {
         let mut out: Vec<&Wire<E>> = self.edges.iter().collect();
         for node in &self.nodes {

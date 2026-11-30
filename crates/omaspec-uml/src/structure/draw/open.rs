@@ -12,17 +12,33 @@ use super::{
 use crate::graph::open::{self, Line, Nested, Room};
 
 /// Lays `group` out, and every container it opens with it.
-pub(super) fn layout_group(group: &Group, skin: &Skin, family: Family) -> Result<Scene, Declined> {
+/// `outer`: the diagram's own, over which nothing lies but its title.
+pub(super) fn layout_group(
+    group: &Group,
+    skin: &Skin,
+    family: Family,
+    outer: bool,
+) -> Result<Scene, Declined> {
     if group.nodes.is_empty() {
         return Ok(Scene::empty());
     }
-    open::layout(&Elements { skin, family }, group)
+    let outer = outer.then_some(group);
+    open::layout(
+        &Elements {
+            skin,
+            family,
+            outer,
+        },
+        group,
+    )
 }
 
 /// The elements of one diagram, in its skin.
 struct Elements<'a> {
     skin: &'a Skin,
     family: Family,
+    /// The diagram's own group, laid out here: no head lies over it.
+    outer: Option<&'a Group>,
 }
 
 impl Elements<'_> {
@@ -342,7 +358,13 @@ impl<'a> Nested for Elements<'a> {
             })
             .collect();
         let rows: Vec<&Placed> = scene.nodes.iter().collect();
-        scene.notes = place_notes(&mut drafts, &rects, &rows, &scene.edges);
+        // Inside a container no note reaches over its highest box, into
+        // the head; over the diagram's own room is made.
+        let top = match self.outer.is_some_and(|outer| std::ptr::eq(outer, group)) {
+            true => f32::NEG_INFINITY,
+            false => rects.iter().map(|r| r.y).fold(f32::INFINITY, f32::min),
+        };
+        scene.notes = place_notes(&mut drafts, (&rects, top), &rows, &scene.edges);
         Ok(())
     }
 }

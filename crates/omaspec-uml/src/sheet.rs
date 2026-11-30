@@ -4,7 +4,15 @@
 //! with the note.
 
 use crate::graph::Rect;
+use crate::graph::open::NoteSide as Side;
 use crate::svg::n;
+
+/// Between a note and its box: the room its tail runs through.
+pub(crate) const GAP: f32 = 16.0;
+/// Between two notes beside one box, one under the other.
+pub(crate) const APART: f32 = 6.0;
+/// Between two notes above or below one box, side by side.
+const ACROSS: f32 = 12.0;
 
 /// How wide a tail is where it leaves its note.
 const BASE: f32 = 9.0;
@@ -12,6 +20,105 @@ const BASE: f32 = 9.0;
 const INSET: f32 = 7.0;
 /// The shortest tail drawn: a note that all but touches its box has none.
 const SHORTEST: f32 = 4.0;
+
+/// Where the notes of `sizes` (each its width and height) stand on `side`
+/// of `rect`, each its top left corner, as PlantUML lays them: beside the
+/// box one under the other, above or below it side by side, around the
+/// middle of that side and [`GAP`] off it. So each faces the box with no
+/// other note between, and its tail meets the box past none. Notes beside
+/// a box that are higher than it go no higher than `top`, the top of the
+/// highest box beside them: above it lies the head of a container.
+pub(crate) fn beside(rect: Rect, side: Side, sizes: &[(f32, f32)], top: f32) -> Vec<(f32, f32)> {
+    let count = sizes.len().saturating_sub(1) as f32;
+    match side {
+        Side::Left | Side::Right => {
+            let stack = sizes.iter().map(|size| size.1).sum::<f32>() + APART * count;
+            let mut y = (rect.y + (rect.h - stack) / 2.0).max(top.min(rect.y));
+            sizes
+                .iter()
+                .map(|&(w, h)| {
+                    let x = match side {
+                        Side::Left => rect.x - GAP - w,
+                        _ => rect.x + rect.w + GAP,
+                    };
+                    let at = (x, y);
+                    y += h + APART;
+                    at
+                })
+                .collect()
+        }
+        Side::Top | Side::Bottom => {
+            let row = sizes.iter().map(|size| size.0).sum::<f32>() + ACROSS * count;
+            let mut x = rect.x + (rect.w - row) / 2.0;
+            sizes
+                .iter()
+                .map(|&(w, h)| {
+                    let y = match side {
+                        Side::Top => rect.y - GAP - h,
+                        _ => rect.y + rect.h + GAP,
+                    };
+                    let at = (x, y);
+                    x += w + ACROSS;
+                    at
+                })
+                .collect()
+        }
+    }
+}
+
+/// The dashed line that ties the note `note` to `target` where it has no
+/// tail (a line runs between the two, it stands aside): from the point of
+/// the note nearest the box's middle to the point of the box nearest the
+/// note's. None where the two all but touch: a note is never left without
+/// a way to its box.
+/// A note's dashed line to its box: from the note, to the box.
+pub(crate) type Tie = ((f32, f32), (f32, f32));
+
+pub(crate) fn tie<'a>(
+    note: Rect,
+    target: Rect,
+    lines: impl IntoIterator<Item = &'a [(f32, f32)]> + Clone,
+    labels: &[Rect],
+) -> Option<Tie> {
+    let nearest =
+        |r: Rect, to: (f32, f32)| (to.0.clamp(r.x, r.x + r.w), to.1.clamp(r.y, r.y + r.h));
+    let middle = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let way = (nearest(note, middle(target)), nearest(target, middle(note)));
+    let (from, to) = way;
+    if (to.0 - from.0).hypot(to.1 - from.1) < SHORTEST {
+        return None;
+    }
+    // Through no words where it can: from a corner of the note to the
+    // nearest point of its box, else as it is shortest. A line crossed
+    // is less in the way than words.
+    let cost = |(a, b): ((f32, f32), (f32, f32))| {
+        let words = labels.iter().filter(|label| crosses(a, b, **label)).count();
+        let crossed = lines
+            .clone()
+            .into_iter()
+            .filter(|line| line.windows(2).any(|w| segment_cross(a, b, w[0], w[1])))
+            .count();
+        words * 10 + crossed
+    };
+    let corners = [
+        (note.x, note.y),
+        (note.x + note.w, note.y),
+        (note.x, note.y + note.h),
+        (note.x + note.w, note.y + note.h),
+    ];
+    let ways = std::iter::once(way).chain(corners.map(|corner| (corner, nearest(target, corner))));
+    ways.min_by_key(|&way| cost(way))
+}
+
+/// Whether `a`–`b` and `c`–`d` cross inside both.
+fn segment_cross(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> bool {
+    let side = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    let (d1, d2) = (side(c, d, a), side(c, d, b));
+    let (d3, d4) = (side(a, b, c), side(a, b, d));
+    d1 * d2 < 0.0 && d3 * d4 < 0.0
+}
 
 /// The edge of a note its tail leaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,8 +213,10 @@ fn within(value: f32, low: f32, high: f32) -> f32 {
 }
 
 impl Tail {
-    /// The box around the tail: from where it leaves its note to its tip.
-    fn around(&self) -> Rect {
+    /// How far the tail reaches along the edge it leaves: from where it
+    /// leaves to its tip, its half width to either side; across the edge it
+    /// is no wider than its tip, which [`Tail::clear`] widens to the note.
+    fn along(&self) -> Rect {
         let (from, to) = match self.edge {
             Edge::Left | Edge::Right => (
                 (self.tip.0, self.at.min(self.tip.1) - self.half),
@@ -138,7 +247,7 @@ impl Tail {
     ) -> bool {
         // From the note's edge to the tip, the tip's own point left out:
         // a line may end on the box right beside it.
-        let mut around = self.around();
+        let mut around = self.along();
         match self.edge {
             Edge::Left => (around.x, around.w) = (self.tip.0 + 1.0, note.x - self.tip.0 - 1.0),
             Edge::Right => {
@@ -166,8 +275,9 @@ impl Tail {
     }
 }
 
-/// Whether the straight line from `a` to `b` runs through `rect`.
-fn crosses(a: (f32, f32), b: (f32, f32), rect: Rect) -> bool {
+/// Whether the straight line from `a` to `b` runs through `rect` or
+/// touches it.
+pub(crate) fn crosses(a: (f32, f32), b: (f32, f32), rect: Rect) -> bool {
     // Clipped to the box's slabs, one axis after the other.
     let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -443,6 +553,224 @@ mod tests {
         // Past a self-loop the tail would run over the loop: none.
         let svg = drawn("[*] --> S\nS --> S : loop\nnote right of S : here");
         assert!(tailed(&svg).is_empty(), "{svg}");
+    }
+
+    /// The tip of a sheet's tail: the one point of its outline outside the
+    /// box around the others.
+    fn tip(sheet: &[(f32, f32)]) -> (f32, f32) {
+        let outside = |at: usize| {
+            let others = sheet
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i != at)
+                .map(|(_, p)| *p);
+            let (lo, hi) = others.fold(
+                (
+                    (f32::INFINITY, f32::INFINITY),
+                    (f32::NEG_INFINITY, f32::NEG_INFINITY),
+                ),
+                |(lo, hi), p| {
+                    (
+                        (lo.0.min(p.0), lo.1.min(p.1)),
+                        (hi.0.max(p.0), hi.1.max(p.1)),
+                    )
+                },
+            );
+            let p = sheet[at];
+            p.0 < lo.0 - 0.5 || p.0 > hi.0 + 0.5 || p.1 < lo.1 - 0.5 || p.1 > hi.1 + 0.5
+        };
+        let at = (0..sheet.len()).find(|&at| outside(at)).expect("a tail");
+        sheet[at]
+    }
+
+    /// The numbers of the attribute `name` in the first element after
+    /// `marker`.
+    fn numbers_after(svg: &str, marker: &str, name: &str) -> Vec<f32> {
+        let rest = &svg[svg
+            .find(marker)
+            .unwrap_or_else(|| panic!("{marker}: {svg}"))..];
+        let value = rest.split(&format!("{name}=\"")).nth(1).unwrap();
+        let value = &value[..value.find('"').unwrap()];
+        value
+            .split([' ', ','])
+            .filter_map(|v| v.parse().ok())
+            .collect()
+    }
+
+    #[test]
+    fn notes_on_one_side_stand_apart_each_facing_its_box() {
+        let rect = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 40.0,
+        };
+        // Above a box side by side around its middle, GAP off it.
+        let spots = beside(rect, Side::Top, &[(60.0, 20.0), (40.0, 20.0)], 0.0);
+        assert_eq!(spots, [(-6.0, -36.0), (66.0, -36.0)]);
+        let spots = beside(rect, Side::Bottom, &[(60.0, 20.0), (40.0, 20.0)], 0.0);
+        assert_eq!(spots, [(-6.0, 56.0), (66.0, 56.0)]);
+        // Beside it one under the other around its middle.
+        let spots = beside(rect, Side::Right, &[(30.0, 10.0), (30.0, 10.0)], 0.0);
+        assert_eq!(spots, [(116.0, 7.0), (116.0, 23.0)]);
+        // Higher than the box: no higher than the highest box beside it.
+        let spots = beside(rect, Side::Left, &[(30.0, 100.0)], 0.0);
+        assert_eq!(spots, [(-46.0, 0.0)]);
+        let spots = beside(rect, Side::Left, &[(30.0, 100.0)], -50.0);
+        assert_eq!(spots, [(-46.0, -30.0)]);
+    }
+
+    #[test]
+    fn notes_over_and_under_a_box_have_each_their_tail() {
+        for body in [
+            "class Order\nnote top of Order : one\nnote top of Order : two\nnote bottom of Order : three\nnote bottom of Order : four",
+            "[*] --> S\nS --> T\nnote top of S : one\nnote top of S : two\nnote bottom of T : three\nnote bottom of T : four",
+            "left to right direction\n[A] --> [B]\nnote top of A : one\nnote top of A : two\nnote bottom of B : three\nnote bottom of B : four",
+        ] {
+            let svg = drawn(body);
+            let sheets = tailed(&svg);
+            assert_eq!(sheets.len(), 4, "{body}: {svg}");
+            // No tail runs through another note on its way to the box.
+            let boxes: Vec<Rect> = sheets
+                .iter()
+                .map(|sheet| {
+                    let at = tip(sheet);
+                    let rest = sheet.iter().filter(|p| **p != at);
+                    let (lo, hi) = rest.fold(
+                        (
+                            (f32::INFINITY, f32::INFINITY),
+                            (f32::NEG_INFINITY, f32::NEG_INFINITY),
+                        ),
+                        |(lo, hi), p| {
+                            (
+                                (lo.0.min(p.0), lo.1.min(p.1)),
+                                (hi.0.max(p.0), hi.1.max(p.1)),
+                            )
+                        },
+                    );
+                    Rect {
+                        x: lo.0,
+                        y: lo.1,
+                        w: hi.0 - lo.0,
+                        h: hi.1 - lo.1,
+                    }
+                })
+                .collect();
+            for (i, sheet) in sheets.iter().enumerate() {
+                let at = tip(sheet);
+                let own = boxes[i];
+                let middle = (own.x + own.w / 2.0, own.y + own.h / 2.0);
+                for (j, other) in boxes.iter().enumerate().filter(|&(j, _)| j != i) {
+                    assert!(
+                        !crosses(middle, at, *other),
+                        "{body}: tail {i} through note {j}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_hidden_line_keeps_no_tail_away() {
+        for body in [
+            "class A\nclass B\nA -[hidden]--> B\nnote bottom of A : under A",
+            "component A\ncomponent B\ncomponent C\nA -[hidden]down-> B\nB -[hidden]down-> C\nnote bottom of A\n  under A\nend note",
+        ] {
+            let svg = drawn(body);
+            assert_eq!(tailed(&svg).len(), 1, "{body}: {svg}");
+        }
+    }
+
+    #[test]
+    fn a_note_over_the_top_box_stays_under_the_title() {
+        for body in [
+            "title A title\nstate S\nS --> T\nnote top of S : over",
+            "title A title\nclass S\nnote top of S : over",
+        ] {
+            let svg = drawn(body);
+            let sheets = tailed(&svg);
+            let [sheet] = sheets.as_slice() else {
+                panic!("one note with a tail: {svg}");
+            };
+            let top = sheet.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
+            let baseline = baseline_of(&svg, ">A title<");
+            assert!(
+                top > baseline,
+                "{body}: the note at {top}, the title at {baseline}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tail_meets_a_choice_an_actor_and_a_package_where_they_are_drawn() {
+        // A choice's diamond, not the room it takes.
+        let svg = drawn("state c <<choice>>\n[*] --> c\nc --> A\nnote right of c : r");
+        let sheets = tailed(&svg);
+        let [sheet] = sheets.as_slice() else {
+            panic!("one note with a tail: {svg}");
+        };
+        let diamond = numbers_after(&svg, "class=\"choice-c\"", "points");
+        let (cx, cy) = (diamond[0], diamond[3]);
+        let at = tip(sheet);
+        assert!(
+            ((at.0 - cx).abs() + (at.1 - cy).abs() - 12.0).abs() < 0.6,
+            "{at:?} {diamond:?}"
+        );
+        // An actor's arms beside it, below it the name under the figure.
+        let svg =
+            drawn(":Someone with a long name: as A\nnote right of A : r\nnote bottom of A : b");
+        let sheets = tailed(&svg);
+        assert_eq!(sheets.len(), 2, "{svg}");
+        let middle = numbers_after(&svg, "class=\"actor-A\"", "cx")[0];
+        let name = baseline_of(&svg, ">Someone with a long name<");
+        let tips: Vec<(f32, f32)> = sheets.iter().map(|sheet| tip(sheet)).collect();
+        let right = tips.iter().find(|t| t.0 > middle).unwrap();
+        assert!(
+            (right.0 - (middle + 11.0)).abs() < 0.6,
+            "{tips:?} at the arms of {middle}"
+        );
+        let under = tips.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        assert!(under.1 > name, "{tips:?} below the name at {name}");
+        // A folder's body beside its narrow tab, not the air over it.
+        let svg = drawn("folder F {\n  [C]\n}\nnote top of F : over the folder");
+        let sheets = tailed(&svg);
+        let [sheet] = sheets.as_slice() else {
+            panic!("one note with a tail: {svg}");
+        };
+        // From the tab's right foot, round: its foot is the body's top.
+        let outline = numbers_after(&svg, "class=\"folder-F\"", "points");
+        let (tab, body) = (outline[0], outline[1]);
+        let at = tip(sheet);
+        assert!(
+            (at.1 - body).abs() < 0.6 && at.0 > tab,
+            "{at:?} {outline:?}"
+        );
+    }
+
+    /// The baseline of the words just before `marker`.
+    fn baseline_of(svg: &str, marker: &str) -> f32 {
+        let at = svg
+            .find(marker)
+            .unwrap_or_else(|| panic!("{marker}: {svg}"));
+        svg[..at]
+            .rsplit(" y=\"")
+            .next()
+            .and_then(|v| v.split('"').next())
+            .and_then(|v| v.parse().ok())
+            .unwrap()
+    }
+
+    #[test]
+    fn a_note_without_a_tail_is_tied_to_its_box() {
+        // Shifted off the lines under a choice, a line between: its dashed
+        // line, to the diamond.
+        let svg = drawn(
+            "state c <<choice>>\n[*] --> A\nA --> c\nc --> B : yes\nc --> Wide : no\nstate \"A wide state far to the right\" as Wide\nnote bottom of c : decides",
+        );
+        assert!(tailed(&svg).is_empty(), "{svg}");
+        let part = &svg[svg.find("class=\"note-choice-c-bottom-1\"").unwrap()..];
+        let part = &part[..part.find("</g>").unwrap()];
+        assert!(part.contains("stroke-dasharray"), "{part}");
     }
 
     #[test]

@@ -30,7 +30,7 @@ pub(super) fn layout_regions(
 ) -> Result<Scene, Declined> {
     let mut scenes = Vec::with_capacity(container.nodes.len());
     for node in &container.nodes {
-        scenes.push(layout_container(&node.children, skin, family)?);
+        scenes.push(layout_container(&node.children, skin, family, false)?);
     }
     let across = scenes
         .iter()

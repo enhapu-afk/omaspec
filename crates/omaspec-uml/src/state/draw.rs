@@ -17,6 +17,7 @@ use crate::annotations::Annotations;
 use crate::color::{self, Color, Paint};
 use crate::graph::{self, Rect};
 use crate::map::{Map, Route, Shape, Spot};
+use crate::sheet::GAP as NOTE_GAP;
 use crate::svg::{Align, Canvas, Layer, Stroke, n};
 use crate::text::{self, Block, Family, Font};
 
@@ -63,11 +64,6 @@ const CHOICE: f32 = 24.0;
 /// The room a choice takes in the layout: that of a larger diamond, so
 /// the lines keep as clear of it as of one with words ([`choices`]).
 const CHOICE_ROOM: f32 = 34.0;
-/// Between a note and its state.
-/// Between a note and its state: the room its tail runs through.
-const NOTE_GAP: f32 = 16.0;
-/// Between two notes on one side of a state.
-const NOTE_APART: f32 = 6.0;
 const NOTE_PAD: f32 = 6.0;
 /// Arrow heads, the same size as on an activity diagram.
 const HEAD_LENGTH: f32 = 10.0;
@@ -104,7 +100,7 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, Map), Declined> {
         ],
         family,
     )?;
-    let mut scene = layout_container(&diagram.root, &skin, family)?;
+    let mut scene = layout_container(&diagram.root, &skin, family, true)?;
     // Points on their borders; the lines between boxes at them laid anew.
     points::onto_borders(&diagram.root, &mut scene);
     link_crossings(&diagram.root, &mut scene, &skin, family)?;
@@ -113,9 +109,10 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, Map), Declined> {
     link_notes(&diagram.root, &mut scene, &skin, family)?;
     choices::reach(&diagram.root, &mut scene);
     // The names of points, then room above for any that stand out over
-    // the top, so none reaches the title.
+    // the top, and for notes over the top state, so none reaches the
+    // title.
     points::place_names(&diagram.root, &mut scene);
-    let down = annotations.top() + points::rise(&scene);
+    let down = annotations.top() + points::rise(&scene).max(scene.rise());
     scene.offset(0.0, down);
     points::lower_names(&mut scene, down);
     // Every part by its name from the source (docs/adr/0037).
@@ -337,14 +334,20 @@ fn band(header_h: f32) -> f32 {
     HEAD_TOP + header_h + HEAD_FOOT
 }
 
-fn layout_container(container: &Container, skin: &Skin, family: Family) -> Result<Scene, Declined> {
+/// `outer`: the diagram's own, over which nothing lies but its title.
+fn layout_container(
+    container: &Container,
+    skin: &Skin,
+    family: Family,
+    outer: bool,
+) -> Result<Scene, Declined> {
     if container.nodes.is_empty() {
         return Ok(Scene::empty());
     }
     if let Some(split) = container.split {
         return layout_regions(container, split, skin, family);
     }
-    layout_open(container, skin, family)
+    layout_open(container, skin, family, outer)
 }
 
 /// A nested state the layout around it opens holds no layout of its own;
@@ -379,7 +382,7 @@ fn measure_node(
         let children = if open {
             Scene::empty()
         } else {
-            layout_container(&node.children, every, family)?
+            layout_container(&node.children, every, family, false)?
         };
         // A folder's name is bold, as PlantUML writes a partition's.
         let font = match node.folder {
@@ -739,9 +742,11 @@ fn hidden(edge: &PlacedEdge) -> bool {
     edge.look.stroke.width <= 0.0
 }
 
+/// `top`: how high the notes beside a state may reach, the top of its
+/// highest state where a container's head lies above it.
 fn place_notes(
     container: &Container,
-    rects: &[Rect],
+    (rects, top): (&[Rect], f32),
     edges: &[PlacedEdge],
     skin: &Skin,
     family: Family,
@@ -781,36 +786,22 @@ fn place_notes(
             groups.push((note.target, note.side, vec![index]));
         }
     }
+    // The transitions as drawn, their corners curved; a hidden one is in
+    // no note's way.
+    let drawn: Vec<Vec<(f32, f32)>> = edges
+        .iter()
+        .filter(|edge| !hidden(edge))
+        .map(|edge| crate::curve::flatten(&edge.points, skin.curve))
+        .collect();
     let mut placed = Vec::with_capacity(sized.len());
     for (target, side, indices) in groups {
         // A self-loop sits on the free side of its state. The note keeps
         // off that line, and still on the side that was asked for.
         let rect = note_anchor(rects[target], edges, &container.edges, target);
-        // Beside its state the notes stand around its middle, where
-        // their tails point.
-        let stack = indices.iter().map(|&index| sized[index].h).sum::<f32>()
-            + NOTE_APART * indices.len().saturating_sub(1) as f32;
-        let mut cursor = match side {
-            Side::Top => rect.y - NOTE_GAP,
-            Side::Bottom => rect.y + rect.h + NOTE_GAP,
-            Side::Left | Side::Right => rect.y + (rect.h - stack) / 2.0,
-        };
-        for (nth, index) in indices.into_iter().enumerate() {
+        let sizes: Vec<(f32, f32)> = indices.iter().map(|&i| (sized[i].w, sized[i].h)).collect();
+        let spots = crate::sheet::beside(rect, side, &sizes, top);
+        for (nth, (index, (x, y))) in indices.into_iter().zip(spots).enumerate() {
             let note = &mut sized[index];
-            let (x, y) = match side {
-                Side::Right => (rect.x + rect.w + NOTE_GAP, cursor),
-                Side::Left => (rect.x - NOTE_GAP - note.w, cursor),
-                Side::Bottom => (rect.x + (rect.w - note.w) / 2.0, cursor),
-                Side::Top => {
-                    cursor -= note.h;
-                    (rect.x + (rect.w - note.w) / 2.0, cursor)
-                }
-            };
-            if side != Side::Top {
-                cursor += note.h + NOTE_APART;
-            } else {
-                cursor -= NOTE_APART;
-            }
             placed.push(PlacedNote {
                 x,
                 y,
@@ -831,7 +822,13 @@ fn place_notes(
             clear_note(&mut placed[last], side, edges, rects);
             // Lines into the state on that side would run under it.
             let (before, note) = placed.split_at_mut(last);
-            clear_lines(&mut note[0], side, rect, (edges, rects, before));
+            let around = Around {
+                edges,
+                drawn: &drawn,
+                rects,
+                notes: before,
+            };
+            clear_lines(&mut note[0], side, rect, &around);
         }
     }
     Ok(placed)
@@ -861,25 +858,43 @@ fn clear_note(note: &mut PlacedNote, side: Side, edges: &[PlacedEdge], rects: &[
     }
 }
 
+/// What a note keeps off as it is placed: the transitions, as laid and as
+/// drawn, the states, and the notes placed before it.
+#[derive(Clone, Copy)]
+struct Around<'a> {
+    edges: &'a [PlacedEdge],
+    drawn: &'a [Vec<(f32, f32)>],
+    rects: &'a [Rect],
+    notes: &'a [PlacedNote],
+}
+
 /// Moves a note that lies on a line, a label or a state along its side
 /// and further out, to where it covers the fewest, and the nearest such
 /// place; off its state, a dashed line ties it to it. A note under a state
 /// lay on every line that came in from below.
-fn clear_lines(
-    note: &mut PlacedNote,
-    side: Side,
-    state: Rect,
-    (edges, rects, notes): (&[PlacedEdge], &[Rect], &[PlacedNote]),
-) {
+fn clear_lines(note: &mut PlacedNote, side: Side, state: Rect, around: &Around) {
+    let Around {
+        edges,
+        drawn,
+        rects,
+        notes,
+    } = *around;
     let (w, h) = (note.w, note.h);
+    // A line along its edge lies on it too.
+    const LINE_CLEAR: f32 = 3.0;
     let covers = |x: f32, y: f32| -> f32 {
         let area = (x, y, w, h);
-        let crossed: usize = edges
+        let near = (
+            x - LINE_CLEAR,
+            y - LINE_CLEAR,
+            w + 2.0 * LINE_CLEAR,
+            h + 2.0 * LINE_CLEAR,
+        );
+        let crossed: usize = drawn
             .iter()
-            .map(|edge| {
-                edge.points
-                    .windows(2)
-                    .filter(|pair| segment_meets(pair[0], pair[1], area))
+            .map(|line| {
+                line.windows(2)
+                    .filter(|pair| segment_meets(pair[0], pair[1], near))
                     .count()
             })
             .sum();
@@ -899,11 +914,11 @@ fn clear_lines(
     };
     let (x0, y0) = (note.x, note.y);
     let mut best = (covers(x0, y0), 0.0, x0, y0);
-    if best.0 <= 0.5 {
-        return;
-    }
     const STEP: f32 = 12.0;
-    for level in 0..4 {
+    // Where it covers nothing it stays; a note moved off a label before
+    // may still stand off its state, and is tied to it then.
+    let levels = if best.0 > 0.5 { 0..4 } else { 0..0 };
+    for level in levels {
         let out = level as f32 * (h.min(w) / 2.0 + NOTE_GAP);
         for k in -40..=40 {
             let along = k as f32 * STEP;
@@ -951,32 +966,7 @@ fn gap(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> f32 {
 
 /// Whether the segment from `a` to `b` runs through the box.
 fn segment_meets(a: (f32, f32), b: (f32, f32), (x, y, w, h): (f32, f32, f32, f32)) -> bool {
-    // Clipped to the box's slabs, one axis after the other.
-    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    for (p, q) in [
-        (-dx, a.0 - x),
-        (dx, x + w - a.0),
-        (-dy, a.1 - y),
-        (dy, y + h - a.1),
-    ] {
-        if p.abs() < 1e-6 {
-            if q < 0.0 {
-                return false;
-            }
-            continue;
-        }
-        let r = q / p;
-        if p < 0.0 {
-            t0 = t0.max(r);
-        } else {
-            t1 = t1.min(r);
-        }
-        if t0 > t1 {
-            return false;
-        }
-    }
-    true
+    crate::sheet::crosses(a, b, Rect { x, y, w, h })
 }
 
 fn note_text_box(note: &PlacedNote) -> (f32, f32, f32, f32) {
@@ -1172,7 +1162,8 @@ fn stack_height(title: &Block, description: &[Block]) -> f32 {
 fn paint(canvas: &mut Canvas, skin: &Skin, root: &Container, scene: &Scene, names: &Names) {
     paint_shapes(canvas, skin, scene, (&mut Vec::new(), names));
     paint_edges(canvas, scene, skin.curve, (&mut Vec::new(), names));
-    paint_notes(canvas, skin, scene, (&mut Vec::new(), names));
+    let ways = Ways::of(scene);
+    paint_notes(canvas, skin, scene, (&mut Vec::new(), names), &ways);
     paint_labels(canvas, Some(root), scene, (&mut Vec::new(), names));
     paint_heads(canvas, skin, scene, (&mut Vec::new(), names));
 }
@@ -1501,25 +1492,77 @@ fn paint_notes(
     skin: &Skin,
     scene: &Scene,
     (path, names): (&mut Vec<usize>, &Names),
+    ways: &Ways,
 ) {
     for (note, part) in scene.notes.iter().zip(note_parts(scene, path, names)) {
-        let tail = note_tail(scene, note);
-        canvas.part(&part, |canvas| note_box(canvas, skin, note, tail.as_ref()));
+        let tail = note_tail(scene, note, ways);
+        // Without a tail, a dashed line to its state, to a choice's
+        // diamond on to its outline.
+        let tie = note.tether.or_else(|| {
+            let target =
+                note_target(scene, note).filter(|_| tail.is_none() && note.on.is_none())?;
+            let (from, to) = crate::sheet::tie(
+                note_rect(note),
+                target,
+                ways.lines.iter().copied(),
+                &ways.labels,
+            )?;
+            let choice = scene
+                .nodes
+                .get(note.target)
+                .is_some_and(|node| node.item.kind == Kind::Choice);
+            Some(match choice {
+                true => (from, onto_diamond(from, target)),
+                false => (from, to),
+            })
+        });
+        canvas.part(&part, |canvas| {
+            note_box(canvas, skin, (note, tie), tail.as_ref())
+        });
     }
     for (index, node) in scene.nodes.iter().enumerate() {
         path.push(index);
-        paint_notes(canvas, skin, &node.children, (path, names));
+        paint_notes(canvas, skin, &node.children, (path, names), ways);
         path.pop();
+    }
+}
+
+/// The transitions drawn in the whole diagram and their words, which a
+/// note's tail keeps off: those that come into a nested state from
+/// outside too. A hidden one is in no tail's way.
+struct Ways<'a> {
+    lines: Vec<&'a [(f32, f32)]>,
+    labels: Vec<Rect>,
+}
+
+impl<'a> Ways<'a> {
+    fn of(scene: &'a Scene) -> Ways<'a> {
+        let wires: Vec<&PlacedEdge> = scene
+            .every_wire()
+            .into_iter()
+            .filter(|edge| !hidden(edge))
+            .collect();
+        Ways {
+            lines: wires.iter().map(|edge| edge.points.as_slice()).collect(),
+            labels: wires
+                .iter()
+                .filter(|edge| has_room(edge))
+                .map(|edge| {
+                    let (x, y, w, h) = label_box(edge);
+                    Rect { x, y, w, h }
+                })
+                .collect(),
+        }
     }
 }
 
 fn note_box(
     canvas: &mut Canvas,
     skin: &Skin,
-    note: &PlacedNote,
+    (note, tie): (&PlacedNote, Option<crate::sheet::Tie>),
     tail: Option<&crate::sheet::Tail>,
 ) {
-    if let Some((from, to)) = note.tether {
+    if let Some((from, to)) = tie {
         let line = Stroke::new(skin.note.border, skin.note.thickness).dashed(4.0, 3.0);
         canvas.line(Layer::Front, from, to, line);
     }
@@ -1535,30 +1578,65 @@ fn note_fold(w: f32, h: f32) -> f32 {
 /// The tail of `note` toward the state it is about, as PlantUML draws
 /// one. A note that stands off its state has its dashed line, a note on a
 /// transition stands under its words: neither has a tail.
-fn note_tail(scene: &Scene, note: &PlacedNote) -> Option<crate::sheet::Tail> {
+fn note_tail(scene: &Scene, note: &PlacedNote, ways: &Ways) -> Option<crate::sheet::Tail> {
     if note.tether.is_some() || note.on.is_some() {
         return None;
     }
     let node = scene.nodes.get(note.target)?;
-    let sheet = Rect {
+    let sheet = note_rect(note);
+    crate::sheet::tail(
+        sheet,
+        note_fold(note.w, note.h),
+        note_target(scene, note)?,
+        flat(node.item.kind),
+    )
+    .filter(|tail| {
+        tail.clear(
+            sheet,
+            ways.lines.iter().copied(),
+            ways.labels.iter().copied(),
+        )
+    })
+}
+
+/// Where the way from `from` to the middle of the diamond drawn in
+/// `square` meets its outline.
+fn onto_diamond(from: (f32, f32), square: Rect) -> (f32, f32) {
+    let (cx, cy) = (square.x + square.w / 2.0, square.y + square.h / 2.0);
+    let (dx, dy) = (from.0 - cx, from.1 - cy);
+    let reach = dx.abs() / (square.w / 2.0) + dy.abs() / (square.h / 2.0);
+    match reach > 1e-6 {
+        true => (cx + dx / reach, cy + dy / reach),
+        false => (cx, cy),
+    }
+}
+
+/// The sheet of `note`.
+fn note_rect(note: &PlacedNote) -> Rect {
+    Rect {
         x: note.x,
         y: note.y,
         w: note.w,
         h: note.h,
-    };
-    let wires = scene.wires();
-    let labels = wires.iter().filter(|edge| has_room(edge)).map(|edge| {
-        let (x, y, w, h) = label_box(edge);
-        Rect { x, y, w, h }
-    });
-    let lines = wires.iter().map(|edge| edge.points.as_slice());
-    crate::sheet::tail(
-        sheet,
-        note_fold(note.w, note.h),
-        node.rect,
-        flat(node.item.kind),
-    )
-    .filter(|tail| tail.clear(sheet, lines, labels))
+    }
+}
+
+/// What a note's tail or its dashed line points at: its state, a choice's
+/// diamond, not the larger room it takes.
+fn note_target(scene: &Scene, note: &PlacedNote) -> Option<Rect> {
+    let node = scene.nodes.get(note.target)?;
+    Some(match node.item.kind {
+        Kind::Choice => {
+            let r = node.rect;
+            Rect {
+                x: r.x + (r.w - CHOICE) / 2.0,
+                y: r.y + (r.h - CHOICE) / 2.0,
+                w: CHOICE,
+                h: CHOICE,
+            }
+        }
+        _ => node.rect,
+    })
 }
 
 /// A note's sheet with its corner folded, in `layer`, its `tail` out of
@@ -1839,7 +1917,7 @@ mod tests {
         let diagram = parse(&lines).unwrap_or_else(|err| panic!("{err:?}"));
         let skin = Skin::default();
         let canvas = Canvas::new(&skin.font_name, false);
-        let scene = layout_container(&diagram.root, &skin, canvas.family()).unwrap();
+        let scene = layout_container(&diagram.root, &skin, canvas.family(), true).unwrap();
         (diagram.root, scene)
     }
 
@@ -3133,7 +3211,7 @@ mod tests {
         let diagram = parse(&lines).unwrap_or_else(|err| panic!("{err:?}"));
         let skin = Skin::default();
         let canvas = Canvas::new(&skin.font_name, false);
-        let mut scene = layout_container(&diagram.root, &skin, canvas.family()).unwrap();
+        let mut scene = layout_container(&diagram.root, &skin, canvas.family(), true).unwrap();
         link_crossings(&diagram.root, &mut scene, &skin, canvas.family()).unwrap();
         (diagram.root, scene)
     }

@@ -17,14 +17,25 @@ pub(super) fn layout_open(
     container: &Container,
     skin: &Skin,
     family: Family,
+    outer: bool,
 ) -> Result<Scene, Declined> {
-    open::layout(&States { skin, family }, container)
+    let outer = outer.then_some(container);
+    open::layout(
+        &States {
+            skin,
+            family,
+            outer,
+        },
+        container,
+    )
 }
 
 /// The states of one diagram, in its skin.
 struct States<'a> {
     skin: &'a Skin,
     family: Family,
+    /// The diagram's own container, laid out here: no head lies over it.
+    outer: Option<&'a Container>,
 }
 
 impl<'a> Nested for States<'a> {
@@ -309,9 +320,24 @@ impl<'a> Nested for States<'a> {
     /// step off them.
     fn noted(&self, container: &'a Container, scene: &mut Scene) -> Result<(), Declined> {
         let rects: Vec<Rect> = scene.nodes.iter().map(|node| node.rect).collect();
+        // Inside a state no note reaches over its highest state, into the
+        // head; over the diagram's own room is made.
+        let top = match self
+            .outer
+            .is_some_and(|outer| std::ptr::eq(outer, container))
+        {
+            true => f32::NEG_INFINITY,
+            false => rects.iter().map(|r| r.y).fold(f32::INFINITY, f32::min),
+        };
         // A note on a transition comes once everything is laid out
         // ([`super::link_notes`]); its room is kept apart already.
-        scene.notes = place_notes(container, &rects, &scene.edges, self.skin, self.family)?;
+        scene.notes = place_notes(
+            container,
+            (&rects, top),
+            &scene.edges,
+            self.skin,
+            self.family,
+        )?;
         Ok(())
     }
 }

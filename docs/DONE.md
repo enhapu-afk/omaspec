@@ -1458,8 +1458,8 @@ is open and the reasoning around it.
       member at the member's row with a tail.
 - [x] The lines of a use case share its ellipse (2026-11-29). Lines that
       meet one side of a use case spread along it in the order of their
-      other ends, 16 units apart within three tenths of its width around
-      the middle, each ending on the ellipse; they had all met in the
+      other ends, 16 units apart, up to three tenths of its width to
+      either side of the middle, each ending on the ellipse; they had all met in the
       middle of the side, their arrowheads on one another
       (docs/adr/0012, changed in this). A circle, a diamond, an actor and
       the other shapes that are no box are met in the middle, as before.
@@ -1541,6 +1541,30 @@ is open and the reasoning around it.
       lower arc, alone and around what it holds, since the first
       version. The guide: the use case diagram 19 of 26, the deployment
       diagram 18 of 50, Creole 27 of 44, 623 of 897.
+- [x] What the review of the notes' tails found (2026-11-30). Notes over
+      or under one box stand side by side around its middle, as PlantUML
+      lays them, each facing the box: stacked one over the other, the
+      outer ones' tails ran through the inner notes. Beside a box they
+      stand one under the other as before, around its middle, but no
+      higher than the highest box beside them, where a container's head
+      lies; both drawers place them in one place (`sheet::beside`). A
+      note over the top box lies under the title: room is made above for
+      it (`Scene::rise`), as for the names of points. A tail keeps off
+      the lines of the whole diagram, those into a container from
+      outside too; the entry above said every line, and it kept off
+      only those of the note's own container. A hidden line keeps no
+      tail away and no note of a state. A tail meets a choice's diamond,
+      not the larger room it takes; an actor's arms, from below the name
+      under the figure; from above a package's tab, or its body beside a
+      narrow tab: they ended in the air. A note without a tail, where a
+      line runs between it and its box, is tied to it by its dashed line
+      (`sheet::tie`), past any words on the way and, at a choice, on to
+      the diamond: a note shifted under a choice had had neither. A
+      state's note keeps off the lines as drawn, their corners curved,
+      and a little off a line along its edge. Still different: a note
+      along the flow (under a box in a diagram that runs down) gets no
+      room of its own in the layout, and where the next box is near it
+      lies on that box or on a line into it.
 
 ### Step 5: what every diagram shares
 

@@ -17,6 +17,7 @@ use crate::graph::by_hand::{self, Arrow, Dress, Laid, LineMut};
 use crate::graph::{self, Rect};
 use crate::hand::Key;
 use crate::map::{self, HeadFill, Map};
+use crate::sheet::GAP as NOTE_GAP;
 use crate::svg::{Align, Canvas, Layer, Stroke, n};
 use crate::text::{self, Block, Family, Font, Style};
 
@@ -44,10 +45,6 @@ const ICON_W: f32 = 14.0;
 const ICON_EDGE: f32 = 6.0;
 const ICON_AIR: f32 = 6.0;
 const COMP_GAP: f32 = 8.0;
-/// Between a note and its box: the room its tail runs through.
-const NOTE_GAP: f32 = 16.0;
-/// Between two notes on one side of a box.
-const NOTE_APART: f32 = 6.0;
 const NOTE_PAD: f32 = 6.0;
 /// A `--` between members, and the line under a class name.
 const RULE: f32 = 10.0;
@@ -105,7 +102,7 @@ fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declin
         ],
         family,
     )?;
-    let mut scene = layout_group(&diagram.root, &skin, family)?;
+    let mut scene = layout_group(&diagram.root, &skin, family, true)?;
     link_crossings(&diagram.root, &mut scene, &skin, family)?;
     member_line::link(&diagram.root, &mut scene);
     let hands = &diagram.frame.by_hand;
@@ -121,7 +118,8 @@ fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declin
         by_hand::lay(&placements(&scene.nodes), &arrows, &mut scene, hands)
     };
     qualifier::fit(&mut scene);
-    scene.offset(0.0, annotations.top());
+    // Room above for notes over the top box, so none reaches the title.
+    scene.offset(0.0, annotations.top() + scene.rise());
     // Every part by its name from the source (docs/adr/0037).
     let names = Names::of(&diagram.root);
     paint(&mut canvas, &skin, &scene, &names);
@@ -649,7 +647,7 @@ fn measure_element(
         };
     }
     let children = if el.composite && !open {
-        layout_group(&el.children, skin, family)?
+        layout_group(&el.children, skin, family, false)?
     } else {
         Scene::empty()
     };
@@ -1412,9 +1410,11 @@ fn member_end(node: &Placed, member: usize, side: Side) -> Option<(f32, f32)> {
 }
 
 /// `rows` are the placed elements, for a note on a member to find its row.
+/// `top`: how high the notes beside a box may reach, the top of its
+/// highest box where a container's head lies above it.
 fn place_notes(
     drafts: &mut [Draft],
-    rects: &[Rect],
+    (rects, top): (&[Rect], f32),
     rows: &[&Placed],
     edges: &[PlacedEdge],
 ) -> Vec<PlacedNote> {
@@ -1434,31 +1434,13 @@ fn place_notes(
         let Some(rect) = rects.get(target) else {
             continue;
         };
-        // Beside its box the notes stand around its middle, where their
-        // tails point.
-        let stack = indices.iter().map(|&index| drafts[index].h).sum::<f32>()
-            + NOTE_APART * indices.len().saturating_sub(1) as f32;
-        let mut cursor = match side {
-            Side::Top => rect.y - NOTE_GAP,
-            Side::Bottom => rect.y + rect.h + NOTE_GAP,
-            Side::Left | Side::Right => rect.y + (rect.h - stack) / 2.0,
-        };
-        for (nth, index) in indices.into_iter().enumerate() {
+        let sizes: Vec<(f32, f32)> = indices
+            .iter()
+            .map(|&i| (drafts[i].w, drafts[i].h))
+            .collect();
+        let spots = crate::sheet::beside(*rect, side, &sizes, top);
+        for (nth, (index, (x, y))) in indices.into_iter().zip(spots).enumerate() {
             let note = &mut drafts[index];
-            let (x, y) = match side {
-                Side::Right => (rect.x + rect.w + NOTE_GAP, cursor),
-                Side::Left => (rect.x - NOTE_GAP - note.w, cursor),
-                Side::Bottom => (rect.x + (rect.w - note.w) / 2.0, cursor),
-                Side::Top => {
-                    cursor -= note.h;
-                    (rect.x + (rect.w - note.w) / 2.0, cursor)
-                }
-            };
-            if side == Side::Top {
-                cursor -= NOTE_APART;
-            } else {
-                cursor += note.h + NOTE_APART;
-            }
             // A note on a member leads to its row with a dashed line.
             let tether = note
                 .row
@@ -1715,7 +1697,8 @@ fn drawn_in(scene: &Scene, drawn: &mut Drawn) {
 fn paint(canvas: &mut Canvas, skin: &Skin, scene: &Scene, names: &Names) {
     paint_shapes(canvas, skin, scene, (&mut Vec::new(), names));
     paint_edges(canvas, scene, skin.curve, (&mut Vec::new(), names));
-    paint_notes(canvas, skin, scene, (&mut Vec::new(), names));
+    let ways = Ways::of(scene);
+    paint_notes(canvas, skin, scene, (&mut Vec::new(), names), &ways);
     paint_labels(canvas, scene, &containers(scene), (&mut Vec::new(), names));
     paint_heads(canvas, skin, scene, (&mut Vec::new(), names));
 }
@@ -1984,6 +1967,8 @@ pub(crate) fn words_area(shape: Shape, rect: Rect) -> Rect {
 
 /// The height of an actor's stick figure above its words.
 pub(crate) const ACTOR_FIGURE: f32 = 46.0;
+/// How far an actor's arms reach across, the widest of its figure.
+const ACTOR_ARMS: f32 = 22.0;
 
 fn paint_actor(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
     let cx = rect.x + rect.w / 2.0;
@@ -2001,8 +1986,8 @@ fn paint_actor(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
     canvas.line(Layer::Frames, (cx, neck), (cx, hip), stroke);
     canvas.line(
         Layer::Frames,
-        (cx - 11.0, neck + 6.0),
-        (cx + 11.0, neck + 6.0),
+        (cx - ACTOR_ARMS / 2.0, neck + 6.0),
+        (cx + ACTOR_ARMS / 2.0, neck + 6.0),
         stroke,
     );
     canvas.line(Layer::Frames, (cx, hip), (cx - 10.0, hip + 14.0), stroke);
@@ -2234,6 +2219,24 @@ fn header_width(node: &Placed) -> f32 {
         .fold(0.0, f32::max)
 }
 
+/// How far beside a package's tab a note's tail may come down to its
+/// body, not over the tab's corner.
+const TAB_CLEAR: f32 = 8.0;
+
+/// A package's or a folder's tab as [`paint_tab`] draws it.
+fn drawn_tab(node: &Placed) -> Rect {
+    let rect = node.rect;
+    let banner = match node.item.banner > 1.0 {
+        true => node.item.banner.min(rect.h - 1.0).max(1.0),
+        false => (rect.h * 0.4).max(1.0),
+    };
+    Rect {
+        w: tab_width(rect.w, header_width(node)),
+        h: banner,
+        ..rect
+    }
+}
+
 /// Wide enough for the name, and never wider than the box.
 fn tab_width(box_w: f32, label_w: f32) -> f32 {
     let wanted = label_w + PAD_X * 2.0;
@@ -2351,25 +2354,97 @@ fn sheet(
 /// The tail of `note` toward the box it is about, as PlantUML draws one.
 /// A note on a member has its dashed line to the member's row, a note on
 /// a line stands on that line: neither has a tail.
-fn note_tail(scene: &Scene, note: &PlacedNote) -> Option<crate::sheet::Tail> {
+/// The lines drawn in the whole diagram and their words, which a note's
+/// tail keeps off: those that come into a container from outside too. A
+/// hidden one is in no tail's way.
+struct Ways<'a> {
+    lines: Vec<&'a [(f32, f32)]>,
+    labels: Vec<Rect>,
+}
+
+impl<'a> Ways<'a> {
+    fn of(scene: &'a Scene) -> Ways<'a> {
+        let wires: Vec<&PlacedEdge> = scene
+            .every_wire()
+            .into_iter()
+            .filter(|edge| !edge.look.hidden)
+            .collect();
+        Ways {
+            lines: wires.iter().map(|edge| edge.points.as_slice()).collect(),
+            labels: wires
+                .iter()
+                .filter(|edge| has_room(&edge.label))
+                .map(|edge| Rect {
+                    x: edge.label_at.0,
+                    y: edge.label_at.1,
+                    w: edge.label.width,
+                    h: edge.label.height,
+                })
+                .collect(),
+        }
+    }
+}
+
+fn note_tail(scene: &Scene, note: &PlacedNote, ways: &Ways) -> Option<crate::sheet::Tail> {
     if note.tether.is_some() || note.on.is_some() {
         return None;
     }
     let node = scene.nodes.get(note.target)?;
-    let rect = Rect {
+    let rect = note_rect(note);
+    crate::sheet::tail(
+        rect,
+        fold_of(rect),
+        note_target(scene, note)?,
+        is_flat(node.item.shape),
+    )
+    .filter(|tail| {
+        tail.clear(
+            rect,
+            ways.lines.iter().copied(),
+            ways.labels.iter().copied(),
+        )
+    })
+}
+
+/// The sheet of `note`.
+fn note_rect(note: &PlacedNote) -> Rect {
+    Rect {
         x: note.x,
         y: note.y,
         w: note.w,
         h: note.h,
-    };
-    // What the tail points at: the figure of an actor, not its name; a
-    // circle with its name, which stands between the two or beyond.
-    let target = match node.item.shape {
+    }
+}
+
+/// What a note's tail or its dashed line points at.
+fn note_target(scene: &Scene, note: &PlacedNote) -> Option<Rect> {
+    let node = scene.nodes.get(note.target)?;
+    // What the tail points at: the figure of an actor (its arms), not
+    // its name, from below the name under it; a circle with its name,
+    // which stands between the two or beyond.
+    Some(match node.item.shape {
+        Shape::Actor if note.side == Side::Bottom => node.rect,
+        // From above, a package's tab where the note stands over it, else
+        // the top of its body beside the tab: the band beside the tab is
+        // open.
+        Shape::Package | Shape::Folder if note.side == Side::Top => {
+            let tab = drawn_tab(node);
+            let middle = note.x + note.w / 2.0;
+            match middle <= tab.x + tab.w + TAB_CLEAR {
+                true => tab,
+                false => Rect {
+                    x: tab.x + tab.w,
+                    y: node.rect.y + tab.h,
+                    w: node.rect.w - tab.w,
+                    h: node.rect.h - tab.h,
+                },
+            }
+        }
         Shape::Actor => Rect {
-            x: node.rect.x + (node.rect.w - ACTOR_W) / 2.0,
+            x: node.rect.x + (node.rect.w - ACTOR_ARMS) / 2.0,
             y: node.rect.y,
-            w: ACTOR_W,
-            h: ACTOR_H.min(node.rect.h),
+            w: ACTOR_ARMS,
+            h: ACTOR_FIGURE.min(node.rect.h),
         },
         Shape::Lollipop => {
             // Off the name's letters by a little.
@@ -2384,20 +2459,7 @@ fn note_tail(scene: &Scene, note: &PlacedNote) -> Option<crate::sheet::Tail> {
             }
         }
         _ => node.rect,
-    };
-    let wires = scene.wires();
-    let labels = wires
-        .iter()
-        .filter(|edge| has_room(&edge.label))
-        .map(|edge| Rect {
-            x: edge.label_at.0,
-            y: edge.label_at.1,
-            w: edge.label.width,
-            h: edge.label.height,
-        });
-    let lines = wires.iter().map(|edge| edge.points.as_slice());
-    crate::sheet::tail(rect, fold_of(rect), target, is_flat(node.item.shape))
-        .filter(|tail| tail.clear(rect, lines, labels))
+    })
 }
 
 /// A cloud: the box with a scalloped edge, bumps all round it whose
@@ -2775,6 +2837,7 @@ fn paint_notes(
     skin: &Skin,
     scene: &Scene,
     (path, names): (&mut Vec<usize>, &Names),
+    ways: &Ways,
 ) {
     for (note, part) in scene.notes.iter().zip(note_parts(scene, path, names)) {
         if on_hidden(scene, note) {
@@ -2784,13 +2847,24 @@ fn paint_notes(
             Some(own) => (own.fill, own.gradient, own.border),
             None => (skin.note.fill, skin.note.gradient, skin.note.border),
         };
+        let tail = note_tail(scene, note, ways);
+        // Without a tail, a dashed line to its box.
+        let tie = note.tether.or_else(|| {
+            let target =
+                note_target(scene, note).filter(|_| tail.is_none() && note.on.is_none())?;
+            crate::sheet::tie(
+                note_rect(note),
+                target,
+                ways.lines.iter().copied(),
+                &ways.labels,
+            )
+        });
         canvas.part(&part, |canvas| {
-            if let Some((from, to)) = note.tether {
+            if let Some((from, to)) = tie {
                 let line = Stroke::new(border, skin.note.thickness).dashed(4.0, 3.0);
                 canvas.line(Layer::Front, from, to, line);
             }
             let span = (note.x, note.y, note.w, note.h);
-            let tail = note_tail(scene, note);
             canvas.gradient_over(gradient, span, |canvas| {
                 sheet(
                     canvas,
@@ -2809,7 +2883,7 @@ fn paint_notes(
     }
     for (index, node) in scene.nodes.iter().enumerate() {
         path.push(index);
-        paint_notes(canvas, skin, &node.children, (path, names));
+        paint_notes(canvas, skin, &node.children, (path, names), ways);
         path.pop();
     }
 }
@@ -3739,7 +3813,7 @@ mod tests {
         let diagram = parse(&lines).unwrap_or_else(|err| panic!("{err:?}"));
         let skin = Skin::default();
         let canvas = Canvas::new(&skin.font_name, false);
-        layout_group(&diagram.root, &skin, canvas.family()).unwrap()
+        layout_group(&diagram.root, &skin, canvas.family(), true).unwrap()
     }
 
     /// Words in brackets (`node n [ … ]`) stand at the box's left, tied
