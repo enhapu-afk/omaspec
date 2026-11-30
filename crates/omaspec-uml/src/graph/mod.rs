@@ -76,10 +76,11 @@ pub struct Node {
     /// a circle, a stadium): a line back against the flow may leave or
     /// reach it there ([`corner`]).
     pub round: bool,
-    /// Not `flat`, yet its lines share a side as on a flat box, each
-    /// heading for its other end, within [`OUTLINE_REACH`] of the side's
-    /// middle; the drawer moves their ends onto its outline: an ellipse
-    /// wide enough for them (a use case).
+    /// Not `flat`, yet its lines share its long side as on a flat box,
+    /// each heading for its other end, within [`OUTLINE_REACH`] of the
+    /// side's middle; the drawer moves their ends onto its outline: an
+    /// ellipse wide enough for them (a use case). Its short sides are met
+    /// in the middle, as a circle is.
     pub shares: bool,
 }
 
@@ -1633,7 +1634,12 @@ fn slots_of(
         let end = slot_of(bottom, false, &mut slots, &mut frames, &mut rows);
         let before = *chain.last().unwrap();
         link(&mut slots, before, end);
-        if before != chain[0] && slots[end].real.is_some_and(|x| !nodes[x].flat) {
+        // The points before a round end run together into its middle; not
+        // where its lines share its side, each with a place of its own.
+        if before != chain[0]
+            && slots[end].real.is_some_and(|x| !nodes[x].flat)
+            && !shared(nodes, &slots[end])
+        {
             slots[before].meets = Some(end);
         }
         chain.push(end);
@@ -2268,15 +2274,8 @@ fn ports(
         .iter()
         .map(|slot| slot.real.is_some_and(|real| nodes[real].flat))
         .collect();
-    // An ellipse whose lines share its sides, where it is wide enough
-    // for two of them.
-    let shares: Vec<bool> = slots
-        .iter()
-        .map(|slot| {
-            slot.real.is_some_and(|real| nodes[real].shares)
-                && slot.box_cross * OUTLINE_REACH >= PORT_STEP / 2.0
-        })
-        .collect();
+    // An ellipse whose lines share the side that faces the flow.
+    let shares: Vec<bool> = slots.iter().map(|slot| shared(nodes, slot)).collect();
     let sides = meetings(slots.len(), chains, edges, labels, |slot| {
         center(&slots[slot])
     });
@@ -2454,23 +2453,27 @@ fn meetings(
         sides[chain[0]][0].push((index, chain[1], chain[last], ahead));
         sides[chain[last]][1].push((index, chain[last - 1], chain[0], behind));
     }
-    // Where the points before two lines lie on one another (both straight
-    // over a round box they head for), the boxes at their other ends say
-    // which comes first.
     for side in sides.iter_mut().flatten() {
-        side.sort_by(|a, b| {
-            at(a.1)
-                .total_cmp(&at(b.1))
-                .then(at(a.2).total_cmp(&at(b.2)))
-                .then(a.0.cmp(&b.0))
-        });
+        side.sort_by(|a, b| at(a.1).total_cmp(&at(b.1)).then(a.0.cmp(&b.0)));
     }
     sides
 }
 
 /// How far from the middle of a side, of the side's length, lines side by
-/// side on a circle or a diamond may meet it.
+/// side on a circle or a diamond may meet it, and the lines that share a
+/// use case's ellipse.
 const OUTLINE_REACH: f32 = 0.3;
+
+/// Whether the lines of the box in `slot` share the side that faces the
+/// flow as they share a flat box's ([`Node::shares`]): its long side, with
+/// room for two of them near its middle. An ellipse is met so from above
+/// and below, where its outline runs along the side; at its narrow ends a
+/// line off the middle would graze it, so those are met in the middle.
+fn shared(nodes: &[Node], slot: &Slot) -> bool {
+    slot.real.is_some_and(|real| nodes[real].shares)
+        && slot.box_cross >= slot.box_along
+        && slot.box_cross * OUTLINE_REACH >= PORT_STEP / 2.0
+}
 
 /// How far apart the neighbors on `side` of a box keep. On a circle or a
 /// diamond (not `flat`), lines to other boxes meet in the middle unless

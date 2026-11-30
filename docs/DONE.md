@@ -1461,11 +1461,18 @@ is open and the reasoning around it.
       other ends, 16 units apart within three tenths of its width around
       the middle, each ending on the ellipse; they had all met in the
       middle of the side, their arrowheads on one another
-      (docs/adr/0012, changed in this). Where the points before two
-      lines lie on one another, straight over the box they head for, the
-      boxes at their other ends say which comes first, so the two do not
-      cross. A circle, a diamond, an actor and the other shapes that are
-      no box are met in the middle, as before.
+      (docs/adr/0012, changed in this). A circle, a diamond, an actor and
+      the other shapes that are no box are met in the middle, as before.
+      Corrected by the review of it (2026-11-30): only the long side of
+      an ellipse is shared, up to three tenths of it to either side of
+      its middle; its narrow ends are met in the middle, where a line off
+      it grazed the ellipse with its head (left to right). The points
+      before such an end keep places of their own instead of running
+      together into its middle, and the order by the boxes at the lines'
+      other ends, which had changed flowcharts and state diagrams with no
+      use case, is gone again: crossings right at a use case went from
+      51 to 38 over 500 random diagrams, against before the change, and
+      1,400 state diagrams draw as before it.
 - [x] What the review of the json fixes and the boxes without a name
       found (2026-11-29). A circle a line makes stands where its class's
       name as written puts it, as PlantUML makes it: a whole name (`N.B
