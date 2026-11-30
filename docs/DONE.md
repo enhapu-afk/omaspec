@@ -1660,10 +1660,12 @@ is open and the reasoning around it.
       name's alone, as PlantUML reads it: its members and stereotype take
       the default font's color (the look's, under a look), where they had
       kept the black of no color at all; an object's `FontColor` reaches
-      its members, any other box's its stereotype, as in PlantUML. Still
-      different: a sequence diagram's participant keeps its stereotype in
-      the default color when only its `FontColor` is set; PlantUML colors
-      it with the name.
+      its members, any other box's its stereotype, as in PlantUML; a
+      sequence diagram's head colors its stereotype with its name, unless
+      stereotypes have a color of their own
+      (`sequenceStereotypeFontColor`). Still different: PlantUML lets a
+      `defaultFontColor` or `defaultFontSize` written after an element's
+      own override it, in every diagram; Omaspec keeps the element's.
 - [x] Lines meet a package where its outline is (2026-11-30, found in
       review). A circle on a package (`N -() c`) is drawn beside it, as
       PlantUML draws it, where it had been left to PlantUML. A closed

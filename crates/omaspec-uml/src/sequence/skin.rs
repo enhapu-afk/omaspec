@@ -87,6 +87,10 @@ pub struct Skin {
     /// `skinparam stereotypePosition bottom`: a head's stereotype under its
     /// name.
     pub stereotype_below: bool,
+    /// The stereotypes' words have a color of their own
+    /// (`sequenceStereotypeFontColor`); else each takes its head's, as
+    /// PlantUML draws it.
+    pub stereotype_colored: bool,
     /// `skinparam lifelineStrategy solid`: the lifelines are solid.
     pub lifeline_solid: bool,
     /// `skinparam sequenceParticipant underline`: the heads' names are
@@ -173,6 +177,7 @@ impl Default for Skin {
             response_below: false,
             guillemet: true,
             stereotype_below: false,
+            stereotype_colored: false,
             lifeline_solid: false,
             participant_underline: false,
             faces: Default::default(),
@@ -388,6 +393,7 @@ impl Skin {
                 }
             }
         }
+        skin.stereotype_colored = own_color.contains(&"sequencestereotype");
         for element in ELEMENTS {
             let font = font_of(&mut skin, element);
             if let Some(size) = font_size

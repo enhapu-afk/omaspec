@@ -640,6 +640,14 @@ impl<'a> Drawer<'a> {
                 look.font,
                 family,
             )?;
+            // In its head's color, where stereotypes have none of their own.
+            let stereo_font = match skin.stereotype_colored {
+                true => skin.stereotype_font,
+                false => Font {
+                    color: look.font.color,
+                    ..skin.stereotype_font
+                },
+            };
             let stereo = match &p.stereotype {
                 Some(s) => measure(
                     &Text {
@@ -653,7 +661,7 @@ impl<'a> Drawer<'a> {
                         line: p.line,
                         col: None,
                     },
-                    skin.stereotype_font,
+                    stereo_font,
                     family,
                 )?,
                 None => Block::empty(),
@@ -3547,6 +3555,31 @@ mod tests {
         let clear = source.replace("#E0E8FF", "#transparent");
         let (_, map) = crate::render_mapped(&clear, None).unwrap();
         assert!(map.grounds.is_empty());
+    }
+
+    /// A head's stereotype takes its head's font color where stereotypes
+    /// have none of their own, as PlantUML draws it.
+    #[test]
+    fn a_stereotype_takes_its_head_s_color() {
+        let fill_of = |source: &str| {
+            let svg = crate::render(source).unwrap();
+            let at = svg.find("«s»").expect("the stereotype");
+            let open = svg[..at].rfind("<text").unwrap();
+            let fill = svg[open..at].find("fill=\"").unwrap() + open + 6;
+            svg[fill..fill + 7].to_owned()
+        };
+        let head = "@startuml\nskinparam defaultFontColor #00AA00\n";
+        for (params, color) in [
+            ("skinparam participantFontColor #0000FF\n", "#0000FF"),
+            ("", "#00AA00"),
+            (
+                "skinparam participantFontColor #0000FF\nskinparam sequenceStereotypeFontColor #880000\n",
+                "#880000",
+            ),
+        ] {
+            let source = format!("{head}{params}participant P <<s>>\n@enduml\n");
+            assert_eq!(fill_of(&source), color, "{params}");
+        }
     }
 
     /// Runs `source` through the layout; `check` sees the finished drawer.
