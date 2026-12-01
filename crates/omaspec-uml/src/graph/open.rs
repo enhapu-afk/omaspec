@@ -300,6 +300,11 @@ pub trait Nested {
     fn arrival(&self, _look: &Self::Look) -> u32 {
         0
     }
+    /// How wide the wider mark at the ends of a line drawn as `look`
+    /// stands across it ([`super::Edge::mark`]).
+    fn end_mark(&self, _look: &Self::Look) -> u8 {
+        0
+    }
     /// How far apart its boxes stand ([`super::Spacing`]); the layout's
     /// own room by default.
     fn spacing(&self) -> super::Spacing {
@@ -958,6 +963,7 @@ impl<C: Nested> Flat<C> {
                 hidden: !drawn,
                 apart: line.against || apart.contains(&from) || apart.contains(&to),
                 marked: cx.marked(container, index),
+                mark: cx.end_mark(&look),
                 arrival: cx.arrival(&look),
                 departure: cx.departure(&look),
                 label_before: cx.label_before(container, index),

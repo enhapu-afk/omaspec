@@ -504,8 +504,26 @@ pub(super) fn described(lines: &[Line]) -> bool {
                 });
             bracketed(rest) && !qualifier
         });
-        // A dotted line (`a ~~ b`) only a description diagram draws.
-        let dotted = find_arrow(text).is_some_and(|(start, end)| text[start..end].contains('~'));
+        // A dotted line (`a ~~ b`) only a description diagram draws: one
+        // between names, not in a title's or a note's words.
+        const WORDS: [&str; 7] = [
+            "title",
+            "caption",
+            "header",
+            "footer",
+            "legend",
+            "note",
+            "mainframe",
+        ];
+        let dotted = !WORDS
+            .iter()
+            .any(|word| crate::common::keyword(text, word).is_some())
+            && find_arrow(text).is_some_and(|(start, end)| {
+                let near = text[..start].trim_end();
+                text[start..end].contains('~')
+                    && !near.is_empty()
+                    && (bracketed(near) || !near.contains(char::is_whitespace))
+            });
         keyword || bracketed(text) || far_end || dotted
     })
 }
@@ -4877,8 +4895,34 @@ fn arrow_at(chars: &[(usize, char)], i: usize) -> bool {
     let next = chars.get(i + 1).map(|(_, ch)| *ch);
     match c {
         // A dash, a tilde (dotted) and an equals sign (bold), as PlantUML
-        // reads a line's body.
-        '-' | '~' | '=' => true,
+        // reads a line's body; a tilde or an equals sign before anything
+        // else is a name's (`~/src`).
+        '-' => true,
+        '~' | '=' => next.is_none_or(|n| {
+            n.is_whitespace()
+                || matches!(
+                    n,
+                    '-' | '.'
+                        | '~'
+                        | '='
+                        | '<'
+                        | '>'
+                        | '|'
+                        | '*'
+                        | 'o'
+                        | 'O'
+                        | 'x'
+                        | 'X'
+                        | '#'
+                        | '+'
+                        | '^'
+                        | '{'
+                        | '}'
+                        | '['
+                        | '('
+                        | '0'
+                )
+        }),
         '.' => matches!(next, Some('.' | '-' | '~' | '=' | '>')) || dotted_direction(chars, i + 1),
         '<' => {
             matches!(next, Some('-' | '|' | '.' | '>'))
@@ -4909,6 +4953,7 @@ fn arrow_at(chars: &[(usize, char)], i: usize) -> bool {
 }
 
 fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
+    let start = i;
     // A bracket of the arrow came before.
     let mut bracketed = false;
     while i < chars.len() {
@@ -4949,12 +4994,28 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
             && chars
                 .get(i + 1)
                 .is_some_and(|(_, next)| next.is_alphanumeric() || *next == '_');
-        // A circle's arc: `(` before its `0`, `)` after it.
-        let arc = (c == '(' && chars.get(i + 1).is_some_and(|(_, next)| *next == '0'))
-            || (c == ')' && i > 0 && chars[i - 1].1 == '0');
+        // A circle against a box, where the line's body ends (`--0`,
+        // `--(0`) or starts (`0--`, `0)--`); its arc `(` before its `0`,
+        // `)` after it. Past a head it is the far end's (`-->(0)`, `-->0`),
+        // and so is a `(0)` the line ends at (`--(0)`).
+        let body = |at: usize| at > 0 && matches!(chars[at - 1].1, '-' | '.' | '~' | '=' | ']');
+        let at = |k: usize| chars.get(k).map(|(_, ch)| *ch);
+        let arc = match c {
+            '(' => {
+                body(i)
+                    && at(i + 1) == Some('0')
+                    && (at(i + 2) != Some(')')
+                        || at(i + 3).is_some_and(|n| matches!(n, '-' | '.' | '~' | '=')))
+            }
+            ')' => i > 0 && chars[i - 1].1 == '0',
+            _ => false,
+        };
         if arc {
             i += 1;
             continue;
+        }
+        if c == '0' && !(i == start || body(i) || (i > 0 && chars[i - 1].1 == '(')) {
+            break;
         }
         if !named
             && matches!(
@@ -7798,6 +7859,39 @@ mod tests {
         assert!(d.root.nodes.iter().any(|n| n.key == "b0"));
         // A circle in the middle of a line is not drawn yet.
         declined("@startuml\nnode A\nA -0- B\n@enduml\n");
+    }
+
+    /// Found in review (2026-12-01): a tilde in a title made a class
+    /// diagram a description diagram, one in a name a dotted line, and a
+    /// `0` or `(0` past a head a circle where it is the far end's.
+    #[test]
+    fn tildes_and_zeros_stay_where_they_belong() {
+        for source in [
+            "@startuml\ntitle The ~~new~~ API\nclass Order\nclass Line\nOrder *-- Line\n@enduml\n",
+            "@startuml\ncaption ~~draft~~\nclass A\nA -- B\n@enduml\n",
+            "@startuml\nheader Page ~ 1\nclass A\nA -- B\n@enduml\n",
+        ] {
+            let d = diagram(source);
+            assert!(
+                d.root.nodes.iter().all(|n| n.shape == Shape::Class),
+                "{source}"
+            );
+        }
+        let d = diagram("@startuml\npackage ~/src {\n  class A\n}\n@enduml\n");
+        assert_eq!(d.root.nodes[0].key, "~/src");
+        for (source, end, head) in [
+            ("@startuml\nA -->(0)\n@enduml\n", "0", Head::Arrow),
+            ("@startuml\nA -->(0day)\n@enduml\n", "0day", Head::Arrow),
+            ("@startuml\nU --(0)\n@enduml\n", "0", Head::None),
+        ] {
+            let d = diagram(source);
+            let node = d.root.nodes.iter().find(|n| n.key == end);
+            assert_eq!(node.map(|n| n.shape), Some(Shape::UseCase), "{source}");
+            assert_eq!(d.root.edges[0].to_head, head, "{source}");
+        }
+        let d = diagram("@startuml\nnode x\nx -->0\n@enduml\n");
+        assert!(d.root.nodes.iter().any(|n| n.key == "0"));
+        assert_eq!(d.root.edges[0].to_head, Head::Arrow);
     }
 
     #[test]

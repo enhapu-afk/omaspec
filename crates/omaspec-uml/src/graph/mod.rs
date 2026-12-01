@@ -143,6 +143,10 @@ pub struct Edge {
     /// A mark at an end, a multiplicity. It sits on the stem, so the line
     /// stays out of a trunk.
     pub marked: bool,
+    /// How wide the wider mark at its ends stands across it (a circle
+    /// against the box), in whole units, so an edge stays small: the lines
+    /// beside it keep that apart ([`port_steps`]).
+    pub mark: u8,
     /// How the line looks where it arrives ([`arrival`]). A trunk is
     /// shared only by lines of one key, so it never stacks two kinds of
     /// head, or a dashed line under a solid one.
@@ -499,6 +503,7 @@ pub fn spaced(
                     hidden: true,
                     apart: true,
                     marked: false,
+                    mark: 0,
                     arrival: 0,
                     departure: 0,
                     label_before: None,
@@ -2506,7 +2511,7 @@ fn ports(
         .zip(flat.iter().zip(&shares))
         .map(|(pair, (&flat, &shares))| {
             pair.each_ref()
-                .map(|side| port_steps(side, flat || shares, slots, chains, labels))
+                .map(|side| port_steps(side, flat || shares, slots, (chains, edges), labels))
         })
         .collect();
     // How far from its middle a line may meet each side.
@@ -2661,7 +2666,7 @@ fn room_for_labels(
         }
         let mut need: f32 = 0.0;
         for (side, face) in pair.iter().zip([Face::Behind, Face::Ahead]) {
-            let steps = port_steps(side, true, slots, chains, labels);
+            let steps = port_steps(side, true, slots, (chains, edges), labels);
             // A side whose outline is short needs what it lacks too.
             let lacks = slots[slot]
                 .real
@@ -2745,28 +2750,40 @@ fn shared(nodes: &[Node], slot: &Slot) -> bool {
 
 /// How far apart the neighbors on `side` of a box keep. On a circle or a
 /// diamond (not `flat`), lines to other boxes meet in the middle unless
-/// lines side by side would cross them.
+/// lines side by side would cross them. Lines with a mark at an end (a
+/// circle against the box) keep its width apart and some air.
 fn port_steps(
     side: &[Meeting],
     flat: bool,
     slots: &[Slot],
-    chains: &[Vec<usize>],
+    (chains, edges): (&[Vec<usize>], &[Edge]),
     labels: &[Option<usize>],
 ) -> Vec<f32> {
     let paired = side.windows(2).any(|lines| lines[0].2 == lines[1].2);
+    let mark = |meeting: &Meeting| f32::from(edges[meeting.0].mark);
     side.windows(2)
-        .map(|lines| match (flat, lines[0].2 == lines[1].2) {
-            // Side by side between the same two boxes, with a label
-            // between them: its room, so both run straight past it.
-            (_, true) => {
-                PORT_STEP.max(label_between(slots, chains, labels, lines[0].0, lines[1].0))
+        .map(|lines| {
+            let step = match (flat, lines[0].2 == lines[1].2) {
+                // Side by side between the same two boxes, with a label
+                // between them: its room, so both run straight past it.
+                (_, true) => {
+                    PORT_STEP.max(label_between(slots, chains, labels, lines[0].0, lines[1].0))
+                }
+                (true, false) => PORT_STEP,
+                (false, false) if paired => PORT_STEP / 2.0,
+                (false, false) => 0.0,
+            };
+            let marks = (mark(&lines[0]) + mark(&lines[1])) / 2.0;
+            match marks > 0.0 && (flat || paired) {
+                true => step.max(marks + MARK_AIR),
+                false => step,
             }
-            (true, false) => PORT_STEP,
-            (false, false) if paired => PORT_STEP / 2.0,
-            (false, false) => 0.0,
         })
         .collect()
 }
+
+/// The air between two marks side by side at a box ([`port_steps`]).
+const MARK_AIR: f32 = 6.0;
 
 /// Offsets from `-half` to `half` for lines along a side, in the order
 /// given: at least `steps` apart (squeezed where the side is too short),
@@ -3045,6 +3062,7 @@ mod tests {
             hidden: false,
             apart: false,
             marked: false,
+            mark: 0,
             arrival: 0,
             departure: 0,
             label_before: None,

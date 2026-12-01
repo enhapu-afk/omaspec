@@ -528,6 +528,7 @@ mod tests {
             hidden: false,
             apart: false,
             marked: false,
+            mark: 0,
             arrival: 0,
             departure: 0,
             label_before: None,

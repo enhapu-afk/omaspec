@@ -1928,6 +1928,16 @@ is open and the reasoning around it.
       guide 657 of 897. Still different: PlantUML draws the circle's
       border at 1.5, Omaspec in the line's width; a circle in the middle of
       a line (`-0-`, `-(0)-`) is left to PlantUML.
+- [x] What the review of the dotted lines and the circles found
+      (2026-12-01). A tilde in a title, a caption, a header or a footer
+      leaves a class diagram one, where it had made it a description
+      diagram; one before anything but a line (`package ~/src`) is a
+      name's. A `0` or `(0` past a head is the far end's again (`-->(0)`
+      a use case, `x -->0` a box called `0`), and so is a `(0)` a line
+      ends at. Circles against one box stay one for each line, where
+      they had merged into one; lines side by side with circles keep
+      their width apart and some air, the box growing for them; a
+      multiplicity stands clear of the circle and its arc.
 
 ### Step 5: what every diagram shares
 

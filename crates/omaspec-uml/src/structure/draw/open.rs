@@ -132,8 +132,20 @@ impl<'a> Nested for Elements<'a> {
         let written = |text: &Option<crate::common::Text>| {
             text.as_ref().is_some_and(|text| !text.value.is_empty())
         };
-        // A qualifier, as a multiplicity, keeps its line out of a trunk.
-        written(&arrow.from_card) || written(&arrow.to_card) || arrow.qualifiers.iter().any(written)
+        // A qualifier, as a multiplicity, keeps its line out of a trunk;
+        // so does a circle against the box, an interface of its own.
+        let circled = [arrow.from_head, arrow.to_head]
+            .iter()
+            .any(|head| matches!(head, Head::Ball | Head::Socket));
+        written(&arrow.from_card)
+            || written(&arrow.to_card)
+            || arrow.qualifiers.iter().any(written)
+            || circled
+    }
+
+    fn end_mark(&self, look: &Look) -> u8 {
+        let width = super::mark_width(look.from_head).max(super::mark_width(look.to_head));
+        width.ceil() as u8
     }
 
     /// The head at the end the line arrives at, its stroke, and whether

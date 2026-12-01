@@ -79,6 +79,8 @@ fuzz_target!(|bytes: &[u8]| {
                 hidden: kind % 11 == 0,
                 apart: kind % 7 == 0,
                 marked: kind % 5 == 0,
+                // A circle against a box at some ends.
+                mark: if kind % 13 == 0 { 12 } else { 0 },
                 arrival: u32::from(kind % 3),
                 // Now and then a head where it starts, as `Base <|-- Kind`.
                 departure: u32::from(kind / 3 % 3),
@@ -120,6 +122,7 @@ fuzz_target!(|bytes: &[u8]| {
                 hidden: false,
                 apart: false,
                 marked: false,
+                mark: 0,
                 arrival: 0,
                 departure: 0,
                 label_before: None,

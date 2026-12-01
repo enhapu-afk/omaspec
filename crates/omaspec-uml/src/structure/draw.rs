@@ -3951,6 +3951,16 @@ fn head_span(head: Head) -> f32 {
 const BALL: f32 = 6.0;
 const SOCKET: f32 = 10.0;
 
+/// How wide a mark at a line's end stands across it, where lines beside
+/// it keep that apart: a circle, and the arc around it.
+fn mark_width(head: Head) -> f32 {
+    match head {
+        Head::Ball => 2.0 * BALL,
+        Head::Socket => 2.0 * SOCKET * std::f32::consts::FRAC_1_SQRT_2,
+        _ => 0.0,
+    }
+}
+
 fn draw_head(
     canvas: &mut Canvas,
     skin: &Skin,
@@ -4230,9 +4240,17 @@ fn ends_cards<'a>(
     .map(move |(card, at_start, head)| {
         let along = head_span(head);
         let stem = edge.look.stems[usize::from(!at_start)];
+        // Beside a circle against the box, clear of it.
+        let clear = mark_width(head) / 2.0;
         (
             card,
-            card_at(&edge.points, (at_start, stem), card, along, containers),
+            card_at(
+                &edge.points,
+                (at_start, stem),
+                card,
+                (along, clear),
+                containers,
+            ),
             at_start,
         )
     })
@@ -4258,7 +4276,7 @@ fn card_at(
     points: &[(f32, f32)],
     (at_start, stem): (bool, bool),
     block: &Block,
-    along: f32,
+    (along, clear): (f32, f32),
     containers: &[Rect],
 ) -> (f32, f32) {
     // From the end inward; the run there goes on through the points on
@@ -4290,7 +4308,7 @@ fn card_at(
     // its own width too, or the head would stand in its words.
     let needed = along + 8.0 + py.abs() * block.width / 2.0;
     let mut first = needed.min(len * 0.65).max(6.0);
-    let off = py.abs() * (block.height * 0.15 + 3.0) + px.abs() * (block.width / 2.0 + 3.0);
+    let off = py.abs() * (block.height * 0.15 + 3.0) + px.abs() * (block.width / 2.0 + 3.0) + clear;
     let at = |travel: f32, side: f32| {
         let cx = tip.0 + ux * travel + side * px * off;
         let cy = tip.1 + uy * travel + side * py * off;
@@ -5118,6 +5136,48 @@ mod tests {
         let end = svg.find(">Dark label</tspan>").unwrap();
         let tag = &svg[svg[..end].rfind("<tspan").unwrap()..end];
         assert!(tag.contains("fill=\"#000000\""), "{tag}");
+    }
+
+    /// Found in review (2026-12-01): circles against one box merged into
+    /// one, lines side by side put theirs against each other, and a
+    /// multiplicity stood on a socket's arc. Each line keeps its own,
+    /// apart, its multiplicity beside it.
+    #[test]
+    fn circles_against_a_box_keep_apart() {
+        let tips = |source: &str| {
+            let scene = scene_of(source);
+            let mut xs: Vec<f32> = scene
+                .edges
+                .iter()
+                .map(|edge| edge.points[edge.points.len() - 1].0)
+                .collect();
+            xs.sort_by(f32::total_cmp);
+            xs
+        };
+        let merged = tips("@startuml\nnode A\nnode B\nnode C\nA --0 C\nB --0 C\n@enduml\n");
+        assert!(merged[1] - merged[0] >= 2.0 * BALL, "{merged:?}");
+        let side = tips("@startuml\nnode A\nnode B\nA --0 B\nA --0 B\nA --(0 B\n@enduml\n");
+        assert!(
+            side.windows(2).all(|w| w[1] - w[0] >= 2.0 * BALL + 2.0),
+            "{side:?}"
+        );
+        let scene = scene_of("@startuml\nnode A\nnode B\nA \"1\" --(0 \"many\" B\n@enduml\n");
+        let edge = &scene.edges[0];
+        let around = containers(&scene);
+        let n = edge.points.len();
+        let (tip, before) = (edge.points[n - 1], edge.points[n - 2]);
+        let len = ((tip.0 - before.0).powi(2) + (tip.1 - before.1).powi(2)).sqrt();
+        let ball = (
+            tip.0 + (before.0 - tip.0) / len * BALL,
+            tip.1 + (before.1 - tip.1) / len * BALL,
+        );
+        let many = card_rects(edge, &around).last().unwrap();
+        let near = (
+            ball.0.clamp(many.x, many.x + many.w),
+            ball.1.clamp(many.y, many.y + many.h),
+        );
+        let gap = ((near.0 - ball.0).powi(2) + (near.1 - ball.1).powi(2)).sqrt();
+        assert!(gap >= BALL, "{many:?} beside the ball at {ball:?}");
     }
 
     /// The component's name keeps off the line of a port under it.
