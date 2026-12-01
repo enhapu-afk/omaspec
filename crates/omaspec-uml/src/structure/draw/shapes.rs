@@ -1,7 +1,10 @@
 //! The outlines of a person, a queue, an action, a process and a
 //! collection, as PlantUML's `person`, `queue`, `action`, `process` and
-//! `collections` draw them, and where their words go.
+//! `collections` draw them, and where their words go; the figures of a
+//! boundary, a control and an entity, and a business actor's and use
+//! case's stroke.
 
+use super::super::Robust;
 use super::{Rect, Stroke};
 use crate::color::Paint;
 use crate::svg::{Canvas, Layer};
@@ -203,4 +206,87 @@ pub(super) fn onto_arrow(rect: Rect, process: bool, points: &mut [(f32, f32)], a
     } else if process && (x - rect.x).abs() < 0.5 {
         points[at].0 = rect.x + notch * (1.0 - off);
     }
+}
+
+/// The band a figure of a description diagram (a boundary, a control, an
+/// entity) takes between its stereotypes and its name, and where in it
+/// its circle's middle lies.
+pub(super) const FIGURE: f32 = 34.0;
+const FIGURE_MIDDLE: f32 = 18.0;
+const FIGURE_R: f32 = 12.0;
+/// How far a boundary's bar stands left of its circle's middle.
+const BAR: f32 = 29.0;
+
+/// How wide a figure is: a boundary with its bar, the others a circle.
+pub(super) fn figure_width(kind: Robust) -> f32 {
+    match kind {
+        Robust::Boundary => BAR + FIGURE_R,
+        Robust::Control | Robust::Entity => 2.0 * FIGURE_R,
+    }
+}
+
+/// A figure across `rect`, its band from `top`: a circle, with a bar at
+/// its left tied to it (a boundary), an arrow head on its top (a
+/// control) or a line under it (an entity), as PlantUML draws them.
+pub(super) fn paint_figure(
+    canvas: &mut Canvas,
+    kind: Robust,
+    rect: Rect,
+    top: f32,
+    fill: Paint,
+    stroke: Stroke,
+) {
+    let left = rect.x + (rect.w - figure_width(kind)) / 2.0;
+    let r = FIGURE_R;
+    let cy = top + FIGURE_MIDDLE;
+    let cx = match kind {
+        Robust::Boundary => left + BAR,
+        Robust::Control | Robust::Entity => left + r,
+    };
+    if kind == Robust::Boundary {
+        canvas.line(Layer::Frames, (left, cy - r), (left, cy + r), stroke);
+        canvas.line(Layer::Frames, (left, cy), (cx - r, cy), stroke);
+    }
+    canvas.ellipse(Layer::Frames, (cx, cy), (r, r), fill, Some(stroke));
+    match kind {
+        Robust::Control => {
+            let head = [
+                (cx - 4.0, cy - r),
+                (cx + 2.0, cy - r - 5.0),
+                (cx, cy - r),
+                (cx + 2.0, cy - r + 5.0),
+            ];
+            let edge = Stroke::new(stroke.color, 1.0);
+            canvas.polygon(Layer::Frames, &head, Some(stroke.color), Some(edge));
+        }
+        Robust::Entity => {
+            let y = cy + r + 2.0;
+            canvas.line(Layer::Frames, (cx - r, y), (cx + r, y), stroke);
+        }
+        Robust::Boundary => {}
+    }
+}
+
+/// A business actor's stroke across its head, a chord low and to the
+/// right, as PlantUML draws it.
+pub(super) fn head_stroke(canvas: &mut Canvas, (cx, cy): (f32, f32), r: f32, stroke: Stroke) {
+    let (near, far) = (0.243 * r, 0.97 * r);
+    canvas.line(
+        Layer::Frames,
+        (cx - near, cy + far),
+        (cx + far, cy - near),
+        stroke,
+    );
+}
+
+/// A business use case's stroke across the right end of its ellipse.
+pub(super) fn end_stroke(canvas: &mut Canvas, rect: Rect, stroke: Stroke) {
+    let (rx, ry) = (rect.w / 2.0, rect.h / 2.0);
+    let (cx, cy) = (rect.x + rx, rect.y + ry);
+    canvas.line(
+        Layer::Frames,
+        (cx + 0.92 * rx, cy - 0.349 * ry),
+        (cx + 0.618 * rx, cy + 0.755 * ry),
+        stroke,
+    );
 }

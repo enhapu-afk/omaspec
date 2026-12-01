@@ -65,8 +65,9 @@ fn marks_list(text: &str) -> bool {
     !declares
 }
 
-/// `:hello;` is an action. `:User:` and `:User: --> (Login)` are the actor
-/// shorthand of a use case diagram, so they do not count.
+/// `:hello;` is an action. `:User:`, `:User:/` (a business actor) and
+/// `:User: --> (Login)` are the actor shorthand of a use case diagram, so
+/// they do not count.
 fn starts_action(text: &str) -> bool {
     if !text.starts_with(':') {
         return false;
@@ -78,6 +79,7 @@ fn starts_action(text: &str) -> bool {
         return true;
     }
     let after = text[end + 2..].trim_start();
+    let after = after.strip_prefix('/').map_or(after, str::trim_start);
     if after.is_empty() || starts_with_ci(after, "as ") || after.eq_ignore_ascii_case("as") {
         return false;
     }

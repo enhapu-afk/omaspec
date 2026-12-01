@@ -6,8 +6,8 @@
 //! of that name fills the same element in.
 
 use super::{
-    Crossing, Dash, Diagram, Direction, Element, Group, Head, Link, Member, Note, Shape, Side,
-    Slot, Spot, SpotKind, Text, UNNAMED,
+    Crossing, Dash, Diagram, Direction, Element, Group, Head, Link, Member, Note, Robust, Shape,
+    Side, Slot, Spot, SpotKind, Text, UNNAMED,
 };
 use crate::Declined;
 use crate::color::{Inline, InlineDash};
@@ -102,6 +102,8 @@ fn marks_structure(text: &str) -> bool {
     // whatever follows the word, a description over several lines too.
     if let Some(end) = actor_span(text) {
         let rest = text[end..].trim_start();
+        // `:A:/`: a business actor.
+        let rest = rest.strip_prefix('/').map_or(rest, str::trim_start);
         if rest.is_empty()
             || keyword(rest, "as").is_some()
             || rest.starts_with("<<")
@@ -638,6 +640,8 @@ struct Decl {
     /// `<> D`: its name is the whole diagram's, as PlantUML reads the
     /// short form: another box of it anywhere is refused.
     global: bool,
+    /// `actor/`, `:A:/`, `usecase/`, `(U)/`: business.
+    business: bool,
     line: usize,
 }
 
@@ -1018,6 +1022,9 @@ impl Parser {
             implied(&mut self.root, shape);
         }
         lollipops(&mut self.root, self.classes);
+        if !self.classes {
+            entities(&mut self.root)?;
+        }
         keep_spots(&mut self.root, self.classes);
         let separator = self.separator.clone().filter(|_| self.classes);
         super::hide::apply(
@@ -1640,6 +1647,7 @@ impl Parser {
             link: None,
             visibility: None,
             global: false,
+            business: false,
             line: no,
         })?;
         // A box that stood already took the declaration (a class of that
@@ -1701,6 +1709,7 @@ impl Parser {
         if !node.explicit || matches!(decl.shape, Shape::Abstract | Shape::Lollipop) {
             node.shape = decl.shape;
         }
+        node.business |= decl.business;
         node.explicit = true;
         if decl.label != decl.key || node.label.value == node.key {
             node.label = text_at(&decl.label, decl.line);
@@ -1820,6 +1829,7 @@ impl Parser {
                         described: false,
                         visibility: None,
                         hidden_stereotypes: Vec::new(),
+                        business: false,
                         explicit: false,
                         composite: true,
                         children: Group::default(),
@@ -1914,6 +1924,7 @@ impl Parser {
             spot,
             visibility: decl.visibility,
             hidden_stereotypes: Vec::new(),
+            business: decl.business,
             line: decl.line,
         });
         let mut path = here;
@@ -2219,6 +2230,7 @@ impl Parser {
             described: false,
             visibility: None,
             hidden_stereotypes: Vec::new(),
+            business: false,
             explicit: false,
             composite: false,
             children: Group::default(),
@@ -3063,6 +3075,7 @@ impl Parser {
             described: false,
             visibility: None,
             hidden_stereotypes: Vec::new(),
+            business: false,
             explicit: true,
             composite: false,
             children: Group::default(),
@@ -3204,7 +3217,7 @@ fn side_of(text: &str) -> Option<(Side, &str)> {
 
 fn rejected(text: &str) -> Option<&'static str> {
     [
-        "together", "sprite", "skin", "style", "url", "link", "map", "json", "boundary", "control",
+        "together", "sprite", "skin", "style", "url", "link", "map", "json",
     ]
     .into_iter()
     .find(|word| keyword(text, word).is_some() && !names_an_end(text, word))
@@ -3239,6 +3252,10 @@ fn leading_shape(text: &str) -> Option<(Shape, Open, &str)> {
         ("process", Shape::Process, Open::Group),
         ("action", Shape::Action, Open::Group),
         ("label", Shape::Label, Open::None),
+        ("boundary", Shape::Robust(Robust::Boundary), Open::None),
+        ("control", Shape::Robust(Robust::Control), Open::None),
+        ("usecase/", Shape::UseCase, Open::None),
+        ("actor/", Shape::Actor, Open::None),
         ("package", Shape::Package, Open::Group),
         ("folder", Shape::Folder, Open::Group),
         ("object", Shape::Object, Open::Members),
@@ -3336,6 +3353,7 @@ fn leaf_described(group: &Group) -> bool {
                     | Shape::Process
                     | Shape::Collections
                     | Shape::Label
+                    | Shape::Robust(_)
                     | Shape::Queue
                     | Shape::Person
                     | Shape::Lollipop
@@ -3366,6 +3384,26 @@ fn implied(group: &mut Group, shape: Shape) {
     }
 }
 
+/// The entities of a description diagram as PlantUML draws them there: a
+/// circle with a line under it, as a robustness diagram's; one with
+/// members is left to PlantUML, which refuses it.
+fn entities(group: &mut Group) -> Result<(), Declined> {
+    for node in &mut group.nodes {
+        if node.shape == Shape::Entity {
+            if !node.members.is_empty() {
+                return Err(Declined::at(
+                    node.line,
+                    "an entity of a description diagram has no members",
+                ));
+            }
+            node.shape = Shape::Robust(Robust::Entity);
+            node.spot = None;
+        }
+        entities(&mut node.children)?;
+    }
+    Ok(())
+}
+
 /// The interfaces of a component diagram as PlantUML draws them there: a
 /// circle, its name under it. A diagram with a component, a node, an actor
 /// or another element only a component, deployment or use case diagram
@@ -3394,6 +3432,7 @@ fn lollipops(root: &mut Group, classes: bool) {
                     | Shape::Process
                     | Shape::Collections
                     | Shape::Label
+                    | Shape::Robust(_)
                     | Shape::Queue
                     | Shape::Person
             ) || described(&node.children)
@@ -3451,6 +3490,7 @@ fn open_of(shape: Shape) -> Open {
         | Shape::Person
         | Shape::Collections
         | Shape::Label
+        | Shape::Robust(_)
         | Shape::Note
         | Shape::Lollipop
         | Shape::Diamond => Open::None,
@@ -3489,6 +3529,9 @@ fn shape_word(shape: Shape) -> &'static str {
         Shape::Process => "process",
         Shape::Collections => "collections",
         Shape::Label => "label",
+        Shape::Robust(Robust::Boundary) => "boundary",
+        Shape::Robust(Robust::Control) => "control",
+        Shape::Robust(Robust::Entity) => "entity",
         Shape::Person => "person",
         Shape::Queue => "queue",
         Shape::Note => "note",
@@ -3529,6 +3572,7 @@ fn declaration(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
             return Err(Declined::at(line, "a declaration needs a name"));
         }
     }
+    decl.business = phrase(text, "actor/").is_some() || phrase(text, "usecase/").is_some();
     // `<> D` takes its name alone, as PlantUML reads it.
     let short = text.trim_start().starts_with("<>");
     decl.global = short;
@@ -3705,6 +3749,7 @@ fn parse_decl(shape: Shape, open: Open, rest: &str, line: usize) -> Result<Decl,
         link,
         visibility: None,
         global: false,
+        business: false,
         line,
     })
 }
@@ -3722,6 +3767,7 @@ fn bare(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
     let (rest, link) = take_link(rest, line)?;
     let (rest, stereotypes, own) = take_stereotypes(&rest, line)?;
     let (rest, fill, line_color, more) = take_colors(&rest, line)?;
+    let (rest, business) = business_mark(rest.trim());
     let rest = rest.trim();
     if rest.is_empty() {
         return Ok(None);
@@ -3761,8 +3807,28 @@ fn bare(text: &str, line: usize) -> Result<Option<Decl>, Declined> {
         link,
         visibility: None,
         global: false,
+        business,
         line,
     }))
+}
+
+/// `(U)/` and `:A:/`: a business use case or actor, its stroke right
+/// after the mark that closes its name; `text` without the stroke.
+fn business_mark(text: &str) -> (String, bool) {
+    let close = match text.chars().next() {
+        Some('(') => ')',
+        Some(':') => ':',
+        _ => return (text.to_owned(), false),
+    };
+    let Some(end) = text[1..].find(close).map(|at| at + 1) else {
+        return (text.to_owned(), false);
+    };
+    match text[end + 1..].strip_prefix('/') {
+        Some(tail) if tail.is_empty() || tail.starts_with(char::is_whitespace) => {
+            (format!("{}{tail}", &text[..=end]), true)
+        }
+        _ => (text.to_owned(), false),
+    }
 }
 
 /// What is left of `input`, its stereotypes, and the spot one of them
@@ -7476,6 +7542,49 @@ mod tests {
         }
     }
 
+    /// A boundary, a control and, in a description diagram, an entity are
+    /// figures; an entity alone is a class's kind, and one with members
+    /// among components is left to PlantUML, which refuses it. An actor
+    /// or a use case of business is read in every form PlantUML has.
+    #[test]
+    fn figures_and_business_are_read() {
+        let found = |source: &str, key: &str| {
+            let d = diagram(source);
+            let node = d.root.nodes.iter().find(|node| node.key == key).cloned();
+            node.map(|node| (node.shape, node.business))
+        };
+        let source = "@startuml\n[C]\nboundary B\ncontrol K\nentity E\n@enduml\n";
+        assert_eq!(
+            found(source, "B"),
+            Some((Shape::Robust(Robust::Boundary), false))
+        );
+        assert_eq!(
+            found(source, "K"),
+            Some((Shape::Robust(Robust::Control), false))
+        );
+        assert_eq!(
+            found(source, "E"),
+            Some((Shape::Robust(Robust::Entity), false))
+        );
+        assert_eq!(
+            found("@startuml\nentity E\n@enduml\n", "E"),
+            Some((Shape::Entity, false))
+        );
+        let err = declined("@startuml\nentity E {\n  x\n}\n[C]\n@enduml\n");
+        assert_eq!(err.line, Some(1), "{err:?}");
+        let source = "@startuml\n:First Actor:/\n(First case)/ as (C1)\nactor/ A\nusecase/ U\nactor/ :Last: as L\nactor N\n@enduml\n";
+        for (key, shape) in [
+            ("First Actor", Shape::Actor),
+            ("C1", Shape::UseCase),
+            ("A", Shape::Actor),
+            ("U", Shape::UseCase),
+            ("L", Shape::Actor),
+        ] {
+            assert_eq!(found(source, key), Some((shape, true)), "{key}");
+        }
+        assert_eq!(found(source, "N"), Some((Shape::Actor, false)));
+    }
+
     #[test]
     fn a_name_and_a_stereotype_alone_are_an_actor() {
         let shape = |source: &str, key: &str| {
@@ -7503,8 +7612,8 @@ mod tests {
         assert!(err.reason.contains("together"), "{}", err.reason);
         let err = declined("@startuml\nclass A\nA -[hidden,bold]-> B\n@enduml\n");
         assert!(err.reason.contains("hidden"), "{}", err.reason);
-        let err = declined("@startuml\ncomponent C {\n  boundary p\n}\n@enduml\n");
-        assert!(err.reason.contains("boundary"), "{}", err.reason);
+        let err = declined("@startuml\ncomponent C {\n  sprite p\n}\n@enduml\n");
+        assert!(err.reason.contains("sprite"), "{}", err.reason);
         let err = declined("@startuml\nmap Data {\n}\n@enduml\n");
         assert!(err.reason.contains("a `map`"), "{}", err.reason);
         // What stands beside a name and is no cardinality says what it is.

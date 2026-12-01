@@ -258,6 +258,7 @@ impl Reader {
             described: false,
             visibility: None,
             hidden_stereotypes: Vec::new(),
+            business: false,
             explicit: true,
             composite: false,
             children: Group::default(),

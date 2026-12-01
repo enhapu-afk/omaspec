@@ -322,6 +322,9 @@ pub struct Element {
     /// The stereotypes `hide stereotype` took off: not drawn, their looks
     /// kept all the same, as PlantUML draws them.
     pub hidden_stereotypes: Vec<String>,
+    /// `actor/`, `usecase/`, `:A:/`, `(U)/`: business, a stroke across
+    /// the actor's head or the use case's end, as PlantUML draws it.
+    pub business: bool,
     pub line: usize,
 }
 
@@ -439,6 +442,18 @@ pub enum Slot {
     Method,
 }
 
+/// The mark on the circle of a figure of a description diagram, as
+/// PlantUML draws the three of a robustness diagram.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Robust {
+    /// A bar at its left, tied to the circle.
+    Boundary,
+    /// An arrow head on its top.
+    Control,
+    /// A line under it.
+    Entity,
+}
+
 /// The picture of an element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
@@ -480,6 +495,10 @@ pub enum Shape {
     Collections,
     /// `label`: words without a box.
     Label,
+    /// `boundary`, `control` and `entity` as a description diagram draws
+    /// them: a small circle with a mark, its stereotypes over it and its
+    /// name under it.
+    Robust(Robust),
     /// A note with no element of its own (`note "…" as N`).
     Note,
     /// An interface as a component diagram draws it (`() "Name"`, or an

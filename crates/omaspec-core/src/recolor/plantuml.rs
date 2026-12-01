@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use omaspec_uml::Diagram;
-use omaspec_uml::structure::{Group, Shape};
+use omaspec_uml::structure::{Group, Robust, Shape};
 use omaspec_uml::timing::RowKind;
 
 use super::{Edit, Target, changed, covering, indent_of, split_newline};
@@ -34,9 +34,11 @@ const STRUCTURE: &[&str] = &[
     "database",
     "usecase",
     "storage",
+    "boundary",
     "hexagon",
     "package",
     "process",
+    "control",
     "action",
     "circle",
     "folder",
@@ -456,6 +458,9 @@ fn element_line(shape: Shape, name: &str) -> Option<String> {
         Shape::Action => "action",
         Shape::Process => "process",
         Shape::Collections => "collections",
+        Shape::Robust(Robust::Boundary) => "boundary",
+        Shape::Robust(Robust::Control) => "control",
+        Shape::Robust(Robust::Entity) => "entity",
         // Words without a box take no fill.
         Shape::Label => return None,
     };

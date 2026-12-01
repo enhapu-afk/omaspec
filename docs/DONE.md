@@ -1881,6 +1881,20 @@ is open and the reasoning around it.
       lays a label out in a rank of its own where nothing ties it, and its
       looks' skinparams do not reach an action or a process, which keep
       PlantUML's gray under a dark look.
+- [x] Boundaries, controls, entities, and business actors and use cases
+      (2026-12-01). `boundary`, `control` and, in a description diagram,
+      `entity` are figures as PlantUML 1.2026 draws them: a small circle
+      with a bar tied to its left, an arrow head on its top or a line
+      under it, its stereotypes over it and its name under it; lines meet
+      their boxes as an actor's. Their skinparams and styles
+      (`boundaryBackgroundColor`, `entity { … }`) reach them, where they
+      had been read as a sequence diagram's; an entity alone stays a
+      class's kind, and one with members among components is left to
+      PlantUML, which refuses it. `actor/`, `:Actor:/`, `usecase/` and
+      `(Use)/` are of business: a stroke across the actor's head, across
+      the use case's right end; `:Actor:/` no longer makes an activity
+      diagram. The use case chapter 21 of 26, the deployment chapter 40
+      of 50, the guide 654 of 897.
 
 ### Step 5: what every diagram shares
 

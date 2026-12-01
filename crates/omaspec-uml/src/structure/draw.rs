@@ -353,6 +353,8 @@ struct Item {
     /// Its key: what the sketch look seeds its strokes with.
     name: String,
     shape: Shape,
+    /// A business actor or use case: a stroke across its head or end.
+    business: bool,
     fill: Paint,
     /// The gradient its shape is filled with, where it is one.
     gradient: Option<color::Gradient>,
@@ -609,7 +611,7 @@ fn measure_element(
         && el.fill.is_some()
         && !matches!(
             el.shape,
-            Shape::Actor | Shape::Lollipop | Shape::PortIn | Shape::PortOut
+            Shape::Actor | Shape::Lollipop | Shape::PortIn | Shape::PortOut | Shape::Robust(_)
         );
     if measured {
         let grounds = color::grounds(fill, gradient);
@@ -648,7 +650,11 @@ fn measure_element(
         band_read = reads(&[look.font, look.stereo], &grounds);
     }
     // An actor's and a use case's words belong to their figure.
-    let left = skin.left && !matches!(el.shape, Shape::Actor | Shape::UseCase | Shape::Lollipop);
+    let left = skin.left
+        && !matches!(
+            el.shape,
+            Shape::Actor | Shape::UseCase | Shape::Lollipop | Shape::Robust(_)
+        );
     // The marks of visibility, where the skin draws them, on the box's
     // fill.
     let grounds = match color::grounds(fill, gradient) {
@@ -669,6 +675,12 @@ fn measure_element(
     } else {
         rows_of(el, &look, family, left, marks)?
     };
+    // A figure's band between its stereotypes and its name.
+    if let Shape::Robust(_) = shape {
+        let at = el.stereotypes.len().min(rows.len());
+        rows.insert(at, Row::Space(shapes::FIGURE));
+        body += 1;
+    }
     // A package holding nothing has its name in the tab and its
     // stereotypes, or what a fold says it holds, in the body, as
     // PlantUML draws one.
@@ -826,6 +838,9 @@ fn measure_element(
                 let height = ACTOR_H + all_h + 2.0;
                 (width, height, 0.0, 0.0)
             }
+            // Its stereotypes over its figure, its name under it: the
+            // figure is a row of its own.
+            Shape::Robust(kind) => (all_w.max(shapes::figure_width(kind)), all_h + 2.0, 0.0, 0.0),
             // The circle alone: its name has the room beside it.
             Shape::Lollipop => (LOLLIPOP, LOLLIPOP, 0.0, 0.0),
             // A port's square, with room for its name beside it, but for
@@ -934,6 +949,7 @@ fn measure_element(
         item: Item {
             name: el.key.clone(),
             shape,
+            business: el.business,
             fill,
             gradient,
             border,
@@ -1852,6 +1868,7 @@ fn is_flat(shape: Shape) -> bool {
             | Shape::PortOut
             | Shape::Diamond
             | Shape::Point
+            | Shape::Robust(_)
     )
 }
 
@@ -1954,8 +1971,21 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
                     node.item.fill,
                     stroke,
                 );
+                if node.item.business {
+                    shapes::end_stroke(canvas, rect, node.item.border);
+                }
             }
-            Shape::Actor => paint_actor(canvas, rect, node.item.fill, node.item.border),
+            Shape::Actor => {
+                paint_actor(canvas, rect, node.item.fill, node.item.border);
+                if node.item.business {
+                    let (head, r) = actor_head(rect);
+                    shapes::head_stroke(canvas, head, r, node.item.border);
+                }
+            }
+            Shape::Robust(kind) => {
+                let top = figure_top(node);
+                shapes::paint_figure(canvas, kind, rect, top, node.item.fill, node.item.border);
+            }
             Shape::Lollipop => paint_lollipop(canvas, rect, node.item.fill, node.item.border),
             // Its square, on the border its lines meet ([`ports`]).
             Shape::PortIn | Shape::PortOut => canvas.rect(
@@ -2206,10 +2236,32 @@ pub(crate) const ACTOR_FIGURE: f32 = 46.0;
 /// How far an actor's arms reach across, the widest of its figure.
 const ACTOR_ARMS: f32 = 22.0;
 
+/// An actor's head in `rect`: its middle and its radius.
+fn actor_head(rect: Rect) -> ((f32, f32), f32) {
+    let r = 7.0;
+    ((rect.x + rect.w / 2.0, rect.y + r + 1.0), r)
+}
+
+/// Where a figure's band starts in `node`: under its stereotypes, as its
+/// rows are drawn ([`paint_rows`]).
+fn figure_top(node: &Placed) -> f32 {
+    let (area, place) = text_area(node);
+    let rows = &node.item.rows;
+    let content = rows.iter().map(Row::height).sum::<f32>();
+    let top = match place {
+        Place::Top => area.y + PAD_Y,
+        Place::Center => area.y + (area.h - content) / 2.0,
+    };
+    let over = rows
+        .iter()
+        .take_while(|row| !matches!(row, Row::Space(h) if *h == shapes::FIGURE))
+        .map(Row::height)
+        .sum::<f32>();
+    top + over
+}
+
 fn paint_actor(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
-    let cx = rect.x + rect.w / 2.0;
-    let head_r = 7.0;
-    let head_y = rect.y + head_r + 1.0;
+    let ((cx, head_y), head_r) = actor_head(rect);
     canvas.ellipse(
         Layer::Frames,
         (cx, head_y),
@@ -2230,7 +2282,6 @@ fn paint_actor(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
     canvas.line(Layer::Frames, (cx, hip), (cx + 10.0, hip + 14.0), stroke);
 }
 
-/// A lollipop's circle at the top of `rect`, its name under it.
 /// The corners of a diamond in `rect`, from its top round.
 fn diamond(rect: Rect) -> [(f32, f32); 4] {
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
@@ -2242,6 +2293,7 @@ fn diamond(rect: Rect) -> [(f32, f32); 4] {
     ]
 }
 
+/// A lollipop's circle at the top of `rect`, its name under it.
 fn paint_lollipop(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
     let r = rect.w.min(rect.h) / 2.0;
     canvas.ellipse(
@@ -3519,6 +3571,7 @@ fn text_area(node: &Placed) -> (Rect, Place) {
             | Shape::Person
             | Shape::Queue
             | Shape::Actor
+            | Shape::Robust(_)
             | Shape::PortIn
             | Shape::PortOut
             | Shape::Lollipop => Place::Center,
@@ -4979,6 +5032,43 @@ mod tests {
                 frame.rect
             );
         }
+    }
+
+    /// A boundary, a control and an entity are drawn as PlantUML draws
+    /// them: a circle with its mark, its stereotypes over it and its name
+    /// under it; a business actor and use case with a stroke.
+    #[test]
+    fn figures_have_their_marks() {
+        let scene = scene_of("@startuml\n[C]\nboundary B <<edge>>\n@enduml\n");
+        let b = scene.nodes.iter().find(|n| n.item.name == "B").unwrap();
+        let top = figure_top(b);
+        let (area, _) = text_area(b);
+        assert!(
+            top > area.y + 10.0,
+            "the stereotype over the figure: {top} in {area:?}"
+        );
+        assert!(
+            top + shapes::FIGURE < b.rect.y + b.rect.h - 10.0,
+            "the name under it"
+        );
+        let svg =
+            crate::render("@startuml\n[C]\nboundary B\ncontrol K\nentity E\n@enduml\n").unwrap();
+        assert_eq!(svg.matches("<ellipse").count(), 3, "{svg}");
+        // The boundary's bar and its tie, the entity's line.
+        assert_eq!(svg.matches("<line").count(), 3, "{svg}");
+        // The control's arrow head.
+        assert_eq!(
+            polygons(&svg).iter().filter(|p| p.len() == 4).count(),
+            1,
+            "{svg}"
+        );
+        let plain = crate::render("@startuml\nactor A\n(U)\n@enduml\n").unwrap();
+        let business = crate::render("@startuml\nactor/ A\n(U)/\n@enduml\n").unwrap();
+        assert_eq!(
+            business.matches("<line").count(),
+            plain.matches("<line").count() + 2,
+            "{business}"
+        );
     }
 
     /// The component's name keeps off the line of a port under it.

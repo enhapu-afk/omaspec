@@ -172,6 +172,9 @@ fn kind_word(shape: Shape) -> &'static str {
         Shape::Process => "process",
         Shape::Collections => "collections",
         Shape::Label => "label",
+        Shape::Robust(super::super::Robust::Boundary) => "boundary",
+        Shape::Robust(super::super::Robust::Control) => "control",
+        Shape::Robust(super::super::Robust::Entity) => "entity",
         Shape::Note => "note",
         Shape::Point => "point",
     }

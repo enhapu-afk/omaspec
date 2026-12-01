@@ -4,7 +4,7 @@
 //! other boxes of this diagram are its own, so they are not ignored the
 //! way a state diagram ignores them.
 
-use super::{Shape, Skinparam};
+use super::{Robust, Shape, Skinparam};
 use crate::Declined;
 use crate::color::{Color, Paint};
 use crate::common::normalize_key;
@@ -107,6 +107,11 @@ pub struct Skin {
     pub process: Look,
     pub label: Look,
     pub collections: Look,
+    /// The figures of a description diagram's `boundary`, `control` and
+    /// `entity`.
+    pub boundary: Look,
+    pub control: Look,
+    pub entity: Look,
     /// Data among the boxes (`json name { … }`): what every box takes
     /// (the default font, a style's `element` and `root`), and no kind's
     /// own, as PlantUML draws it.
@@ -192,6 +197,9 @@ fn kind_of(shape: Shape) -> &'static str {
         Shape::Process => "process",
         Shape::Collections => "collections",
         Shape::Label => "label",
+        Shape::Robust(Robust::Boundary) => "boundary",
+        Shape::Robust(Robust::Control) => "control",
+        Shape::Robust(Robust::Entity) => "entity",
         Shape::Card => "card",
         Shape::File => "file",
         Shape::Database => "database",
@@ -237,6 +245,9 @@ fn kind_named(element: &str) -> Option<&'static str> {
         "process" => "process",
         "collections" => "collections",
         "label" => "label",
+        "boundary" => "boundary",
+        "control" => "control",
+        "entity" => "entity",
         "diamond" => "diamond",
         "note" => "note",
         _ => return None,
@@ -351,6 +362,9 @@ impl Skin {
             Shape::Process => &self.process,
             Shape::Collections => &self.collections,
             Shape::Label => &self.label,
+            Shape::Robust(Robust::Boundary) => &self.boundary,
+            Shape::Robust(Robust::Control) => &self.control,
+            Shape::Robust(Robust::Entity) => &self.entity,
             Shape::Card => &self.card,
             Shape::File => &self.file,
             Shape::Database => &self.database,
@@ -433,6 +447,9 @@ impl Default for Skin {
             process: described,
             label: described,
             collections: described,
+            boundary: described,
+            control: described,
+            entity: described,
             data: class,
             diamond: class,
             note: Look {
@@ -460,12 +477,9 @@ impl Default for Skin {
 }
 
 /// Skinparams of other diagram types, by the start of their key.
-const OTHER_TYPES: [&str; 19] = [
+const OTHER_TYPES: [&str; 16] = [
     "activity",
-    "boundary",
     "box",
-    "control",
-    "entity",
     "genericdisplay",
     "lifeline",
     "maxmessagesize",
@@ -557,6 +571,9 @@ pub const STYLE: &[Element] = &[
     boxed!("process", "Process"),
     boxed!("collections", "Collections"),
     boxed!("label", "Label"),
+    boxed!("boundary", "Boundary"),
+    boxed!("control", "Control"),
+    boxed!("entity", "Entity"),
     spotted!(
         "spotClass",
         "SpotClassBackgroundColor",
@@ -671,8 +688,11 @@ const NO_EFFECT: [&str; 7] = [
 
 /// Boxes and texts that have a font. A longer name is tried first, so
 /// `namespace` is not read as something shorter.
-const ELEMENTS: [&str; 35] = [
+const ELEMENTS: [&str; 38] = [
     "collections",
+    "boundary",
+    "control",
+    "entity",
     "rectangle",
     "component",
     "interface",
@@ -1222,6 +1242,9 @@ fn apply_default(
         "process",
         "collections",
         "label",
+        "boundary",
+        "control",
+        "entity",
         "diamond",
         "note",
     ];
@@ -1316,6 +1339,9 @@ fn look_mut<'a>(skin: &'a mut Skin, element: &str) -> Option<&'a mut Look> {
         "process" => &mut skin.process,
         "collections" => &mut skin.collections,
         "label" => &mut skin.label,
+        "boundary" => &mut skin.boundary,
+        "control" => &mut skin.control,
+        "entity" => &mut skin.entity,
         "json" => &mut skin.data,
         "diamond" => &mut skin.diamond,
         "note" => &mut skin.note,
@@ -1514,6 +1540,22 @@ mod tests {
         assert_eq!(s.process.fill, Some(Color::hex(0xAAFFAA)));
     }
 
+    /// A boundary, a control and an entity take their skinparams, as a
+    /// description diagram reads them, where they had been read as a
+    /// sequence diagram's.
+    #[test]
+    fn figures_take_their_skinparams() {
+        let s = skin(&[
+            ("boundaryBackgroundColor", "#FFAAAA"),
+            ("controlBorderColor", "red"),
+            ("entityBackgroundColor", "#AAAAFF"),
+        ])
+        .unwrap();
+        assert_eq!(s.boundary.fill, Some(Color::hex(0xFFAAAA)));
+        assert_eq!(s.control.border, Color::hex(0xFF0000));
+        assert_eq!(s.entity.fill, Some(Color::hex(0xAAAAFF)));
+    }
+
     /// Data takes the default font color the file gives, and a fill of
     /// its own (`JsonBackgroundColor`, which a look gives it).
     #[test]
@@ -1636,10 +1678,12 @@ mod tests {
         )
         .unwrap();
         assert!(!svg.contains("Foo"), "{svg}");
-        assert!(
-            crate::render("@startuml\nskinparam entityBackgroundColor<<Foo>> Wheat\nentity E <<Foo>>\n[C]\n@enduml\n")
-                .is_err()
-        );
+        // An entity of a description diagram, its figure in the color.
+        let svg = crate::render(
+            "@startuml\nskinparam entityBackgroundColor<<Foo>> Wheat\nentity E <<Foo>>\n[C]\n@enduml\n",
+        )
+        .unwrap();
+        assert!(svg.contains("#F5DEB3"), "{svg}");
     }
 
     /// REQ-055: the styles of a component and a package, and what

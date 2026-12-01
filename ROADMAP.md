@@ -72,21 +72,20 @@ Done; what was drawn but different too (docs/DONE.md).
 
 ### Step 4: the other UML diagrams
 
-- [ ] Use case (19 of 26): `:Actor:` on the first line, `actorStyle awesome`
-      and `hollow`, business use cases and actors (`(Use)/`, `:Actor:/`), a
-      name declared as a rectangle and then used as a use case.
+- [ ] Use case (21 of 26): `:Actor:` on the first line, `actorStyle awesome`
+      and `hollow`, `usecaseActorBorderColor`, `newpage`, a name declared as
+      a rectangle and then used as a use case.
 - [ ] Class (83 of 84): a line between a package and
       one inside it (`foo1.foo2 +-- foo1.foo2.foo3`). Drawn but different: an
       association class outside the package of its pair stands a rank
       below its point, not beside it (a line within a rank across
       packages), and an interface's name is italic.
 - [ ] Object (6 of 13): `map`.
-- [ ] Component and deployment (34 of 35, 32 of 50): ports left to right
-      (`left to right direction`), the elements `boundary`, `control`,
-      `entity` (as a description diagram draws it), `actor/` and
-      `usecase/`, dotted lines (`~~`), a line in several colors
-      (`[#blue;#yellow;#green]`), a sprite as a stereotype (`<<$s>>`), the
-      heads `-->>` and `0->`.
+- [ ] Component and deployment (34 of 35, 40 of 50): ports left to right
+      (`left to right direction`), dotted lines (`~~`), a line in several
+      colors (`[#blue;#yellow;#green]`), a sprite as a stereotype
+      (`<<$s>>`), the heads `-->>`, `0-` and `0->`, `roundCorner` for a
+      stereotype, a cardinality without quotes.
 - [ ] Timing (25 of 44): states in braces (`{A,B}`), dates and clock times,
       `mode compact`, a manual time axis, analog ticks, `has … as`, time in
       clock periods (`@clk*2`), `header:`. Drawn but different:

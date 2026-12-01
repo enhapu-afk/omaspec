@@ -170,6 +170,7 @@ impl Parser {
                     described: false,
                     visibility: None,
                     hidden_stereotypes: Vec::new(),
+                    business: false,
                     explicit: false,
                     composite: false,
                     children: Group::default(),
