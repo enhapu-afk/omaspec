@@ -1920,6 +1920,14 @@ is open and the reasoning around it.
       partition's color is stepped over whole, where the reader had
       stepped one byte into it and stopped. The deployment chapter 42 of
       50, the guide 656 of 897.
+- [x] A wedge, a ball and a socket at a line's end (2026-12-01). `-->>`
+      and `<<--` end in a narrow filled triangle, `--0` and `0--` in an
+      empty circle against the box, `--(0` and `0)--` in that circle in an
+      arc that opens on it, as PlantUML 1.2026 draws them; a name's digit
+      stays the name's (`a0 --> b0`). The deployment chapter 43 of 50, the
+      guide 657 of 897. Still different: PlantUML draws the circle's
+      border at 1.5, Omaspec in the line's width; a circle in the middle of
+      a line (`-0-`, `-(0)-`) is left to PlantUML.
 
 ### Step 5: what every diagram shares
 

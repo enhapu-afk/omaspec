@@ -4880,11 +4880,27 @@ fn arrow_at(chars: &[(usize, char)], i: usize) -> bool {
         // reads a line's body.
         '-' | '~' | '=' => true,
         '.' => matches!(next, Some('.' | '-' | '~' | '=' | '>')) || dotted_direction(chars, i + 1),
-        '<' => matches!(next, Some('-' | '|' | '.' | '>')),
+        '<' => {
+            matches!(next, Some('-' | '|' | '.' | '>'))
+                // A wedge at the line's start (`<<--`).
+                || (next == Some('<')
+                    && chars
+                        .get(i + 2)
+                        .is_some_and(|(_, ch)| matches!(ch, '-' | '.' | '~' | '=')))
+        }
         // A letter right after a name is the name's (`Dino-->`, `Box-->`),
         // as PlantUML reads it; a mark of another sign is a head there.
         'o' | 'O' | 'x' | 'X' => {
             matches!(next, Some('-' | '.'))
+                && (i == 0 || chars[i - 1].1.is_whitespace() || chars[i - 1].1 == ']')
+        }
+        // A circle at a line's start (`0--`, `0)--`), not a name's digit.
+        '0' => {
+            let body = match next {
+                Some(')') => chars.get(i + 2).map(|(_, ch)| *ch),
+                other => other,
+            };
+            matches!(body, Some('-' | '.' | '~' | '='))
                 && (i == 0 || chars[i - 1].1.is_whitespace() || chars[i - 1].1 == ']')
         }
         '*' | '#' | '}' | '+' | '^' => matches!(next, Some('-' | '.')),
@@ -4929,10 +4945,17 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
         }
         // An `o` a name goes on from is the name's (`A --oval`), as
         // PlantUML reads it; an `x` is a cross all the same.
-        let named = matches!(c, 'o' | 'O')
+        let named = matches!(c, 'o' | 'O' | '0')
             && chars
                 .get(i + 1)
                 .is_some_and(|(_, next)| next.is_alphanumeric() || *next == '_');
+        // A circle's arc: `(` before its `0`, `)` after it.
+        let arc = (c == '(' && chars.get(i + 1).is_some_and(|(_, next)| *next == '0'))
+            || (c == ')' && i > 0 && chars[i - 1].1 == '0');
+        if arc {
+            i += 1;
+            continue;
+        }
         if !named
             && matches!(
                 c,
@@ -4952,6 +4975,7 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
                     | '}'
                     | '+'
                     | '^'
+                    | '0'
             )
         {
             i += 1;
@@ -5201,6 +5225,14 @@ fn direction_word(arrow: &str) -> Option<(&'static str, std::ops::Range<usize>)>
 }
 
 fn take_prefix(rest: &mut String, line: usize) -> Result<Head, Declined> {
+    // A circle against the box, in an arc or alone, and a narrow filled
+    // triangle.
+    for (mark, head) in [("0)", Head::Socket), ("0", Head::Ball), ("<<", Head::Wedge)] {
+        if let Some(tail) = rest.strip_prefix(mark) {
+            *rest = tail.to_owned();
+            return Ok(head);
+        }
+    }
     let marks = [
         ('#', Head::Square),
         ('x', Head::Cross),
@@ -5233,6 +5265,14 @@ fn take_prefix(rest: &mut String, line: usize) -> Result<Head, Declined> {
 }
 
 fn take_suffix(rest: &mut String, line: usize) -> Result<Head, Declined> {
+    // A circle against the box, in an arc or alone, and a narrow filled
+    // triangle.
+    for (mark, head) in [("(0", Head::Socket), ("0", Head::Ball), (">>", Head::Wedge)] {
+        if let Some(tail) = rest.strip_suffix(mark) {
+            *rest = tail.to_owned();
+            return Ok(head);
+        }
+    }
     let marks = [
         ('#', Head::Square),
         ('x', Head::Cross),
@@ -7732,6 +7772,32 @@ mod tests {
     fn a_wide_space_before_a_label_is_stepped_over_whole() {
         let source = "@startuml\na ~~ b\u{a0}c: d\nx -- y\u{a0}#z: w\n@enduml\n";
         let _ = crate::parse(source);
+    }
+
+    /// A wedge (`>>`), an empty circle against the box (`0`) and that
+    /// circle in its arc (`(0`, `0)`) end a line, as PlantUML reads them;
+    /// a name's digit stays the name's.
+    #[test]
+    fn a_line_ends_in_a_wedge_a_ball_or_a_socket() {
+        let d = diagram(
+            "@startuml\nnode A\nA -->> B\nC --0 D\nE --(0 F\nG 0-- H\nI 0)-- J\nK <<-- L\nM 0-> N\na0 --> b0\n@enduml\n",
+        );
+        let heads = |from: &str| {
+            let at = d.root.nodes.iter().position(|n| n.key == from).unwrap();
+            let edge = d.root.edges.iter().find(|e| e.from == at).unwrap();
+            (edge.from_head, edge.to_head)
+        };
+        assert_eq!(heads("A"), (Head::None, Head::Wedge));
+        assert_eq!(heads("C"), (Head::None, Head::Ball));
+        assert_eq!(heads("E"), (Head::None, Head::Socket));
+        assert_eq!(heads("G"), (Head::Ball, Head::None));
+        assert_eq!(heads("I"), (Head::Socket, Head::None));
+        assert_eq!(heads("K"), (Head::Wedge, Head::None));
+        assert_eq!(heads("M"), (Head::Ball, Head::Arrow));
+        assert_eq!(heads("a0"), (Head::None, Head::Arrow));
+        assert!(d.root.nodes.iter().any(|n| n.key == "b0"));
+        // A circle in the middle of a line is not drawn yet.
+        declined("@startuml\nnode A\nA -0- B\n@enduml\n");
     }
 
     #[test]

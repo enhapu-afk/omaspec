@@ -553,6 +553,12 @@ pub enum Head {
     CirclePlus,
     /// `^`, an empty triangle, narrower than `<|`.
     Caret,
+    /// `>>` or `<<`, a narrow filled triangle.
+    Wedge,
+    /// `0`, an empty circle against the box: an interface it offers.
+    Ball,
+    /// `(0` or `0)`, that circle in an arc: an interface plugged in.
+    Socket,
 }
 
 /// `A "1" --> "*" B : label`.

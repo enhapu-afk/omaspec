@@ -3939,8 +3939,17 @@ fn head_span(head: Head) -> f32 {
         Head::Cross | Head::Crowfoot => 8.0,
         Head::CirclePlus => 16.0,
         Head::Caret => 18.0,
+        Head::Wedge => 8.0,
+        // A circle against the box, and its arc around it.
+        Head::Ball => 2.0 * BALL,
+        Head::Socket => BALL + SOCKET,
     }
 }
+
+/// The radius of the circle a line ends in (`--0`), and of the arc around
+/// it (`--(0`), as PlantUML draws them.
+const BALL: f32 = 6.0;
+const SOCKET: f32 = 10.0;
 
 fn draw_head(
     canvas: &mut Canvas,
@@ -4013,6 +4022,7 @@ fn head_shape(
         * match head {
             Head::Triangle => 7.0,
             Head::Diamond | Head::DiamondFilled => 6.0,
+            Head::Wedge => 3.0,
             _ => HEAD_HALF,
         };
     let side = (-uy * half, ux * half);
@@ -4036,6 +4046,7 @@ fn head_shape(
             (vec![left, tip, right, inset], true, HeadFill::Ink)
         }
         Head::Triangle => (vec![left, tip, right], true, HeadFill::None),
+        Head::Wedge => (vec![left, tip, right], true, HeadFill::Ink),
         Head::Diamond => (vec![tip, left, base, right], true, HeadFill::Paper),
         Head::DiamondFilled => (vec![tip, left, base, right], true, HeadFill::Ink),
         _ => return Vec::new(),
@@ -4050,8 +4061,9 @@ fn head_shape(
 
 /// PlantUML's other marks at a line's end `tip`, the line arriving along
 /// `(ux, uy)`, as it draws them: a square on the border, a cross, a
-/// crow's foot, a circle with a cross in it, a caret. None for an
-/// arrowhead, a triangle or a diamond.
+/// crow's foot, a circle with a cross in it, a caret, an empty circle
+/// alone or in its arc. None for an arrowhead, a triangle, a wedge or a
+/// diamond.
 fn mark_shape(
     tip: (f32, f32),
     (ux, uy): (f32, f32),
@@ -4105,6 +4117,27 @@ fn mark_shape(
             true,
             HeadFill::None,
         )],
+        // An empty circle against the box; in an arc that opens on it.
+        Head::Ball | Head::Socket => {
+            let round = (0..32)
+                .map(|step| {
+                    let angle = step as f32 * std::f32::consts::TAU / 32.0;
+                    at(BALL + BALL * angle.cos(), BALL * angle.sin())
+                })
+                .collect();
+            let mut parts = vec![part(round, true, HeadFill::Paper)];
+            if head == Head::Socket {
+                let quarter = std::f32::consts::FRAC_PI_4;
+                let arc = (0..=8)
+                    .map(|step| {
+                        let angle = -quarter + step as f32 * quarter / 4.0;
+                        at(BALL + SOCKET * angle.cos(), SOCKET * angle.sin())
+                    })
+                    .collect();
+                parts.push(open(arc));
+            }
+            parts
+        }
         _ => return None,
     })
 }
