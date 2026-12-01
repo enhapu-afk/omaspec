@@ -562,7 +562,10 @@ fn size_of(shape: Shape, label: &Block) -> (f32, f32) {
     let w = (label.width + 2.0 * PAD.0).max(64.0);
     let h = (label.height + 2.0 * PAD.1).max(34.0);
     match shape {
-        Shape::Database | Shape::Storage => (w, h + 22.0),
+        Shape::Database => (w, h + 22.0),
+        // Its round ends; a stack's top edge reaches past its sides.
+        Shape::Storage => (w + 16.0, h),
+        Shape::Stack => (w + 30.0, h),
         Shape::Cloud => (w * 1.35, h * 1.5),
         Shape::Node => (w + 10.0, h + 10.0),
         Shape::Actor => (w.max(48.0), h + crate::structure::ACTOR_FIGURE),

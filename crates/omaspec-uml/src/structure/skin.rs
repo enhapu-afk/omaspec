@@ -258,7 +258,7 @@ impl Skin {
     /// The look of a box of `shape` with `stereotypes`: its kind's, and
     /// over it what the styles set for its stereotypes, in their order.
     /// One that holds others is open, under a border of 1 (a package's
-    /// black and of 1.5), its name bold, as PlantUML draws it: but what a
+    /// and a folder's black and of 1.5), its name bold, as PlantUML draws it: but what a
     /// skinparam or a style gave its kind it keeps.
     pub fn look<'a>(
         &self,
@@ -277,10 +277,11 @@ impl Skin {
         }
         if holds {
             let set = |kinds: &[&str]| kinds.contains(&kind);
-            // A package drawn as a package or a folder; as another shape,
-            // the border is that shape's.
-            let package =
-                shape == Shape::Package && matches!(self.package_style, None | Some(Shape::Folder));
+            // A package drawn as a package or a folder, and a folder; as
+            // another shape, the border is that shape's.
+            let package = (shape == Shape::Package
+                && matches!(self.package_style, None | Some(Shape::Folder)))
+                || shape == Shape::Folder;
             if !set(&self.set.fill) {
                 look.fill = None;
                 look.gradient = None;
@@ -1816,6 +1817,8 @@ mod tests {
         let s = skin(&[("packageStyle", "folder")]).unwrap();
         let package = s.look(Shape::Package, true, none());
         assert_eq!((package.border, package.thickness), (Color::BLACK, 1.5));
+        let folder = s.look(Shape::Folder, true, none());
+        assert_eq!((folder.border, folder.thickness), (Color::BLACK, 1.5));
         // What an agent's skinparam set is an actor's, whose look it takes.
         let s = skin(&[("agentBackgroundColor", "#FFDDDD")]).unwrap();
         assert!(s.set.fill.contains(&"actor"), "{:?}", s.set);

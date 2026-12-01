@@ -47,9 +47,8 @@
 <rect x="371.03" y="43" width="64" height="34.3" rx="4" ry="4" fill="#F8F9FA" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="server-cache" id="server-cache">
-<rect x="133.04" y="161.3" width="58.29" height="24.3" rx="4" ry="4" fill="#F8F9FA" stroke="#181818" stroke-width="1"/>
-<rect x="128.04" y="166.3" width="58.29" height="24.3" rx="4" ry="4" fill="#F8F9FA" stroke="#181818" stroke-width="1"/>
-<rect x="123.04" y="171.3" width="58.29" height="24.3" rx="4" ry="4" fill="#F8F9FA" stroke="#181818" stroke-width="1"/>
+<rect x="123.04" y="161.3" width="68.29" height="34.3" rx="4" ry="4" fill="#F8F9FA"/>
+<path d="M108.04,161.3 L119.04,161.3 A4,4 0 0 1 123.04,165.3 L123.04,191.59 A4,4 0 0 0 127.04,195.59 L187.34,195.59 A4,4 0 0 0 191.34,191.59 L191.34,165.3 A4,4 0 0 1 195.34,161.3 L206.34,161.3" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="server-pg" id="server-pg">
 <ellipse cx="291.67" cy="197.59" rx="43.36" ry="9" fill="#F8F9FA" stroke="#181818" stroke-width="1"/>

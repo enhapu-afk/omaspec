@@ -41,8 +41,9 @@ const MIN_H: f32 = 28.0;
 const COMP_PAD: f32 = 12.0;
 /// A component's icon in its top right corner: its width, how far it
 /// sits from the box's edge, and the air its name keeps from it.
-const ICON_W: f32 = 14.0;
-const ICON_EDGE: f32 = 6.0;
+const ICON_W: f32 = 15.0;
+const ICON_H: f32 = 10.0;
+const ICON_EDGE: f32 = 5.0;
 const ICON_AIR: f32 = 6.0;
 const COMP_GAP: f32 = 8.0;
 const NOTE_PAD: f32 = 6.0;
@@ -57,7 +58,6 @@ const MARK_LENGTH: f32 = 14.0;
 /// Where an arrowhead's notch is, along it from its tip.
 const NOTCH: f32 = 0.55;
 const DEPTH: f32 = 10.0;
-const STACK: f32 = 5.0;
 /// Cylinder caps and the stick figure, shared by measuring and painting.
 const CAP: f32 = 9.0;
 /// How far a cloud's scalloped edge dips into its box, and how long a bump
@@ -518,7 +518,7 @@ struct Labeled {
 fn child_origin(rect: Rect, item: &Measured) -> (f32, f32) {
     let (x, w) = match item.item.shape {
         Shape::Node => (rect.x, rect.w - DEPTH),
-        Shape::Stack => (rect.x, rect.w - STACK * 2.0),
+        Shape::Stack => (rect.x + shapes::WING, rect.w - 2.0 * shapes::WING),
         // Between its round ends.
         Shape::Queue => (rect.x + shapes::BOW, rect.w - 3.0 * shapes::BOW),
         // Clear of its point, and of a process's; within a hexagon's
@@ -693,7 +693,9 @@ fn measure_element(
     // Words in brackets are no name: they stand in the body, under a tab
     // of its own, as PlantUML draws them: a folder's empty, a package's
     // with the package's name.
-    if tabbed && el.described {
+    // A folder's tab is empty, its name in its body, as PlantUML 1.2026
+    // draws one.
+    if tabbed && (el.described || shape == Shape::Folder) {
         let tab = match shape == Shape::Package && !super::unnamed(el) {
             true => Row::Center(
                 text::block(&el.key, look.font, family)
@@ -745,9 +747,7 @@ fn measure_element(
     let all_w = rows.iter().map(Row::width).fold(0.0, f32::max);
     let all_h = rows.iter().map(Row::height).sum::<f32>();
     let min_w = min_width(shape, skin);
-    // A card's rule stands under its name; words in brackets are none.
-    let carded = shape == Shape::Card && !el.described;
-    let divider = if !el.composite && (body < rows.len() || carded) {
+    let divider = if !el.composite && body < rows.len() {
         RULE
     } else {
         0.0
@@ -780,9 +780,9 @@ fn measure_element(
                 (width, height, banner, gap)
             }
             Shape::Stack => {
-                let extra = STACK * 2.0;
-                let banner = extra + COMP_PAD + header_h;
-                let width = (header_w.max(children.width) + COMP_PAD * 2.0).max(min_w) + extra;
+                let banner = COMP_PAD + header_h;
+                let width =
+                    (header_w.max(children.width) + COMP_PAD * 2.0).max(min_w) + 2.0 * shapes::WING;
                 let height = banner + gap + children.height + COMP_PAD;
                 (width, height, banner, gap)
             }
@@ -819,7 +819,7 @@ fn measure_element(
                 let height = banner + gap + children.height + COMP_PAD;
                 (width, height, banner, gap)
             }
-            Shape::Database | Shape::Storage => {
+            Shape::Database => {
                 // Its name under the cap, whose lower arc lies two caps
                 // down in the middle.
                 let banner = CAP * 2.0 + PAD_Y + header_h;
@@ -878,7 +878,7 @@ fn measure_element(
                 let height = (all_h + PAD_Y * 3.0).max(44.0);
                 (width, height, 0.0, 0.0)
             }
-            Shape::Database | Shape::Storage => {
+            Shape::Database => {
                 // Its words between the caps: under the upper one's lower
                 // arc, over the lower one's.
                 let width = (all_w + PAD_X * 2.0).max(min_w.max(70.0));
@@ -891,14 +891,14 @@ fn measure_element(
                 (width, height, 0.0, 0.0)
             }
             Shape::Stack => {
-                let extra = STACK * 2.0;
-                let width = (all_w + PAD_X * 2.0).max(min_w) + extra;
-                let height = (all_h + PAD_Y * 2.0).max(MIN_H) + extra;
+                let width = (all_w + PAD_X * 2.0).max(min_w) + 2.0 * shapes::WING;
+                let height = (all_h + PAD_Y * 2.0).max(MIN_H);
                 (width, height, 0.0, 0.0)
             }
-            Shape::Agent => {
+            // Its words under its corner.
+            Shape::Frame => {
                 let width = (all_w + PAD_X * 2.0).max(min_w);
-                let height = (all_h + PAD_Y * 2.0).max(MIN_H) + 12.0;
+                let height = (all_h + divider + PAD_Y * 2.0).max(MIN_H) + shapes::CORNER;
                 (width, height, 0.0, 0.0)
             }
             Shape::Person => {
@@ -1021,15 +1021,15 @@ fn frame_of(item: &Item, skin: &Skin) -> graph::Frame {
         ),
         Shape::Stack => (
             COMP_PAD,
-            COMP_PAD + STACK * 2.0,
-            (header_w + COMP_PAD * 2.0).max(min_w) + STACK * 2.0,
+            COMP_PAD + shapes::WING,
+            (header_w + COMP_PAD * 2.0).max(min_w) + 2.0 * shapes::WING,
         ),
         Shape::Package | Shape::Folder => (
             COMP_PAD,
             COMP_PAD,
             (header_w + PAD_X * 2.0 + SHOULDER).max(min_w),
         ),
-        Shape::Database | Shape::Storage => (
+        Shape::Database => (
             COMP_PAD + CAP,
             COMP_PAD,
             (header_w + COMP_PAD * 2.0).max(min_w),
@@ -2002,9 +2002,8 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
             ),
             Shape::Point => {}
             Shape::Node => paint_node(canvas, rect, node.item.fill, node.item.border),
-            Shape::Database | Shape::Storage => {
-                paint_cylinder(canvas, rect, node.item.fill, node.item.border)
-            }
+            Shape::Database => paint_cylinder(canvas, rect, node.item.fill, node.item.border),
+            Shape::Storage => shapes::paint_storage(canvas, rect, node.item.fill, stroke),
             Shape::Cloud => {
                 canvas.path(
                     Layer::Frames,
@@ -2047,8 +2046,9 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
                     node.item.border,
                 );
             }
-            Shape::Stack => paint_stack(canvas, rect, round, node.item.fill, node.item.border),
-            Shape::Agent => paint_agent(canvas, rect, round, node.item.fill, node.item.border),
+            Shape::Stack => {
+                shapes::paint_stack(canvas, rect, round, node.item.fill, node.item.border)
+            }
             Shape::Person => shapes::paint_person(canvas, rect, node.item.fill, node.item.border),
             Shape::Queue => shapes::paint_queue(canvas, rect, node.item.fill, node.item.border),
             Shape::Note | Shape::Artifact | Shape::File => {
@@ -2064,6 +2064,7 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
             | Shape::Component
             | Shape::Rectangle
             | Shape::Frame
+            | Shape::Agent
             | Shape::Card => {
                 canvas.rect(
                     Layer::Frames,
@@ -2073,6 +2074,10 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
                     stroke,
                 );
             }
+        }
+        // A UML 2 component's mark, in its box's fill and gradient.
+        if node.item.shape == Shape::Component && skin.component_style == ComponentStyle::Uml2 {
+            component_icon(canvas, rect, node.item.fill, node.item.border);
         }
     });
     // The name band in its own fill, within the border, which keeps its
@@ -2106,9 +2111,14 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
             }
         });
     }
+    // A frame holding nothing has its corner all the same, empty.
+    if node.item.shape == Shape::Frame && !node.item.composite {
+        shapes::frame_corner(canvas, rect, node.item.border);
+    }
     if node.item.shape == Shape::Component {
         match skin.component_style {
-            ComponentStyle::Uml2 => component_icon(canvas, rect, node.item.border),
+            // Drawn with its box ([`component_icon`]).
+            ComponentStyle::Uml2 => {}
             // The marks are filled as the box is, where it is.
             ComponentStyle::Uml1 => canvas.gradient_over(node.item.gradient, span, |canvas| {
                 uml1_marks(canvas, rect, node.item.fill, node.item.border)
@@ -2158,7 +2168,8 @@ pub(crate) fn paint_outline(
         Shape::Actor => paint_actor(canvas, rect, fill, stroke),
         Shape::Lollipop => paint_lollipop(canvas, rect, fill, stroke),
         Shape::Node => paint_node(canvas, rect, fill, stroke),
-        Shape::Database | Shape::Storage => paint_cylinder(canvas, rect, fill, stroke),
+        Shape::Database => paint_cylinder(canvas, rect, fill, stroke),
+        Shape::Storage => shapes::paint_storage(canvas, rect, fill, Some(stroke)),
         Shape::Cloud => canvas.path(
             Layer::Frames,
             &cloud_path(rect),
@@ -2175,8 +2186,7 @@ pub(crate) fn paint_outline(
         Shape::Package | Shape::Folder => {
             paint_tab(canvas, rect, 0.0, rect.w / 2.0, round, fill, stroke);
         }
-        Shape::Stack => paint_stack(canvas, rect, round, fill, stroke),
-        Shape::Agent => paint_agent(canvas, rect, round, fill, stroke),
+        Shape::Stack => shapes::paint_stack(canvas, rect, round, fill, stroke),
         Shape::Person => shapes::paint_person(canvas, rect, fill, stroke),
         Shape::Queue => shapes::paint_queue(canvas, rect, fill, stroke),
         Shape::Note | Shape::Artifact | Shape::File => dog_ear(canvas, rect, fill, stroke),
@@ -2189,14 +2199,15 @@ pub(crate) fn paint_outline(
                 Some(stroke),
             );
             if shape == Shape::Component {
-                component_icon(canvas, rect, stroke);
+                component_icon(canvas, rect, fill, stroke);
             }
         }
     }
 }
 
 /// Where the words of `shape` stand in `rect`: below an actor's figure,
-/// in a person's body, between a cylinder's caps.
+/// in a person's body, between a cylinder's caps, between a stack's
+/// wings.
 pub(crate) fn words_area(shape: Shape, rect: Rect) -> Rect {
     match shape {
         Shape::Actor => Rect {
@@ -2213,7 +2224,8 @@ pub(crate) fn words_area(shape: Shape, rect: Rect) -> Rect {
         Shape::Queue => shapes::queue_area(rect),
         Shape::Action | Shape::Process => shapes::arrow_area(rect, shape == Shape::Process),
         Shape::Collections => shapes::front_of(rect),
-        Shape::Database | Shape::Storage => {
+        Shape::Stack => shapes::stack_body(rect),
+        Shape::Database => {
             let ry = CAP.min(rect.h * 0.22).max(1.0);
             Rect {
                 y: rect.y + 2.0 * ry,
@@ -2937,10 +2949,11 @@ fn paint_tab(
         .max(0.0);
     if r < 0.5 {
         let top = rect.y + banner;
+        let slant = tab_slant(rect.w, tab_w);
         canvas.polygon(
             Layer::Frames,
             &[
-                (rect.x + tab_w, top),
+                (rect.x + tab_w + slant, top),
                 (rect.x + tab_w, rect.y),
                 (rect.x, rect.y),
                 (rect.x, rect.y + rect.h),
@@ -2961,8 +2974,18 @@ fn paint_tab(
     );
 }
 
-/// The tab and the body in one rounded outline. The step where the tab
-/// meets the body stays sharp; only the outer corners turn.
+/// How far a tab's right side slants out from its top to its foot, as
+/// PlantUML 1.2026 draws a package's and a folder's tab; none where the
+/// body leaves no room for it.
+const SLANT: f32 = 7.0;
+
+fn tab_slant(box_w: f32, tab_w: f32) -> f32 {
+    SLANT.min((box_w - tab_w - 1.0).max(0.0))
+}
+
+/// The tab and the body in one rounded outline. The foot of the tab,
+/// where it slants out onto the body, stays sharp; only the outer
+/// corners turn.
 fn tab_path(rect: Rect, tab_w: f32, banner: f32, r: f32) -> String {
     let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
     let top = y + banner;
@@ -2973,9 +2996,17 @@ fn tab_path(rect: Rect, tab_w: f32, banner: f32, r: f32) -> String {
     let corner = |d: &mut String, ex: f32, ey: f32| {
         let _ = write!(d, "A{},{} 0 0 1 {},{}", n(r), n(r), n(ex), n(ey));
     };
+    let slant = tab_slant(w, tab_w);
     let _ = write!(d, "L{},{}", n(tab - r), n(y));
     corner(&mut d, tab, y + r);
-    let _ = write!(d, "L{},{}L{},{}", n(tab), n(top), n(right - r), n(top));
+    let _ = write!(
+        d,
+        "L{},{}L{},{}",
+        n(tab + slant),
+        n(top),
+        n(right - r),
+        n(top)
+    );
     corner(&mut d, right, top + r);
     let _ = write!(d, "L{},{}", n(right), n(bottom - r));
     corner(&mut d, right - r, bottom);
@@ -3000,8 +3031,16 @@ fn name_width(item: &Item) -> f32 {
     } else {
         item.body
     };
-    item.rows.iter().take(n).map(Row::width).fold(0.0, f32::max)
+    let width = item.rows.iter().take(n).map(Row::width).fold(0.0, f32::max);
+    // A folder's empty tab as wide as PlantUML draws one.
+    if item.shape == Shape::Folder && !item.composite && width == 0.0 {
+        return FOLDER_TAB - 2.0 * PAD_X;
+    }
+    width
 }
+
+/// How wide a folder's empty tab is at its top.
+const FOLDER_TAB: f32 = 46.0;
 
 /// How far from a use case's middle, of its width or height, a note's
 /// tail meets its ellipse: where the outline still faces the note.
@@ -3050,8 +3089,10 @@ fn tab_of(rect: Rect, item: &Item) -> Rect {
         true => item.banner.min(rect.h - 1.0).max(1.0),
         false => (rect.h * 0.4).max(1.0),
     };
+    let w = tab_width(rect.w, name_width(item));
     Rect {
-        w: tab_width(rect.w, name_width(item)),
+        // Its foot slants out onto the body: lines meet the body past it.
+        w: w + tab_slant(rect.w, w),
         h: banner,
         ..rect
     }
@@ -3082,65 +3123,28 @@ fn tab_width(box_w: f32, label_w: f32) -> f32 {
     wanted.max(28.0)
 }
 
-fn paint_stack(canvas: &mut Canvas, rect: Rect, round: f32, fill: Paint, stroke: Stroke) {
-    let step = STACK;
-    let front = Rect {
-        x: rect.x,
-        y: rect.y + step * 2.0,
-        w: (rect.w - step * 2.0).max(1.0),
-        h: (rect.h - step * 2.0).max(1.0),
-    };
-    for i in (1..=2).rev() {
-        let o = i as f32 * step;
+/// A UML 2 component's mark in its top right corner: a small box with
+/// two smaller ones across its left edge, filled as the component is, as
+/// PlantUML 1.2026 draws it.
+fn component_icon(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
+    let x = rect.x + rect.w - ICON_W - ICON_EDGE;
+    let y = rect.y + 5.0;
+    canvas.rect(
+        Layer::Frames,
+        (x, y, ICON_W, ICON_H),
+        0.0,
+        fill,
+        Some(stroke),
+    );
+    for down in [2.0, 6.0] {
         canvas.rect(
             Layer::Frames,
-            (front.x + o, front.y - o, front.w, front.h),
-            round,
+            (x - 2.0, y + down, 4.0, 2.0),
+            0.0,
             fill,
             Some(stroke),
         );
     }
-    canvas.rect(
-        Layer::Frames,
-        (front.x, front.y, front.w, front.h),
-        round,
-        fill,
-        Some(stroke),
-    );
-}
-
-fn paint_agent(canvas: &mut Canvas, rect: Rect, round: f32, fill: Paint, stroke: Stroke) {
-    let head = 8.0;
-    let body_h = (rect.h - head).max(1.0);
-    canvas.rect(
-        Layer::Frames,
-        (rect.x, rect.y + head, rect.w, body_h),
-        round,
-        fill,
-        Some(stroke),
-    );
-    canvas.ellipse(
-        Layer::Frames,
-        (rect.x + rect.w / 2.0, rect.y + head),
-        (head, head),
-        fill,
-        Some(stroke),
-    );
-}
-
-fn component_icon(canvas: &mut Canvas, rect: Rect, stroke: Stroke) {
-    let w = ICON_W;
-    let h = 4.5;
-    let x = rect.x + rect.w - w - ICON_EDGE;
-    let y = rect.y + 5.0;
-    canvas.rect(Layer::Frames, (x, y, w, h), 0.0, None, Some(stroke));
-    canvas.rect(
-        Layer::Frames,
-        (x, y + h + 2.0, w, h),
-        0.0,
-        None,
-        Some(stroke),
-    );
 }
 
 /// A UML 1 component's two small boxes across its left edge.
@@ -3279,7 +3283,9 @@ fn note_target(scene: &Scene, note: &PlacedNote) -> Option<Rect> {
         Shape::Package | Shape::Folder if note.side == Side::Top => {
             let tab = drawn_tab(node);
             let middle = note.x + note.w / 2.0;
-            match middle <= tab.x + tab.w + TAB_CLEAR {
+            // Clear of the tab's corner, which its slanting foot takes
+            // the most of.
+            match middle <= tab.x + tab.w + (TAB_CLEAR - SLANT).max(0.0) {
                 true => tab,
                 false => Rect {
                     x: tab.x + tab.w,
@@ -3394,8 +3400,7 @@ fn paint_rows(canvas: &mut Canvas, node: &Placed) {
     } else {
         PAD_X
     };
-    let carded = node.item.shape == Shape::Card && !node.item.rows.is_empty() && !node.item.across;
-    let extra = if node.item.body < node.item.rows.len() || carded {
+    let extra = if node.item.body < node.item.rows.len() {
         RULE
     } else {
         0.0
@@ -3590,15 +3595,12 @@ fn text_area(node: &Placed) -> (Rect, Place) {
             w: (rect.w - DEPTH).max(1.0),
             h: (rect.h - DEPTH).max(1.0),
         },
-        Shape::Stack => {
-            let extra = STACK * 2.0;
-            Rect {
-                x: rect.x,
-                y: rect.y + extra,
-                w: (rect.w - extra).max(1.0),
-                h: (rect.h - extra).max(1.0),
-            }
-        }
+        Shape::Stack => shapes::stack_body(rect),
+        Shape::Frame if !node.item.composite => Rect {
+            y: rect.y + shapes::CORNER,
+            h: (rect.h - shapes::CORNER).max(1.0),
+            ..rect
+        },
         Shape::Actor => Rect {
             x: rect.x,
             y: rect.y + ACTOR_H,
@@ -3613,14 +3615,8 @@ fn text_area(node: &Placed) -> (Rect, Place) {
             shapes::arrow_area(rect, node.item.shape == Shape::Process)
         }
         Shape::Collections => shapes::front_of(rect),
-        Shape::Agent if !node.item.composite => Rect {
-            x: rect.x,
-            y: rect.y + 12.0,
-            w: rect.w,
-            h: (rect.h - 12.0).max(1.0),
-        },
         // A cylinder's words stand under its cap, between the two.
-        Shape::Database | Shape::Storage => words_area(node.item.shape, rect),
+        Shape::Database => words_area(node.item.shape, rect),
         // The name is the tab, not the middle of the whole box.
         Shape::Package | Shape::Folder => {
             let h = if node.item.banner > 1.0 {
@@ -4474,7 +4470,8 @@ mod tests {
         for (name, boxes, filled) in [
             ("omaspec-gradient-ff0000-008000-down-", 3, 2 + 3),
             ("omaspec-gradient-ffffff-add8e6-falling-", 1, 1),
-            ("omaspec-gradient-e6e6fa-add8e6-across-", 1, 1),
+            // The component's mark in it too.
+            ("omaspec-gradient-e6e6fa-add8e6-across-", 1, 1 + 3),
             ("omaspec-gradient-ffff00-ffa500-rising-", 1, 1),
         ] {
             assert_eq!(
@@ -5180,6 +5177,50 @@ mod tests {
         assert!(gap >= BALL, "{many:?} beside the ball at {ball:?}");
     }
 
+    /// The shapes PlantUML 1.2026 draws: a component's mark of three
+    /// boxes, an agent and a card as plain boxes, a stack open at its top
+    /// with its top edge past its sides, a storage of round ends, a frame
+    /// holding nothing with its corner over its words, a folder's tab
+    /// empty over its name.
+    #[test]
+    fn boxes_have_plantuml_s_shapes_of_today() {
+        let part = |source: &str, class: &str| {
+            let svg = crate::render(&format!("@startuml\n{source}\n@enduml\n")).unwrap();
+            let at = svg
+                .find(&format!("class=\"{class}\""))
+                .unwrap_or_else(|| panic!("{svg}"));
+            let end = at + svg[at..].find("</g>").unwrap();
+            svg[at..end].to_owned()
+        };
+        assert_eq!(
+            part("component C", "component-C").matches("<rect").count(),
+            4
+        );
+        let agent = part("agent A", "agent-A");
+        assert!(
+            agent.matches("<rect").count() == 1 && !agent.contains("<ellipse"),
+            "{agent}"
+        );
+        let stack = part("stack S", "stack-S");
+        assert!(stack.contains("<path") && stack.contains(" A"), "{stack}");
+        let storage = part("storage D", "storage-D");
+        assert!(
+            storage.contains("<path") && !storage.contains("<ellipse"),
+            "{storage}"
+        );
+        let frame = part("frame F", "frame-F");
+        assert!(frame.contains("<polyline"), "{frame}");
+        let scene = scene_of("@startuml\nframe F\nfolder D\n@enduml\n");
+        let frame = scene.nodes.iter().find(|n| n.item.name == "F").unwrap();
+        let (area, _) = text_area(frame);
+        assert!(area.y >= frame.rect.y + shapes::CORNER, "{area:?}");
+        let folder = scene.nodes.iter().find(|n| n.item.name == "D").unwrap();
+        assert!(
+            matches!(folder.item.rows[0], Row::Space(_)),
+            "the tab is empty"
+        );
+    }
+
     /// The component's name keeps off the line of a port under it.
     #[test]
     fn a_component_s_name_keeps_off_its_ports_lines() {
@@ -5390,18 +5431,21 @@ mod tests {
             "{:?}",
             map.tied
         );
-        // A card's rule stands under a name, not under words in brackets:
-        // its box is as high as a node's front face with the same words.
-        let (card, card_rect) = item("k");
+        // A card has no rule under its name, as PlantUML 1.2026 draws it:
+        // as high as a rectangle of the same name.
+        let (card, _) = item("k");
         assert!(card.across);
-        let named = scene_of("@startuml\n[A]\ncard first\n@enduml\n");
-        let named = named.nodes.iter().find(|n| n.item.name == "first").unwrap();
-        assert!(
-            card_rect.h < named.rect.h,
-            "{} {}",
-            card_rect.h,
-            named.rect.h
-        );
+        let height = |kind: &str| {
+            let scene = scene_of(&format!("@startuml\n[A]\n{kind} first\n@enduml\n"));
+            scene
+                .nodes
+                .iter()
+                .find(|n| n.item.name == "first")
+                .unwrap()
+                .rect
+                .h
+        };
+        assert_eq!(height("card"), height("rectangle"));
     }
 
     /// A use case's ellipse grows until words of several lines lie inside
@@ -5754,15 +5798,16 @@ mod tests {
             tab_right - tab_left + 0.6 < full.1 - full.0,
             "the tab is the name, not the whole package"
         );
-        // The tab's right side ends where the body starts, on one y.
+        // The tab's right side slants out onto the body, its foot on the
+        // body's top.
         let step = outline
             .iter()
-            .filter(|p| (p.0 - tab_right).abs() < 0.6 && p.1 > top + 0.6)
+            .filter(|p| p.0 > tab_right + 0.6 && p.0 <= tab_right + SLANT + 0.6 && p.1 > top + 0.6)
             .map(|p| p.1)
             .fold(f32::INFINITY, f32::min);
         let body = outline
             .iter()
-            .filter(|p| p.0 > tab_right + 0.6)
+            .filter(|p| p.0 > tab_right + SLANT + 0.6)
             .map(|p| p.1)
             .fold(f32::INFINITY, f32::min);
         assert!(

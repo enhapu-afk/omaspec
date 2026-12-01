@@ -1938,6 +1938,24 @@ is open and the reasoning around it.
       they had merged into one; lines side by side with circles keep
       their width apart and some air, the box growing for them; a
       multiplicity stands clear of the circle and its arc.
+- [x] The shapes of PlantUML 1.2026 (2026-12-02). A component's mark is
+      a small box with two smaller ones across its left edge, in the
+      component's fill and gradient; a stack a box open at its top, its
+      top edge reaching past its sides; a storage a box whose corners
+      round 35 each way as far as half its width and height allow, so a
+      narrow one is nearly an ellipse; an agent and a card plain boxes, no
+      circle over the agent, no rule under the card's name; a frame
+      holding nothing has its corner, a third of its width, over its
+      words; a folder holding nothing has an empty tab, its name and its
+      stereotypes in its body; a package's and a folder's tab slants out
+      onto the body at its foot; a folder holding others has a package's
+      black border of 1.5. Where they had been drawn as older PlantUML
+      draws them: two stacked bars for the mark, three boxes for a stack,
+      a cylinder for a storage, a round head over an agent, the folder's
+      name in its tab. A network diagram's server of these shapes takes
+      them too, its words between a stack's wings. Still different:
+      PlantUML draws a class's empty compartments, and an actor's and a
+      circle's stereotype over the figure.
 
 ### Step 5: what every diagram shares
 

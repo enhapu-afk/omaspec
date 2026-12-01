@@ -290,3 +290,115 @@ pub(super) fn end_stroke(canvas: &mut Canvas, rect: Rect, stroke: Stroke) {
         stroke,
     );
 }
+
+/// How far a stack's top edge reaches past its sides, at each end.
+pub(super) const WING: f32 = 15.0;
+
+/// A stack: a box open at its top, its top edge reaching past its sides,
+/// as PlantUML 1.2026 draws it.
+pub(super) fn paint_stack(
+    canvas: &mut Canvas,
+    rect: Rect,
+    round: f32,
+    fill: Paint,
+    stroke: Stroke,
+) {
+    let body = stack_body(rect);
+    canvas.plain(|canvas| {
+        canvas.rect(
+            Layer::Frames,
+            (body.x, body.y, body.w, body.h),
+            round,
+            fill,
+            None,
+        );
+    });
+    let r = round.min(body.w / 2.0).min(body.h / 2.0).max(0.0);
+    let (left, top, right, bottom) = (body.x, body.y, body.x + body.w, body.y + body.h);
+    let n = crate::svg::n;
+    let arc = |sweep: u8, (x, y): (f32, f32)| {
+        format!(" A{},{} 0 0 {sweep} {},{}", n(r), n(r), n(x), n(y))
+    };
+    let d = format!(
+        "M{},{} L{},{}{} L{},{}{} L{},{}{} L{},{}{} L{},{}",
+        n(rect.x),
+        n(top),
+        n(left - r),
+        n(top),
+        arc(1, (left, top + r)),
+        n(left),
+        n(bottom - r),
+        arc(0, (left + r, bottom)),
+        n(right - r),
+        n(bottom),
+        arc(0, (right, bottom - r)),
+        n(right),
+        n(top + r),
+        arc(1, (right + r, top)),
+        n(rect.x + rect.w),
+        n(top),
+    );
+    canvas.path(
+        Layer::Frames,
+        &d,
+        (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h),
+        None,
+        Some(stroke),
+    );
+}
+
+/// A stack's box, between the ends of its top edge, where its words and
+/// what it holds stand.
+pub(super) fn stack_body(rect: Rect) -> Rect {
+    Rect {
+        x: rect.x + WING,
+        w: (rect.w - 2.0 * WING).max(1.0),
+        ..rect
+    }
+}
+
+/// A storage: a box whose corners round 35 each way, as far as half its
+/// width and half its height allow, apart: a pill, or an ellipse where
+/// it is narrow, as PlantUML 1.2026 draws it.
+pub(super) fn paint_storage(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Option<Stroke>) {
+    let (rx, ry) = (35.0_f32.min(rect.w / 2.0), 35.0_f32.min(rect.h / 2.0));
+    let n = crate::svg::n;
+    let (left, top, right, bottom) = (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
+    let arc = |(x, y): (f32, f32)| format!(" A{},{} 0 0 1 {},{}", n(rx), n(ry), n(x), n(y));
+    let d = format!(
+        "M{},{} L{},{}{} L{},{}{} L{},{}{} L{},{}{} Z",
+        n(left + rx),
+        n(top),
+        n(right - rx),
+        n(top),
+        arc((right, top + ry)),
+        n(right),
+        n(bottom - ry),
+        arc((right - rx, bottom)),
+        n(left + rx),
+        n(bottom),
+        arc((left, bottom - ry)),
+        n(left),
+        n(top + ry),
+        arc((left + rx, top)),
+    );
+    canvas.path(Layer::Frames, &d, (left, top, right, bottom), fill, stroke);
+}
+
+/// How far down a frame holding nothing keeps its words, under its
+/// corner ([`frame_corner`]).
+pub(super) const CORNER: f32 = 10.0;
+
+/// A frame's corner, in which its name stands where it holds others: a
+/// third of its width, as PlantUML 1.2026 draws it on one holding
+/// nothing.
+pub(super) fn frame_corner(canvas: &mut Canvas, rect: Rect, stroke: Stroke) {
+    let w = rect.w / 3.0;
+    let points = [
+        (rect.x + w, rect.y),
+        (rect.x + w, rect.y + 5.0),
+        (rect.x + w - 7.0, rect.y + 12.0),
+        (rect.x, rect.y + 12.0),
+    ];
+    canvas.polyline(Layer::Frames, &points, stroke);
+}
