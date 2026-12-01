@@ -374,14 +374,13 @@ struct Item {
     composite: bool,
     /// Followed on a click on the box and its words.
     link: Option<crate::text::Link>,
-    /// A lollipop's name stands beside its circle, across a flow down the
-    /// page; else under it. The box is the circle alone, so the lines end
-    /// on it, and the name has the room across the flow
-    /// ([`open::lollipop_rooms`]).
+    /// The flow runs down the page. A lollipop's box is its circle alone,
+    /// so the lines end on it; its words stand over it and under it, with
+    /// their room kept ([`open::lollipop_rooms`]).
     beside: bool,
-    /// The lollipop's name before its circle across the flow (left of it
-    /// in a flow down, over it in one to the right), where a line within
-    /// the rank takes the side after it ([`open::name_before`]).
+    /// In a flow to the right, a lollipop's words all over its circle,
+    /// where a line within the rank takes the side under it
+    /// ([`open::name_before`]).
     name_before: bool,
     /// `hide Name`: the box keeps its place and is not drawn.
     hidden: bool,
@@ -942,7 +941,13 @@ fn measure_element(
                 let banner = header_h + 8.0;
                 let under_w = rows[body..].iter().map(Row::width).fold(0.0, f32::max);
                 let under_h = rows[body..].iter().map(Row::height).sum::<f32>();
-                let width = (header_w + PAD_X * 2.0 + SHOULDER)
+                // A folder's empty tab as wide as PlantUML draws it, its
+                // foot slanting out onto the body.
+                let tab = match shape == Shape::Folder && header_w == 0.0 {
+                    true => FOLDER_TAB - 2.0 * PAD_X + SLANT,
+                    false => header_w,
+                };
+                let width = (tab + PAD_X * 2.0 + SHOULDER)
                     .max(under_w + PAD_X * 2.0)
                     .max(min_w);
                 let height = banner + (under_h + PAD_Y * 2.0).max(20.0);
@@ -1027,6 +1032,7 @@ fn frame_of(item: &Item, skin: &Skin) -> graph::Frame {
         Shape::Queue => COMP_PAD + shapes::BOW,
         Shape::Process => COMP_PAD + shapes::NOTCH,
         Shape::Hexagon => COMP_PAD + HEX_INSET,
+        Shape::Stack => COMP_PAD + shapes::WING,
         _ => COMP_PAD,
     };
     let (bottom, right, min_width) = match item.shape {
@@ -2242,6 +2248,12 @@ pub(crate) fn words_area(shape: Shape, rect: Rect) -> Rect {
         Shape::Action | Shape::Process => shapes::arrow_area(rect, shape == Shape::Process),
         Shape::Collections => shapes::front_of(rect),
         Shape::Stack => shapes::stack_body(rect),
+        // Clear of its mark in its top right corner.
+        Shape::Component => Rect {
+            w: (rect.w - 2.0 * (ICON_W + ICON_EDGE)).max(1.0),
+            x: rect.x + ICON_W + ICON_EDGE,
+            ..rect
+        },
         Shape::Database => {
             let ry = CAP.min(rect.h * 0.22).max(1.0);
             Rect {
@@ -2838,7 +2850,6 @@ fn run_onto(points: &mut Vec<crate::graph::route::Point>, port: &Port) -> Result
     Ok(())
 }
 
-/// Where a lollipop's name stands: beside its circle, or under it.
 /// Where a circle's words stand, all of them: over it and under it
 /// ([`lollipop_words`]).
 fn lollipop_name(node: &Placed) -> Rect {
@@ -3019,7 +3030,7 @@ fn paint_tab(
         .min(banner / 2.0)
         .min(body / 2.0)
         .min(tab_w / 2.0)
-        .min((rect.w - tab_w) / 2.0)
+        .min((rect.w - tab_w - tab_slant(rect.w, tab_w)) / 2.0)
         .max(0.0);
     if r < 0.5 {
         let top = rect.y + banner;
@@ -3037,6 +3048,7 @@ fn paint_tab(
             fill,
             Some(stroke),
         );
+        tab_foot(canvas, rect, (tab_w, banner), stroke);
         return;
     }
     canvas.path(
@@ -3046,6 +3058,15 @@ fn paint_tab(
         fill,
         Some(stroke),
     );
+    tab_foot(canvas, rect, (tab_w, banner), stroke);
+}
+
+/// The line under a tab, across it to its foot, as PlantUML 1.2026 draws
+/// a package's and a folder's.
+fn tab_foot(canvas: &mut Canvas, rect: Rect, (tab_w, banner): (f32, f32), stroke: Stroke) {
+    let top = rect.y + banner;
+    let foot = rect.x + tab_w + tab_slant(rect.w, tab_w);
+    canvas.line(Layer::Frames, (rect.x, top), (foot, top), stroke);
 }
 
 /// How far a tab's right side slants out from its top to its foot, as
@@ -3183,8 +3204,17 @@ fn onto_tab(end: &Placed, points: &mut [crate::graph::route::Point], at_start: b
     let (at, next) = if at_start { (0, 1) } else { (n - 1, n - 2) };
     let (x, y) = points[at];
     let down = (points[next].0 - x).abs() < 0.5 && points[next].1 < y;
-    if down && (y - end.rect.y).abs() < 0.5 && x > tab.x + tab.w {
+    if !down || (y - end.rect.y).abs() >= 0.5 {
+        return;
+    }
+    // Past the tab on the body; where its foot slants out, on the slant.
+    let top_w = tab_width(end.rect.w, name_width(&end.item));
+    let slant = tab_slant(end.rect.w, top_w);
+    let corner = tab.x + top_w;
+    if x > tab.x + tab.w {
         points[at].1 = end.rect.y + tab.h;
+    } else if slant > 0.0 && x > corner {
+        points[at].1 = end.rect.y + tab.h * (x - corner) / slant;
     }
 }
 
@@ -3350,7 +3380,9 @@ fn note_target(scene: &Scene, note: &PlacedNote) -> Option<Rect> {
     // its name, from below the name under it; a circle with its name,
     // which stands between the two or beyond.
     Some(match node.item.shape {
-        Shape::Actor if note.side == Side::Bottom => node.rect,
+        // From above or below, the whole of it: its stereotypes over the
+        // figure, its name under it.
+        Shape::Actor if matches!(note.side, Side::Bottom | Side::Top) => node.rect,
         // From above, a package's tab where the note stands over it, else
         // the top of its body beside the tab: the band beside the tab is
         // open.
@@ -3375,18 +3407,8 @@ fn note_target(scene: &Scene, note: &PlacedNote) -> Option<Rect> {
             w: ACTOR_ARMS,
             h: ACTOR_FIGURE.min(node.rect.h),
         },
-        Shape::Lollipop => {
-            // Off the name's letters by a little.
-            const OFF: f32 = 3.0;
-            let (a, b) = (node.rect, lollipop_name(node));
-            let (x, y) = (a.x.min(b.x) - OFF, a.y.min(b.y) - OFF);
-            Rect {
-                x,
-                y,
-                w: (a.x + a.w).max(b.x + b.w) + OFF - x,
-                h: (a.y + a.h).max(b.y + b.h) + OFF - y,
-            }
-        }
+        // The circle itself: its words stand over it and under it.
+        Shape::Lollipop => node.rect,
         _ => node.rect,
     })
 }
@@ -5302,6 +5324,59 @@ mod tests {
         );
     }
 
+    /// Found in review (2026-12-02): a circle's words reached out of a
+    /// closed container, an opened stack's boxes past its wall, a note's
+    /// tail on a circle into the air beside it and over an actor through
+    /// its stereotypes, a folder's tab doubled back at its foot, a stack's
+    /// wings left the picture with large corners, a sketched storage
+    /// spiked. Each stays where it belongs now.
+    #[test]
+    fn words_walls_and_tails_stay_where_they_belong() {
+        let scene = scene_of(
+            "@startuml\npackage P {\n  interface \"Wide name of K\" as K <<inner stereo>>\n  component D\n  K -- D\n}\n@enduml\n",
+        );
+        let frame = &scene.nodes[0];
+        let circle = frame
+            .children
+            .nodes
+            .iter()
+            .find(|n| n.item.shape == Shape::Lollipop)
+            .expect("a circle");
+        let words = lollipop_name(circle);
+        assert!(
+            words.y >= frame.rect.y && words.y + words.h <= frame.rect.y + frame.rect.h,
+            "{words:?} in {:?}",
+            frame.rect
+        );
+        let scene = ported_scene(
+            "@startuml\nstack S {\n  component A\n  component X\n}\ncomponent B\nB --> A\n@enduml\n",
+        );
+        let stack = scene.nodes.iter().find(|n| n.item.name == "S").unwrap();
+        let wall = stack.rect.x + shapes::WING;
+        let inner = |node: &Placed| {
+            node.children
+                .nodes
+                .iter()
+                .map(|n| n.rect.x)
+                .fold(f32::INFINITY, f32::min)
+        };
+        assert!(inner(stack) >= wall, "{} past {wall}", inner(stack));
+        let svg = crate::render("@startuml\nfolder D\n@enduml\n").unwrap();
+        assert!(!svg.contains("L51.5,") && !svg.contains("L50,22"), "{svg}");
+        let svg = crate::render(
+            "@startuml\nskinparam roundCorner 40\nstack \"one\\ntwo\\nthree\\nfour\" as S\n@enduml\n",
+        )
+        .unwrap();
+        let at = svg.find("<path d=\"M").unwrap() + "<path d=\"M".len();
+        let x: f32 = svg[at..at + svg[at..].find(',').unwrap()].parse().unwrap();
+        assert!(x >= -0.01, "the left wing stays in the picture: {svg}");
+        // A storage as narrow as its round ends draws no side of no length.
+        let svg = crate::render("@startuml\nstorage S\n@enduml\n").unwrap();
+        let path = &svg[svg.find("<path d=\"").unwrap() + 9..];
+        let d = &path[..path.find('"').unwrap()];
+        assert!(d.matches('A').count() == 4 && !d.contains(" L"), "{d}");
+    }
+
     /// The component's name keeps off the line of a port under it.
     #[test]
     fn a_component_s_name_keeps_off_its_ports_lines() {
@@ -5827,10 +5902,16 @@ mod tests {
             "@startuml\npackage \"Future work\" {\n}\nnode N {\n}\nrectangle R {\n}\n@enduml\n",
         )
         .unwrap();
+        // The boxes, not the line under a tab.
+        let shapes: String = svg
+            .split('<')
+            .filter(|tag| !tag.starts_with("line"))
+            .collect::<Vec<_>>()
+            .join("<");
         assert!(
-            !svg.contains("fill=\"none\"")
-                && !svg.contains("stroke-width=\"1\"")
-                && !svg.contains("stroke-width=\"1.5\""),
+            !shapes.contains("fill=\"none\"")
+                && !shapes.contains("stroke-width=\"1\"")
+                && !shapes.contains("stroke-width=\"1.5\""),
             "{svg}"
         );
         let end = svg.find(">N</tspan>").unwrap();

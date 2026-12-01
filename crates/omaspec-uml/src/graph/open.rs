@@ -294,6 +294,11 @@ pub trait Nested {
     fn tree(&self, _container: Self::Container, _index: usize) -> Option<super::Tree> {
         None
     }
+    /// Words a drawer sets outside its boxes (a circle's stereotypes and
+    /// name): a container laid out on its own grows around them.
+    fn words(&self, _scene: &Scene<Self::Item, Self::Look>) -> Vec<Rect> {
+        Vec::new()
+    }
     /// How a line drawn as `look` arrives at the box it ends at
     /// ([`super::arrival`]): lines share a trunk only when this is the
     /// same, so the heads that stack on it are one kind.
@@ -667,16 +672,23 @@ pub fn layout<C: Nested>(cx: &C, top: C::Container) -> Result<Scene<C::Item, C::
         frame: None,
     };
     flat.note(cx, top, &mut scene, (&mut Vec::new(), around))?;
-    // A container laid out on its own holds its notes: it grows around
-    // them. Over the diagram's own room is made above (`Scene::rise`).
+    // A container laid out on its own holds its notes and the words its
+    // drawer sets beside its boxes: it grows around them. Over the
+    // diagram's own room is made above (`Scene::rise`).
     if !cx.outer(top) {
-        for note in scene.all_notes() {
-            let (x, y) = (room.x.min(note.x), room.y.min(note.y));
+        let notes = scene.all_notes().into_iter().map(|note| Rect {
+            x: note.x,
+            y: note.y,
+            w: note.w,
+            h: note.h,
+        });
+        for held in notes.chain(cx.words(&scene)) {
+            let (x, y) = (room.x.min(held.x), room.y.min(held.y));
             room = Rect {
                 x,
                 y,
-                w: (room.x + room.w).max(note.x + note.w) - x,
-                h: (room.y + room.h).max(note.y + note.h) - y,
+                w: (room.x + room.w).max(held.x + held.w) - x,
+                h: (room.y + room.h).max(held.y + held.h) - y,
             };
         }
     }

@@ -313,7 +313,11 @@ pub(super) fn paint_stack(
             None,
         );
     });
-    let r = round.min(body.w / 2.0).min(body.h / 2.0).max(0.0);
+    // A flat bit of each wing stays past its arc.
+    let r = round
+        .min(body.w / 2.0)
+        .min(body.h / 2.0)
+        .clamp(0.0, WING / 2.0);
     let (left, top, right, bottom) = (body.x, body.y, body.x + body.w, body.y + body.h);
     let n = crate::svg::n;
     let arc = |sweep: u8, (x, y): (f32, f32)| {
@@ -365,21 +369,25 @@ pub(super) fn paint_storage(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke
     let n = crate::svg::n;
     let (left, top, right, bottom) = (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
     let arc = |(x, y): (f32, f32)| format!(" A{},{} 0 0 1 {},{}", n(rx), n(ry), n(x), n(y));
+    // A side as long as nothing is left out, or a sketch would spike there.
+    let side = |from: (f32, f32), to: (f32, f32)| match (to.0 - from.0).abs()
+        + (to.1 - from.1).abs()
+        > 0.5
+    {
+        true => format!(" L{},{}", n(to.0), n(to.1)),
+        false => String::new(),
+    };
     let d = format!(
-        "M{},{} L{},{}{} L{},{}{} L{},{}{} L{},{}{} Z",
+        "M{},{}{}{}{}{}{}{}{}{} Z",
         n(left + rx),
         n(top),
-        n(right - rx),
-        n(top),
+        side((left + rx, top), (right - rx, top)),
         arc((right, top + ry)),
-        n(right),
-        n(bottom - ry),
+        side((right, top + ry), (right, bottom - ry)),
         arc((right - rx, bottom)),
-        n(left + rx),
-        n(bottom),
+        side((right - rx, bottom), (left + rx, bottom)),
         arc((left, bottom - ry)),
-        n(left),
-        n(top + ry),
+        side((left, bottom - ry), (left, top + ry)),
         arc((left + rx, top)),
     );
     canvas.path(Layer::Frames, &d, (left, top, right, bottom), fill, stroke);

@@ -366,6 +366,24 @@ impl<'a> Nested for Elements<'a> {
     }
 
     /// The multiplicities, off the borders of every container.
+    /// A circle's stereotypes and name, over it and under it, through the
+    /// containers this layout opened.
+    fn words(&self, scene: &Scene) -> Vec<Rect> {
+        fn walk(scene: &Scene, out: &mut Vec<Rect>) {
+            for node in &scene.nodes {
+                if node.item.shape == super::Shape::Lollipop {
+                    out.push(super::lollipop_name(node));
+                }
+                if node.opened {
+                    walk(&node.children, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(scene, &mut out);
+        out
+    }
+
     fn marks(&self, scene: &Scene) -> Vec<Rect> {
         let around = containers(scene);
         let around = around.as_slice();
@@ -545,9 +563,9 @@ fn level_sides(group: &Group, index: usize) -> (bool, bool) {
     (before, after)
 }
 
-/// The room each lollipop of `group` keeps for its name, after it across
-/// the flow: beside the circle in a flow down the page, under it in one
-/// to the right.
+/// The room each lollipop of `group` keeps for its words, over and under
+/// its circle and what they reach past its sides ([`super::lollipop_rooms_of`]),
+/// but on a side a line within the rank takes.
 pub(super) fn lollipop_rooms(
     group: &Group,
     skin: &Skin,

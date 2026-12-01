@@ -3,6 +3,7 @@
 <g>
 <g class="package-Shop" id="package-Shop">
 <path d="M2.5,0L56.79,0A2.5,2.5 0 0 1 59.29,2.5L66.29,24.3L104.02,24.3A2.5,2.5 0 0 1 106.52,26.8L106.52,130.39A2.5,2.5 0 0 1 104.02,132.89L2.5,132.89A2.5,2.5 0 0 1 0,130.39L0,2.5A2.5,2.5 0 0 1 2.5,0Z" fill="none" stroke="#000000" stroke-width="1.5"/>
+<line x1="0" y1="24.3" x2="66.29" y2="24.3" fill="none" stroke="#000000" stroke-width="1.5"/>
 </g>
 <g class="component-Web" id="component-Web">
 <rect x="12" y="32.3" width="82.52" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>

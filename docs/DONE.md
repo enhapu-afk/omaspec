@@ -1968,6 +1968,32 @@ is open and the reasoning around it.
       where a line within the rank takes the side under it. The steadiness
       of five diagrams measured with a circle added (`moved`, tests/lines)
       is lower, as an added circle now takes room over and under it.
+- [x] REQ-149, a labelled Mermaid choice's words (2026-12-02). `state
+      "Some::call()" as one <<choice>>` shows its label beside its
+      diamond, as an activity's test stands, where it had stood in the
+      picture's embedded source alone; a choice without a label shows no
+      name, as before, and PlantUML's choice none, as PlantUML draws it
+      (`state::Diagram::mermaid`, `Skin::choice_words`). Still different:
+      Mermaid's coming fix (mermaid-js PR 8943) puts the label in a larger
+      diamond.
+- [x] REQ-152, a Salt grid in a cell (2026-12-02). A block written whole in
+      a cell (`Number | { [ 7 ] | [ 8 ] | [ 9 ] }`, `{ [4] | [5] } | [OK]`,
+      `{ { [1] | [2] } }`) is a grid of its own, as PlantUML draws it, where
+      it had been declined ("a block inside a row"): the cells of a row
+      part outside such a block, and a `}` that closes one no more closes
+      the block around its line. Nested too deep, it declines.
+- [x] What the review of the shapes and the circle's words found
+      (2026-12-02). A closed container grows around the words of a circle
+      in it, where its stereotype had stood over the container's name
+      and its name through its border; an opened stack keeps what it holds
+      inside its wall; a note's tail meets a circle, not the air beside
+      its name, and over an actor stops above its stereotypes; a folder
+      holding nothing is as wide as PlantUML draws it, its tab's foot no
+      more doubling back; under large corners a stack keeps a flat bit of
+      each wing, a sketched storage no spikes; a line landing on a tab's
+      slanting foot ends on it. A tab has the thin line under it across
+      to its foot, as PlantUML 1.2026 draws a package's and a folder's; a
+      network diagram's component keeps its name clear of its mark.
 
 ### Step 5: what every diagram shares
 
