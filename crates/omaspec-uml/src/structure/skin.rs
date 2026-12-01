@@ -101,6 +101,12 @@ pub struct Skin {
     pub folder: Look,
     pub frame: Look,
     pub rectangle: Look,
+    /// An action's, a process's and a label's: a style reaches them, no
+    /// skinparam, as PlantUML reads them.
+    pub action: Look,
+    pub process: Look,
+    pub label: Look,
+    pub collections: Look,
     /// Data among the boxes (`json name { … }`): what every box takes
     /// (the default font, a style's `element` and `root`), and no kind's
     /// own, as PlantUML draws it.
@@ -182,6 +188,10 @@ fn kind_of(shape: Shape) -> &'static str {
         Shape::Node => "node",
         Shape::Stack => "stack",
         Shape::Hexagon => "hexagon",
+        Shape::Action => "action",
+        Shape::Process => "process",
+        Shape::Collections => "collections",
+        Shape::Label => "label",
         Shape::Card => "card",
         Shape::File => "file",
         Shape::Database => "database",
@@ -223,6 +233,10 @@ fn kind_named(element: &str) -> Option<&'static str> {
         "folder" => "folder",
         "frame" => "frame",
         "rectangle" => "rectangle",
+        "action" => "action",
+        "process" => "process",
+        "collections" => "collections",
+        "label" => "label",
         "diamond" => "diamond",
         "note" => "note",
         _ => return None,
@@ -333,6 +347,10 @@ impl Skin {
             Shape::Node => &self.node,
             Shape::Stack => &self.stack,
             Shape::Hexagon => &self.hexagon,
+            Shape::Action => &self.action,
+            Shape::Process => &self.process,
+            Shape::Collections => &self.collections,
+            Shape::Label => &self.label,
             Shape::Card => &self.card,
             Shape::File => &self.file,
             Shape::Database => &self.database,
@@ -411,6 +429,10 @@ impl Default for Skin {
             folder: described,
             frame: described,
             rectangle: described,
+            action: described,
+            process: described,
+            label: described,
+            collections: described,
             data: class,
             diamond: class,
             note: Look {
@@ -438,11 +460,10 @@ impl Default for Skin {
 }
 
 /// Skinparams of other diagram types, by the start of their key.
-const OTHER_TYPES: [&str; 20] = [
+const OTHER_TYPES: [&str; 19] = [
     "activity",
     "boundary",
     "box",
-    "collections",
     "control",
     "entity",
     "genericdisplay",
@@ -532,6 +553,10 @@ pub const STYLE: &[Element] = &[
     boxed!("stack", "Stack"),
     boxed!("hexagon", "Hexagon"),
     boxed!("agent", "Agent"),
+    boxed!("action", "Action"),
+    boxed!("process", "Process"),
+    boxed!("collections", "Collections"),
+    boxed!("label", "Label"),
     spotted!(
         "spotClass",
         "SpotClassBackgroundColor",
@@ -646,7 +671,8 @@ const NO_EFFECT: [&str; 7] = [
 
 /// Boxes and texts that have a font. A longer name is tried first, so
 /// `namespace` is not read as something shorter.
-const ELEMENTS: [&str; 31] = [
+const ELEMENTS: [&str; 35] = [
+    "collections",
     "rectangle",
     "component",
     "interface",
@@ -657,6 +683,8 @@ const ELEMENTS: [&str; 31] = [
     "usecase",
     "diamond",
     "caption",
+    "process",
+    "action",
     "package",
     "storage",
     "default",
@@ -672,6 +700,7 @@ const ELEMENTS: [&str; 31] = [
     "frame",
     "stack",
     "title",
+    "label",
     "agent",
     "card",
     "file",
@@ -848,9 +877,12 @@ impl Skin {
                     let Some((element, property)) = split_key(&key) else {
                         return Err(p.unsupported());
                     };
-                    // An association's diamond takes its style alone, not
-                    // a skinparam, as PlantUML draws it.
-                    if element == "diamond" && p.declared.is_none() {
+                    // An association's diamond, an action, a process and a
+                    // label take their style alone, not a skinparam, as
+                    // PlantUML draws them.
+                    if matches!(element, "diamond" | "action" | "process" | "label")
+                        && p.declared.is_none()
+                    {
                         continue;
                     }
                     // An object diagram's style reaches objects and data
@@ -1186,6 +1218,10 @@ fn apply_default(
         "card",
         "file",
         "storage",
+        "action",
+        "process",
+        "collections",
+        "label",
         "diamond",
         "note",
     ];
@@ -1276,6 +1312,10 @@ fn look_mut<'a>(skin: &'a mut Skin, element: &str) -> Option<&'a mut Look> {
         "folder" => &mut skin.folder,
         "frame" => &mut skin.frame,
         "rectangle" => &mut skin.rectangle,
+        "action" => &mut skin.action,
+        "process" => &mut skin.process,
+        "collections" => &mut skin.collections,
+        "label" => &mut skin.label,
         "json" => &mut skin.data,
         "diamond" => &mut skin.diamond,
         "note" => &mut skin.note,
@@ -1450,6 +1490,28 @@ mod tests {
         assert_eq!(s.of(Shape::Queue).fill, Some(Color::hex(0x90EE90)));
         assert_eq!(s.of(Shape::Queue).border, Color::hex(0xFF0000));
         assert_ne!(s.of(Shape::Database).fill, Some(Color::hex(0x90EE90)));
+    }
+
+    /// An action, a process and a label take their style alone, no
+    /// skinparam, as PlantUML reads them; a collection takes both.
+    #[test]
+    fn an_action_takes_its_style_alone() {
+        let s = skin(&[
+            ("actionBackgroundColor", "#FFAAAA"),
+            ("processBackgroundColor", "#FFAAAA"),
+            ("collectionsBackgroundColor", "#AAAAFF"),
+        ])
+        .unwrap();
+        let gray = Some(Color::hex(0xF1F1F1));
+        assert_eq!((s.action.fill, s.process.fill), (gray, gray));
+        assert_eq!(s.collections.fill, Some(Color::hex(0xAAAAFF)));
+        let source = "@startuml\n<style>\naction { BackGroundColor #FFAAAA }\nprocess { BackGroundColor #AAFFAA }\n</style>\naction A\nprocess P\n@enduml\n";
+        let Ok(crate::Diagram::Structure(diagram)) = crate::parse(source) else {
+            panic!("a structure diagram");
+        };
+        let s = Skin::from_params(&diagram.frame.skinparams).unwrap();
+        assert_eq!(s.action.fill, Some(Color::hex(0xFFAAAA)));
+        assert_eq!(s.process.fill, Some(Color::hex(0xAAFFAA)));
     }
 
     /// Data takes the default font color the file gives, and a fill of

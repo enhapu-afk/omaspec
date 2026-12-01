@@ -19,6 +19,7 @@ const STATE: &[&str] = &["state"];
 /// The keywords a structure diagram declares a box with, the longer first.
 const STRUCTURE: &[&str] = &[
     "abstract class",
+    "collections",
     "annotation",
     "interface",
     "dataclass",
@@ -35,6 +36,8 @@ const STRUCTURE: &[&str] = &[
     "storage",
     "hexagon",
     "package",
+    "process",
+    "action",
     "circle",
     "folder",
     "object",
@@ -450,6 +453,11 @@ fn element_line(shape: Shape, name: &str) -> Option<String> {
         Shape::Agent => "agent",
         Shape::Person => "person",
         Shape::Queue => "queue",
+        Shape::Action => "action",
+        Shape::Process => "process",
+        Shape::Collections => "collections",
+        // Words without a box take no fill.
+        Shape::Label => return None,
     };
     Some(format!("{word} {}", written(name)))
 }

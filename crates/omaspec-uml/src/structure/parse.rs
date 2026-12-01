@@ -392,7 +392,9 @@ pub(super) fn described(lines: &[Line]) -> bool {
     // make none: PlantUML reads a class diagram where nothing else does,
     // the box drawn in it as in a description diagram.
     /// What a class diagram never declares alone.
-    const LEAVES: [&str; 26] = [
+    const LEAVES: [&str; 28] = [
+        "action",
+        "process",
         "component",
         "usecase",
         "actor",
@@ -3202,17 +3204,7 @@ fn side_of(text: &str) -> Option<(Side, &str)> {
 
 fn rejected(text: &str) -> Option<&'static str> {
     [
-        "together",
-        "sprite",
-        "skin",
-        "style",
-        "url",
-        "link",
-        "map",
-        "json",
-        "boundary",
-        "control",
-        "collections",
+        "together", "sprite", "skin", "style", "url", "link", "map", "json", "boundary", "control",
     ]
     .into_iter()
     .find(|word| keyword(text, word).is_some() && !names_an_end(text, word))
@@ -3243,6 +3235,10 @@ fn leading_shape(text: &str) -> Option<(Shape, Open, &str)> {
         ("usecase", Shape::UseCase, Open::None),
         ("storage", Shape::Storage, Open::Group),
         ("hexagon", Shape::Hexagon, Open::Group),
+        ("collections", Shape::Collections, Open::None),
+        ("process", Shape::Process, Open::Group),
+        ("action", Shape::Action, Open::Group),
+        ("label", Shape::Label, Open::None),
         ("package", Shape::Package, Open::Group),
         ("folder", Shape::Folder, Open::Group),
         ("object", Shape::Object, Open::Members),
@@ -3336,6 +3332,10 @@ fn leaf_described(group: &Group) -> bool {
                     | Shape::Stack
                     | Shape::Hexagon
                     | Shape::Agent
+                    | Shape::Action
+                    | Shape::Process
+                    | Shape::Collections
+                    | Shape::Label
                     | Shape::Queue
                     | Shape::Person
                     | Shape::Lollipop
@@ -3390,6 +3390,10 @@ fn lollipops(root: &mut Group, classes: bool) {
                     | Shape::Stack
                     | Shape::Hexagon
                     | Shape::Agent
+                    | Shape::Action
+                    | Shape::Process
+                    | Shape::Collections
+                    | Shape::Label
                     | Shape::Queue
                     | Shape::Person
             ) || described(&node.children)
@@ -3445,6 +3449,8 @@ fn open_of(shape: Shape) -> Open {
         | Shape::Actor
         | Shape::Agent
         | Shape::Person
+        | Shape::Collections
+        | Shape::Label
         | Shape::Note
         | Shape::Lollipop
         | Shape::Diamond => Open::None,
@@ -3479,6 +3485,10 @@ fn shape_word(shape: Shape) -> &'static str {
         Shape::Stack => "stack",
         Shape::Hexagon => "hexagon",
         Shape::Agent => "agent",
+        Shape::Action => "action",
+        Shape::Process => "process",
+        Shape::Collections => "collections",
+        Shape::Label => "label",
         Shape::Person => "person",
         Shape::Queue => "queue",
         Shape::Note => "note",
@@ -7432,14 +7442,37 @@ mod tests {
     /// A name and a stereotype alone declare an actor in a description
     /// diagram, as PlantUML makes it; beside it, what lines alone name
     /// is an actor too.
-    /// An agent and a person hold nothing, as PlantUML reads them: a body
-    /// is left to PlantUML, which refuses it.
+    /// An agent, a person, a collection and a label hold nothing, as
+    /// PlantUML reads them: a body is left to PlantUML, which refuses it.
     #[test]
     fn an_agent_has_no_body() {
-        for keyword in ["agent", "person"] {
+        for keyword in ["agent", "person", "collections", "label"] {
             let source = format!("@startuml\n{keyword} A {{\n  [C]\n}}\n@enduml\n");
             let err = crate::render(&source).unwrap_err();
             assert_eq!(err.line, Some(1), "{keyword}: {err:?}");
+        }
+    }
+
+    /// The elements of a deployment diagram PlantUML draws as no other:
+    /// they make a description diagram.
+    #[test]
+    fn actions_processes_collections_and_labels_are_read() {
+        let source = "@startuml\naction A\nprocess P\ncollections C\nlabel L\n@enduml\n";
+        let shape = |source: &str, key: &str| {
+            diagram(source)
+                .root
+                .nodes
+                .iter()
+                .find(|node| node.key == key)
+                .map(|node| node.shape)
+        };
+        for (name, kind) in [
+            ("A", Shape::Action),
+            ("P", Shape::Process),
+            ("C", Shape::Collections),
+            ("L", Shape::Label),
+        ] {
+            assert_eq!(shape(source, name), Some(kind), "{name}");
         }
     }
 
@@ -7470,8 +7503,8 @@ mod tests {
         assert!(err.reason.contains("together"), "{}", err.reason);
         let err = declined("@startuml\nclass A\nA -[hidden,bold]-> B\n@enduml\n");
         assert!(err.reason.contains("hidden"), "{}", err.reason);
-        let err = declined("@startuml\ncomponent C {\n  collections p\n}\n@enduml\n");
-        assert!(err.reason.contains("collections"), "{}", err.reason);
+        let err = declined("@startuml\ncomponent C {\n  boundary p\n}\n@enduml\n");
+        assert!(err.reason.contains("boundary"), "{}", err.reason);
         let err = declined("@startuml\nmap Data {\n}\n@enduml\n");
         assert!(err.reason.contains("a `map`"), "{}", err.reason);
         // What stands beside a name and is no cardinality says what it is.

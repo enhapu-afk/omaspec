@@ -81,11 +81,12 @@ Done; what was drawn but different too (docs/DONE.md).
       below its point, not beside it (a line within a rank across
       packages), and an interface's name is italic.
 - [ ] Object (6 of 13): `map`.
-- [ ] Component and deployment (34 of 35, 27 of 50): ports left to right
-      (`left to right direction`), the elements `action`, `process`,
-      `boundary`, `control`, `entity`, `label` and `actor/`, dotted lines
-      (`~~`), a line in several colors (`[#blue;#yellow;#green]`), a
-      sprite as a stereotype (`<<$s>>`), the heads `-->>` and `0->`.
+- [ ] Component and deployment (34 of 35, 32 of 50): ports left to right
+      (`left to right direction`), the elements `boundary`, `control`,
+      `entity` (as a description diagram draws it), `actor/` and
+      `usecase/`, dotted lines (`~~`), a line in several colors
+      (`[#blue;#yellow;#green]`), a sprite as a stereotype (`<<$s>>`), the
+      heads `-->>` and `0->`.
 - [ ] Timing (25 of 44): states in braces (`{A,B}`), dates and clock times,
       `mode compact`, a manual time axis, analog ticks, `has … as`, time in
       clock periods (`@clk*2`), `header:`. Drawn but different:

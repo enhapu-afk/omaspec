@@ -1864,6 +1864,23 @@ is open and the reasoning around it.
       agent's skinparams count as an actor's, whose look it takes, and an
       agent with a body is left to PlantUML, which refuses one, as a
       person's already was.
+- [x] Actions, processes, collections and labels (2026-12-01). `action`
+      is a box whose right side comes to a point, `process` one whose
+      left side takes a point in as well, `collections` a box with a
+      second one behind it, `label` words without a box, as PlantUML 1.2026
+      draws them; an action and a process hold others, what they hold and
+      their names clear of the points, and a line meeting their sides off
+      the middle reaches the outline. A style reaches an action, a process
+      and a label (`action { BackGroundColor … }`), no skinparam, as
+      PlantUML reads them; `collectionsBackgroundColor` and the rest reach
+      a collection, where they had been read as a sequence diagram's. A
+      collection and a label hold nothing: a body is left to PlantUML,
+      which refuses one. What a hexagon holds stays within its slanted
+      sides, where a box in it had reached past them. The deployment
+      chapter 32 of 50, the guide 644 of 897. Still different: PlantUML
+      lays a label out in a rank of its own where nothing ties it, and its
+      looks' skinparams do not reach an action or a process, which keep
+      PlantUML's gray under a dark look.
 
 ### Step 5: what every diagram shares
 

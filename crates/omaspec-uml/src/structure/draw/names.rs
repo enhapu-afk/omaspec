@@ -168,6 +168,10 @@ fn kind_word(shape: Shape) -> &'static str {
         Shape::Stack => "stack",
         Shape::Hexagon => "hexagon",
         Shape::Agent => "agent",
+        Shape::Action => "action",
+        Shape::Process => "process",
+        Shape::Collections => "collections",
+        Shape::Label => "label",
         Shape::Note => "note",
         Shape::Point => "point",
     }

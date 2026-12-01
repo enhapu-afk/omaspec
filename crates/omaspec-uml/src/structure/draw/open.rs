@@ -322,6 +322,10 @@ impl<'a> Nested for Elements<'a> {
                 return onto_tab(end, points, at_start);
             }
             super::Shape::Queue => return super::shapes::onto_queue(end.rect, points, at_start),
+            super::Shape::Action | super::Shape::Process => {
+                let process = end.item.shape == super::Shape::Process;
+                return super::shapes::onto_arrow(end.rect, process, points, at_start);
+            }
             _ => return,
         };
         open::onto_outline(end.rect, ellipse, points, at_start);

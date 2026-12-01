@@ -1,5 +1,6 @@
-//! The outlines of a person and of a queue, as PlantUML's `person` and
-//! `queue` draw them, and where their words go.
+//! The outlines of a person, a queue, an action, a process and a
+//! collection, as PlantUML's `person`, `queue`, `action`, `process` and
+//! `collections` draw them, and where their words go.
 
 use super::{Rect, Stroke};
 use crate::color::Paint;
@@ -108,5 +109,98 @@ pub(super) fn queue_area(rect: Rect) -> Rect {
         y: rect.y,
         w: (rect.w - 3.0 * rx).max(1.0),
         h: rect.h,
+    }
+}
+
+/// How far an action's and a process's right side comes to a point, and
+/// how far a process's left side takes one in.
+pub(super) const NOTCH: f32 = 10.0;
+/// How far a collection's second box lies behind the first, down and to
+/// the right.
+pub(super) const BEHIND: f32 = 4.0;
+
+/// An action's outline: a box whose right side comes to a point.
+pub(super) fn action(rect: Rect) -> [(f32, f32); 5] {
+    let (x, y, r, b) = (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
+    let tip = (r - NOTCH).max(x);
+    let cy = y + rect.h / 2.0;
+    [(x, y), (tip, y), (r, cy), (tip, b), (x, b)]
+}
+
+/// A process's outline: an action's, its left side taking a point in.
+pub(super) fn process(rect: Rect) -> [(f32, f32); 6] {
+    let [a, b, c, d, e] = action(rect);
+    let notch = NOTCH.min(rect.w / 2.0);
+    [a, b, c, d, e, (rect.x + notch, rect.y + rect.h / 2.0)]
+}
+
+/// A collection: its box, and a second one behind it.
+pub(super) fn paint_collections(
+    canvas: &mut Canvas,
+    rect: Rect,
+    round: f32,
+    fill: Paint,
+    stroke: Stroke,
+) {
+    let front = front_of(rect);
+    canvas.rect(
+        Layer::Frames,
+        (rect.x + BEHIND, rect.y + BEHIND, front.w, front.h),
+        round,
+        fill,
+        Some(stroke),
+    );
+    canvas.rect(
+        Layer::Frames,
+        (front.x, front.y, front.w, front.h),
+        round,
+        fill,
+        Some(stroke),
+    );
+}
+
+/// A collection's front box, where its words stand.
+pub(super) fn front_of(rect: Rect) -> Rect {
+    Rect {
+        w: (rect.w - BEHIND).max(1.0),
+        h: (rect.h - BEHIND).max(1.0),
+        ..rect
+    }
+}
+
+/// Where an action's or a process's words stand: clear of its point and
+/// of the point its left side takes in.
+pub(super) fn arrow_area(rect: Rect, process: bool) -> Rect {
+    let left = if process { NOTCH } else { 0.0 };
+    Rect {
+        x: rect.x + left,
+        w: (rect.w - left - NOTCH).max(1.0),
+        ..rect
+    }
+}
+
+/// A line's end on an action's or a process's side moved onto its
+/// outline there, where its right side comes to a point and a process's
+/// left side takes one in: off the middle, the end reaches in.
+pub(super) fn onto_arrow(rect: Rect, process: bool, points: &mut [(f32, f32)], at_start: bool) {
+    let n = points.len();
+    if n < 2 {
+        return;
+    }
+    let (at, next) = if at_start { (0, 1) } else { (n - 1, n - 2) };
+    let (x, y) = points[at];
+    if (points[next].1 - y).abs() > 0.5 {
+        return;
+    }
+    let half = rect.h / 2.0;
+    let off = ((y - (rect.y + half)) / half).abs();
+    if off >= 1.0 {
+        return;
+    }
+    let notch = NOTCH.min(rect.w / 2.0);
+    if (x - (rect.x + rect.w)).abs() < 0.5 {
+        points[at].0 = rect.x + rect.w - notch * off;
+    } else if process && (x - rect.x).abs() < 0.5 {
+        points[at].0 = rect.x + notch * (1.0 - off);
     }
 }

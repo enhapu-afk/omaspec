@@ -519,11 +519,25 @@ fn child_origin(rect: Rect, item: &Measured) -> (f32, f32) {
         Shape::Stack => (rect.x, rect.w - STACK * 2.0),
         // Between its round ends.
         Shape::Queue => (rect.x + shapes::BOW, rect.w - 3.0 * shapes::BOW),
+        // Clear of its point, and of a process's; within a hexagon's
+        // slanted sides.
+        Shape::Hexagon => (rect.x + HEX_INSET, rect.w - 2.0 * HEX_INSET),
+        Shape::Action => (rect.x, rect.w - shapes::NOTCH),
+        Shape::Process => (rect.x + shapes::NOTCH, rect.w - 2.0 * shapes::NOTCH),
         _ => (rect.x, rect.w),
     };
     let ox = x + (w - item.children.width) / 2.0;
     let oy = rect.y + item.item.banner + item.item.gap;
     (ox, oy)
+}
+
+/// How many points an action's (one) and a process's (two) sides take.
+fn notches(shape: Shape) -> f32 {
+    match shape {
+        Shape::Action => 1.0,
+        Shape::Process => 2.0,
+        _ => 0.0,
+    }
 }
 
 /// Whether `el` holds others, drawn open: a container with nothing in
@@ -764,6 +778,22 @@ fn measure_element(
                 let height = banner + below + children.height + COMP_PAD;
                 (width, height, banner, below)
             }
+            // What it holds within its slanted sides.
+            Shape::Hexagon => {
+                let banner = COMP_PAD + header_h;
+                let width =
+                    (header_w.max(children.width) + COMP_PAD * 2.0).max(min_w) + 2.0 * HEX_INSET;
+                let height = banner + gap + children.height + COMP_PAD;
+                (width, height, banner, gap)
+            }
+            // What it holds clear of its point, and of a process's.
+            Shape::Action | Shape::Process => {
+                let banner = COMP_PAD + header_h;
+                let width = (header_w.max(children.width) + COMP_PAD * 2.0).max(min_w)
+                    + notches(shape) * shapes::NOTCH;
+                let height = banner + gap + children.height + COMP_PAD;
+                (width, height, banner, gap)
+            }
             // What it holds between its round ends, its name over it.
             Shape::Queue => {
                 let banner = COMP_PAD + header_h;
@@ -861,6 +891,18 @@ fn measure_element(
                 let height = (all_h + PAD_Y * 2.0).max(MIN_H);
                 (width, height, 0.0, 0.0)
             }
+            // Its words clear of its point, and of a process's.
+            Shape::Action | Shape::Process => {
+                let width = (all_w + PAD_X * 2.0).max(min_w) + notches(shape) * shapes::NOTCH;
+                let height = (all_h + PAD_Y * 2.0).max(MIN_H);
+                (width, height, 0.0, 0.0)
+            }
+            // Its words on the front box, the other behind it.
+            Shape::Collections => {
+                let width = (all_w + PAD_X * 2.0).max(min_w) + shapes::BEHIND;
+                let height = (all_h + PAD_Y * 2.0).max(MIN_H) + shapes::BEHIND;
+                (width, height, 0.0, 0.0)
+            }
             Shape::Package | Shape::Folder => {
                 let banner = header_h + 8.0;
                 let under_w = rows[body..].iter().map(Row::width).fold(0.0, f32::max);
@@ -942,9 +984,12 @@ fn frame_of(item: &Item, skin: &Skin) -> graph::Frame {
         .fold(0.0, f32::max);
     let min_w = min_width(item.shape, skin);
     let top = item.banner + item.gap;
-    // A queue's round ends, the one at its right showing whole.
+    // A queue's round ends, the one at its right showing whole; the point
+    // a process's left side takes in.
     let left = match item.shape {
         Shape::Queue => COMP_PAD + shapes::BOW,
+        Shape::Process => COMP_PAD + shapes::NOTCH,
+        Shape::Hexagon => COMP_PAD + HEX_INSET,
         _ => COMP_PAD,
     };
     let (bottom, right, min_width) = match item.shape {
@@ -972,6 +1017,16 @@ fn frame_of(item: &Item, skin: &Skin) -> graph::Frame {
             COMP_PAD,
             COMP_PAD + 2.0 * shapes::BOW,
             (header_w + COMP_PAD * 2.0 + 3.0 * shapes::BOW).max(min_w),
+        ),
+        Shape::Action | Shape::Process => (
+            COMP_PAD,
+            COMP_PAD + shapes::NOTCH,
+            (header_w + COMP_PAD * 2.0).max(min_w) + notches(item.shape) * shapes::NOTCH,
+        ),
+        Shape::Hexagon => (
+            COMP_PAD,
+            COMP_PAD + HEX_INSET,
+            (header_w + COMP_PAD * 2.0).max(min_w) + 2.0 * HEX_INSET,
         ),
         _ => (COMP_PAD, COMP_PAD, (header_w + COMP_PAD * 2.0).max(min_w)),
     };
@@ -1927,6 +1982,22 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
             Shape::Hexagon => {
                 canvas.polygon(Layer::Frames, &hexagon(rect), node.item.fill, stroke);
             }
+            Shape::Action => {
+                canvas.polygon(Layer::Frames, &shapes::action(rect), node.item.fill, stroke);
+            }
+            Shape::Process => {
+                canvas.polygon(
+                    Layer::Frames,
+                    &shapes::process(rect),
+                    node.item.fill,
+                    stroke,
+                );
+            }
+            Shape::Collections => {
+                shapes::paint_collections(canvas, rect, round, node.item.fill, node.item.border)
+            }
+            // Words alone.
+            Shape::Label => {}
             Shape::Diamond => {
                 canvas.polygon(Layer::Frames, &diamond(rect), node.item.fill, stroke);
             }
@@ -2061,6 +2132,10 @@ pub(crate) fn paint_outline(
             Some(stroke),
         ),
         Shape::Hexagon => canvas.polygon(Layer::Frames, &hexagon(rect), fill, Some(stroke)),
+        Shape::Action => canvas.polygon(Layer::Frames, &shapes::action(rect), fill, Some(stroke)),
+        Shape::Process => canvas.polygon(Layer::Frames, &shapes::process(rect), fill, Some(stroke)),
+        Shape::Collections => shapes::paint_collections(canvas, rect, round, fill, stroke),
+        Shape::Label => {}
         Shape::Diamond => canvas.polygon(Layer::Frames, &diamond(rect), fill, Some(stroke)),
         Shape::Package | Shape::Folder => {
             paint_tab(canvas, rect, 0.0, rect.w / 2.0, round, fill, stroke);
@@ -2101,6 +2176,8 @@ pub(crate) fn words_area(shape: Shape, rect: Rect) -> Rect {
         },
         Shape::Person => shapes::body_of(rect),
         Shape::Queue => shapes::queue_area(rect),
+        Shape::Action | Shape::Process => shapes::arrow_area(rect, shape == Shape::Process),
+        Shape::Collections => shapes::front_of(rect),
         Shape::Database | Shape::Storage => {
             let ry = CAP.min(rect.h * 0.22).max(1.0);
             Rect {
@@ -3223,8 +3300,11 @@ fn cloud_path(rect: Rect) -> String {
     d_path
 }
 
+/// How far a hexagon's slanted sides reach in, at most.
+const HEX_INSET: f32 = 18.0;
+
 fn hexagon(rect: Rect) -> [(f32, f32); 6] {
-    let inset = (rect.w * 0.22).min(18.0);
+    let inset = (rect.w * 0.22).min(HEX_INSET);
     let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
     [
         (x + inset, y),
@@ -3471,6 +3551,10 @@ fn text_area(node: &Placed) -> (Rect, Place) {
         Shape::PortIn | Shape::PortOut => port_name(node),
         Shape::Person => shapes::body_of(rect),
         Shape::Queue => shapes::queue_area(rect),
+        Shape::Action | Shape::Process => {
+            shapes::arrow_area(rect, node.item.shape == Shape::Process)
+        }
+        Shape::Collections => shapes::front_of(rect),
         Shape::Agent if !node.item.composite => Rect {
             x: rect.x,
             y: rect.y + 12.0,
@@ -4840,6 +4924,61 @@ mod tests {
         let mut middle = vec![(100.0, 40.0), (150.0, 40.0)];
         shapes::onto_queue(rect, &mut middle, true);
         assert!((middle[0].0 - 100.0).abs() < 0.01, "{middle:?}");
+    }
+
+    /// An action's right side comes to a point and a process's left side
+    /// takes one in; a line's end off the middle reaches the outline.
+    #[test]
+    fn a_line_meets_an_action_s_point_and_a_process_s_notch() {
+        let rect = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 40.0,
+        };
+        let mut right = vec![(100.0, 10.0), (150.0, 10.0)];
+        shapes::onto_arrow(rect, false, &mut right, true);
+        assert!((right[0].0 - 95.0).abs() < 0.01, "{right:?}");
+        let mut tip = vec![(100.0, 20.0), (150.0, 20.0)];
+        shapes::onto_arrow(rect, false, &mut tip, true);
+        assert!((tip[0].0 - 100.0).abs() < 0.01, "{tip:?}");
+        // An action's left side is straight; a process's takes its notch
+        // in, deepest in the middle.
+        let mut left = vec![(-50.0, 20.0), (0.0, 20.0)];
+        shapes::onto_arrow(rect, false, &mut left, false);
+        assert!(left[1].0.abs() < 0.01, "{left:?}");
+        shapes::onto_arrow(rect, true, &mut left, false);
+        assert!((left[1].0 - shapes::NOTCH).abs() < 0.01, "{left:?}");
+    }
+
+    /// `action`, `process`, `collections` and `label` are drawn as
+    /// PlantUML draws them: a box with a point, one with a point and a
+    /// notch, a box with another behind it, and words without a box; an
+    /// action and a process hold others, their words clear of the point.
+    #[test]
+    fn actions_processes_collections_and_labels() {
+        let svg = crate::render(
+            "@startuml\naction A\nprocess P\ncollections C\nlabel L\nA --> P\nP --> C\nC --> L\n@enduml\n",
+        )
+        .unwrap();
+        let shapes = polygons(&svg);
+        assert!(shapes.iter().any(|p| p.len() == 5), "{svg}");
+        assert!(shapes.iter().any(|p| p.len() == 6), "{svg}");
+        // The collection's two boxes, no box for the label.
+        assert_eq!(svg.matches("<rect").count(), 2, "{svg}");
+        let scene = scene_of(
+            "@startuml\nprocess \"A process\" as P {\n  [inner]\n}\nhexagon H {\n  [inside]\n}\n@enduml\n",
+        );
+        for (outer, notch) in [(0, shapes::NOTCH), (1, HEX_INSET)] {
+            let frame = &scene.nodes[outer];
+            let inner = frame.children.nodes[0].rect;
+            assert!(
+                inner.x >= frame.rect.x + notch
+                    && inner.x + inner.w <= frame.rect.x + frame.rect.w - notch,
+                "{inner:?} in {:?}",
+                frame.rect
+            );
+        }
     }
 
     /// The component's name keeps off the line of a port under it.

@@ -471,6 +471,15 @@ pub enum Shape {
     Stack,
     Hexagon,
     Agent,
+    /// `action`: a box whose right side comes to a point.
+    Action,
+    /// `process`: a box whose right side comes to a point and whose left
+    /// side takes one in.
+    Process,
+    /// `collections`: a box with a second one behind it.
+    Collections,
+    /// `label`: words without a box.
+    Label,
     /// A note with no element of its own (`note "…" as N`).
     Note,
     /// An interface as a component diagram draws it (`() "Name"`, or an
