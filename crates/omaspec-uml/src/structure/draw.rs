@@ -543,7 +543,7 @@ fn measure_element(
     // in PlantUML: what every box takes, its own colors over it.
     let mut look = match el.data {
         Some(_) => skin.data,
-        None => skin.look(el.shape, stereotypes),
+        None => skin.look(el.shape, el.composite, stereotypes),
     };
     if let Some(value) = &el.text_color {
         let color = match color::parse(value).map_err(|err| Declined::at(el.line, err))? {
@@ -1034,7 +1034,18 @@ fn rows_of(
             .map_err(|err| Declined::at(stereotype.line, err))?;
         rows.push(head(block.written_on(stereotype.line)));
     }
-    let name_font = if el.shape == Shape::Abstract {
+    // An abstract class's name and an interface's are italic, whatever
+    // style their font has, as PlantUML writes them; a protocol's not.
+    let protocol = el
+        .spot
+        .as_ref()
+        .is_some_and(|spot| spot.kind == super::SpotKind::Protocol);
+    let italic = match el.shape {
+        Shape::Abstract => true,
+        Shape::Interface => !protocol,
+        _ => false,
+    };
+    let name_font = if italic {
         look.font.italic()
     } else {
         look.font
@@ -1044,9 +1055,6 @@ fn rows_of(
     } else {
         el.label.measure(name_font, family)?
     };
-    if el.shape == Shape::Object {
-        name = restyle(name, name_font, family, false, true);
-    }
     // Words in brackets (`node n [ … ]`): their rules in the border's
     // color, and at the box's left where the box has straight sides.
     if el.described {
@@ -5316,10 +5324,36 @@ mod tests {
         assert!(!on(cards));
     }
 
+    /// An interface's name is italic, as an abstract class's, a
+    /// protocol's not; an object's name is not underlined: as PlantUML
+    /// writes them.
+    #[test]
+    fn an_interface_s_name_is_italic() {
+        let svg = crate::render(
+            "@startuml\ninterface Shape\nprotocol Talk\nabstract class Base\nclass Plain\nobject thing\n@enduml\n",
+        )
+        .unwrap();
+        for (name, italic) in [
+            ("Shape", true),
+            ("Talk", false),
+            ("Base", true),
+            ("Plain", false),
+            ("thing", false),
+        ] {
+            let end = svg
+                .find(&format!(">{name}</tspan>"))
+                .unwrap_or_else(|| panic!("{name}: {svg}"));
+            let tag = &svg[svg[..end].rfind("<tspan").unwrap()..end];
+            assert_eq!(tag.contains("italic"), italic, "{name}: {tag}");
+        }
+        assert!(!svg.contains("underline"), "{svg}");
+    }
+
     #[test]
     fn a_line_out_of_a_package_is_drawn() {
         let (_, lines) = crate::source::body(
-            "@startuml\npackage shop {\n  class Book\n}\nclass Shelf\nShelf --> Book\n@enduml\n",
+            // Square, so its outline is a polygon to read.
+            "@startuml\nskinparam roundCorner 0\npackage shop {\n  class Book\n}\nclass Shelf\nShelf --> Book\n@enduml\n",
         )
         .unwrap();
         let diagram = parse(&lines).unwrap_or_else(|err| panic!("{err:?}"));

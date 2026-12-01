@@ -1,66 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="551" height="194" viewBox="0 0 551 194" data-omaspec="parts">
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="196" viewBox="0 0 560 196" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
 <g class="package-shop" id="package-shop">
-<polygon points="56.63,24.3 56.63,0 0,0 0,173.86 224.57,173.86 224.57,24.3" fill="#EEEEEE" stroke="#181818" stroke-width="1"/>
+<path d="M2.5,0L55.46,0A2.5,2.5 0 0 1 57.96,2.5L57.96,24.3L222.07,24.3A2.5,2.5 0 0 1 224.57,26.8L224.57,172.52A2.5,2.5 0 0 1 222.07,175.02L2.5,175.02A2.5,2.5 0 0 1 0,172.52L0,2.5A2.5,2.5 0 0 1 2.5,0Z" fill="none" stroke="#000000" stroke-width="1.5"/>
 </g>
 <g class="component-Front" id="component-Front">
-<rect x="12.43" y="32.3" width="82.52" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="74.95" y="37.3" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
-<rect x="74.95" y="43.8" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="12.43" y="32.3" width="82.52" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="74.95" y="37.3" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
+<rect x="74.95" y="43.8" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="component-Api" id="component-Api">
-<rect x="138.95" y="32.3" width="73.62" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="192.57" y="37.3" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
-<rect x="192.57" y="43.8" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="138.95" y="32.3" width="73.62" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="192.57" y="37.3" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
+<rect x="192.57" y="43.8" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="database-Sessions" id="database-Sessions">
-<ellipse cx="53.69" cy="152.86" rx="41.69" ry="9" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="12" y="115.56" width="83.39" height="37.3" fill="#FEFECE"/>
-<line x1="12" y1="115.56" x2="12" y2="152.86" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="95.39" y1="115.56" x2="95.39" y2="152.86" fill="none" stroke="#181818" stroke-width="1"/>
-<ellipse cx="53.69" cy="115.56" rx="41.69" ry="9" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<ellipse cx="53.69" cy="154.02" rx="41.69" ry="9" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="12" y="116.72" width="83.39" height="37.3" fill="#F1F1F1"/>
+<line x1="12" y1="116.72" x2="12" y2="154.02" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="95.39" y1="116.72" x2="95.39" y2="154.02" fill="none" stroke="#181818" stroke-width="0.5"/>
+<ellipse cx="53.69" cy="116.72" rx="41.69" ry="9" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="component-Billing" id="component-Billing">
-<rect x="268.57" y="113.08" width="107.33" height="42.26" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="355.9" y="118.08" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
-<rect x="355.9" y="124.58" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="268.57" y="113.08" width="116.55" height="44.59" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="365.12" y="118.08" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
+<rect x="365.12" y="124.58" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="component-Lamp" id="component-Lamp">
-<rect x="419.9" y="120.06" width="88.61" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="488.51" y="125.06" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
-<rect x="488.51" y="131.56" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="429.12" y="121.22" width="88.61" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="497.73" y="126.22" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
+<rect x="497.73" y="132.72" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="component-Light_20_switch" id="component-Light_20_switch">
-<rect x="398.34" y="32.3" width="131.74" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="510.08" y="37.3" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
-<rect x="510.08" y="43.8" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="407.56" y="32.3" width="131.74" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="519.3" y="37.3" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
+<rect x="519.3" y="43.8" width="14" height="4.5" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
 <g class="link-Light_20_switch-Lamp" id="link-Light_20_switch-Lamp">
-<polyline points="464.21,60.59 464.21,114.56" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="473.43,60.59 473.43,115.72" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Api-Billing-charge" id="link-Api-Billing-charge">
-<path d="M200.57,60.59 L200.57,60.59 C200.57,67.22 205.94,72.59 212.57,72.59 L287.25,72.59 C306.57,72.59 322.24,88.25 322.24,107.58 L322.24,107.58" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M200.57,60.59 L200.57,60.59 C200.57,67.22 205.94,72.59 212.57,72.59 L291.86,72.59 C311.18,72.59 326.85,88.25 326.85,107.58 L326.85,107.58" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Front-Sessions" id="link-Front-Sessions">
-<polyline points="53.69,60.59 53.69,101.06" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="53.69,60.59 53.69,102.22" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Light_20_switch-Lamp">
-<polygon points="460.21,110.06 464.21,120.06 468.21,110.06 464.21,114.56" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="469.43,111.22 473.43,121.22 477.43,111.22 473.43,115.72" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Api-Billing-charge">
-<polygon points="318.24,103.08 322.24,113.08 326.24,103.08 322.24,107.58" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="322.85,103.08 326.85,113.08 330.85,103.08 326.85,107.58" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Front-Sessions">
-<polygon points="49.69,96.56 53.69,106.56 57.69,96.56 53.69,101.06" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="49.69,97.72 53.69,107.72 57.69,97.72 53.69,102.22" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
 <g class="package-shop">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="12" y="16.99" font-size="14" fill="#000000" textLength="32.63" lengthAdjust="spacing">shop</tspan>
+<tspan x="12" y="16.99" font-size="14" fill="#000000" font-weight="bold" textLength="33.96" lengthAdjust="spacing">shop</tspan>
 </text>
 </g>
 <g class="component-Front">
@@ -75,30 +75,30 @@
 </g>
 <g class="database-Sessions">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="24" y="143.55" font-size="14" fill="#000000" textLength="59.39" lengthAdjust="spacing">Sessions</tspan>
+<tspan x="24" y="144.72" font-size="14" fill="#000000" textLength="59.39" lengthAdjust="spacing">Sessions</tspan>
 </text>
 </g>
 <g class="component-Billing">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="294.57" y="130.21" font-size="12" fill="#000000" font-style="italic" textLength="55.33" lengthAdjust="spacing">«service»</tspan>
+<tspan x="294.57" y="132.07" font-size="14" fill="#000000" font-style="italic" textLength="64.55" lengthAdjust="spacing">«service»</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="302.45" y="146.04" font-size="14" fill="#000000" textLength="39.56" lengthAdjust="spacing">Billing</tspan>
+<tspan x="307.07" y="148.36" font-size="14" fill="#000000" textLength="39.56" lengthAdjust="spacing">Billing</tspan>
 </text>
 </g>
 <g class="component-Lamp">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="445.9" y="139.05" font-size="14" fill="#000000" textLength="36.61" lengthAdjust="spacing">Lamp</tspan>
+<tspan x="455.12" y="140.22" font-size="14" fill="#000000" textLength="36.61" lengthAdjust="spacing">Lamp</tspan>
 </text>
 </g>
 <g class="component-Light_20_switch">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="424.34" y="51.29" font-size="14" fill="#000000" textLength="79.74" lengthAdjust="spacing">Light switch</tspan>
+<tspan x="433.56" y="51.29" font-size="14" fill="#000000" textLength="79.74" lengthAdjust="spacing">Light switch</tspan>
 </text>
 </g>
 <g class="link-Api-Billing-charge">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="328.24" y="87.73" font-size="12" fill="#000000" textLength="39.55" lengthAdjust="spacing">charge</tspan>
+<tspan x="332.85" y="88.66" font-size="13" fill="#000000" textLength="42.85" lengthAdjust="spacing">charge</tspan>
 </text>
 </g>
 </g>

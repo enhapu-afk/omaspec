@@ -44,6 +44,16 @@ pub(super) fn skin_of(theme: &Theme) -> Option<Vec<Skinparam>> {
         add("defaultFontName", &name);
     }
     add("defaultFontSize", &plain_number(theme.font_size));
+    // Mermaid's own look, not PlantUML's: square boxes under a border of
+    // 1, a namespace's name plain, a stereotype a little smaller.
+    add("roundCorner", "0");
+    let smaller = plain_number((theme.font_size - 2.0).max(8.0));
+    for kind in ["class", "interface"] {
+        add(&format!("{kind}BorderThickness"), "1");
+        add(&format!("{kind}StereotypeFontSize"), &smaller);
+    }
+    add("packageBorderThickness", "1");
+    add("packageFontStyle", "plain");
     // Mermaid writes a member's visibility as its sign.
     add("classAttributeIconSize", "0");
     add("titleFontSize", &plain_number(super::title_size(theme)));
@@ -103,6 +113,38 @@ mod tests {
         let mut bad = Theme::mermaid_default();
         bad.primary_color = "nope".into();
         assert!(try_draw(&bad, "classDiagram\nclass Animal\n").is_none());
+    }
+
+    /// Mermaid's look, not PlantUML's: square boxes under a border of 1,
+    /// a namespace's name plain, a stereotype smaller than a name.
+    #[test]
+    fn a_class_keeps_mermaid_s_look() {
+        let theme = Theme::mermaid_default();
+        let svg = try_draw(
+            &theme,
+            "classDiagram\nnamespace Shop {\n  class Book\n}\nclass Shelf {\n  <<interface>>\n}\n",
+        )
+        .unwrap()
+        .0;
+        let rects: Vec<&str> = svg.split("<rect").skip(2).collect();
+        assert!(!rects.is_empty(), "{svg}");
+        for rect in rects {
+            let rect = &rect[..rect.find('>').unwrap()];
+            assert!(
+                !rect.contains(" rx=") && rect.contains("stroke-width=\"1\""),
+                "{rect}"
+            );
+        }
+        assert!(!svg.contains("bold"), "{svg}");
+        let size = |name: &str| {
+            let end = svg.find(&format!(">{name}</tspan>")).unwrap();
+            let tag = &svg[svg[..end].rfind("<tspan").unwrap()..end];
+            let at = tag.find("font-size=\"").unwrap() + 11;
+            tag[at..at + tag[at..].find('"').unwrap()]
+                .parse::<f32>()
+                .unwrap()
+        };
+        assert!(size("«interface»") < size("Shelf"), "{svg}");
     }
 
     #[test]

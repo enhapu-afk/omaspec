@@ -1820,6 +1820,35 @@ is open and the reasoning around it.
       style reaches objects and data alone, as PlantUML reads it, where it
       had reached every box. A class's `AttributeFontSize` is its name's
       too, as its color and face are.
+- [x] Structure diagrams in PlantUML's look of today (2026-12-01). Their
+      boxes are gray (`#F1F1F1`) under a border of 0.5, their corners
+      round (`roundCorner 5`), as PlantUML 1.2026 draws them and as the
+      other diagrams here already were, where they had been yellow under
+      a border of 1 and square. A member's words are as large as a name's
+      (14), a line's 13; a description box's stereotype is as large as its
+      name, a class's stays 12; `defaultFontSize` sizes every word, the
+      stereotypes too, where they had been two smaller. A box that holds
+      others is open under a border of 1, its name bold; a package's
+      border is black and of 1.5, its name bold also alone; what a
+      skinparam or a style gives a kind's fill, border, width or font
+      style the box keeps (`skinparam nodeBackgroundColor` fills a node
+      that holds others too). A port's square is drawn at 1.5, an actor's
+      figure filled, an interface's name in italics as an abstract
+      class's (a protocol's not), an object's name no longer underlined.
+      Mermaid's class, entity and requirement diagrams keep Mermaid's
+      look: square boxes under a border of 1, a namespace's name plain, a
+      stereotype two smaller than a name. A line that comes into a
+      container from above and heads for the middle of its name goes to
+      the side with fewer lines in every pass of the layout, where it had
+      gone this way or that by a hair, so the container grew for one side
+      and the lines then crossed the name (the hub of
+      `examples/gallery/smart-home.puml`, its name now bold). Still
+      different: PlantUML 1.2026 draws a component's mark, a stack, a
+      folder, a frame's corner, storage, an agent and a card in shapes of
+      its own, a package's stereotype under its tab, empty compartments
+      under a class's name, and an actor's and an interface circle's
+      stereotype above them; a protocol under `hide circle` is italic
+      here.
 
 ### Step 5: what every diagram shares
 

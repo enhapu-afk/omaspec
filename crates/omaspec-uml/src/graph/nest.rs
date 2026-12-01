@@ -1020,8 +1020,21 @@ pub(super) fn jogs(
             continue;
         }
         let middle = (lo + hi) / 2.0;
-        let (mut west, mut east): (Vec<_>, Vec<_>) =
-            coming.into_iter().partition(|&(.., x)| x < middle);
+        // One that heads for the name's middle goes to the side with
+        // fewer, the same in every pass: not by a hair this way or that as
+        // the frame grows.
+        let tie = |x: f32| (x - middle).abs() < 0.5;
+        let (mut west, mut east): (Vec<_>, Vec<_>) = coming
+            .into_iter()
+            .partition(|&(.., x)| x < middle && !tie(x));
+        let ties: Vec<_> = east.extract_if(.., |&mut (.., x)| tie(x)).collect();
+        for line in ties {
+            if west.len() < east.len() {
+                west.push(line);
+            } else {
+                east.push(line);
+            }
+        }
         // Fans out one side, nearest the name first; and how far that
         // reaches past the frame's border.
         let spread = |side: &mut Vec<(usize, usize, f32)>, toward_left: bool| -> (Vec<f32>, f32) {

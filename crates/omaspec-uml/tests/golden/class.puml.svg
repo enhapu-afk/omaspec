@@ -1,215 +1,215 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="861" height="471" viewBox="0 0 861 471" data-omaspec="parts">
+<svg xmlns="http://www.w3.org/2000/svg" width="867" height="478" viewBox="0 0 867 478" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
 <g class="package-catalog" id="package-catalog">
-<polygon points="72.68,50.59 72.68,26.3 0,26.3 0,302.25 840.9,302.25 840.9,50.59" fill="#EEEEEE" stroke="#181818" stroke-width="1"/>
+<path d="M2.5,26.3L72.35,26.3A2.5,2.5 0 0 1 74.85,28.8L74.85,50.59L843.73,50.59A2.5,2.5 0 0 1 846.23,53.09L846.23,305.57A2.5,2.5 0 0 1 843.73,308.07L2.5,308.07A2.5,2.5 0 0 1 0,305.57L0,28.8A2.5,2.5 0 0 1 2.5,26.3Z" fill="none" stroke="#000000" stroke-width="1.5"/>
 </g>
 <g class="abstract-Product" id="abstract-Product">
-<rect x="147.68" y="58.59" width="128.78" height="137.66" fill="#F0F8FF" stroke="#008000" stroke-width="1"/>
-<line x1="147.68" y1="95.59" x2="276.46" y2="95.59" fill="none" stroke="#008000" stroke-width="1"/>
-<line x1="147.68" y1="135.86" x2="276.46" y2="135.86" fill="none" stroke="#008000" stroke-width="1"/>
+<rect x="147.68" y="58.59" width="135.76" height="143.48" rx="2.5" ry="2.5" fill="#F0F8FF" stroke="#008000" stroke-width="0.5"/>
+<line x1="147.68" y1="95.59" x2="283.44" y2="95.59" fill="none" stroke="#008000" stroke-width="0.5"/>
+<line x1="147.68" y1="138.18" x2="283.44" y2="138.18" fill="none" stroke="#008000" stroke-width="0.5"/>
 </g>
 <g class="interface-Sellable" id="interface-Sellable">
-<rect x="525.47" y="108.42" width="101.91" height="38" fill="#F0F8FF" stroke="#008000" stroke-width="1"/>
+<rect x="532.45" y="111.33" width="101.91" height="38" rx="2.5" ry="2.5" fill="#F0F8FF" stroke="#008000" stroke-width="0.5"/>
 </g>
 <g class="enum-Status" id="enum-Status">
-<rect x="12" y="88.29" width="91.68" height="78.26" fill="#F0F8FF" stroke="#008000" stroke-width="1"/>
-<line x1="12" y1="125.29" x2="103.68" y2="125.29" fill="none" stroke="#008000" stroke-width="1"/>
+<rect x="12" y="90.04" width="91.68" height="80.59" rx="2.5" ry="2.5" fill="#F0F8FF" stroke="#008000" stroke-width="0.5"/>
+<line x1="12" y1="127.04" x2="103.68" y2="127.04" fill="none" stroke="#008000" stroke-width="0.5"/>
 </g>
 <g class="annotation-Tag" id="annotation-Tag">
-<rect x="401.47" y="108.42" width="80" height="38" fill="#F0F8FF" stroke="#008000" stroke-width="1"/>
+<rect x="408.45" y="111.33" width="80" height="38" rx="2.5" ry="2.5" fill="#F0F8FF" stroke="#008000" stroke-width="0.5"/>
 </g>
 <g class="class-Point" id="class-Point">
-<rect x="745.32" y="108.42" width="83.59" height="38" fill="#F0F8FF" stroke="#008000" stroke-width="1"/>
+<rect x="750.64" y="111.33" width="83.59" height="38" rx="2.5" ry="2.5" fill="#F0F8FF" stroke="#008000" stroke-width="0.5"/>
 </g>
 <g class="class-Book" id="class-Book">
-<rect x="371.02" y="252.25" width="83.64" height="38" fill="#FFC0CB" stroke="#008000" stroke-width="1"/>
+<rect x="376.29" y="258.07" width="83.64" height="38" rx="2.5" ry="2.5" fill="#FFC0CB" stroke="#008000" stroke-width="0.5"/>
 </g>
 <g class="class-Shelf" id="class-Shelf">
-<rect x="333.63" y="388.22" width="83.99" height="38" fill="#F0F8FF" stroke="#008000" stroke-width="1"/>
+<rect x="338.9" y="395.2" width="83.99" height="38" rx="2.5" ry="2.5" fill="#F0F8FF" stroke="#008000" stroke-width="0.5"/>
 </g>
 <g class="note-abstract-Product-right-1" id="note-abstract-Product-right-1">
-<path d="M292.46,113.86 L292.46,122.92 L276.46,127.42 L292.46,131.92 L292.46,140.99 L357.47,140.99 L357.47,122.9 L348.42,113.86 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
-<path d="M348.42,113.86 L348.42,122.9 L357.47,122.9" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
+<path d="M299.44,116.77 L299.44,125.83 L283.44,130.33 L299.44,134.83 L299.44,143.9 L364.45,143.9 L364.45,125.81 L355.41,116.77 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
+<path d="M355.41,116.77 L355.41,125.81 L364.45,125.81" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
 <g class="link-Shelf-Product-holds" id="link-Shelf-Product-holds">
-<path d="M345.63,374.22 L345.63,280.25 C345.63,253.74 324.14,232.25 297.63,232.25 L284.46,232.25 C264.57,232.25 248.46,216.13 248.46,196.25 L248.46,196.25" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M350.9,381.2 L350.9,285.8 C350.9,259.44 329.53,238.07 303.17,238.07 L291.44,238.07 C271.56,238.07 255.44,221.95 255.44,202.07 L255.44,202.07" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Shelf-Book" id="link-Shelf-Book">
-<polyline points="383.02,374.22 383.02,290.25" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="388.29,381.2 388.29,296.07" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Book-Shelf-sits" id="link-Book-Shelf-sits">
-<path d="M399.02,290.25 L399.02,333.9 C399.02,336.3 397.08,338.25 394.68,338.25 L394.68,338.25 C392.27,338.25 390.33,340.2 390.33,342.6 L390.33,382.72" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M404.29,296.07 L404.29,339.72 C404.29,342.12 402.34,344.07 399.94,344.07 L399.94,344.07 C397.54,344.07 395.59,346.02 395.59,348.42 L395.59,389.7" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Product-Book" id="link-Product-Book">
-<path d="M264.46,210.25 L264.46,210.25 C264.46,216.88 269.83,222.25 276.46,222.25 L353.02,222.25 C369.59,222.25 383.02,235.68 383.02,252.25 L383.02,252.25" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M271.44,216.07 L271.44,216.07 C271.44,222.7 276.81,228.07 283.44,228.07 L358.29,228.07 C374.86,228.07 388.29,241.5 388.29,258.07 L388.29,258.07" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Sellable-Book" id="link-Sellable-Book">
-<path d="M537.47,160.42 L537.47,174.85 C537.47,201.03 516.25,222.25 490.07,222.25 L472.67,222.25 C456.1,222.25 442.67,235.68 442.67,252.25 L442.67,252.25" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="7,7"/>
+<path d="M544.45,163.33 L544.45,180.07 C544.45,206.58 522.96,228.07 496.45,228.07 L477.93,228.07 C461.36,228.07 447.93,241.5 447.93,258.07 L447.93,258.07" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="7,7"/>
 </g>
 <g class="link-Shelf-Product-holds">
-<polygon points="345.63,388.22 339.63,381.22 345.63,374.22 351.63,381.22" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="350.9,395.2 344.9,388.2 350.9,381.2 356.9,388.2" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Shelf-Book">
-<polygon points="383.02,388.22 377.02,381.22 383.02,374.22 389.02,381.22" fill="#FFFFFF" stroke="#181818" stroke-width="1"/>
+<polygon points="388.29,395.2 382.29,388.2 388.29,381.2 394.29,388.2" fill="#FFFFFF" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Book-Shelf-sits">
-<polygon points="386.33,378.22 390.33,388.22 394.33,378.22 390.33,382.72" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="391.59,385.2 395.59,395.2 399.59,385.2 395.59,389.7" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Product-Book">
-<polygon points="271.46,210.25 264.46,196.25 257.46,210.25" fill="none" stroke="#181818" stroke-width="1"/>
+<polygon points="278.44,216.07 271.44,202.07 264.44,216.07" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Sellable-Book">
-<polygon points="544.47,160.42 537.47,146.42 530.47,160.42" fill="none" stroke="#181818" stroke-width="1"/>
+<polygon points="551.45,163.33 544.45,149.33 537.45,163.33" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
 <g class="package-catalog">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="12" y="43.29" font-size="14" fill="#000000" textLength="48.68" lengthAdjust="spacing">catalog</tspan>
+<tspan x="12" y="43.29" font-size="14" fill="#000000" font-weight="bold" textLength="50.85" lengthAdjust="spacing">catalog</tspan>
 </text>
 </g>
 <g class="abstract-Product">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="199.06" y="82.44" font-size="14" fill="#000000" font-style="italic" textLength="52.02" lengthAdjust="spacing">Product</tspan>
+<tspan x="202.55" y="82.44" font-size="14" fill="#000000" font-style="italic" textLength="52.02" lengthAdjust="spacing">Product</tspan>
 </text>
 <g id="spot-Product">
-<ellipse cx="184.06" cy="77.59" rx="11" ry="11" fill="#A9DCDF" stroke="#181818" stroke-width="1"/>
+<ellipse cx="187.55" cy="77.59" rx="11" ry="11" fill="#A9DCDF" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="177.71" y="83.47" font-size="17" fill="#000000" font-weight="bold" textLength="12.7" lengthAdjust="spacing">A</tspan>
+<tspan x="181.2" y="83.47" font-size="17" fill="#000000" font-weight="bold" textLength="12.7" lengthAdjust="spacing">A</tspan>
 </text>
 </g>
-<polygon points="161.68,106.06 167.68,106.06 167.68,112.06 161.68,112.06" fill="none" stroke="#C82930" stroke-width="1"/>
+<polygon points="161.68,106.98 167.68,106.98 167.68,112.98 161.68,112.98" fill="none" stroke="#C82930" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="173.68" y="112.66" font-size="13" fill="#000000" textLength="37.23" lengthAdjust="spacing">id : int</tspan>
+<tspan x="173.68" y="113.58" font-size="14" fill="#000000" textLength="40.1" lengthAdjust="spacing">id : int</tspan>
 </text>
-<ellipse cx="164.68" cy="124.19" rx="3" ry="3" fill="none" stroke="#038048" stroke-width="1"/>
+<ellipse cx="164.68" cy="126.28" rx="3" ry="3" fill="none" stroke="#038048" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="173.68" y="127.79" font-size="13" fill="#000000" text-decoration="underline" textLength="60.97" lengthAdjust="spacing">count : int</tspan>
+<tspan x="173.68" y="129.88" font-size="14" fill="#000000" text-decoration="underline" textLength="65.66" lengthAdjust="spacing">count : int</tspan>
 </text>
-<ellipse cx="164.68" cy="149.32" rx="3" ry="3" fill="#84BE84" stroke="#038048" stroke-width="1"/>
+<ellipse cx="164.68" cy="152.58" rx="3" ry="3" fill="#84BE84" stroke="#038048" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="173.68" y="152.92" font-size="13" fill="#000000" font-style="italic" textLength="90.78" lengthAdjust="spacing">name() : String</tspan>
+<tspan x="173.68" y="156.18" font-size="14" fill="#000000" font-style="italic" textLength="97.76" lengthAdjust="spacing">name() : String</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="189.22" y="170.05" font-size="13" fill="#000000" textLength="45.69" lengthAdjust="spacing">queries</tspan>
+<tspan x="190.95" y="174.47" font-size="14" fill="#000000" textLength="49.21" lengthAdjust="spacing">queries</tspan>
 </text>
-<path d="M147.68 165.15H186.22" fill="none" stroke="#008000" stroke-width="1"/>
-<path d="M147.68 167.15H186.22" fill="none" stroke="#008000" stroke-width="1"/>
-<path d="M237.92 165.15H276.46" fill="none" stroke="#008000" stroke-width="1"/>
-<path d="M237.92 167.15H276.46" fill="none" stroke="#008000" stroke-width="1"/>
-<ellipse cx="164.68" cy="183.58" rx="3" ry="3" fill="#84BE84" stroke="#038048" stroke-width="1"/>
+<path d="M147.68 169.27H187.95" fill="none" stroke="#008000" stroke-width="1"/>
+<path d="M147.68 171.27H187.95" fill="none" stroke="#008000" stroke-width="1"/>
+<path d="M243.16 169.27H283.44" fill="none" stroke="#008000" stroke-width="1"/>
+<path d="M243.16 171.27H283.44" fill="none" stroke="#008000" stroke-width="1"/>
+<ellipse cx="164.68" cy="189.17" rx="3" ry="3" fill="#84BE84" stroke="#038048" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="173.68" y="187.18" font-size="13" fill="#000000" textLength="33.08" lengthAdjust="spacing">find()</tspan>
+<tspan x="173.68" y="192.77" font-size="14" fill="#000000" textLength="35.63" lengthAdjust="spacing">find()</tspan>
 </text>
 </g>
 <g class="interface-Sellable">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="563.47" y="132.27" font-size="14" fill="#000000" textLength="51.91" lengthAdjust="spacing">Sellable</tspan>
+<tspan x="570.45" y="135.18" font-size="14" fill="#000000" font-style="italic" textLength="51.91" lengthAdjust="spacing">Sellable</tspan>
 </text>
 <g id="spot-Sellable">
-<ellipse cx="548.47" cy="127.42" rx="11" ry="11" fill="#B4A7E5" stroke="#181818" stroke-width="1"/>
+<ellipse cx="555.45" cy="130.33" rx="11" ry="11" fill="#B4A7E5" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="546.08" y="133.3" font-size="17" fill="#000000" font-weight="bold" textLength="4.78" lengthAdjust="spacing">I</tspan>
+<tspan x="553.06" y="136.21" font-size="17" fill="#000000" font-weight="bold" textLength="4.78" lengthAdjust="spacing">I</tspan>
 </text>
 </g>
 </g>
 <g class="enum-Status">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="50" y="112.13" font-size="14" fill="#000000" textLength="41.68" lengthAdjust="spacing">Status</tspan>
+<tspan x="50" y="113.88" font-size="14" fill="#000000" textLength="41.68" lengthAdjust="spacing">Status</tspan>
 </text>
 <g id="spot-Status">
-<ellipse cx="35" cy="107.29" rx="11" ry="11" fill="#EB937F" stroke="#181818" stroke-width="1"/>
+<ellipse cx="35" cy="109.04" rx="11" ry="11" fill="#EB937F" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="29.84" y="113.17" font-size="17" fill="#000000" font-weight="bold" textLength="10.32" lengthAdjust="spacing">E</tspan>
+<tspan x="29.84" y="114.92" font-size="17" fill="#000000" font-weight="bold" textLength="10.32" lengthAdjust="spacing">E</tspan>
 </text>
 </g>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="24" y="142.35" font-size="13" fill="#000000" textLength="33.16" lengthAdjust="spacing">Open</tspan>
+<tspan x="24" y="145.03" font-size="14" fill="#000000" textLength="35.71" lengthAdjust="spacing">Open</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="24" y="157.49" font-size="13" fill="#000000" textLength="42.83" lengthAdjust="spacing">Closed</tspan>
+<tspan x="24" y="161.32" font-size="14" fill="#000000" textLength="46.13" lengthAdjust="spacing">Closed</tspan>
 </text>
 </g>
 <g class="annotation-Tag">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="441.72" y="132.27" font-size="14" fill="#000000" textLength="25.49" lengthAdjust="spacing">Tag</tspan>
+<tspan x="448.7" y="135.18" font-size="14" fill="#000000" textLength="25.49" lengthAdjust="spacing">Tag</tspan>
 </text>
 <g id="spot-Tag">
-<ellipse cx="426.72" cy="127.42" rx="11" ry="11" fill="#E3664A" stroke="#181818" stroke-width="1"/>
+<ellipse cx="433.7" cy="130.33" rx="11" ry="11" fill="#E3664A" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="418.08" y="133.3" font-size="17" fill="#000000" font-weight="bold" textLength="17.27" lengthAdjust="spacing">@</tspan>
+<tspan x="425.07" y="136.21" font-size="17" fill="#000000" font-weight="bold" textLength="17.27" lengthAdjust="spacing">@</tspan>
 </text>
 </g>
 </g>
 <g class="class-Point">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="783.32" y="132.27" font-size="14" fill="#000000" textLength="33.59" lengthAdjust="spacing">Point</tspan>
+<tspan x="788.64" y="135.18" font-size="14" fill="#000000" textLength="33.59" lengthAdjust="spacing">Point</tspan>
 </text>
 <g id="spot-Point">
-<ellipse cx="768.32" cy="127.42" rx="11" ry="11" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
+<ellipse cx="773.64" cy="130.33" rx="11" ry="11" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="762.75" y="133.3" font-size="17" fill="#000000" font-weight="bold" textLength="11.13" lengthAdjust="spacing">S</tspan>
+<tspan x="768.08" y="136.21" font-size="17" fill="#000000" font-weight="bold" textLength="11.13" lengthAdjust="spacing">S</tspan>
 </text>
 </g>
 </g>
 <g class="class-Book">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="409.02" y="276.1" font-size="14" fill="#000000" textLength="33.64" lengthAdjust="spacing">Book</tspan>
+<tspan x="414.29" y="281.92" font-size="14" fill="#000000" textLength="33.64" lengthAdjust="spacing">Book</tspan>
 </text>
 <g id="spot-Book">
-<ellipse cx="394.02" cy="271.25" rx="11" ry="11" fill="#ADD1B2" stroke="#181818" stroke-width="1"/>
+<ellipse cx="399.29" cy="277.07" rx="11" ry="11" fill="#ADD1B2" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="387.73" y="277.13" font-size="17" fill="#000000" font-weight="bold" textLength="12.58" lengthAdjust="spacing">C</tspan>
+<tspan x="393" y="282.95" font-size="17" fill="#000000" font-weight="bold" textLength="12.58" lengthAdjust="spacing">C</tspan>
 </text>
 </g>
 </g>
 <g class="class-Shelf">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="371.63" y="412.06" font-size="14" fill="#000000" textLength="33.99" lengthAdjust="spacing">Shelf</tspan>
+<tspan x="376.9" y="419.05" font-size="14" fill="#000000" textLength="33.99" lengthAdjust="spacing">Shelf</tspan>
 </text>
 <g id="spot-Shelf">
-<ellipse cx="356.63" cy="407.22" rx="11" ry="11" fill="#ADD1B2" stroke="#181818" stroke-width="1"/>
+<ellipse cx="361.9" cy="414.2" rx="11" ry="11" fill="#ADD1B2" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="350.34" y="413.1" font-size="17" fill="#000000" font-weight="bold" textLength="12.58" lengthAdjust="spacing">C</tspan>
+<tspan x="355.61" y="420.09" font-size="17" fill="#000000" font-weight="bold" textLength="12.58" lengthAdjust="spacing">C</tspan>
 </text>
 </g>
 </g>
 <g class="link-Shelf-Product-holds">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="308.76" y="353.39" font-size="12" fill="#000000" textLength="30.88" lengthAdjust="spacing">holds</tspan>
+<tspan x="311.45" y="360.14" font-size="13" fill="#000000" textLength="33.45" lengthAdjust="spacing">holds</tspan>
 </text>
 </g>
 <g class="link-Shelf-Product-holds.to" id="link-Shelf-Product-holds.to">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="240.57" y="208.4" font-size="12" fill="#000000" textLength="4.88" lengthAdjust="spacing">1</tspan>
+<tspan x="247.15" y="214.57" font-size="13" fill="#000000" textLength="5.29" lengthAdjust="spacing">1</tspan>
 </text>
 </g>
 <g class="link-Shelf-Book.to" id="link-Shelf-Book.to">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="348.93" y="314.4" font-size="12" fill="#000000" textLength="31.09" lengthAdjust="spacing">many</tspan>
+<tspan x="351.61" y="320.57" font-size="13" fill="#000000" textLength="33.68" lengthAdjust="spacing">many</tspan>
 </text>
 </g>
 <g class="link-Book-Shelf-sits">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="396.33" y="353.39" font-size="12" fill="#000000" textLength="19.5" lengthAdjust="spacing">sits</tspan>
+<tspan x="401.59" y="360.14" font-size="13" fill="#000000" textLength="21.12" lengthAdjust="spacing">sits</tspan>
 </text>
 </g>
 <g class="note-abstract-Product-right-1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="298.46" y="131.92" font-size="13" fill="#000000" textLength="49.01" lengthAdjust="spacing">stocked</tspan>
+<tspan x="305.44" y="134.83" font-size="13" fill="#000000" textLength="49.01" lengthAdjust="spacing">stocked</tspan>
 </text>
 </g>
 <g class="title" id="title">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="402.8" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="35.29" lengthAdjust="spacing">Shop</tspan>
+<tspan x="405.47" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="35.29" lengthAdjust="spacing">Shop</tspan>
 </text>
 </g>
 <g class="caption" id="caption">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="383.64" y="447.21" font-size="14" fill="#000000" textLength="73.63" lengthAdjust="spacing">the catalog</tspan>
+<tspan x="386.3" y="454.2" font-size="14" fill="#000000" textLength="73.63" lengthAdjust="spacing">the catalog</tspan>
 </text>
 </g>
 </g>

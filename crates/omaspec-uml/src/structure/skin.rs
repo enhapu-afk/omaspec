@@ -60,7 +60,6 @@ pub struct Skin {
     /// one; [`Self::background`] is then its first color.
     pub page_gradient: Option<crate::color::Gradient>,
     /// Corner radius of a box. PlantUML's `RoundCorner` is twice it.
-    /// Classes start square; a skinparam rounds them.
     pub round: f32,
     /// `minClassWidth`. Zero means the text decides.
     pub min_class: f32,
@@ -78,6 +77,9 @@ pub struct Skin {
     pub package_style: Option<Shape>,
     pub class_box: Look,
     pub interface_box: Look,
+    /// An interface's circle beside components: the interface's look,
+    /// its stereotype as large as a description diagram's.
+    pub lollipop: Look,
     pub component: Look,
     pub usecase: Look,
     pub actor: Look,
@@ -104,6 +106,9 @@ pub struct Skin {
     /// reaches (`diamond { … }`), as PlantUML draws it.
     pub diamond: Look,
     pub note: Look,
+    /// What the skinparams and styles set of a kind's look, which a box
+    /// of it that holds others keeps ([`Skin::look`]).
+    pub set: Set,
     /// The circles before the names of classes.
     pub spots: super::spot::Spots,
     /// What the styles set for the boxes of a stereotype.
@@ -120,6 +125,16 @@ pub struct Skin {
     pub header_font: Font,
     pub footer_font: Font,
     pub caption_font: Font,
+}
+
+/// The kinds whose fill, border, its width or the style of their name's
+/// font a skinparam or a style set.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Set {
+    pub fill: Vec<&'static str>,
+    pub border: Vec<&'static str>,
+    pub thickness: Vec<&'static str>,
+    pub style: Vec<&'static str>,
 }
 
 /// What a stereotype's style changes on a box.
@@ -214,13 +229,41 @@ fn kind_named(element: &str) -> Option<&'static str> {
 impl Skin {
     /// The look of a box of `shape` with `stereotypes`: its kind's, and
     /// over it what the styles set for its stereotypes, in their order.
+    /// One that holds others is open, under a border of 1 (a package's
+    /// black and of 1.5), its name bold, as PlantUML draws it: but what a
+    /// skinparam or a style gave its kind it keeps.
     pub fn look<'a>(
         &self,
         shape: Shape,
+        holds: bool,
         stereotypes: impl Iterator<Item = &'a str> + Clone,
     ) -> Look {
         let mut look = *self.of(shape);
         let kind = kind_of(shape);
+        // A port's square is drawn stronger than its component, but where
+        // a skinparam or a style gave the component its border's width.
+        if matches!(shape, Shape::PortIn | Shape::PortOut)
+            && !self.set.thickness.contains(&"component")
+        {
+            look.thickness = 1.5;
+        }
+        if holds {
+            let set = |kinds: &[&str]| kinds.contains(&kind);
+            let package = shape == Shape::Package;
+            if !set(&self.set.fill) {
+                look.fill = None;
+                look.gradient = None;
+            }
+            if !set(&self.set.thickness) {
+                look.thickness = if package { 1.5 } else { 1.0 };
+            }
+            if package && !set(&self.set.border) {
+                look.border = Color::BLACK;
+            }
+            if !set(&self.set.style) {
+                look.font.bold = true;
+            }
+        }
         // The box's first stereotype last, so it wins, as PlantUML colors
         // a box of several; a stereotype's own words take its fonts but a
         // class's.
@@ -275,7 +318,7 @@ impl Skin {
             Shape::Diamond => &self.diamond,
             // A class diagram's interface is a class's box; the circle of
             // one beside components is the interface's own.
-            Shape::Lollipop => &self.interface_box,
+            Shape::Lollipop => &self.lollipop,
             Shape::Component | Shape::PortIn | Shape::PortOut => &self.component,
             Shape::UseCase => &self.usecase,
             Shape::Actor | Shape::Agent => &self.actor,
@@ -305,19 +348,20 @@ impl Default for Skin {
         let black = Color::BLACK;
         let dark = Color::hex(0x181818);
         let gray = Color::hex(0x888888);
-        let yellow = Look {
-            fill: Some(Color::hex(0xFEFECE)),
+        // A class's stereotype is smaller than its name; a box's of a
+        // description diagram as large.
+        let class = Look {
+            fill: Some(Color::hex(0xF1F1F1)),
             gradient: None,
             border: dark,
-            thickness: 1.0,
+            thickness: 0.5,
             font: Font::new(14.0, black),
-            member: Font::new(13.0, black),
+            member: Font::new(14.0, black),
             stereo: Font::new(12.0, black).italic(),
         };
-        let actor = Look {
-            fill: None,
-            border: dark,
-            ..yellow
+        let described = Look {
+            stereo: Font::new(14.0, black).italic(),
+            ..class
         };
         Skin {
             font_name: crate::FACE.into(),
@@ -329,37 +373,39 @@ impl Default for Skin {
             strict: false,
             background: None,
             page_gradient: None,
-            round: 0.0,
+            round: 2.5,
             min_class: 0.0,
             icon_size: 10.0,
             group_inheritance: 0,
             component_style: ComponentStyle::Uml2,
             package_style: None,
-            class_box: yellow,
-            interface_box: yellow,
-            component: yellow,
-            usecase: yellow,
-            actor,
-            node: yellow,
-            stack: yellow,
-            hexagon: yellow,
-            card: yellow,
-            file: yellow,
-            database: yellow,
-            queue: yellow,
-            storage: yellow,
-            object: yellow,
+            class_box: class,
+            interface_box: class,
+            lollipop: described,
+            component: described,
+            usecase: described,
+            actor: described,
+            node: described,
+            stack: described,
+            hexagon: described,
+            card: described,
+            file: described,
+            database: described,
+            queue: described,
+            storage: described,
+            object: class,
+            // Its name bold, in a tab of its own.
             package: Look {
-                fill: Some(Color::hex(0xEEEEEE)),
-                ..yellow
+                font: described.font.bold(),
+                ..described
             },
-            artifact: yellow,
-            cloud: yellow,
-            folder: yellow,
-            frame: yellow,
-            rectangle: yellow,
-            data: yellow,
-            diamond: yellow,
+            artifact: described,
+            cloud: described,
+            folder: described,
+            frame: described,
+            rectangle: described,
+            data: class,
+            diamond: class,
             note: Look {
                 fill: Some(Color::hex(0xFEFFDD)),
                 gradient: None,
@@ -369,12 +415,13 @@ impl Default for Skin {
                 member: Font::new(13.0, black),
                 stereo: Font::new(12.0, black).italic(),
             },
+            set: Set::default(),
             spots: super::spot::Spots::default(),
             rules: Vec::new(),
             arrow: Stroke::new(dark, 1.0),
             arrow_head: None,
             curve: crate::curve::RADIUS,
-            arrow_font: Font::new(12.0, black),
+            arrow_font: Font::new(13.0, black),
             title_font: Font::new(14.0, black).bold(),
             header_font: Font::new(10.0, gray),
             footer_font: Font::new(10.0, gray),
@@ -846,7 +893,7 @@ impl Skin {
                 skin.data.font.size = size;
             }
             skin.data.member.size = size;
-            skin.data.stereo.size = (size - 2.0).max(8.0);
+            skin.data.stereo.size = size;
         }
         if let Some(color) = font_color
             && data_owned.color.is_empty()
@@ -859,6 +906,14 @@ impl Skin {
             && !skin.spots.letter_owned
         {
             skin.spots.letter = color;
+        }
+        // An interface's circle is the interface's look, its stereotype as
+        // large as a description diagram's: but as a skinparam or the
+        // default font sized it.
+        let stereo = skin.lollipop.stereo.size;
+        skin.lollipop = skin.interface_box;
+        if !owned.stereo.contains(&"interface") && font_size.is_none() {
+            skin.lollipop.stereo.size = stereo;
         }
         Ok(skin)
     }
@@ -911,10 +966,15 @@ fn apply(
         "backgroundcolor" => {
             let look = look_mut(skin, element).ok_or_else(no_box)?;
             (look.fill, look.gradient) = p.fill()?;
+            skin.set.fill.push(canonical(element));
         }
-        "bordercolor" => look_mut(skin, element).ok_or_else(no_box)?.border = p.solid()?,
+        "bordercolor" => {
+            look_mut(skin, element).ok_or_else(no_box)?.border = p.solid()?;
+            skin.set.border.push(canonical(element));
+        }
         "borderthickness" => {
-            look_mut(skin, element).ok_or_else(no_box)?.thickness = p.number(0.0, 20.0)?
+            look_mut(skin, element).ok_or_else(no_box)?.thickness = p.number(0.0, 20.0)?;
+            skin.set.thickness.push(canonical(element));
         }
         "fontsize" => {
             let size = p.number(4.0, 100.0)?;
@@ -980,6 +1040,9 @@ fn apply(
         "fontstyle" => {
             set_style(font_mut(skin, element).ok_or_else(no_box)?, value)
                 .map_err(|()| p.unsupported())?;
+            if look_mut(skin, element).is_some() {
+                skin.set.style.push(canonical(element));
+            }
         }
         "attributefontsize" => {
             let size = p.number(4.0, 100.0)?;
@@ -1123,7 +1186,7 @@ fn apply_default(
                 look.member.size = size;
             }
             if !owned.stereo.contains(&element) {
-                look.stereo.size = (size - 2.0).max(8.0);
+                look.stereo.size = size;
             }
         }
         if let Some(c) = font_color {
@@ -1553,6 +1616,78 @@ mod tests {
         assert!(s.class_box.gradient.is_some());
     }
 
+    /// Boxes in PlantUML 1.2026's look: gray under a thin border, their
+    /// corners round, a class's stereotype smaller than its name and a
+    /// description box's as large.
+    #[test]
+    fn boxes_take_plantuml_s_look_of_today() {
+        let s = skin(&[]).unwrap();
+        let gray = Some(Color::hex(0xF1F1F1));
+        assert_eq!(
+            (s.class_box.fill, s.class_box.thickness, s.round),
+            (gray, 0.5, 2.5)
+        );
+        assert_eq!(
+            (s.class_box.member.size, s.class_box.stereo.size),
+            (14.0, 12.0)
+        );
+        assert_eq!((s.component.fill, s.component.stereo.size), (gray, 14.0));
+        assert_eq!(s.actor.fill, gray);
+        // An interface's circle beside components is described.
+        assert_eq!(
+            (s.interface_box.stereo.size, s.lollipop.stereo.size),
+            (12.0, 14.0)
+        );
+        assert_eq!(s.arrow_font.size, 13.0);
+        // The default font sizes every word, a stereotype's too.
+        let s = skin(&[("defaultFontSize", "16")]).unwrap();
+        assert_eq!(
+            (
+                s.class_box.stereo.size,
+                s.component.stereo.size,
+                s.lollipop.stereo.size
+            ),
+            (16.0, 16.0, 16.0)
+        );
+        let s = skin(&[("interfaceStereotypeFontSize", "9")]).unwrap();
+        assert_eq!(s.lollipop.stereo.size, 9.0);
+    }
+
+    /// A box that holds others is open under a border of 1, its name bold,
+    /// a package's border black and of 1.5: but what a skinparam gave its
+    /// kind it keeps. A port's square is drawn stronger than its component.
+    #[test]
+    fn a_box_that_holds_others_is_open() {
+        let none = std::iter::empty::<&str>;
+        let s = skin(&[]).unwrap();
+        let node = s.look(Shape::Node, true, none());
+        assert!(node.fill.is_none() && node.thickness == 1.0 && node.font.bold);
+        let alone = s.look(Shape::Node, false, none());
+        assert!(alone.fill.is_some() && alone.thickness == 0.5 && !alone.font.bold);
+        let package = s.look(Shape::Package, true, none());
+        assert_eq!(
+            (package.fill, package.border, package.thickness),
+            (None, Color::BLACK, 1.5)
+        );
+        assert_eq!(s.look(Shape::PortIn, false, none()).thickness, 1.5);
+        let s = skin(&[
+            ("nodeBackgroundColor", "#AAFFAA"),
+            ("packageBorderColor", "red"),
+            ("packageBorderThickness", "3"),
+            ("packageFontStyle", "plain"),
+            ("componentBorderThickness", "2"),
+        ])
+        .unwrap();
+        let node = s.look(Shape::Node, true, none());
+        assert_eq!(node.fill, Some(Color::hex(0xAAFFAA)));
+        let package = s.look(Shape::Package, true, none());
+        assert_eq!(
+            (package.border, package.thickness, package.font.bold),
+            (Color::hex(0xFF0000), 3.0, false)
+        );
+        assert_eq!(s.look(Shape::PortOut, false, none()).thickness, 2.0);
+    }
+
     #[test]
     fn a_style_colors_the_boxes_and_the_lines() {
         let source = "@startuml\n<style>\nclassDiagram {\n  class { BackgroundColor #ddeeff; LineColor #000080 }\n  arrow { LineColor #ff0000; LineThickness 2 }\n}\ncomponentDiagram {\n  database { BackgroundColor #ffd700 }\n}\n</style>\nclass Order\nOrder --> Line\n@enduml\n";
@@ -1575,11 +1710,11 @@ mod tests {
             panic!("a structure diagram");
         };
         let skin = Skin::from_params(&diagram.frame.skinparams).unwrap();
-        let a = skin.look(Shape::Class, ["hot"].into_iter());
+        let a = skin.look(Shape::Class, false, ["hot"].into_iter());
         assert!(a.fill == Some(Color::hex(0xff0000)) && a.font.bold);
-        let b = skin.look(Shape::Class, [].into_iter());
+        let b = skin.look(Shape::Class, false, [].into_iter());
         assert!(b.fill == Some(Color::hex(0x00ff00)) && !b.font.bold);
-        let c = skin.look(Shape::Component, ["Hot"].into_iter());
+        let c = skin.look(Shape::Component, false, ["Hot"].into_iter());
         assert_eq!(c.fill, Some(Color::hex(0xff0000)));
         // What a box does not take, and a depth, decline on their line.
         for (sheet, line) in [

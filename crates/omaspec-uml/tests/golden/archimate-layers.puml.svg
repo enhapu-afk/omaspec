@@ -2,25 +2,25 @@
 <g transform="translate(10,10)">
 <g>
 <g class="rectangle-c" id="rectangle-c">
-<rect x="3.18" y="0" width="88.55" height="47.6" fill="#FFFFCC" stroke="#181818" stroke-width="1"/>
+<rect x="3.18" y="0" width="88.55" height="47.6" rx="2.5" ry="2.5" fill="#FFFFCC" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="rectangle-crm" id="rectangle-crm">
-<rect x="19.52" y="79.6" width="55.88" height="47.6" fill="#C2F0FF" stroke="#181818" stroke-width="1"/>
+<rect x="19.52" y="79.6" width="55.88" height="47.6" rx="2.5" ry="2.5" fill="#C2F0FF" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="rectangle-mf" id="rectangle-mf">
-<rect x="0" y="159.2" width="94.91" height="47.6" fill="#C9FFC9" stroke="#181818" stroke-width="1"/>
+<rect x="0" y="159.2" width="94.91" height="47.6" rx="2.5" ry="2.5" fill="#C9FFC9" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="rectangle-g" id="rectangle-g">
-<rect x="135.73" y="0" width="54.1" height="47.6" fill="#CCCCFF" stroke="#181818" stroke-width="1"/>
+<rect x="135.73" y="0" width="54.1" height="47.6" rx="2.5" ry="2.5" fill="#CCCCFF" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="rectangle-cap" id="rectangle-cap">
-<rect x="233.83" y="0" width="89.7" height="47.6" fill="#F8E7C0" stroke="#181818" stroke-width="1"/>
+<rect x="233.83" y="0" width="89.7" height="47.6" rx="2.5" ry="2.5" fill="#F8E7C0" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="rectangle-wp" id="rectangle-wp">
-<rect x="367.53" y="0" width="81.11" height="47.6" fill="#FFE0E0" stroke="#181818" stroke-width="1"/>
+<rect x="367.53" y="0" width="81.11" height="47.6" rx="2.5" ry="2.5" fill="#FFE0E0" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="rectangle-t" id="rectangle-t">
-<rect x="492.64" y="0" width="62.26" height="47.6" fill="#97FF97" stroke="#181818" stroke-width="1"/>
+<rect x="492.64" y="0" width="62.26" height="47.6" rx="2.5" ry="2.5" fill="#97FF97" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">

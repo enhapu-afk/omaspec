@@ -1,77 +1,77 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="387" viewBox="0 0 1050 387" data-omaspec="parts">
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="388" viewBox="0 0 1050 388" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
 <g class="node-Server" id="node-Server">
-<polygon points="0,36.3 10,26.3 117.39,26.3 107.39,36.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<polygon points="107.39,36.3 117.39,26.3 117.39,190.18 107.39,200.18" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="0" y="36.3" width="107.39" height="163.89" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<polygon points="0,36.3 10,26.3 117.39,26.3 107.39,36.3" fill="none" stroke="#181818" stroke-width="1"/>
+<polygon points="107.39,36.3 117.39,26.3 117.39,190.18 107.39,200.18" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="0" y="36.3" width="107.39" height="163.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="artifact-jar" id="artifact-jar">
-<path d="M26.69,72.59 L26.69,100.89 L80.69,100.89 L80.69,82.02 L71.26,72.59 Z" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<path d="M71.26,72.59 L71.26,82.02 L80.69,82.02" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<path d="M26.69,72.59 L26.69,100.89 L80.69,100.89 L80.69,82.02 L71.26,72.59 Z" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<path d="M71.26,72.59 L71.26,82.02 L80.69,82.02" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="database-Sessions" id="database-Sessions">
-<ellipse cx="53.69" cy="179.18" rx="41.69" ry="9" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="12" y="141.89" width="83.39" height="37.3" fill="#FEFECE"/>
-<line x1="12" y1="141.89" x2="12" y2="179.18" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="95.39" y1="141.89" x2="95.39" y2="179.18" fill="none" stroke="#181818" stroke-width="1"/>
-<ellipse cx="53.69" cy="141.89" rx="41.69" ry="9" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<ellipse cx="53.69" cy="179.18" rx="41.69" ry="9" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="12" y="141.89" width="83.39" height="37.3" fill="#F1F1F1"/>
+<line x1="12" y1="141.89" x2="12" y2="179.18" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="95.39" y1="141.89" x2="95.39" y2="179.18" fill="none" stroke="#181818" stroke-width="0.5"/>
+<ellipse cx="53.69" cy="141.89" rx="41.69" ry="9" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="cloud-CDN" id="cloud-CDN">
-<path d="M26.69,252.15 C26.69,244.15 58.69,244.15 58.69,252.15 C58.69,244.15 90.69,244.15 90.69,252.15 C98.69,252.15 98.69,268.15 90.69,268.15 C98.69,268.15 98.69,284.15 90.69,284.15 C90.69,292.15 58.69,292.15 58.69,284.15 C58.69,292.15 26.69,292.15 26.69,284.15 C18.69,284.15 18.69,268.15 26.69,268.15 C18.69,268.15 18.69,252.15 26.69,252.15Z" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<path d="M26.69,253.32 C26.69,245.32 58.69,245.32 58.69,253.32 C58.69,245.32 90.69,245.32 90.69,253.32 C98.69,253.32 98.69,269.32 90.69,269.32 C98.69,269.32 98.69,285.32 90.69,285.32 C90.69,293.32 58.69,293.32 58.69,285.32 C58.69,293.32 26.69,293.32 26.69,285.32 C18.69,285.32 18.69,269.32 26.69,269.32 C18.69,269.32 18.69,253.32 26.69,253.32Z" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="folder-Docs" id="folder-Docs">
-<polygon points="79.64,346.45 79.64,322.15 21.75,322.15 21.75,366.45 95.64,366.45 95.64,346.45" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<path d="M24.25,323.32L77.14,323.32A2.5,2.5 0 0 1 79.64,325.82L79.64,347.61L93.14,347.61A2.5,2.5 0 0 1 95.64,350.11L95.64,365.11A2.5,2.5 0 0 1 93.14,367.61L24.25,367.61A2.5,2.5 0 0 1 21.75,365.11L21.75,325.82A2.5,2.5 0 0 1 24.25,323.32Z" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="frame-Panel" id="frame-Panel">
-<rect x="161.39" y="99.09" width="60.64" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<rect x="161.39" y="99.09" width="60.64" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="file-Readme" id="file-Readme">
-<path d="M266.03,99.09 L266.03,127.39 L344.07,127.39 L344.07,108.52 L334.63,99.09 Z" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<path d="M334.63,99.09 L334.63,108.52 L344.07,108.52" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<path d="M266.03,99.09 L266.03,127.39 L344.07,127.39 L344.07,108.52 L334.63,99.09 Z" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<path d="M334.63,99.09 L334.63,108.52 L344.07,108.52" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="card-Ticket" id="card-Ticket">
-<rect x="388.07" y="94.09" width="64.85" height="38.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<line x1="388.07" y1="121.39" x2="452.92" y2="121.39" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="388.07" y="94.09" width="64.85" height="38.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<line x1="388.07" y1="121.39" x2="452.92" y2="121.39" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="stack-Cluster" id="stack-Cluster">
-<rect x="506.92" y="94.09" width="71.28" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="501.92" y="99.09" width="71.28" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="496.92" y="104.09" width="71.28" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<rect x="506.92" y="94.09" width="71.28" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="501.92" y="99.09" width="71.28" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="496.92" y="104.09" width="71.28" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="hexagon-Hub" id="hexagon-Hub">
-<polygon points="638.92,91.24 681.48,91.24 698.2,113.24 681.48,135.24 638.92,135.24 622.2,113.24" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<polygon points="638.92,91.24 681.48,91.24 698.2,113.24 681.48,135.24 638.92,135.24 622.2,113.24" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="agent-Worker" id="agent-Worker">
-<rect x="742.2" y="101.09" width="72.57" height="32.3" fill="none" stroke="#181818" stroke-width="1"/>
-<ellipse cx="778.48" cy="101.09" rx="8" ry="8" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="742.2" y="101.09" width="72.57" height="32.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<ellipse cx="778.48" cy="101.09" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="storage-Disk" id="storage-Disk">
-<ellipse cx="893.76" cy="131.89" rx="35" ry="9" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<rect x="858.76" y="94.59" width="70" height="37.3" fill="#FEFECE"/>
-<line x1="858.76" y1="94.59" x2="858.76" y2="131.89" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="928.76" y1="94.59" x2="928.76" y2="131.89" fill="none" stroke="#181818" stroke-width="1"/>
-<ellipse cx="893.76" cy="94.59" rx="35" ry="9" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<ellipse cx="893.76" cy="131.89" rx="35" ry="9" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="858.76" y="94.59" width="70" height="37.3" fill="#F1F1F1"/>
+<line x1="858.76" y1="94.59" x2="858.76" y2="131.89" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="928.76" y1="94.59" x2="928.76" y2="131.89" fill="none" stroke="#181818" stroke-width="0.5"/>
+<ellipse cx="893.76" cy="94.59" rx="35" ry="9" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="rectangle-Rack" id="rectangle-Rack">
-<rect x="972.76" y="99.09" width="56.56" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<rect x="972.76" y="99.09" width="56.56" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
 <g class="link-Server-CDN-ships" id="link-Server-CDN-ships">
-<polyline points="58.69,200.18 58.69,240.65" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="58.69,200.18 58.69,241.82" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-CDN-Docs" id="link-CDN-Docs">
-<polyline points="58.69,290.15 58.69,316.65" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="58.69,291.32 58.69,317.82" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-jar-Sessions" id="link-jar-Sessions">
 <polyline points="53.69,100.89 53.69,127.39" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Server-CDN-ships">
-<polygon points="54.69,236.15 58.69,246.15 62.69,236.15 58.69,240.65" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="54.69,237.32 58.69,247.32 62.69,237.32 58.69,241.82" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-CDN-Docs">
-<polygon points="54.69,312.15 58.69,322.15 62.69,312.15 58.69,316.65" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="54.69,313.32 58.69,323.32 62.69,313.32 58.69,317.82" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-jar-Sessions">
 <polygon points="49.69,122.89 53.69,132.89 57.69,122.89 53.69,127.39" fill="#181818" stroke="#181818" stroke-width="1"/>
@@ -80,7 +80,7 @@
 <g>
 <g class="node-Server">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="31.84" y="55.29" font-size="14" fill="#000000" textLength="43.71" lengthAdjust="spacing">Server</tspan>
+<tspan x="30.87" y="55.29" font-size="14" fill="#000000" font-weight="bold" textLength="45.65" lengthAdjust="spacing">Server</tspan>
 </text>
 </g>
 <g class="artifact-jar">
@@ -95,12 +95,12 @@
 </g>
 <g class="cloud-CDN">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="43.26" y="273" font-size="14" fill="#000000" textLength="30.87" lengthAdjust="spacing">CDN</tspan>
+<tspan x="43.26" y="274.16" font-size="14" fill="#000000" textLength="30.87" lengthAdjust="spacing">CDN</tspan>
 </text>
 </g>
 <g class="folder-Docs">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="33.75" y="339.14" font-size="14" fill="#000000" textLength="33.89" lengthAdjust="spacing">Docs</tspan>
+<tspan x="33.75" y="340.31" font-size="14" fill="#000000" textLength="33.89" lengthAdjust="spacing">Docs</tspan>
 </text>
 </g>
 <g class="frame-Panel">
@@ -145,7 +145,7 @@
 </g>
 <g class="link-Server-CDN-ships">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="64.69" y="227.32" font-size="12" fill="#000000" textLength="30.01" lengthAdjust="spacing">ships</tspan>
+<tspan x="64.69" y="228.25" font-size="13" fill="#000000" textLength="32.51" lengthAdjust="spacing">ships</tspan>
 </text>
 </g>
 <g class="title" id="title">

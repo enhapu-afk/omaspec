@@ -1,54 +1,54 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="467" height="294" viewBox="0 0 467 294" data-omaspec="parts">
+<svg xmlns="http://www.w3.org/2000/svg" width="476" height="299" viewBox="0 0 476 299" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
 <g class="class-Usuario" id="class-Usuario">
-<rect x="98.67" y="0" width="119.29" height="68.56" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<line x1="98.67" y1="27.3" x2="217.96" y2="27.3" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="95.55" y="0" width="125.54" height="70.89" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<line x1="95.55" y1="27.3" x2="221.09" y2="27.3" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="class-Cliente" id="class-Cliente">
-<rect x="0" y="144.56" width="70.17" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<rect x="0" y="146.89" width="70.17" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="class-Empleado" id="class-Empleado">
-<rect x="114.17" y="144.56" width="89.63" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<rect x="114.17" y="146.89" width="89.63" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="class-Admin" id="class-Admin">
-<rect x="247.8" y="144.56" width="66.15" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<rect x="247.8" y="146.89" width="66.15" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="class-Account" id="class-Account">
-<rect x="15.9" y="204.86" width="112.53" height="68.56" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
-<line x1="15.9" y1="232.15" x2="128.43" y2="232.15" fill="none" stroke="#181818" stroke-width="1"/>
+<rect x="13.03" y="207.18" width="118.26" height="70.89" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<line x1="13.03" y1="234.48" x2="131.29" y2="234.48" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="class-Archive" id="class-Archive">
-<rect x="372.29" y="20.13" width="74.61" height="28.3" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<rect x="380.94" y="21.3" width="74.61" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
 <g class="link-Usuario-Cliente" id="link-Usuario-Cliente">
-<path d="M158.65,82.56 L158.65,86.56 L158.65,100.36 C158.65,107.98 152.47,114.16 144.85,114.16 L88.57,114.16 C71.78,114.16 58.17,127.77 58.17,144.56 L58.17,144.56" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M158.65,84.89 L158.65,88.89 L158.65,102.69 C158.65,110.31 152.47,116.49 144.85,116.49 L88.57,116.49 C71.78,116.49 58.17,130.1 58.17,146.89 L58.17,146.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Usuario-Empleado" id="link-Usuario-Empleado">
-<path d="M158.65,82.56 L158.65,86.56 L158.65,114.16 L158.65,144.56" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M158.65,84.89 L158.65,88.89 L158.65,116.49 L158.65,146.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Usuario-Admin" id="link-Usuario-Admin">
-<path d="M158.65,82.56 L158.65,86.56 L158.65,100.36 C158.65,107.98 164.83,114.16 172.45,114.16 L229.4,114.16 C246.19,114.16 259.8,127.77 259.8,144.56 L259.8,144.56" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M158.65,84.89 L158.65,88.89 L158.65,102.69 C158.65,110.31 164.83,116.49 172.45,116.49 L229.4,116.49 C246.19,116.49 259.8,130.1 259.8,146.89 L259.8,146.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Usuario-Usuario-supervisa_20__3e_" id="link-Usuario-Usuario-supervisa_20__3e_">
-<path d="M217.96,25.28 L248.96,25.28 C253.93,25.28 257.96,29.31 257.96,34.28 L257.96,34.28 C257.96,39.25 253.93,43.28 248.96,43.28 L217.96,43.28" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M221.09,26.44 L252.09,26.44 C257.06,26.44 261.09,30.47 261.09,35.44 L261.09,35.44 C261.09,40.41 257.06,44.44 252.09,44.44 L221.09,44.44" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Cliente-Account" id="link-Cliente-Account">
-<polyline points="53.62,172.86 53.62,199.36" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="53.62,175.18 53.62,201.68" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Usuario-Cliente">
-<polygon points="165.65,82.56 158.65,68.56 151.65,82.56" fill="none" stroke="#181818" stroke-width="1"/>
+<polygon points="165.65,84.89 158.65,70.89 151.65,84.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Usuario-Empleado">
-<polygon points="165.65,82.56 158.65,68.56 151.65,82.56" fill="none" stroke="#181818" stroke-width="1"/>
+<polygon points="165.65,84.89 158.65,70.89 151.65,84.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Usuario-Admin">
-<polygon points="165.65,82.56 158.65,68.56 151.65,82.56" fill="none" stroke="#181818" stroke-width="1"/>
+<polygon points="165.65,84.89 158.65,70.89 151.65,84.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Cliente-Account">
-<polygon points="49.62,194.86 53.62,204.86 57.62,194.86 53.62,199.36" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="49.62,197.18 53.62,207.18 57.62,197.18 53.62,201.68" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
@@ -56,61 +56,61 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="132.82" y="18.99" font-size="14" fill="#000000" textLength="51" lengthAdjust="spacing">Usuario</tspan>
 </text>
-<ellipse cx="115.67" cy="40.76" rx="3" ry="3" fill="none" stroke="#038048" stroke-width="1"/>
+<ellipse cx="112.55" cy="41.69" rx="3" ry="3" fill="none" stroke="#038048" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="124.67" y="44.36" font-size="13" fill="#000000" textLength="81.29" lengthAdjust="spacing">name : String</tspan>
+<tspan x="121.55" y="45.29" font-size="14" fill="#000000" textLength="87.54" lengthAdjust="spacing">name : String</tspan>
 </text>
-<ellipse cx="115.67" cy="55.89" rx="3" ry="3" fill="#84BE84" stroke="#038048" stroke-width="1"/>
+<ellipse cx="112.55" cy="57.98" rx="3" ry="3" fill="#84BE84" stroke="#038048" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="124.67" y="59.49" font-size="13" fill="#000000" textLength="39.23" lengthAdjust="spacing">login()</tspan>
+<tspan x="121.55" y="61.58" font-size="14" fill="#000000" textLength="42.25" lengthAdjust="spacing">login()</tspan>
 </text>
 </g>
 <g class="class-Cliente">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="12" y="163.55" font-size="14" fill="#000000" textLength="46.17" lengthAdjust="spacing">Cliente</tspan>
+<tspan x="12" y="165.88" font-size="14" fill="#000000" textLength="46.17" lengthAdjust="spacing">Cliente</tspan>
 </text>
 </g>
 <g class="class-Empleado">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="126.17" y="163.55" font-size="14" fill="#000000" textLength="65.63" lengthAdjust="spacing">Empleado</tspan>
+<tspan x="126.17" y="165.88" font-size="14" fill="#000000" textLength="65.63" lengthAdjust="spacing">Empleado</tspan>
 </text>
 </g>
 <g class="class-Admin">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="259.8" y="163.55" font-size="14" fill="#000000" textLength="42.15" lengthAdjust="spacing">Admin</tspan>
+<tspan x="259.8" y="165.88" font-size="14" fill="#000000" textLength="42.15" lengthAdjust="spacing">Admin</tspan>
 </text>
 </g>
 <g class="class-Account">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="44.58" y="223.85" font-size="14" fill="#000000" textLength="55.17" lengthAdjust="spacing">Account</tspan>
+<tspan x="44.58" y="226.18" font-size="14" fill="#000000" textLength="55.17" lengthAdjust="spacing">Account</tspan>
 </text>
-<polygon points="29.9,242.62 35.9,242.62 35.9,248.62 29.9,248.62" fill="none" stroke="#C82930" stroke-width="1"/>
+<polygon points="27.03,245.87 33.03,245.87 33.03,251.87 27.03,251.87" fill="none" stroke="#C82930" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="41.9" y="249.22" font-size="13" fill="#000000" textLength="74.53" lengthAdjust="spacing">balance : int</tspan>
+<tspan x="39.03" y="252.47" font-size="14" fill="#000000" textLength="80.26" lengthAdjust="spacing">balance : int</tspan>
 </text>
-<ellipse cx="32.9" cy="260.75" rx="3" ry="3" fill="#84BE84" stroke="#038048" stroke-width="1"/>
+<ellipse cx="30.03" cy="265.17" rx="3" ry="3" fill="#84BE84" stroke="#038048" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="41.9" y="264.35" font-size="13" fill="#000000" textLength="40.51" lengthAdjust="spacing">open()</tspan>
+<tspan x="39.03" y="268.77" font-size="14" fill="#000000" textLength="43.62" lengthAdjust="spacing">open()</tspan>
 </text>
 </g>
 <g class="class-Archive">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="384.29" y="39.12" font-size="14" fill="#000000" textLength="50.61" lengthAdjust="spacing">Archive</tspan>
+<tspan x="392.94" y="40.29" font-size="14" fill="#000000" textLength="50.61" lengthAdjust="spacing">Archive</tspan>
 </text>
 </g>
 <g class="link-Usuario-Usuario-supervisa_20__3e_">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="261.96" y="38.43" font-size="12" fill="#000000" textLength="66.32" lengthAdjust="spacing">supervisa &gt;</tspan>
+<tspan x="265.09" y="39.94" font-size="13" fill="#000000" textLength="71.85" lengthAdjust="spacing">supervisa &gt;</tspan>
 </text>
 </g>
 <g class="link-Usuario-Usuario-supervisa_20__3e_.from" id="link-Usuario-Usuario-supervisa_20__3e_.from">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="225.96" y="24.34" font-size="12" fill="#000000" textLength="4.88" lengthAdjust="spacing">1</tspan>
+<tspan x="229.09" y="25.67" font-size="13" fill="#000000" textLength="5.29" lengthAdjust="spacing">1</tspan>
 </text>
 </g>
 <g class="link-Usuario-Usuario-supervisa_20__3e_.to" id="link-Usuario-Usuario-supervisa_20__3e_.to">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="225.96" y="52.53" font-size="12" fill="#000000" textLength="20.5" lengthAdjust="spacing">0..*</tspan>
+<tspan x="229.09" y="54.21" font-size="13" fill="#000000" textLength="22.2" lengthAdjust="spacing">0..*</tspan>
 </text>
 </g>
 </g>

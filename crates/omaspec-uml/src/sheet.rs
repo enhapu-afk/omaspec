@@ -801,7 +801,9 @@ mod tests {
         let under = tips.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
         assert!(under.1 > name, "{tips:?} below the name at {name}");
         // A folder's body beside its narrow tab, not the air over it.
-        let svg = drawn("folder F {\n  [C]\n}\nnote top of F : over the folder");
+        // Square, so its outline is a polygon to read.
+        let svg =
+            drawn("skinparam roundCorner 0\nfolder F {\n  [C]\n}\nnote top of F : over the folder");
         let sheets = tailed(&svg);
         let [sheet] = sheets.as_slice() else {
             panic!("one note with a tail: {svg}");

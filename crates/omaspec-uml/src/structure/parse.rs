@@ -7156,7 +7156,7 @@ mod tests {
             "@startuml\nskinparam monochrome true\nclass A\njson J {\n  \"a\": 1\n}\n@enduml\n",
         )
         .unwrap();
-        assert!(!svg.contains("#FEFECE") && svg.contains("#F9F9F9"), "{svg}");
+        assert!(svg.matches("fill=\"#F1F1F1\"").count() >= 2, "{svg}");
         // What every box takes it takes too, as in PlantUML: the default
         // font, a style's `element` and `root`.
         let svg = crate::render(

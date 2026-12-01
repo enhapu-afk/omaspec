@@ -2,28 +2,28 @@
 <g transform="translate(10,10)">
 <g>
 <g class="actor-Guest" id="actor-Guest">
-<ellipse cx="40.62" cy="8" rx="7" ry="7" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="40.62" y1="15" x2="40.62" y2="31" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="29.62" y1="21" x2="51.62" y2="21" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="40.62" y1="31" x2="30.62" y2="45" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="40.62" y1="31" x2="50.62" y2="45" fill="none" stroke="#181818" stroke-width="1"/>
+<ellipse cx="40.62" cy="8" rx="7" ry="7" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<line x1="40.62" y1="15" x2="40.62" y2="31" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="29.62" y1="21" x2="51.62" y2="21" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="40.62" y1="31" x2="30.62" y2="45" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="40.62" y1="31" x2="50.62" y2="45" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="usecase-Refund" id="usecase-Refund">
-<ellipse cx="155.24" cy="34.15" rx="42" ry="20" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<ellipse cx="155.24" cy="34.15" rx="42" ry="20" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="note-Hint" id="note-Hint">
 <path d="M0,112.3 L0,139.43 L81.24,139.43 L81.24,121.34 L72.2,112.3 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
 <path d="M72.2,112.3 L72.2,121.34 L81.24,121.34" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="actor-Clerk" id="actor-Clerk">
-<ellipse cx="40.62" cy="191.43" rx="7" ry="7" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="40.62" y1="198.43" x2="40.62" y2="214.43" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="29.62" y1="204.43" x2="51.62" y2="204.43" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="40.62" y1="214.43" x2="30.62" y2="228.43" fill="none" stroke="#181818" stroke-width="1"/>
-<line x1="40.62" y1="214.43" x2="50.62" y2="228.43" fill="none" stroke="#181818" stroke-width="1"/>
+<ellipse cx="40.62" cy="191.43" rx="7" ry="7" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<line x1="40.62" y1="198.43" x2="40.62" y2="214.43" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="29.62" y1="204.43" x2="51.62" y2="204.43" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="40.62" y1="214.43" x2="30.62" y2="228.43" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="40.62" y1="214.43" x2="50.62" y2="228.43" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="usecase-Login" id="usecase-Login">
-<ellipse cx="155.24" cy="217.58" rx="42" ry="20" fill="#FEFECE" stroke="#181818" stroke-width="1"/>
+<ellipse cx="155.24" cy="217.58" rx="42" ry="20" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="note-usecase-Login-right-1" id="note-usecase-Login-right-1">
 <path d="M213.24,204.01 L213.24,213.08 L197.24,217.58 L213.24,222.08 L213.24,231.14 L289.51,231.14 L289.51,213.05 L280.47,204.01 Z" fill="#FEFFDD" stroke="#181818" stroke-width="0.5"/>
