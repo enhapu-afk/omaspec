@@ -19,6 +19,8 @@ const STATE: &[&str] = &["state"];
 /// The keywords a structure diagram declares a box with, the longer first.
 const STRUCTURE: &[&str] = &[
     "abstract class",
+    "usecase/",
+    "actor/",
     "collections",
     "annotation",
     "interface",
@@ -94,7 +96,9 @@ fn name_token(text: &str, brackets: bool) -> Option<(&str, usize)> {
                 && !inner.starts_with(open)
             {
                 let end = inner.find(close)?;
-                return (end > 0).then(|| (&inner[..end], end + 2));
+                // `(U)/` and `:A:/`: a business use case or actor.
+                let slash = usize::from(open != '[' && inner[end + 1..].starts_with('/'));
+                return (end > 0).then(|| (&inner[..end], end + 2 + slash));
             }
         }
     }
@@ -413,20 +417,23 @@ pub(super) fn state(code: &str, name: &str, color: Option<&str>) -> Result<Edit,
 
 /// The element of key `wanted` in `group`, at any depth: its name, its
 /// shape and the line it is first on.
-fn element<'a>(group: &'a Group, wanted: &str) -> Option<(&'a str, Shape, usize)> {
+fn element<'a>(group: &'a Group, wanted: &str) -> Option<(&'a str, Shape, bool, usize)> {
     group.nodes.iter().find_map(|node| {
         if key(&node.key) == wanted || key(&node.label.value) == wanted {
-            return Some((node.key.as_str(), node.shape, node.line));
+            return Some((node.key.as_str(), node.shape, node.business, node.line));
         }
         element(&node.children, wanted)
     })
 }
 
-/// The line that declares an element of `shape` called `name`.
-fn element_line(shape: Shape, name: &str) -> Option<String> {
+/// The line that declares an element of `shape` called `name`; of
+/// business, an actor's or a use case's with its stroke.
+fn element_line(shape: Shape, business: bool, name: &str) -> Option<String> {
     let word = match shape {
         Shape::Component => return Some(format!("[{name}]")),
+        Shape::UseCase if business => return Some(format!("({name})/")),
         Shape::UseCase => return Some(format!("({name})")),
+        Shape::Actor if business => "actor/",
         // A port is declared in its component, not where a color is
         // added.
         Shape::Note | Shape::Point | Shape::PortIn | Shape::PortOut => return None,
@@ -480,9 +487,10 @@ pub(super) fn structure(code: &str, name: &str, color: Option<&str>) -> Result<E
         .as_ref()
         .and_then(|diagram| element(&diagram.root, &key(name)));
     let (line, at) = match found {
-        Some((name, shape, at)) => (
-            element_line(shape, name).ok_or(match shape {
+        Some((name, shape, business, at)) => (
+            element_line(shape, business, name).ok_or(match shape {
                 Shape::Diamond => "a diamond takes no color in PlantUML, only its style's",
+                Shape::Label => "a label has no box to take a color in PlantUML",
                 _ => "a note takes its color on its own line",
             })?,
             Some(at),

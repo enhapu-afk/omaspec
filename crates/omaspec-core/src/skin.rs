@@ -160,6 +160,30 @@ fn diamond_style(s: &Swatch, styled: Styled) -> Option<String> {
     })
 }
 
+/// The look of an action and a process, which PlantUML colors by a style
+/// alone, no skinparam: a pack's colors reach them through one, in a
+/// structure diagram that has them (`flows`).
+fn flow_style((fill, border): (&str, &str), styled: Styled, flows: bool) -> Option<String> {
+    (styled.boxes() && flows).then(|| {
+        let block =
+            |name: &str| format!("{name} {{\n  BackgroundColor {fill}\n  LineColor {border}\n}}\n");
+        format!("<style>\n{}{}</style>", block("action"), block("process"))
+    })
+}
+
+/// Whether `code` declares an action or a process, which a pack colors by
+/// a style alone ([`flow_style`]).
+fn flows(code: &str) -> bool {
+    code.lines().any(|line| {
+        let line = line.trim_start();
+        ["action", "process"].iter().any(|word| {
+            line.get(..word.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(word))
+                && line[word.len()..].starts_with(char::is_whitespace)
+        })
+    })
+}
+
 /// The kinds of box only a structure diagram's reader knows: another's
 /// declines their skinparams.
 /// What only a structure diagram's engine colors; `Json` (data among its
@@ -381,7 +405,7 @@ pub fn edit_in(
                         Some(range) => format!("{}{}", &code[..range.start], &code[range.end..]),
                         None => code.to_owned(),
                     };
-                    plantuml(p, colors, font, styled(&bare))
+                    plantuml(p, colors, font, styled(&bare), self::flows(&bare))
                 }
             }
         }
@@ -395,7 +419,7 @@ pub fn edit_in(
                 Styled::Destroy => Styled::Nothing,
                 other => other,
             };
-            plantuml(p, colors, font, styled)
+            plantuml(p, colors, font, styled, self::flows(&bare))
         }
         Language::Mermaid => mermaid(p, colors, font),
     });
@@ -532,7 +556,7 @@ fn styled(code: &str) -> Styled {
 
 /// The pack's block for a PlantUML diagram; with what of it the Omarchy
 /// colors color through a style.
-fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> String {
+fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled, flows: bool) -> String {
     let mut body: Vec<String> = match pack {
         Pack::Plain => {
             let mut lines = vec![
@@ -541,6 +565,7 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
             ];
             lines.extend(painted(&PLAIN, styled));
             lines.extend(diamond_style(&PLAIN, styled));
+            lines.extend(flow_style(PLAIN.boxes, styled, flows));
             lines
         }
         Pack::Spec => vec![
@@ -559,6 +584,7 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
             ];
             lines.extend(painted(&PRESENTATION, styled));
             lines.extend(diamond_style(&PRESENTATION, styled));
+            lines.extend(flow_style(PRESENTATION.boxes, styled, flows));
             lines
         }
         Pack::Sketch => {
@@ -568,12 +594,14 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
             ];
             lines.extend(painted(&SKETCH, styled));
             lines.extend(diamond_style(&SKETCH, styled));
+            lines.extend(flow_style(SKETCH.boxes, styled, flows));
             lines
         }
         Pack::Vivid => {
             let mut lines = vec!["skinparam shadowing false".into()];
             lines.extend(painted(&VIVID, styled));
             lines.extend(diamond_style(&VIVID, styled));
+            lines.extend(flow_style(VIVID.boxes, styled, flows));
             lines
         }
         Pack::Omarchy => {
@@ -665,6 +693,7 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled) -> Strin
             if styled == Styled::Spots {
                 lines.push(spots_style(c));
             }
+            lines.extend(flow_style((c.surface, c.accent), styled, flows));
             lines
         }
     };
@@ -833,6 +862,49 @@ fn mermaid(pack: Pack, c: &Colors, font: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Found in review (2026-12-01): under a look an action and a process
+    /// kept PlantUML's gray, which takes no skinparam, the look's light
+    /// words on it unreadable. Every look paints them by a style, in a
+    /// structure diagram alone.
+    #[test]
+    fn every_look_paints_actions_and_processes() {
+        for pack in [
+            Pack::Plain,
+            Pack::Vivid,
+            Pack::Sketch,
+            Pack::Presentation,
+            Pack::Omarchy,
+        ] {
+            let (_, puml) = edit_in(
+                "@startuml\naction A\nprocess P\nA --> P\n@enduml\n",
+                Language::PlantUml,
+                Some(pack),
+                &COLORS,
+                None,
+            )
+            .unwrap();
+            assert!(
+                puml.contains("action {") && puml.contains("process {"),
+                "{pack:?}: {puml}"
+            );
+            let (_, sequence) = edit_in(
+                "@startuml\nA -> B\n@enduml\n",
+                Language::PlantUml,
+                Some(pack),
+                &COLORS,
+                None,
+            )
+            .unwrap();
+            assert!(!sequence.contains("action {"), "{pack:?}: {sequence}");
+        }
+        // Drawn by the native engine, in the look's colors.
+        let code = "@startuml\naction A\nprocess P\nA --> P\n@enduml\n";
+        let (range, block) = edit(code, Language::PlantUml, Some(Pack::Omarchy), &COLORS).unwrap();
+        let packed = format!("{}{block}{}", &code[..range.start], &code[range.end..]);
+        let svg = omaspec_uml::render(&packed).unwrap();
+        assert!(!svg.contains("#F1F1F1"), "{svg}");
+    }
 
     /// Every look paints a class diagram's diamonds as its boxes, by the
     /// style alone that reaches them; a sequence diagram gets none.

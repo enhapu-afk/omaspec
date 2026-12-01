@@ -480,6 +480,36 @@ mod tests {
         assert_eq!(target, Some(named("A")));
     }
 
+    /// Found in review (2026-12-01): a business actor or use case was
+    /// given a plain declaration before its own, which PlantUML refuses.
+    /// It takes the color on its own line, in every form; one only a line
+    /// names gets a declaration of business. A label has no box to color.
+    #[test]
+    fn a_business_actor_takes_its_color_where_it_is_declared() {
+        let p = Language::PlantUml;
+        let code = "@startuml\nactor/ A\n(U)/\n:B:/ --> (U)\n@enduml\n";
+        assert_eq!(
+            applied(code, p, "A", Some("#ffcc00")),
+            "@startuml\nactor/ A #ffcc00\n(U)/\n:B:/ --> (U)\n@enduml\n"
+        );
+        assert_eq!(
+            applied(code, p, "U", Some("#ffcc00")),
+            "@startuml\nactor/ A\n(U)/ #ffcc00\n:B:/ --> (U)\n@enduml\n"
+        );
+        assert_eq!(
+            applied(code, p, "B", Some("#ffcc00")),
+            "@startuml\nactor/ A\n(U)/\nactor/ B #ffcc00\n:B:/ --> (U)\n@enduml\n"
+        );
+        let colored = "@startuml\nactor/ A #ffcc00\n@enduml\n";
+        assert_eq!(
+            applied(colored, p, "A", None),
+            "@startuml\nactor/ A\n@enduml\n"
+        );
+        let label = "@startuml\nlabel L\n[C] --> L\n@enduml\n";
+        let err = edit(label, p, &named("L"), Some("#ffcc00")).unwrap_err();
+        assert!(err.contains("label"), "{err}");
+    }
+
     #[test]
     fn a_structure_diagram_colors_what_it_draws() {
         let p = Language::PlantUml;

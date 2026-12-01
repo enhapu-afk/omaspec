@@ -604,14 +604,19 @@ fn measure_element(
     // light under the light text of a dark look. The words are moved
     // towards black or white, whichever reads better there, until they
     // read. An actor's name stands under the figure, a circle's and a
-    // port's beside it, on the page. Over a gradient they read on both
-    // its ends.
+    // port's beside it, on the page; a label has no box for its fill.
+    // Over a gradient they read on both its ends.
     let (name_font, stereo_font) = (look.font, look.stereo);
     let measured = el.text_color.is_none()
         && el.fill.is_some()
         && !matches!(
             el.shape,
-            Shape::Actor | Shape::Lollipop | Shape::PortIn | Shape::PortOut | Shape::Robust(_)
+            Shape::Actor
+                | Shape::Lollipop
+                | Shape::PortIn
+                | Shape::PortOut
+                | Shape::Robust(_)
+                | Shape::Label
         );
     if measured {
         let grounds = color::grounds(fill, gradient);
@@ -5069,6 +5074,17 @@ mod tests {
             plain.matches("<line").count() + 2,
             "{business}"
         );
+    }
+
+    /// Found in review (2026-12-01): a label's words were turned for the
+    /// fill written on it, which it has no box for; they keep their color.
+    #[test]
+    fn a_label_s_words_keep_their_color() {
+        let svg =
+            crate::render("@startuml\nlabel \"Dark label\" as L #000000\n[C]\n@enduml\n").unwrap();
+        let end = svg.find(">Dark label</tspan>").unwrap();
+        let tag = &svg[svg[..end].rfind("<tspan").unwrap()..end];
+        assert!(tag.contains("fill=\"#000000\""), "{tag}");
     }
 
     /// The component's name keeps off the line of a port under it.

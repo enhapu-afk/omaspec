@@ -126,13 +126,21 @@ fn marks_structure(text: &str) -> bool {
         return true;
     }
     let lead = before_label(text);
-    // `actor` and `database` are sequence participants as well. They are
-    // drawn here once the diagram is a structure diagram, but a line of
-    // only those does not make it one. `map`, `json` and `port` do: the
-    // parser then declines them, and the Java PlantUML draws them.
+    // `actor`, `database`, `boundary`, `control` and `collections` are
+    // sequence participants as well. They are drawn here once the
+    // diagram is a structure diagram, but a line of only those does not
+    // make it one; a business actor does (`actor/ A`). `map`, `json` and
+    // `port` do: the parser then declines them, and the Java PlantUML
+    // draws them.
+    if phrase(&lead, "actor/").is_some_and(|rest| !rest.is_empty()) {
+        return true;
+    }
     if let Some((shape, _, rest)) = leading_shape(&lead)
         && !rest.is_empty()
-        && !matches!(shape, Shape::Actor | Shape::Database)
+        && !matches!(
+            shape,
+            Shape::Actor | Shape::Database | Shape::Collections | Shape::Robust(_)
+        )
         // An entity is a participant of a sequence diagram too; one with
         // a body is a class.
         && (shape != Shape::Entity || rest.ends_with('{'))
@@ -611,6 +619,8 @@ struct RawName {
     shape: Option<Shape>,
     /// Written in quotes: one name, whatever it holds (`"ns::Impl"`).
     quoted: bool,
+    /// `:A:/` or `(U)/` at a line's end: business.
+    business: bool,
 }
 
 struct Inherit {
@@ -1496,6 +1506,7 @@ impl Parser {
                 label: decl.label.clone(),
                 shape: None,
                 quoted: false,
+                business: false,
             });
         }
         let home = self.here();
@@ -1523,6 +1534,7 @@ impl Parser {
                     label: decl.label.clone(),
                     shape: None,
                     quoted: false,
+                    business: false,
                 },
                 from_card: None,
                 to_card: None,
@@ -2230,7 +2242,7 @@ impl Parser {
             described: false,
             visibility: None,
             hidden_stereotypes: Vec::new(),
-            business: false,
+            business: raw.business,
             explicit: false,
             composite: false,
             children: Group::default(),
@@ -2245,6 +2257,7 @@ impl Parser {
     }
 
     fn upgrade(&mut self, path: &[usize], raw: &RawName, line: usize) -> Result<(), Declined> {
+        self.node_mut(path).business |= raw.business;
         let Some(shape) = raw.shape else {
             return Ok(());
         };
@@ -3098,6 +3111,7 @@ impl RawName {
             label: self.label.clone(),
             shape: self.shape,
             quoted: self.quoted,
+            business: self.business,
         }
     }
 }
@@ -4295,6 +4309,7 @@ fn raw_name(token: &str, line: usize) -> Result<RawName, Declined> {
             label: inner.to_owned(),
             shape: Some(Shape::UseCase),
             quoted: false,
+            business: false,
         });
     }
     if let Some(inner) = strip_wrap(token, '[', ']') {
@@ -4306,6 +4321,7 @@ fn raw_name(token: &str, line: usize) -> Result<RawName, Declined> {
             label: inner.to_owned(),
             shape: Some(Shape::Component),
             quoted: false,
+            business: false,
         });
     }
     if let Some(inner) = strip_wrap(token, ':', ':') {
@@ -4317,6 +4333,7 @@ fn raw_name(token: &str, line: usize) -> Result<RawName, Declined> {
             label: inner.to_owned(),
             shape: Some(Shape::Actor),
             quoted: false,
+            business: false,
         });
     }
     if let Some(inner) = strip_wrap(token, '"', '"') {
@@ -4328,6 +4345,7 @@ fn raw_name(token: &str, line: usize) -> Result<RawName, Declined> {
             label: inner.to_owned(),
             shape: None,
             quoted: true,
+            business: false,
         });
     }
     if token
@@ -4344,6 +4362,7 @@ fn raw_name(token: &str, line: usize) -> Result<RawName, Declined> {
         label: token.to_owned(),
         shape: None,
         quoted: false,
+        business: false,
     })
 }
 
@@ -4519,6 +4538,15 @@ type Side_ = (
 
 fn side(text: &str, card_last: bool, line: usize, classes: bool) -> Result<Side_, Declined> {
     let mut tokens = tokens_of(text, line)?;
+    // `:A:/` and `(U)/`: a business actor or use case.
+    let business = tokens.windows(2).position(|pair| {
+        pair[1] == "/"
+            && (strip_wrap(&pair[0], '(', ')').is_some()
+                || strip_wrap(&pair[0], ':', ':').is_some())
+    });
+    if let Some(at) = business {
+        tokens.remove(at + 1);
+    }
     // `() "Clipboard"`: the interface a component diagram draws as a
     // circle, `()` before its name.
     // `bar ()- foo`: after the name, beside the line, too.
@@ -4580,6 +4608,7 @@ fn side(text: &str, card_last: bool, line: usize, classes: bool) -> Result<Side_
     if circle.is_some() {
         name.shape = Some(Shape::Lollipop);
     }
+    name.business = business.is_some();
     Ok((name, card, style, qualifier))
 }
 
@@ -7583,6 +7612,35 @@ mod tests {
             assert_eq!(found(source, key), Some((shape, true)), "{key}");
         }
         assert_eq!(found(source, "N"), Some((Shape::Actor, false)));
+    }
+
+    /// Found in review (2026-12-01): a sequence diagram of boundaries,
+    /// controls and collections was read as a description diagram. Those
+    /// are participants too, and make none; a business actor does, and a
+    /// line's end of business is one.
+    #[test]
+    fn participants_alone_make_no_description_diagram() {
+        for source in [
+            "@startuml\nboundary B\ncontrol C\nB -> C : hi\n@enduml\n",
+            "@startuml\nactor A\ncollections C\nA -> C : hi\n@enduml\n",
+            "@startuml\ncontrol C\n@enduml\n",
+        ] {
+            assert!(
+                matches!(crate::parse(source), Ok(crate::Diagram::Sequence(_))),
+                "{source}"
+            );
+        }
+        let business = "@startuml\nactor/ A\nactor/ B\nA --> B\n@enduml\n";
+        assert!(matches!(
+            crate::parse(business),
+            Ok(crate::Diagram::Structure(_))
+        ));
+        let d = diagram("@startuml\n:A:/ --> (U)/\n@enduml\n");
+        assert!(
+            d.root.nodes.iter().all(|n| n.business),
+            "{:?}",
+            d.root.nodes
+        );
     }
 
     #[test]

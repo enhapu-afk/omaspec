@@ -1895,6 +1895,18 @@ is open and the reasoning around it.
       the use case's right end; `:Actor:/` no longer makes an activity
       diagram. The use case chapter 21 of 26, the deployment chapter 40
       of 50, the guide 654 of 897.
+- [x] What the review of the new elements found (2026-12-01). A
+      sequence diagram of boundaries, controls or collections is one
+      again: as participants they make no description diagram, where they
+      had been drawn as its figures; a business actor does (`actor/ A`),
+      and `:A:/` and `(U)/` at a line's end are of business. The editor
+      colors a business actor or use case on its own declaration, in
+      every form, where it had put a plain one before it that PlantUML
+      refuses; one only a line names is declared of business, and a label
+      is said to take no color. Every look paints an action and a process
+      by a style, in a diagram that has them, where they had kept
+      PlantUML's gray under the look's light words. A label's words keep
+      their color whatever fill is written on it, which it has no box for.
 
 ### Step 5: what every diagram shares
 
