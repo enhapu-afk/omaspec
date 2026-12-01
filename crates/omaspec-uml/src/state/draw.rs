@@ -81,10 +81,11 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
 
 /// The SVG, and where its states and transitions are in it.
 pub fn draw_mapped(diagram: &Diagram) -> Result<(String, Map), Declined> {
-    let skin = match diagram.activity {
+    let mut skin = match diagram.activity {
         true => Skin::from_activity_params(&diagram.frame.skinparams)?,
         false => Skin::from_params(&diagram.frame.skinparams)?,
     };
+    skin.choice_words |= diagram.mermaid;
     let mut canvas = Canvas::new(&skin.font_name, skin.monochrome);
     canvas.sketch(skin.sketch);
     canvas.shadows(skin.shadow);
@@ -455,12 +456,13 @@ fn measure_node(
             };
             (width, height, title, description)
         }
-        // An activity's test stands beside its diamond; a state's choice
-        // shows no name, as PlantUML draws it.
+        // An activity's test stands beside its diamond, and so does a
+        // Mermaid choice's label; a PlantUML state's choice shows no name,
+        // as PlantUML draws it.
         Kind::Choice => {
-            let test = match skin.bold_names {
-                true => Block::empty(),
-                false => node.label.measure_written(skin.arrow_font, family)?,
+            let test = match skin.choice_words {
+                false => Block::empty(),
+                true => node.label.measure_written(skin.arrow_font, family)?,
             };
             let (w, h) = actions::test_room(&test);
             (w, h, test, Vec::new())

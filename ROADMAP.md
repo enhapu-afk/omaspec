@@ -410,6 +410,22 @@ the order they are taken:
 - [ ] A C4 diagram narrower: the relations' labels stay off the boxes,
       but in the internet banking example the picture grows very wide.
 
+## From the tester's run of 2026-12-01
+
+Checked against 1.3.0; main since 2026-11-29 not yet. REQ-149 (a
+labelled Mermaid choice's words) and REQ-152 (a Salt grid in a cell) are
+on main now (docs/DONE.md, 2026-12-02). Left, after the 1.4.0 release:
+
+- [ ] REQ-151: lines between attributes, as PlantUML's class diagram
+      draws them (`Order::customer_id --> Customer::id`), where the render
+      declines; a data model's lines from column to column.
+- [ ] REQ-153: `play --build` with `--no-bar` is refused (`conflicts_with_all`);
+      the build's GIF is 25 px higher than the PNG without a bar to be
+      seen in its light frames. Where the 25 px come from is open.
+- [ ] REQ-150 (low, design): a Mermaid sequence diagram's sizes of its
+      own (`actorFontSize`, `messageFontSize`, `noteFontSize`); all stay
+      14, and the lint says so (mermaid-js issue 3990, PR 8938).
+
 ## Next
 
 What comes after 0.4, announced in the README. Lines by hand, projects and

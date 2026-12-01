@@ -181,6 +181,7 @@ impl Parser {
             frame: self.frame,
             names: self.written,
             activity: false,
+            mermaid: false,
         })
     }
 

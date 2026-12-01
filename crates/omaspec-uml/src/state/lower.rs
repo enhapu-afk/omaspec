@@ -97,6 +97,7 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
         frame: lowering.frame,
         names: chart.names.clone(),
         activity: false,
+        mermaid: true,
     })
 }
 
@@ -192,6 +193,13 @@ impl Lowering<'_> {
             Kind::Start | Kind::End => marker(kind, s.line),
             Kind::Fork | Kind::Join => Node {
                 key: s.id.clone(),
+                ..marker(kind, s.line)
+            },
+            // A choice shows its label alone (`state "x" as c <<choice>>`),
+            // never its name.
+            Kind::Choice => Node {
+                key: s.id.clone(),
+                label: text(s.label.as_deref().unwrap_or_default(), s.line),
                 ..marker(kind, s.line)
             },
             _ => Node {
@@ -432,6 +440,25 @@ mod tests {
 
     fn lowered(source: &str) -> Diagram {
         from_mermaid(source).unwrap_or_else(|| panic!("not read: {source}"))
+    }
+
+    /// REQ-149: a choice's label (`state "Some::call()" as one <<choice>>`)
+    /// stands beside its diamond, as Mermaid shows it, where it had stood
+    /// in the picture's source alone; a choice without one shows no name,
+    /// and PlantUML's shows none.
+    #[test]
+    fn a_labelled_choice_shows_its_label() {
+        let d = lowered(
+            "stateDiagram-v2\n  state \"Some::call()\" as one <<choice>>\n  state pick <<choice>>\n  [*] --> one\n  one --> pick\n  pick --> A\n",
+        );
+        let svg = crate::state::draw(&d).unwrap();
+        assert!(svg.contains(">Some::call()</tspan>"), "{svg}");
+        assert!(!svg.contains(">pick</tspan>"), "{svg}");
+        let plantuml = crate::render(
+            "@startuml\nstate \"Some::call()\" as one <<choice>>\n[*] --> one\none --> A\n@enduml\n",
+        )
+        .unwrap();
+        assert!(!plantuml.contains(">Some::call()</tspan>"), "{plantuml}");
     }
 
     fn keys(container: &Container) -> Vec<&str> {

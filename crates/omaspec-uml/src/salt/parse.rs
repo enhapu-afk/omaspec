@@ -187,7 +187,11 @@ fn cut(text: &str, no: usize, col: usize, units: &mut Vec<Unit>) -> Result<(), D
         units.push(Unit::Closes(no));
         return row_text(after.trim(), (whole, no, col), units, true);
     }
-    if let Some(after) = rest.strip_prefix('{') {
+    // A block written whole at the start of a row, more cells after it
+    // (`{ [4] | [5] } | [OK]`), is that row's cell, not a block that opens.
+    let celled = rest.starts_with('{')
+        && whole_block(rest).is_some_and(|end| rest[end..].trim_start().starts_with('|'));
+    if !celled && let Some(after) = rest.strip_prefix('{') {
         rest = opener(after, no, units)?;
     }
     let rest = rest.trim();
@@ -280,11 +284,49 @@ fn row_text(
     Ok(())
 }
 
-/// The text before a `}` that ends `text`, outside quotes.
+/// The text before a `}` that ends `text`, outside quotes, where it
+/// closes the block around the line: not one a cell writes whole (`A | {
+/// [7] | [8] }`).
 fn closing(text: &str) -> Option<&str> {
     let before = text.strip_suffix('}')?;
     let quotes = before.matches('"').count();
-    (quotes % 2 == 0).then_some(before)
+    (quotes % 2 == 0 && balance(text) < 0).then_some(before)
+}
+
+/// How many more `{` than `}` `text` writes outside quotes.
+fn balance(text: &str) -> isize {
+    let mut quoted = false;
+    let mut depth = 0isize;
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '{' if !quoted => depth += 1,
+            '}' if !quoted => depth -= 1,
+            _ => {}
+        }
+    }
+    depth
+}
+
+/// Where the block that opens `text` closes again within it: the byte
+/// after its `}`.
+fn whole_block(text: &str) -> Option<usize> {
+    let mut quoted = false;
+    let mut depth = 0usize;
+    for (at, c) in text.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '{' if !quoted => depth += 1,
+            '}' if !quoted => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The block that opens at `units[*at]`, read up to its close.
@@ -385,7 +427,7 @@ fn block(units: &[Unit], at: &mut usize, depth: usize) -> Result<Widget, Decline
                 while let Some((_, widget)) = slotted.next_if(|(at, _)| *at == i) {
                     blocks.push(widget);
                 }
-                grid.push(row(&written.text, written.line, blocks)?);
+                grid.push(row(&written.text, written.line, blocks, depth)?);
             }
             let body = Widget::Grid {
                 lines: lines_of(kind),
@@ -434,7 +476,7 @@ fn item(row: &RowText) -> Item {
 }
 
 /// One row: a rule, or its cells; `blocks` stand in its slots.
-fn row(text: &str, no: usize, blocks: Vec<Widget>) -> Result<Row, Declined> {
+fn row(text: &str, no: usize, blocks: Vec<Widget>, depth: usize) -> Result<Row, Declined> {
     let rule = match text.trim() {
         "--" => Some(Rule::Line),
         "==" => Some(Rule::Double),
@@ -454,15 +496,16 @@ fn row(text: &str, no: usize, blocks: Vec<Widget>) -> Result<Row, Declined> {
                     .next()
                     .ok_or_else(|| Declined::at(no, "this row's block has no `}`"))
             } else {
-                widget(cell, no)
+                widget(cell, no, depth)
             }
         })
         .collect::<Result<_, _>>()
         .map(Row::Cells)
 }
 
-/// The widget a cell's text writes.
-fn widget(text: &str, no: usize) -> Result<Widget, Declined> {
+/// The widget a cell's text writes; a block written whole in it (`{ [7]
+/// | [8] }`) a grid of its own, as PlantUML draws one.
+fn widget(text: &str, no: usize, depth: usize) -> Result<Widget, Declined> {
     let text = text.trim();
     if text.is_empty() || text == "." || text == "*" {
         return Ok(Widget::Empty);
@@ -495,18 +538,32 @@ fn widget(text: &str, no: usize) -> Result<Widget, Declined> {
         return Ok(Widget::Drop(inner.trim().to_owned()));
     }
     if text.starts_with('{') {
-        return Err(Declined::at(
-            no,
-            "a block inside a row is not supported yet; give it a row of its own",
-        ));
+        if whole_block(text) != Some(text.len()) {
+            return Err(Declined::at(
+                no,
+                "a block inside a row is not supported yet; give it a row of its own",
+            ));
+        }
+        if depth > MAX_DEPTH {
+            return Err(Declined::at(no, "Salt blocks nest too deep"));
+        }
+        let mut units = Vec::new();
+        cut(text, no, 0, &mut units)?;
+        let mut at = 0;
+        let inner = block(&units, &mut at, depth + 1)?;
+        if at < units.len() {
+            return Err(Declined::at(no, "a block in a cell holds one block"));
+        }
+        return Ok(inner);
     }
     Ok(Widget::Text(text.to_owned()))
 }
 
-/// The cells of a row, apart by `|` outside quotes, brackets and tags.
+/// The cells of a row, apart by `|` outside quotes, brackets, tags and
+/// blocks written whole in a cell (`{ [7] | [8] }`).
 fn cells(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
-    let (mut quoted, mut square, mut angle) = (false, 0usize, 0usize);
+    let (mut quoted, mut square, mut angle, mut brace) = (false, 0usize, 0usize, 0usize);
     let mut start = 0;
     for (i, c) in text.char_indices() {
         match c {
@@ -515,7 +572,9 @@ fn cells(text: &str) -> Vec<&str> {
             ']' if !quoted => square = square.saturating_sub(1),
             '<' if !quoted => angle += 1,
             '>' if !quoted => angle = angle.saturating_sub(1),
-            '|' if !quoted && square == 0 && angle == 0 => {
+            '{' if !quoted => brace += 1,
+            '}' if !quoted => brace = brace.saturating_sub(1),
+            '|' if !quoted && square == 0 && angle == 0 && brace == 0 => {
                 out.push(&text[start..i]);
                 start = i + 1;
             }
@@ -541,6 +600,36 @@ mod tests {
                 blank_before: 0,
             })
             .collect()
+    }
+
+    /// REQ-152: a block written whole in a cell is a grid of its own, at
+    /// the start of a row, among other cells and alone, as PlantUML draws
+    /// it, where it had been declined.
+    #[test]
+    fn a_block_written_whole_in_a_cell_is_a_grid() {
+        let d = parse(&lines(
+            "{+\nNumber | { [ 7 ] | [ 8 ] | [ 9 ] }\n{ [ 4 ] | [ 5 ] } | [ OK ]\n{ { [ 1 ] | [ 2 ] } }\n}",
+        ))
+        .unwrap();
+        let Widget::Grid { rows, .. } = d.root else {
+            panic!("a grid");
+        };
+        let cells = |row: &Row| match row {
+            Row::Cells(cells) => cells.clone(),
+            other => panic!("{other:?}"),
+        };
+        let first = cells(&rows[0]);
+        assert!(matches!(first[1], Widget::Grid { .. }), "{first:?}");
+        let second = cells(&rows[1]);
+        assert!(
+            matches!(second[0], Widget::Grid { .. }) && second.len() == 2,
+            "{second:?}"
+        );
+        let third = cells(&rows[2]);
+        assert!(matches!(third[0], Widget::Grid { .. }), "{third:?}");
+        // Nested deep, it declines rather than run out of stack.
+        let deep = format!("{{+\n{}x{}\n}}", "{ ".repeat(200), " }".repeat(200));
+        assert!(parse(&lines(&deep)).is_err());
     }
 
     #[test]

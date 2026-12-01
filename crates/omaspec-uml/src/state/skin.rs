@@ -74,6 +74,9 @@ pub struct Skin {
     /// A state's name in bold and centered; an action's in an activity is
     /// plain, its lines starting at the left of its words.
     pub bold_names: bool,
+    /// A choice's words stand beside its diamond: an activity's test, a
+    /// Mermaid choice's label; a PlantUML state's choice shows none.
+    pub choice_words: bool,
     /// `activityShape octagon`: an action's box has its corners cut.
     pub octagon: bool,
 }
@@ -120,6 +123,7 @@ impl Default for Skin {
             bar: None,
             faces: Default::default(),
             bold_names: true,
+            choice_words: false,
             octagon: false,
         }
     }
@@ -250,6 +254,7 @@ impl Skin {
         skin.round = 12.5;
         skin.arrow_font = Font::new(11.0, Color::BLACK);
         skin.bold_names = false;
+        skin.choice_words = true;
         skin.start = Some(dark);
         skin.end = Some(dark);
         skin.bar = Some(Color::hex(0x555555));

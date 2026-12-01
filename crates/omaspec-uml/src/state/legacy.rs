@@ -569,6 +569,7 @@ impl Reader {
             frame,
             names,
             activity: true,
+            mermaid: false,
         })
     }
 }

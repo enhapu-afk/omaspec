@@ -39,6 +39,9 @@ pub struct Diagram {
     /// An activity diagram in PlantUML's old syntax ([`legacy`]), drawn
     /// in an activity's look: plain names, a choice's test beside it.
     pub activity: bool,
+    /// Mermaid wrote it ([`from_mermaid`]): a choice's label stands beside
+    /// its diamond, as Mermaid shows it; PlantUML shows none.
+    pub mermaid: bool,
 }
 
 /// The states and transitions written directly inside one state (or the
