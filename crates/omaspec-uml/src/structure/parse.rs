@@ -1064,6 +1064,7 @@ impl Parser {
         Ok(Diagram {
             root: self.root,
             frame: self.frame,
+            mermaid: false,
         })
     }
 
@@ -3254,7 +3255,7 @@ fn leading_shape(text: &str) -> Option<(Shape, Open, &str)> {
         ("person", Shape::Person, Open::None),
         ("queue", Shape::Queue, Open::Group),
         ("actor", Shape::Actor, Open::None),
-        ("agent", Shape::Agent, Open::Group),
+        ("agent", Shape::Agent, Open::None),
         ("stack", Shape::Stack, Open::Group),
         ("node", Shape::Node, Open::Group),
         ("entity", Shape::Entity, Open::Members),
@@ -3440,9 +3441,13 @@ fn open_of(shape: Shape) -> Open {
         | Shape::Entity
         | Shape::Annotation
         | Shape::Object => Open::Members,
-        Shape::UseCase | Shape::Actor | Shape::Note | Shape::Lollipop | Shape::Diamond => {
-            Open::None
-        }
+        Shape::UseCase
+        | Shape::Actor
+        | Shape::Agent
+        | Shape::Person
+        | Shape::Note
+        | Shape::Lollipop
+        | Shape::Diamond => Open::None,
         _ => Open::Group,
     }
 }
@@ -7427,6 +7432,17 @@ mod tests {
     /// A name and a stereotype alone declare an actor in a description
     /// diagram, as PlantUML makes it; beside it, what lines alone name
     /// is an actor too.
+    /// An agent and a person hold nothing, as PlantUML reads them: a body
+    /// is left to PlantUML, which refuses it.
+    #[test]
+    fn an_agent_has_no_body() {
+        for keyword in ["agent", "person"] {
+            let source = format!("@startuml\n{keyword} A {{\n  [C]\n}}\n@enduml\n");
+            let err = crate::render(&source).unwrap_err();
+            assert_eq!(err.line, Some(1), "{keyword}: {err:?}");
+        }
+    }
+
     #[test]
     fn a_name_and_a_stereotype_alone_are_an_actor() {
         let shape = |source: &str, key: &str| {

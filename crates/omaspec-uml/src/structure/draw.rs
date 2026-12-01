@@ -101,7 +101,8 @@ pub fn draw_mapped(diagram: &super::Diagram) -> Result<(String, Map), Declined> 
 
 /// The SVG, and its map when `mapped` asks for one; an empty map else.
 fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declined> {
-    let skin = Skin::from_params(&diagram.frame.skinparams)?;
+    let mut skin = Skin::from_params(&diagram.frame.skinparams)?;
+    skin.upright = diagram.mermaid;
     let mut canvas = Canvas::new(&skin.font_name, skin.monochrome);
     // Set first: what takes the page's fill takes its gradient. A
     // picture inside a note has no page of its own: the note's is it.
@@ -525,6 +526,12 @@ fn child_origin(rect: Rect, item: &Measured) -> (f32, f32) {
     (ox, oy)
 }
 
+/// Whether `el` holds others, drawn open: a container with nothing in
+/// it is drawn as a box, as PlantUML draws one.
+fn holds(el: &Element) -> bool {
+    el.composite && !(el.children.nodes.is_empty() && el.children.notes.is_empty())
+}
+
 /// A container the layout around it opens holds no layout of its own; it
 /// is measured as if it held something.
 fn measure_element(
@@ -543,8 +550,18 @@ fn measure_element(
     // in PlantUML: what every box takes, its own colors over it.
     let mut look = match el.data {
         Some(_) => skin.data,
-        None => skin.look(el.shape, el.composite, stereotypes),
+        None => skin.look(el.shape, holds(el), stereotypes),
     };
+    // An interface's name is italic, as an abstract class's, whatever
+    // style its font has, as PlantUML writes it: a protocol's not, nor
+    // one Mermaid wrote.
+    let protocol = el
+        .spot
+        .as_ref()
+        .is_some_and(|spot| spot.kind == super::SpotKind::Protocol);
+    if el.shape == Shape::Interface && !protocol && !skin.upright {
+        look.font = look.font.italic();
+    }
     if let Some(value) = &el.text_color {
         let color = match color::parse(value).map_err(|err| Declined::at(el.line, err))? {
             Some(color) => color,
@@ -1034,18 +1051,7 @@ fn rows_of(
             .map_err(|err| Declined::at(stereotype.line, err))?;
         rows.push(head(block.written_on(stereotype.line)));
     }
-    // An abstract class's name and an interface's are italic, whatever
-    // style their font has, as PlantUML writes them; a protocol's not.
-    let protocol = el
-        .spot
-        .as_ref()
-        .is_some_and(|spot| spot.kind == super::SpotKind::Protocol);
-    let italic = match el.shape {
-        Shape::Abstract => true,
-        Shape::Interface => !protocol,
-        _ => false,
-    };
-    let name_font = if italic {
+    let name_font = if el.shape == Shape::Abstract {
         look.font.italic()
     } else {
         look.font
@@ -5347,6 +5353,27 @@ mod tests {
             assert_eq!(tag.contains("italic"), italic, "{name}: {tag}");
         }
         assert!(!svg.contains("underline"), "{svg}");
+    }
+
+    /// Found in review (2026-12-01): a container with nothing in it was
+    /// drawn open, under a border of 1 and its name bold; PlantUML draws
+    /// it as a box. One that holds a note alone is open.
+    #[test]
+    fn an_empty_container_is_a_box() {
+        let svg = crate::render(
+            "@startuml\npackage \"Future work\" {\n}\nnode N {\n}\nrectangle R {\n}\n@enduml\n",
+        )
+        .unwrap();
+        assert!(
+            !svg.contains("fill=\"none\"")
+                && !svg.contains("stroke-width=\"1\"")
+                && !svg.contains("stroke-width=\"1.5\""),
+            "{svg}"
+        );
+        let end = svg.find(">N</tspan>").unwrap();
+        assert!(!svg[svg[..end].rfind("<tspan").unwrap()..end].contains("bold"));
+        let svg = crate::render("@startuml\npackage P {\n  note \"x\" as N\n}\n@enduml\n").unwrap();
+        assert!(svg.contains("stroke-width=\"1.5\""), "{svg}");
     }
 
     #[test]

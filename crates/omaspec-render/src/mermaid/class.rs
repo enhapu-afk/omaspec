@@ -145,6 +145,9 @@ mod tests {
                 .unwrap()
         };
         assert!(size("«interface»") < size("Shelf"), "{svg}");
+        // An interface's name upright, as Mermaid writes it.
+        let end = svg.find(">Shelf</tspan>").unwrap();
+        assert!(!svg[svg[..end].rfind("<tspan").unwrap()..end].contains("italic"));
     }
 
     #[test]

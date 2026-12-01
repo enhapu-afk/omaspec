@@ -55,6 +55,9 @@ pub struct Skin {
     /// `skinparam style strictuml`: an open arrow head on `>`, and no
     /// circle before a class's name.
     pub strict: bool,
+    /// A diagram Mermaid wrote ([`super::Diagram::mermaid`]): an
+    /// interface's name upright, as Mermaid writes it.
+    pub upright: bool,
     pub background: Paint,
     /// The gradient the page runs as (`AntiqueWhite/Gold`), where it is
     /// one; [`Self::background`] is then its first color.
@@ -249,7 +252,10 @@ impl Skin {
         }
         if holds {
             let set = |kinds: &[&str]| kinds.contains(&kind);
-            let package = shape == Shape::Package;
+            // A package drawn as a package or a folder; as another shape,
+            // the border is that shape's.
+            let package =
+                shape == Shape::Package && matches!(self.package_style, None | Some(Shape::Folder));
             if !set(&self.set.fill) {
                 look.fill = None;
                 look.gradient = None;
@@ -371,6 +377,7 @@ impl Default for Skin {
             shadow: false,
             left: false,
             strict: false,
+            upright: false,
             background: None,
             page_gradient: None,
             round: 2.5,
@@ -966,15 +973,15 @@ fn apply(
         "backgroundcolor" => {
             let look = look_mut(skin, element).ok_or_else(no_box)?;
             (look.fill, look.gradient) = p.fill()?;
-            skin.set.fill.push(canonical(element));
+            skin.set.fill.push(set_kind(element));
         }
         "bordercolor" => {
             look_mut(skin, element).ok_or_else(no_box)?.border = p.solid()?;
-            skin.set.border.push(canonical(element));
+            skin.set.border.push(set_kind(element));
         }
         "borderthickness" => {
             look_mut(skin, element).ok_or_else(no_box)?.thickness = p.number(0.0, 20.0)?;
-            skin.set.thickness.push(canonical(element));
+            skin.set.thickness.push(set_kind(element));
         }
         "fontsize" => {
             let size = p.number(4.0, 100.0)?;
@@ -1041,7 +1048,7 @@ fn apply(
             set_style(font_mut(skin, element).ok_or_else(no_box)?, value)
                 .map_err(|()| p.unsupported())?;
             if look_mut(skin, element).is_some() {
-                skin.set.style.push(canonical(element));
+                skin.set.style.push(set_kind(element));
             }
         }
         "attributefontsize" => {
@@ -1132,6 +1139,12 @@ fn split_key(key: &str) -> Option<(&'static str, &str)> {
         }
     }
     found
+}
+
+/// The kind [`Skin::look`] asks [`Skin::set`] for, of a skinparam's
+/// element: an agent's is an actor's, a namespace's a package's.
+fn set_kind(element: &str) -> &'static str {
+    kind_named(element).unwrap_or_else(|| canonical(element))
 }
 
 fn canonical(element: &str) -> &'static str {
@@ -1686,6 +1699,20 @@ mod tests {
             (Color::hex(0xFF0000), 3.0, false)
         );
         assert_eq!(s.look(Shape::PortOut, false, none()).thickness, 2.0);
+        // A package drawn as another shape has that shape's border; as a
+        // folder, a package's.
+        let s = skin(&[("packageStyle", "rectangle")]).unwrap();
+        let package = s.look(Shape::Package, true, none());
+        assert_eq!(
+            (package.border, package.thickness),
+            (Color::hex(0x181818), 1.0)
+        );
+        let s = skin(&[("packageStyle", "folder")]).unwrap();
+        let package = s.look(Shape::Package, true, none());
+        assert_eq!((package.border, package.thickness), (Color::BLACK, 1.5));
+        // What an agent's skinparam set is an actor's, whose look it takes.
+        let s = skin(&[("agentBackgroundColor", "#FFDDDD")]).unwrap();
+        assert!(s.set.fill.contains(&"actor"), "{:?}", s.set);
     }
 
     #[test]

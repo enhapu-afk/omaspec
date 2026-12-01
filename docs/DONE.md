@@ -1849,6 +1849,21 @@ is open and the reasoning around it.
       under a class's name, and an actor's and an interface circle's
       stereotype above them; a protocol under `hide circle` is italic
       here.
+- [x] What the review of the look of today found (2026-12-01). Lines
+      within a rank between the same two boxes no longer grow a box where
+      one end is a figure they meet in the middle of a side (an
+      interface's circle, a diamond, an actor), where they had ended in
+      the air over the circle and under it and the diamond had been drawn
+      stretched; they meet the figure. A container with nothing in it is
+      drawn as a box, gray under a border of 0.5, as PlantUML draws it,
+      where it had been drawn open; one holding a note alone stays open.
+      A package drawn as another shape (`packageStyle rectangle`, `node`,
+      …) has that shape's border, dark and of 1; only a package or a
+      folder has a black one of 1.5. Mermaid's interfaces keep their names
+      upright, as Mermaid writes them (`structure::Diagram::mermaid`). An
+      agent's skinparams count as an actor's, whose look it takes, and an
+      agent with a body is left to PlantUML, which refuses one, as a
+      person's already was.
 
 ### Step 5: what every diagram shares
 

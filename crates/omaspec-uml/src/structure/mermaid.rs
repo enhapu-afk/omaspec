@@ -309,6 +309,7 @@ impl Parser {
                 title: self.title,
                 ..Frame::default()
             },
+            mermaid: true,
         })
     }
 

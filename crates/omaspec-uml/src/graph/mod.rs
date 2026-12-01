@@ -1268,7 +1268,6 @@ impl Lanes {
     }
 }
 
-/// Whether two lines join the same two boxes, either way.
 /// The room between two lines within a rank that join the same two
 /// boxes: [`LEVEL_STEP`], or where they have words, those words' room.
 fn level_step(words: f32) -> f32 {
@@ -1281,6 +1280,9 @@ fn level_step(words: f32) -> f32 {
 /// `nodes`, each grown along the flow where the lines within a rank to
 /// one other box need more of its side than it has: each its step apart
 /// ([`level_step`]), the corners kept, a short side's missing part too.
+/// Not where one end is a figure that lines meet in the middle of a side
+/// (a circle, a diamond, an actor): they meet it there, all of them, and
+/// neither end grows, so none ends in the air beside it.
 fn level_room(nodes: &[Node], edges: &[Edge], direction: Direction) -> Vec<Node> {
     let mut grown = nodes.to_vec();
     let n = nodes.len();
@@ -1293,7 +1295,8 @@ fn level_room(nodes: &[Node], edges: &[Edge], direction: Direction) -> Vec<Node>
             .iter()
             .filter(|other| same_pair(other, edge))
             .collect();
-        if pair.len() < 2 {
+        let spread = |at: usize| nodes[at].flat || nodes[at].shares;
+        if pair.len() < 2 || !spread(edge.from) || !spread(edge.to) {
             continue;
         }
         let words = pair
@@ -1319,6 +1322,7 @@ fn level_room(nodes: &[Node], edges: &[Edge], direction: Direction) -> Vec<Node>
     grown
 }
 
+/// Whether two lines join the same two boxes, either way.
 fn same_pair(a: &Edge, b: &Edge) -> bool {
     (a.from, a.to) == (b.from, b.to) || (a.from, a.to) == (b.to, b.from)
 }
@@ -3392,9 +3396,6 @@ mod tests {
         assert!((tip.0 - laid.routes[0].points[0].0).abs() >= PORT_STEP - 0.1);
     }
 
-    /// A side whose outline begins only past its start (a closed
-    /// package's right side, under its tab) is met there: by the lines
-    /// that leave it, and by a line within its rank.
     /// Found in review (2026-11-30): six lines within a rank between a
     /// small box and a tall one ran a few units apart, their heads one
     /// wedge: the small box grows until each has its step.
@@ -3478,6 +3479,37 @@ mod tests {
         );
     }
 
+    /// Found in review (2026-12-01): lines within a rank to a circle ended
+    /// in the air over it and under it, its box grown for them, and a
+    /// diamond was drawn stretched: where one end is a figure lines meet
+    /// in the middle of a side, neither end grows, and they end on its
+    /// side, where the drawer moves them onto its outline.
+    #[test]
+    fn lines_within_a_rank_to_a_circle_meet_it() {
+        let circle = Node {
+            flat: false,
+            ..node(20.0, 20.0)
+        };
+        let level = Edge {
+            level: Some(true),
+            ..edge(0, 1)
+        };
+        let laid = layout(&[node(60.0, 30.0), circle], &[level; 3], Direction::Down);
+        assert_eq!((laid.nodes[0].h, laid.nodes[1].h), (30.0, 20.0));
+        let circle = laid.nodes[1];
+        for route in &laid.routes {
+            let end = route.points[route.points.len() - 1];
+            assert!(
+                end.1 > circle.y && end.1 < circle.bottom(),
+                "{:?} {circle:?}",
+                route.points
+            );
+        }
+    }
+
+    /// A side whose outline begins only past its start (a closed
+    /// package's right side, under its tab) is met there: by the lines
+    /// that leave it, and by a line within its rank.
     #[test]
     fn a_short_side_is_met_where_its_outline_is() {
         let tabbed = |side| Node {

@@ -427,6 +427,7 @@ impl Reader {
                 title,
                 ..Frame::default()
             },
+            mermaid: true,
         })
     }
 }

@@ -43,6 +43,8 @@ pub fn described(source: &str) -> bool {
 pub struct Diagram {
     pub root: Group,
     pub frame: Frame,
+    /// Mermaid wrote it: its names are drawn as Mermaid draws them.
+    pub mermaid: bool,
 }
 
 /// The elements and lines written directly inside one package, node or
