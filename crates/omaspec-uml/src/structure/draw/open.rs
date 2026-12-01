@@ -511,6 +511,13 @@ pub(super) fn name_before(group: &Group, index: usize) -> bool {
     if group.nodes[index].shape != super::Shape::Lollipop {
         return false;
     }
+    let (before, after) = level_sides(group, index);
+    after && !before
+}
+
+/// Which sides of box `index` of `group` lines within the rank take,
+/// across the flow: before it and after it.
+fn level_sides(group: &Group, index: usize) -> (bool, bool) {
     let (mut before, mut after) = (false, false);
     for edge in &group.edges {
         let Some(second_after) = edge.level else {
@@ -535,7 +542,7 @@ pub(super) fn name_before(group: &Group, index: usize) -> bool {
             }) = true;
         }
     }
-    after && !before
+    (before, after)
 }
 
 /// The room each lollipop of `group` keeps for its name, after it across
@@ -553,18 +560,26 @@ pub(super) fn lollipop_rooms(
         }
         let measured = measure_element(node, skin, family, false, group.direction)?;
         let rows = &measured.item.rows;
-        let size = (
-            rows.iter().map(super::Row::width).fold(0.0, f32::max),
-            rows.iter().map(super::Row::height).sum(),
-        );
-        let room = super::lollipop_room(size, group.direction);
-        rooms.push((
-            index,
-            match name_before(group, index) {
-                true => Room::Before(room),
-                false => Room::After(room),
-            },
-        ));
+        // All over the circle in a flow to the right, where a line within
+        // the rank takes the side under it.
+        let split = match group.direction == super::Direction::Right && name_before(group, index) {
+            true => rows.len(),
+            false => measured.item.figure.unwrap_or(0),
+        };
+        // A line within the rank keeps its two apart already: the side
+        // it takes asks for no room of its own, which would break the
+        // line's hold.
+        let (before, after) = level_sides(group, index);
+        for room in super::lollipop_rooms_of(rows, split, group.direction) {
+            let taken = match room {
+                Room::Before(_) => before,
+                Room::After(_) => after,
+                Room::Ahead(_) | Room::Behind(_) => false,
+            };
+            if !taken {
+                rooms.push((index, room));
+            }
+        }
     }
     Ok(rooms)
 }

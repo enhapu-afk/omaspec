@@ -1,91 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="401" height="199" viewBox="0 0 401 199" data-omaspec="parts">
+<svg xmlns="http://www.w3.org/2000/svg" width="401" height="256" viewBox="0 0 401 256" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
 <g class="interface-F" id="interface-F">
-<ellipse cx="9.64" cy="115.87" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<ellipse cx="15.3" cy="135.17" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="interface-Plugin" id="interface-Plugin">
-<ellipse cx="267.77" cy="170.02" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<ellipse cx="228.13" cy="208.61" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="component-Renderer" id="component-Renderer">
-<rect x="0" y="26.3" width="112.87" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
-<rect x="92.87" y="31.3" width="15" height="10" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
-<rect x="90.87" y="33.3" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
-<rect x="90.87" y="37.3" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="4.56" y="26.3" width="112.87" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="97.44" y="31.3" width="15" height="10" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="95.44" y="33.3" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="95.44" y="37.3" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="interface-Clipboard" id="interface-Clipboard">
-<ellipse cx="103.23" cy="115.87" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<ellipse cx="106.71" cy="135.17" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="component-Editor" id="component-Editor">
-<rect x="222.46" y="101.72" width="90.61" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
-<rect x="293.08" y="106.72" width="15" height="10" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
-<rect x="291.08" y="108.72" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
-<rect x="291.08" y="112.72" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="182.82" y="121.02" width="90.61" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="253.43" y="126.02" width="15" height="10" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="251.43" y="128.02" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<rect x="251.43" y="132.02" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="interface-HTTP" id="interface-HTTP">
-<ellipse cx="267.77" cy="40.44" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<ellipse cx="228.13" cy="40.44" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
 <g class="link-Renderer-Clipboard" id="link-Renderer-Clipboard">
-<polyline points="103.23,54.59 103.23,102.37" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="7,7"/>
+<polyline points="106.71,54.59 106.71,121.67" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="7,7"/>
 </g>
 <g class="link-Renderer-F" id="link-Renderer-F">
-<polyline points="9.64,54.59 9.64,102.37" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="15.3,54.59 15.3,121.67" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Editor-Plugin" id="link-Editor-Plugin">
-<polyline points="267.77,130.02 267.77,156.52" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="228.13,149.32 228.13,195.11" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-HTTP-Editor-serves" id="link-HTTP-Editor-serves">
-<polyline points="267.77,48.44 267.77,96.22" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="228.13,48.44 228.13,115.52" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Renderer-Clipboard">
-<polygon points="99.23,97.87 103.23,107.87 107.23,97.87 103.23,102.37" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="102.71,117.17 106.71,127.17 110.71,117.17 106.71,121.67" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Renderer-F">
-<polygon points="5.64,97.87 9.64,107.87 13.64,97.87 9.64,102.37" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="11.3,117.17 15.3,127.17 19.3,117.17 15.3,121.67" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-Editor-Plugin">
-<polygon points="263.77,152.02 267.77,162.02 271.77,152.02 267.77,156.52" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="224.13,190.61 228.13,200.61 232.13,190.61 228.13,195.11" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-HTTP-Editor-serves">
-<polygon points="263.77,91.72 267.77,101.72 271.77,91.72 267.77,96.22" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="224.13,111.02 228.13,121.02 232.13,111.02 228.13,115.52" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
 <g class="interface-F">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="20.64" y="120.72" font-size="14" fill="#000000" textLength="30.59" lengthAdjust="spacing">Files</tspan>
+<tspan x="0" y="159.16" font-size="14" fill="#000000" textLength="30.59" lengthAdjust="spacing">Files</tspan>
 </text>
 </g>
 <g class="interface-Plugin">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="278.77" y="174.86" font-size="14" fill="#000000" textLength="40.85" lengthAdjust="spacing">Plugin</tspan>
+<tspan x="207.7" y="232.6" font-size="14" fill="#000000" textLength="40.85" lengthAdjust="spacing">Plugin</tspan>
 </text>
 </g>
 <g class="component-Renderer">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="26" y="45.29" font-size="14" fill="#000000" textLength="60.87" lengthAdjust="spacing">Renderer</tspan>
+<tspan x="30.56" y="45.29" font-size="14" fill="#000000" textLength="60.87" lengthAdjust="spacing">Renderer</tspan>
 </text>
 </g>
 <g class="interface-Clipboard">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="114.23" y="120.72" font-size="14" fill="#000000" textLength="64.23" lengthAdjust="spacing">Clipboard</tspan>
+<tspan x="74.59" y="159.16" font-size="14" fill="#000000" textLength="64.23" lengthAdjust="spacing">Clipboard</tspan>
 </text>
 </g>
 <g class="component-Editor">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="248.46" y="120.72" font-size="14" fill="#000000" textLength="38.61" lengthAdjust="spacing">Editor</tspan>
+<tspan x="208.82" y="140.01" font-size="14" fill="#000000" textLength="38.61" lengthAdjust="spacing">Editor</tspan>
 </text>
 </g>
 <g class="interface-HTTP">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="278.77" y="45.29" font-size="14" fill="#000000" textLength="37.44" lengthAdjust="spacing">HTTP</tspan>
+<tspan x="209.41" y="64.44" font-size="14" fill="#000000" textLength="37.44" lengthAdjust="spacing">HTTP</tspan>
 </text>
 </g>
 <g class="link-HTTP-Editor-serves">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="273.77" y="82.66" font-size="13" fill="#000000" textLength="41.08" lengthAdjust="spacing">serves</tspan>
+<tspan x="234.13" y="101.95" font-size="13" fill="#000000" textLength="41.08" lengthAdjust="spacing">serves</tspan>
 </text>
 </g>
 <g class="title" id="title">

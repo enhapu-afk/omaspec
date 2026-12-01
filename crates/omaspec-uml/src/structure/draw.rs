@@ -355,6 +355,10 @@ struct Item {
     shape: Shape,
     /// A business actor or use case: a stroke across its head or end.
     business: bool,
+    /// The row of a figure's band, between its stereotypes and its name:
+    /// an actor's, a boundary's, a control's, an entity's; of a circle,
+    /// the row its name starts at, its stereotypes over it.
+    figure: Option<usize>,
     fill: Paint,
     /// The gradient its shape is filled with, where it is one.
     gradient: Option<color::Gradient>,
@@ -680,12 +684,23 @@ fn measure_element(
     } else {
         rows_of(el, &look, family, left, marks)?
     };
-    // A figure's band between its stereotypes and its name.
-    if let Shape::Robust(_) = shape {
-        let at = el.stereotypes.len().min(rows.len());
-        rows.insert(at, Row::Space(shapes::FIGURE));
-        body += 1;
-    }
+    // A figure's band between its stereotypes and its name, as PlantUML
+    // 1.2026 draws an actor's and a boundary's.
+    let band = match shape {
+        Shape::Robust(_) => Some(shapes::FIGURE),
+        Shape::Actor if !el.composite => Some(ACTOR_H),
+        _ => None,
+    };
+    let figure = match band {
+        Some(band) => {
+            let at = el.stereotypes.len().min(rows.len());
+            rows.insert(at, Row::Space(band));
+            body += 1;
+            Some(at)
+        }
+        None if shape == Shape::Lollipop => Some(el.stereotypes.len().min(rows.len())),
+        None => None,
+    };
     // A package holding nothing has its name in the tab and its
     // stereotypes, or what a fold says it holds, in the body, as
     // PlantUML draws one.
@@ -838,10 +853,10 @@ fn measure_element(
         }
     } else {
         match shape {
+            // Its figure is a row of its own ([`Item::figure`]).
             Shape::Actor => {
                 let width = all_w.max(ACTOR_W).max(min_w);
-                let height = ACTOR_H + all_h + 2.0;
-                (width, height, 0.0, 0.0)
+                (width, all_h + 2.0, 0.0, 0.0)
             }
             // Its stereotypes over its figure, its name under it: the
             // figure is a row of its own.
@@ -955,6 +970,7 @@ fn measure_element(
             name: el.key.clone(),
             shape,
             business: el.business,
+            figure,
             fill,
             gradient,
             border,
@@ -1981,9 +1997,10 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
                 }
             }
             Shape::Actor => {
-                paint_actor(canvas, rect, node.item.fill, node.item.border);
+                let figure = actor_figure(node);
+                paint_actor(canvas, figure, node.item.fill, node.item.border);
                 if node.item.business {
-                    let (head, r) = actor_head(rect);
+                    let (head, r) = actor_head(figure);
                     shapes::head_stroke(canvas, head, r, node.item.border);
                 }
             }
@@ -2260,8 +2277,11 @@ fn actor_head(rect: Rect) -> ((f32, f32), f32) {
 }
 
 /// Where a figure's band starts in `node`: under its stereotypes, as its
-/// rows are drawn ([`paint_rows`]).
+/// rows are drawn ([`paint_rows`]); at its top where it has none.
 fn figure_top(node: &Placed) -> f32 {
+    let Some(at) = node.item.figure else {
+        return node.rect.y;
+    };
     let (area, place) = text_area(node);
     let rows = &node.item.rows;
     let content = rows.iter().map(Row::height).sum::<f32>();
@@ -2269,12 +2289,17 @@ fn figure_top(node: &Placed) -> f32 {
         Place::Top => area.y + PAD_Y,
         Place::Center => area.y + (area.h - content) / 2.0,
     };
-    let over = rows
-        .iter()
-        .take_while(|row| !matches!(row, Row::Space(h) if *h == shapes::FIGURE))
-        .map(Row::height)
-        .sum::<f32>();
-    top + over
+    top + rows[..at].iter().map(Row::height).sum::<f32>()
+}
+
+/// An actor's figure in `node`: its band, between its stereotypes and
+/// its name.
+fn actor_figure(node: &Placed) -> Rect {
+    Rect {
+        y: figure_top(node),
+        h: ACTOR_H.min(node.rect.h),
+        ..node.rect
+    }
 }
 
 fn paint_actor(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
@@ -2814,43 +2839,92 @@ fn run_onto(points: &mut Vec<crate::graph::route::Point>, port: &Port) -> Result
 }
 
 /// Where a lollipop's name stands: beside its circle, or under it.
+/// Where a circle's words stand, all of them: over it and under it
+/// ([`lollipop_words`]).
 fn lollipop_name(node: &Placed) -> Rect {
-    let rect = node.rect;
-    let rows = &node.item.rows;
-    let w = rows.iter().map(Row::width).fold(0.0, f32::max);
-    let h: f32 = rows.iter().map(Row::height).sum();
-    let before = node.item.name_before;
-    if node.item.beside {
-        Rect {
-            x: match before {
-                true => rect.x - LOLLIPOP_GAP - w,
-                false => rect.x + rect.w + LOLLIPOP_GAP,
-            },
-            y: rect.y + (rect.h - h) / 2.0,
-            w,
-            h,
+    let (over, under) = lollipop_words(node);
+    match (over.h > 0.0, under.h > 0.0) {
+        (true, true) => {
+            let (x, y) = (over.x.min(under.x), over.y);
+            Rect {
+                x,
+                y,
+                w: (over.x + over.w).max(under.x + under.w) - x,
+                h: under.y + under.h - y,
+            }
         }
-    } else {
-        Rect {
-            x: rect.x + (rect.w - w) / 2.0,
-            y: match before {
-                true => rect.y - LOLLIPOP_GAP - h,
-                false => rect.y + rect.h + LOLLIPOP_GAP,
-            },
-            w,
-            h,
-        }
+        (true, false) => over,
+        _ => under,
     }
 }
 
-/// The room a lollipop's name takes across the flow `direction`: beside
-/// the circle, `rows` wide, or under it, as high.
-pub(super) fn lollipop_room(rows: (f32, f32), direction: Direction) -> f32 {
-    LOLLIPOP_GAP
-        + match direction {
-            Direction::Down => rows.0,
-            Direction::Right => rows.1,
-        }
+/// Where a circle's words stand, as PlantUML 1.2026 draws them: its
+/// stereotypes over it and its name under it, in the middle of it; all
+/// over it in a flow to the right whose line within the rank takes the
+/// side under it ([`open::name_before`]).
+fn lollipop_words(node: &Placed) -> (Rect, Rect) {
+    let rect = node.rect;
+    let (over, under) = node.item.rows.split_at(lollipop_split(node));
+    let size = |rows: &[Row]| {
+        (
+            rows.iter().map(Row::width).fold(0.0, f32::max),
+            rows.iter().map(Row::height).sum::<f32>(),
+        )
+    };
+    let ((ow, oh), (uw, uh)) = (size(over), size(under));
+    let middle = rect.x + rect.w / 2.0;
+    let gap = |h: f32| if h > 0.0 { LOLLIPOP_GAP } else { 0.0 };
+    (
+        Rect {
+            x: middle - ow / 2.0,
+            y: rect.y - gap(oh) - oh,
+            w: ow,
+            h: oh,
+        },
+        Rect {
+            x: middle - uw / 2.0,
+            y: rect.y + rect.h + gap(uh),
+            w: uw,
+            h: uh,
+        },
+    )
+}
+
+/// How many of a circle's rows stand over it ([`lollipop_words`]).
+fn lollipop_split(node: &Placed) -> usize {
+    let rows = node.item.rows.len();
+    match !node.item.beside && node.item.name_before {
+        true => rows,
+        false => node.item.figure.unwrap_or(0).min(rows),
+    }
+}
+
+/// The room a circle's words take around it ([`lollipop_words`]): along
+/// the flow over and under it (across it in a flow to the right), and
+/// across it what they reach past its sides.
+fn lollipop_rooms_of(rows: &[Row], split: usize, direction: Direction) -> [graph::open::Room; 4] {
+    use graph::open::Room;
+    let (over, under) = rows.split_at(split.min(rows.len()));
+    let height = |rows: &[Row]| {
+        let h = rows.iter().map(Row::height).sum::<f32>();
+        if h > 0.0 { h + LOLLIPOP_GAP } else { 0.0 }
+    };
+    let width = rows.iter().map(Row::width).fold(0.0, f32::max);
+    let past = ((width - LOLLIPOP) / 2.0).max(0.0);
+    match direction {
+        Direction::Down => [
+            Room::Ahead(height(over)),
+            Room::Behind(height(under)),
+            Room::Before(past),
+            Room::After(past),
+        ],
+        Direction::Right => [
+            Room::Before(height(over)),
+            Room::After(height(under)),
+            Room::Ahead(past),
+            Room::Behind(past),
+        ],
+    }
 }
 
 fn paint_node(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
@@ -3297,7 +3371,7 @@ fn note_target(scene: &Scene, note: &PlacedNote) -> Option<Rect> {
         }
         Shape::Actor => Rect {
             x: node.rect.x + (node.rect.w - ACTOR_ARMS) / 2.0,
-            y: node.rect.y,
+            y: figure_top(node),
             w: ACTOR_ARMS,
             h: ACTOR_FIGURE.min(node.rect.h),
         },
@@ -3387,6 +3461,19 @@ enum Place {
 fn paint_rows(canvas: &mut Canvas, node: &Placed) {
     if matches!(node.item.shape, Shape::Package | Shape::Folder) && !node.item.composite {
         paint_tabbed(canvas, node);
+        return;
+    }
+    // A circle's words over it and under it.
+    if node.item.shape == Shape::Lollipop {
+        let (over, under) = lollipop_words(node);
+        let (top, bottom) = node.item.rows.split_at(lollipop_split(node));
+        for (area, rows) in [(over, top), (under, bottom)] {
+            let mut y = area.y;
+            for row in rows {
+                paint_row(canvas, area, 0.0, y, row, node.item.shape);
+                y += row.height();
+            }
+        }
         return;
     }
     let (area, place) = text_area(node);
@@ -3600,12 +3687,6 @@ fn text_area(node: &Placed) -> (Rect, Place) {
             y: rect.y + shapes::CORNER,
             h: (rect.h - shapes::CORNER).max(1.0),
             ..rect
-        },
-        Shape::Actor => Rect {
-            x: rect.x,
-            y: rect.y + ACTOR_H,
-            w: rect.w,
-            h: (rect.h - ACTOR_H).max(1.0),
         },
         Shape::Lollipop => lollipop_name(node),
         Shape::PortIn | Shape::PortOut => port_name(node),

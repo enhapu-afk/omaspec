@@ -1954,8 +1954,20 @@ is open and the reasoning around it.
       a cylinder for a storage, a round head over an agent, the folder's
       name in its tab. A network diagram's server of these shapes takes
       them too, its words between a stack's wings. Still different:
-      PlantUML draws a class's empty compartments, and an actor's and a
-      circle's stereotype over the figure.
+      PlantUML draws a class's empty compartments.
+- [x] An actor's and a circle's words as PlantUML 1.2026 places them
+      (2026-12-02). An actor's stereotypes stand over its figure, its name
+      under it; lines meet the whole of them, as before. An interface's
+      circle has its stereotypes over it and its name under it, in its
+      middle, where its name had stood beside it; the layout keeps their
+      room over and under it, and beside it what they reach past its
+      sides, but on a side a line within the rank takes, whose hold that
+      room would break. Still different, as in PlantUML: a line that
+      meets a circle from above or below runs through its stereotype or
+      its name; a circle's words in a flow to the right stand over it
+      where a line within the rank takes the side under it. The steadiness
+      of five diagrams measured with a circle added (`moved`, tests/lines)
+      is lower, as an added circle now takes room over and under it.
 
 ### Step 5: what every diagram shares
 
