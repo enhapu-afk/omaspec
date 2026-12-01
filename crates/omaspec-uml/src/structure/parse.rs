@@ -504,7 +504,9 @@ pub(super) fn described(lines: &[Line]) -> bool {
                 });
             bracketed(rest) && !qualifier
         });
-        keyword || bracketed(text) || far_end
+        // A dotted line (`a ~~ b`) only a description diagram draws.
+        let dotted = find_arrow(text).is_some_and(|(start, end)| text[start..end].contains('~'));
+        keyword || bracketed(text) || far_end || dotted
     })
 }
 
@@ -675,6 +677,9 @@ struct ArrowBits {
     /// A direction in short with no more of the arrow's body after it
     /// (`-r>`, `--d`), which PlantUML reads in a class diagram alone.
     loose: bool,
+    /// Its body dotted by tildes (`~~`), which only a description diagram
+    /// draws.
+    tilde: bool,
 }
 
 struct RawRel {
@@ -1946,6 +1951,15 @@ impl Parser {
 
     fn add_relation(&mut self, rel: RawRel, line: usize) -> Result<(), Declined> {
         let mut rel = rel;
+        // PlantUML draws a dotted line (`~~`) in a description diagram
+        // alone, and refuses one in a class diagram, or where a class is
+        // declared.
+        if rel.arrow.tilde && (self.classes || self.class_only) {
+            return Err(Declined::at(
+                line,
+                "a line of tildes (`~~`) is a description diagram's",
+            ));
+        }
         if rel.arrow.loose && !self.classes {
             return Err(Declined::refused(
                 line,
@@ -4749,7 +4763,12 @@ fn split_label(text: &str) -> (&str, Option<&str>) {
             continue;
         }
         // `#line:red` is a line's own style, not its label.
-        let word = text[..b].rfind(char::is_whitespace).map_or(0, |at| at + 1);
+        // After the space before it, whatever its width (`\u{a0}`).
+        let word = text[..b]
+            .char_indices()
+            .rev()
+            .find(|(_, c)| c.is_whitespace())
+            .map_or(0, |(at, space)| at + space.len_utf8());
         if !quote && c == ':' && text[word..b].starts_with('#') {
             i += 1;
             continue;
@@ -4828,6 +4847,11 @@ fn find_arrow(text: &str) -> Option<(usize, usize)> {
         if lone {
             return Some((b, b + 1));
         }
+        // A tilde or an equals sign among words is theirs (`A : x = 1`).
+        if words && matches!(c, '~' | '=') {
+            i += 1;
+            continue;
+        }
         if arrow_at(&chars, i) {
             return Some((b, consume_arrow(text, &chars, i)));
         }
@@ -4841,10 +4865,10 @@ fn find_arrow(text: &str) -> Option<(usize, usize)> {
 /// (`[x-coord] -->`).
 fn bracket_is_arrow(chars: &[(usize, char)], i: usize) -> bool {
     i > 0
-        && matches!(chars[i - 1].1, '-' | '.')
+        && matches!(chars[i - 1].1, '-' | '.' | '~' | '=')
         && matches!(
             chars.get(i + 1).map(|(_, c)| *c),
-            Some('#' | '-' | '.' | '<' | '>' | 'o' | 'O' | 'x' | 'X')
+            Some('#' | '-' | '.' | '~' | '=' | '<' | '>' | 'o' | 'O' | 'x' | 'X')
         )
 }
 
@@ -4852,8 +4876,10 @@ fn arrow_at(chars: &[(usize, char)], i: usize) -> bool {
     let c = chars[i].1;
     let next = chars.get(i + 1).map(|(_, ch)| *ch);
     match c {
-        '-' => true,
-        '.' => matches!(next, Some('.' | '-' | '>')) || dotted_direction(chars, i + 1),
+        // A dash, a tilde (dotted) and an equals sign (bold), as PlantUML
+        // reads a line's body.
+        '-' | '~' | '=' => true,
+        '.' => matches!(next, Some('.' | '-' | '~' | '=' | '>')) || dotted_direction(chars, i + 1),
         '<' => matches!(next, Some('-' | '|' | '.' | '>')),
         // A letter right after a name is the name's (`Dino-->`, `Box-->`),
         // as PlantUML reads it; a mark of another sign is a head there.
@@ -4884,7 +4910,7 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
                 // (`-[#red]|>`, `-[#red]o`): PlantUML reads none after a
                 // second (`-[#red]-[hidden]|>`).
                 chars.get(after).is_some_and(|(_, next)| {
-                    matches!(next, '-' | '.' | '>')
+                    matches!(next, '-' | '.' | '~' | '=' | '>')
                         || (!bracketed
                             && matches!(next, '|' | 'o' | 'O' | '*' | '+' | '#' | '^' | 'x' | 'X'))
                 }) || direction_chars(chars, after).is_some()
@@ -4911,6 +4937,8 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
             && matches!(
                 c,
                 '-' | '.'
+                    | '~'
+                    | '='
                     | '<'
                     | '>'
                     | '*'
@@ -4956,12 +4984,27 @@ fn parse_arrow(token: &str, line: usize) -> Result<ArrowBits, Declined> {
     let toward = toward.map(|(word, _)| word);
     let from_head = take_prefix(&mut rest, line)?;
     let to_head = take_suffix(&mut rest, line)?;
-    let mut dash = if rest.contains('.') {
+    // Dots dash a line, tildes dot it, equals signs make it bold, the
+    // first winning, as PlantUML reads them (`-~>`, `.~.`, `~=>`): its
+    // body's, not what its brackets say (`-[thickness=3]->`).
+    let mut body = String::new();
+    let mut depth = 0usize;
+    for c in rest.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => body.push(c),
+            _ => {}
+        }
+    }
+    let mut dash = if body.contains('.') {
         Dash::Dashed
+    } else if body.contains('~') {
+        Dash::Dotted
     } else {
         Dash::Solid
     };
-    let mut bold = false;
+    let mut bold = body.contains('=') && dash == Dash::Solid;
     let mut hidden = false;
     let mut color = None;
     let mut thickness = None;
@@ -4982,7 +5025,7 @@ fn parse_arrow(token: &str, line: usize) -> Result<ArrowBits, Declined> {
         }
         rest.replace_range(start..end + 1, "");
     }
-    if rest.chars().any(|c| c != '-' && c != '.')
+    if rest.chars().any(|c| !matches!(c, '-' | '.' | '~' | '='))
         || (rest.is_empty() && from_head == Head::None && to_head == Head::None)
     {
         return Err(Declined::at(
@@ -5007,6 +5050,7 @@ fn parse_arrow(token: &str, line: usize) -> Result<ArrowBits, Declined> {
         own: None,
         qualifiers: [None, None],
         loose,
+        tilde: body.contains('~'),
     })
 }
 
@@ -5046,7 +5090,7 @@ fn direction_chars(chars: &[(usize, char)], i: usize) -> Option<usize> {
     // PlantUML reads them: in the arrow's body, after a dash, a dot or its
     // bracket (`-[#red]l->`) and before its head, with a name still to come; `-->D` and `-->d.Foo`
     // end in a name.
-    let body = i > 0 && matches!(chars[i - 1].1, '-' | '.' | ']');
+    let body = i > 0 && matches!(chars[i - 1].1, '-' | '.' | '~' | '=' | ']');
     ["do", "le", "ri", "d", "l", "r", "u"]
         .into_iter()
         .find(|word| {
@@ -5062,7 +5106,7 @@ fn direction_chars(chars: &[(usize, char)], i: usize) -> Option<usize> {
                 }
                 Some(c) => matches!(
                     c,
-                    '-' | '.' | '[' | '>' | '|' | '*' | '#' | '{' | '}' | '+' | '^'
+                    '-' | '.' | '~' | '=' | '[' | '>' | '|' | '*' | '#' | '{' | '}' | '+' | '^'
                 ),
                 None => false,
             };
@@ -5089,6 +5133,8 @@ fn direction_full(chars: &[(usize, char)], i: usize) -> Option<usize> {
             matches!(
                 c,
                 '-' | '.'
+                    | '~'
+                    | '='
                     | '<'
                     | '>'
                     | '['
@@ -7641,6 +7687,51 @@ mod tests {
             "{:?}",
             d.root.nodes
         );
+    }
+
+    /// A line's body of tildes is dotted and of equals signs bold, a dot
+    /// winning over a tilde and a tilde over an equals sign, its brackets
+    /// not counted, as PlantUML reads them; a dotted line makes a
+    /// description diagram and is left to PlantUML among classes, which
+    /// refuses it there. Words keep their own (`A : x = 1`).
+    #[test]
+    fn tildes_dot_a_line_and_equals_signs_make_it_bold() {
+        let looks = |arrow: &str| {
+            let d = diagram(&format!(
+                "@startuml\nnode a\nnode b\na {arrow} b\n@enduml\n"
+            ));
+            let edge = &d.root.edges[0];
+            (edge.dash, edge.bold, edge.to_head)
+        };
+        assert_eq!(looks("~~"), (Dash::Dotted, false, Head::None));
+        assert_eq!(looks("~~>"), (Dash::Dotted, false, Head::Arrow));
+        assert_eq!(looks("-~>"), (Dash::Dotted, false, Head::Arrow));
+        assert_eq!(looks(".~."), (Dash::Dashed, false, Head::None));
+        assert_eq!(looks("~=>"), (Dash::Dotted, false, Head::Arrow));
+        assert_eq!(looks("=="), (Dash::Solid, true, Head::None));
+        assert_eq!(looks("-=>"), (Dash::Solid, true, Head::Arrow));
+        assert_eq!(looks("-[thickness=3]->"), (Dash::Solid, false, Head::Arrow));
+        // Lines of names alone, dotted: a description diagram's circles.
+        let d = diagram("@startuml\nf ~~ b\n@enduml\n");
+        assert!(
+            d.root.nodes.iter().all(|n| n.shape == Shape::Lollipop),
+            "{:?}",
+            d.root.nodes
+        );
+        let err = declined("@startuml\nclass A\nclass B\nA ~~ B\n@enduml\n");
+        assert_eq!(err.line, Some(3), "{err:?}");
+        // A bold line among classes, and words of their own.
+        let d = diagram("@startuml\nclass A\nclass B\nA == B\nA : x = 1\nA : ~y\n@enduml\n");
+        assert!(d.root.edges.len() == 1 && d.root.edges[0].bold);
+        assert_eq!(d.root.nodes[0].members.len(), 2);
+    }
+
+    /// Found by the checks (2026-12-01): a wide space (`\u{a0}`) before a
+    /// label's colon was stepped over as one byte, inside the character.
+    #[test]
+    fn a_wide_space_before_a_label_is_stepped_over_whole() {
+        let source = "@startuml\na ~~ b\u{a0}c: d\nx -- y\u{a0}#z: w\n@enduml\n";
+        let _ = crate::parse(source);
     }
 
     #[test]

@@ -1494,7 +1494,7 @@ fn arrow_stroke(skin: &Skin, edge: &Link) -> Result<Stroke, Declined> {
     let mut stroke = Stroke::new(color, width);
     stroke.dash = match edge.dash {
         Dash::Dashed => Some((7.0, 7.0)),
-        Dash::Dotted => Some((1.5, 3.0)),
+        Dash::Dotted => Some((1.0, 3.0)),
         Dash::Solid => skin.arrow.dash,
     };
     Ok(stroke)

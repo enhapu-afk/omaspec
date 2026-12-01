@@ -1907,6 +1907,19 @@ is open and the reasoning around it.
       by a style, in a diagram that has them, where they had kept
       PlantUML's gray under the look's light words. A label's words keep
       their color whatever fill is written on it, which it has no box for.
+- [x] Dotted and bold lines (2026-12-01). A line's body of tildes is
+      dotted (`a ~~ b`, `-~>`) and of equals signs bold (`==`, `-=>`), a
+      dot winning over a tilde and a tilde over an equals sign
+      (`.~.` dashed, `~=>` dotted), as PlantUML 1.2026 reads them; a
+      dotted line makes a description diagram (`f ~~ b` joins two
+      circles), and among classes it is left to PlantUML, which refuses
+      it there. What a line's brackets say counts no more for its dash
+      and its boldness (`-[thickness=3]->` stays plain, where its `=` had
+      made it bold). A dotted line's dots are PlantUML's, one long and
+      three apart. A wide space (`\u{a0}`) before a line's label or a
+      partition's color is stepped over whole, where the reader had
+      stepped one byte into it and stopped. The deployment chapter 42 of
+      50, the guide 656 of 897.
 
 ### Step 5: what every diagram shares
 

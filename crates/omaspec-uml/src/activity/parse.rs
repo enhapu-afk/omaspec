@@ -1336,10 +1336,10 @@ impl Parser {
             let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
             color = Some(rest[..end].to_owned());
             rest = rest[end..].trim_start();
-        } else if let Some(at) = rest.rfind(char::is_whitespace)
-            && rest[at + 1..].starts_with('#')
+        } else if let Some((at, space)) = rest.char_indices().rev().find(|(_, c)| c.is_whitespace())
+            && rest[at + space.len_utf8()..].starts_with('#')
         {
-            color = Some(rest[at + 1..].to_owned());
+            color = Some(rest[at + space.len_utf8()..].to_owned());
             rest = rest[..at].trim_end();
         }
         let name = rest
@@ -1503,6 +1503,14 @@ fn shape_named(name: &str) -> Option<ActionShape> {
 
 #[cfg(test)]
 mod tests {
+    /// A partition's color after a wide space (`\u{a0}`) is read past
+    /// the whole character.
+    #[test]
+    fn a_partition_s_color_after_a_wide_space() {
+        let source = "@startuml\npartition Work\u{a0}#pink {\n:a;\n}\n@enduml\n";
+        let _ = crate::parse(source);
+    }
+
     use super::*;
     use crate::source::body;
 
