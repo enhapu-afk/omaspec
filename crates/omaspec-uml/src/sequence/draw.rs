@@ -118,6 +118,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
 fn laid<'a>(d: &'a Diagram, skin: &'a Skin) -> Result<(Drawer<'a>, Canvas), Declined> {
     let canvas = || {
         let mut canvas = Canvas::new(&skin.font_name, skin.monochrome);
+        canvas.page_gradient(skin.page_gradient);
         // Its elements named, the picture drawn as a whole: a play lifts
         // its veil message by message, no box glides (docs/adr/0037).
         canvas.whole();
@@ -203,6 +204,15 @@ fn paint_at(value: Option<&String>, line: usize) -> Result<Option<Paint>, Declin
         .transpose()
 }
 
+fn fill_at(
+    value: Option<&String>,
+    line: usize,
+) -> Result<Option<(Paint, Option<color::Gradient>)>, Declined> {
+    value
+        .map(|v| color::parse_fill(v).map_err(|e| Declined::at(line, e)))
+        .transpose()
+}
+
 fn solid_at(value: Option<&String>, line: usize) -> Result<Option<Color>, Declined> {
     match paint_at(value, line)? {
         Some(None) => Err(Declined::at(line, "an arrow cannot be transparent")),
@@ -277,6 +287,7 @@ enum Measured {
         width: f32,
         height: f32,
         fill: Paint,
+        gradient: Option<color::Gradient>,
     },
     Group {
         header: Block,
@@ -295,6 +306,7 @@ enum Measured {
         text: Block,
         header: Block,
         fill: Paint,
+        gradient: Option<color::Gradient>,
     },
     Activate {
         fill: Paint,
@@ -616,8 +628,9 @@ impl<'a> Drawer<'a> {
                 continue;
             }
             let mut look = *skin.look(p.shape);
-            if let Some(fill) = paint_at(p.color.as_ref(), p.line)? {
+            if let Some((fill, gradient)) = fill_at(p.color.as_ref(), p.line)? {
                 look.fill = fill;
+                look.gradient = gradient;
             }
             // `skinparam sequenceParticipant underline`: each line of it.
             let value = if skin.participant_underline {
@@ -779,12 +792,14 @@ impl<'a> Drawer<'a> {
                 Item::Note(note) => {
                     let text = measure(&note.text, skin.note.font, family)?;
                     let (width, height) = note_size(note.shape, &text);
-                    let fill = paint_at(note.color.as_ref(), note.line)?.unwrap_or(skin.note.fill);
+                    let (fill, gradient) = fill_at(note.color.as_ref(), note.line)?
+                        .unwrap_or((skin.note.fill, skin.note.gradient));
                     Measured::Note {
                         text,
                         width,
                         height,
                         fill,
+                        gradient,
                     }
                 }
                 Item::GroupStart {
@@ -835,19 +850,24 @@ impl<'a> Drawer<'a> {
                 Item::Duration { label, .. } => {
                     Measured::Label(measure_opt(label.as_ref(), skin.arrow_font, family)?)
                 }
-                Item::Ref { text, color, .. } => Measured::Ref {
-                    text: measure(text, skin.reference.font, family)?,
-                    header: measure(
-                        &Text {
-                            value: "ref".into(),
-                            line: text.line,
-                            col: None,
-                        },
-                        skin.group_header_font,
-                        family,
-                    )?,
-                    fill: paint_at(color.as_ref(), text.line)?.unwrap_or(skin.reference.fill),
-                },
+                Item::Ref { text, color, .. } => {
+                    let (fill, gradient) = fill_at(color.as_ref(), text.line)?
+                        .unwrap_or((skin.reference.fill, skin.reference.gradient));
+                    Measured::Ref {
+                        text: measure(text, skin.reference.font, family)?,
+                        header: measure(
+                            &Text {
+                                value: "ref".into(),
+                                line: text.line,
+                                col: None,
+                            },
+                            skin.group_header_font,
+                            family,
+                        )?,
+                        fill,
+                        gradient,
+                    }
+                }
                 Item::Activate { color, line, .. } => Measured::Activate {
                     fill: paint_at(color.as_ref(), *line)?.unwrap_or(skin.activation_fill),
                 },
@@ -2418,6 +2438,7 @@ impl<'a> Drawer<'a> {
                 width,
                 height,
                 fill,
+                gradient,
             }) = self.measured.get(k + 1)
             && let NotePlace::Message(side) = note.place
         {
@@ -2452,6 +2473,7 @@ impl<'a> Drawer<'a> {
                     (nx, ny, width, height),
                     note_text,
                     *fill,
+                    *gradient,
                 );
             });
             also.push([nx, ny, width, height]);
@@ -2638,13 +2660,14 @@ impl<'a> Drawer<'a> {
     }
 
     fn note(&mut self, canvas: &mut Canvas, k: usize, note: &Note) {
-        let (text, mut width, height, fill) = match &self.measured[k] {
+        let (text, mut width, height, fill, gradient) = match &self.measured[k] {
             Measured::Note {
                 text,
                 width,
                 height,
                 fill,
-            } => (text.clone(), *width, *height, *fill),
+                gradient,
+            } => (text.clone(), *width, *height, *fill, *gradient),
             _ => return,
         };
         let last = self.cols.len() - 1;
@@ -2694,6 +2717,7 @@ impl<'a> Drawer<'a> {
             (x, y, width, height),
             &text,
             fill,
+            gradient,
         );
         // A step of a play of its own, lit as a message is (REQ-106). One
         // beside what stands before it (`/`) reaches at least as far down,
@@ -2729,8 +2753,13 @@ impl<'a> Drawer<'a> {
 
     fn reference(&mut self, canvas: &mut Canvas, k: usize, list: &[usize]) {
         let skin = self.skin;
-        let (text, header, fill) = match &self.measured[k] {
-            Measured::Ref { text, header, fill } => (text.clone(), header.clone(), *fill),
+        let (text, header, fill, gradient) = match &self.measured[k] {
+            Measured::Ref {
+                text,
+                header,
+                fill,
+                gradient,
+            } => (text.clone(), header.clone(), *fill, *gradient),
             _ => return,
         };
         let cols: Vec<usize> = list.iter().map(|&p| self.col(p)).collect();
@@ -2742,7 +2771,9 @@ impl<'a> Drawer<'a> {
         let tab_h = header.height + 4.0;
         let h = tab_h + text.height + 10.0;
         let border = Stroke::new(skin.reference.border, skin.reference.thickness);
-        canvas.rect(Layer::Front, (x, top, w, h), skin.round, fill, Some(border));
+        canvas.gradient(gradient, |canvas| {
+            canvas.rect(Layer::Front, (x, top, w, h), skin.round, fill, Some(border));
+        });
         let tab_w = header.width + 18.0;
         canvas.polygon(
             Layer::Front,
@@ -2893,24 +2924,28 @@ impl<'a> Drawer<'a> {
     fn divider(&self, canvas: &mut Canvas, cy: f32, label: &Block, left: f32, right: f32) {
         let skin = self.skin;
         let look = &skin.divider;
-        canvas.rect(
-            Layer::Front,
-            (left, cy - 1.5, right - left, 3.0),
-            0.0,
-            look.fill,
-            Some(Stroke::new(look.border, look.thickness)),
-        );
+        canvas.gradient(look.gradient, |canvas| {
+            canvas.rect(
+                Layer::Front,
+                (left, cy - 1.5, right - left, 3.0),
+                0.0,
+                look.fill,
+                Some(Stroke::new(look.border, look.thickness)),
+            );
+        });
         if label.width > 0.0 {
             let w = label.width + 12.0;
             let h = label.height + 6.0;
             let middle = (left + right) / 2.0;
-            canvas.rect(
-                Layer::Front,
-                (middle - w / 2.0, cy - h / 2.0, w, h),
-                skin.round,
-                look.fill,
-                Some(Stroke::new(look.border, 2.0 * look.thickness)),
-            );
+            canvas.gradient(look.gradient, |canvas| {
+                canvas.rect(
+                    Layer::Front,
+                    (middle - w / 2.0, cy - h / 2.0, w, h),
+                    skin.round,
+                    look.fill,
+                    Some(Stroke::new(look.border, 2.0 * look.thickness)),
+                );
+            });
             canvas.text(
                 Layer::Front,
                 label,
@@ -3078,7 +3113,9 @@ impl<'a> Drawer<'a> {
             } else {
                 (top, top + icon_h + 3.0)
             };
-            draw_icon(canvas, col.shape, skin.actor_style, cx, icon_top, look);
+            canvas.gradient(look.gradient, |canvas| {
+                draw_icon(canvas, col.shape, skin.actor_style, cx, icon_top, look);
+            });
             let (stereo_top, label_top) = self.stacked(col, text_top);
             stereotype(canvas, col, cx, stereo_top);
             canvas.text(Layer::Front, &col.label, (cx, label_top), Align::Center);
@@ -3086,7 +3123,7 @@ impl<'a> Drawer<'a> {
         }
         let rx = skin.round;
         let (w, h) = (col.width, col.height);
-        let text_top = match col.shape {
+        let text_top = canvas.gradient(look.gradient, |canvas| match col.shape {
             Shape::Collections => {
                 canvas.rect(
                     Layer::Front,
@@ -3141,7 +3178,7 @@ impl<'a> Drawer<'a> {
                 canvas.rect(Layer::Front, (left, top, w, h), rx, look.fill, stroke);
                 top + HEAD_PAD
             }
-        };
+        });
         let middle = if col.shape == Shape::Collections || col.shape == Shape::Queue {
             cx - 2.0
         } else {
@@ -3272,10 +3309,11 @@ fn draw_note(
     (x, y, w, h): (f32, f32, f32, f32),
     text: &Block,
     fill: Paint,
+    gradient: Option<color::Gradient>,
 ) {
     let look = &skin.note;
     let stroke = Some(Stroke::new(look.border, look.thickness));
-    let text_x = match shape {
+    let text_x = canvas.gradient(gradient, |canvas| match shape {
         NoteShape::Note => {
             let fold = 10.0;
             let d = format!(
@@ -3325,7 +3363,7 @@ fn draw_note(
             canvas.rect(Layer::Front, (x, y, w, h), 0.0, fill, stroke);
             x + 6.0
         }
-    };
+    });
     canvas.text_across(
         Layer::Front,
         text,
@@ -4340,7 +4378,7 @@ mod tests {
     #[test]
     fn declines_what_it_cannot_draw() {
         for (source, line, part) in [
-            ("participant A #red/blue", Some(0), "gradients"),
+            ("participant A #red-nocolor", Some(0), "gradient"),
             ("title alone", None, "nothing but its title"),
             ("skinparam shadowing false", None, "the diagram is empty"),
             ("", None, "the diagram is empty"),

@@ -5,7 +5,7 @@
 
 use super::Skinparam;
 use crate::Declined;
-use crate::color::{Color, Paint};
+use crate::color::{Color, Gradient, Paint};
 use crate::common::normalize_key;
 use crate::style::{Element, LEGEND, Prop};
 use crate::svg::Stroke;
@@ -15,6 +15,7 @@ use crate::text::Font;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
     pub fill: Paint,
+    pub gradient: Option<Gradient>,
     pub border: Color,
     pub thickness: f32,
     pub font: Font,
@@ -44,6 +45,7 @@ pub struct Skin {
     /// `skinparam style strictuml`: plain triangles for arrow heads.
     pub strict: bool,
     pub background: Paint,
+    pub page_gradient: Option<Gradient>,
     /// The box of an action.
     pub activity: Look,
     /// Corner radius of an action's box; PlantUML's `RoundCorner` is twice it.
@@ -101,6 +103,7 @@ impl Default for Skin {
         let gray = Color::hex(0x888888);
         let shape = Look {
             fill: Some(Color::hex(0xF1F1F1)),
+            gradient: None,
             border: dark,
             thickness: 0.5,
             font: Font::new(12.0, black),
@@ -112,6 +115,7 @@ impl Default for Skin {
             shadow: false,
             strict: false,
             background: None,
+            page_gradient: None,
             activity: shape,
             round: 12.5,
             padding: 10.0,
@@ -135,12 +139,14 @@ impl Default for Skin {
             lane_font: Font::new(18.0, black),
             note: Look {
                 fill: Some(Color::hex(0xFEFFDD)),
+                gradient: None,
                 border: dark,
                 thickness: 0.5,
                 font: Font::new(13.0, black),
             },
             partition: Look {
                 fill: None,
+                gradient: None,
                 border: black,
                 thickness: 1.5,
                 font: Font::new(14.0, black),
@@ -148,6 +154,7 @@ impl Default for Skin {
             partition_round: 0.0,
             frame: Look {
                 fill: None,
+                gradient: None,
                 border: black,
                 thickness: 1.5,
                 font: Font::new(14.0, black),
@@ -283,7 +290,7 @@ impl Skin {
                 "defaultfontsize" => font_size = Some(p.number(4.0, 100.0)?),
                 "defaultfontcolor" => font_color = Some(p.solid()?),
                 "roundcorner" | "activityroundcorner" => skin.round = p.corner()?,
-                "backgroundcolor" => skin.background = p.paint()?,
+                "backgroundcolor" => (skin.background, skin.page_gradient) = p.fill()?,
                 "arrowcolor" => skin.arrow.color = p.solid()?,
                 "arrowheadcolor" if value.eq_ignore_ascii_case("none") => skin.heads = false,
                 // The heads' own color, which the map hands on with them.
@@ -296,10 +303,14 @@ impl Skin {
                         _ => return Err(p.unsupported()),
                     };
                 }
-                "activitybackgroundcolor" => skin.activity.fill = p.paint()?,
+                "activitybackgroundcolor" => {
+                    (skin.activity.fill, skin.activity.gradient) = p.fill()?
+                }
                 "activitybordercolor" => skin.activity.border = p.solid()?,
                 "activityborderthickness" => skin.activity.thickness = p.number(0.0, 20.0)?,
-                "activitydiamondbackgroundcolor" => skin.diamond.fill = p.paint()?,
+                "activitydiamondbackgroundcolor" => {
+                    (skin.diamond.fill, skin.diamond.gradient) = p.fill()?;
+                }
                 "activitydiamondbordercolor" => skin.diamond.border = p.solid()?,
                 "activitydiamondborderthickness" => skin.diamond.thickness = p.number(0.0, 20.0)?,
                 "conditionstyle" => {
@@ -323,16 +334,17 @@ impl Skin {
                 "activitybarcolor" => skin.bar = p.solid()?,
                 "swimlanebordercolor" => skin.lane_border = p.solid()?,
                 "swimlaneborderthickness" => skin.lane_thickness = p.number(0.0, 20.0)?,
-                "notebackgroundcolor" => skin.note.fill = p.paint()?,
+                "notebackgroundcolor" => (skin.note.fill, skin.note.gradient) = p.fill()?,
                 "notebordercolor" => skin.note.border = p.solid()?,
                 "noteborderthickness" => skin.note.thickness = p.number(0.0, 20.0)?,
                 // A skinparam for partitions reaches every frame, as in
                 // PlantUML; `<style>`'s `partition` partitions alone, its
                 // `composite` every frame, which no skinparam names.
                 "partitionbackgroundcolor" => {
-                    skin.partition.fill = p.paint()?;
+                    (skin.partition.fill, skin.partition.gradient) = p.fill()?;
                     if p.declared.is_none() {
                         skin.frame.fill = skin.partition.fill;
+                        skin.frame.gradient = skin.partition.gradient;
                     }
                 }
                 "partitionbordercolor" => {
@@ -356,7 +368,7 @@ impl Skin {
                 _ if key.starts_with("composite") && p.declared.is_none() => {
                     return Err(p.unsupported());
                 }
-                "compositebackgroundcolor" => skin.frame.fill = p.paint()?,
+                "compositebackgroundcolor" => (skin.frame.fill, skin.frame.gradient) = p.fill()?,
                 "compositebordercolor" => skin.frame.border = p.solid()?,
                 "compositeborderthickness" => skin.frame.thickness = p.number(0.0, 20.0)?,
                 "compositeroundcorner" => skin.frame_round = p.corner()?,
@@ -618,7 +630,7 @@ mod tests {
         for (key, value) in [
             ("ActivityFontName", "Courier"),
             ("SwimlaneWidth", "same"),
-            ("ActivityBackgroundColor", "#red/blue"),
+            ("ActivityBackgroundColor", "#red/nocolor"),
             ("wrapWidth", "100"),
             ("ConditionEndStyle", "dot"),
         ] {

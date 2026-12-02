@@ -90,6 +90,7 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
             },
             text: text(&note.text, note.line),
             line: note.line,
+            color: None,
         });
     }
     Some(Diagram {

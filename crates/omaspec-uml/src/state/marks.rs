@@ -359,6 +359,7 @@ impl Diagram {
             side: super::Side::Right,
             text: text_at(&format!("<color:{MISSED}>{said}</color>"), line),
             line,
+            color: None,
         });
     }
 }

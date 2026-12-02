@@ -522,6 +522,7 @@ impl Parser {
             side: head.side,
             text,
             line: no,
+            color: head.color,
         });
         Ok(next)
     }
@@ -1748,6 +1749,7 @@ fn description(text: &str, line: usize) -> Option<(Result<String, Declined>, Str
 struct NoteHead {
     side: Side,
     target: String,
+    color: Option<String>,
     label: Option<String>,
     one_line: bool,
 }
@@ -1794,16 +1796,39 @@ fn note_head(text: &str, line: usize) -> Result<NoteHead, Declined> {
         }
         None => (rest, None),
     };
-    let target = name_of(target, line)?;
+    let (raw_target, color) = split_note_color(target.trim());
+    let target = name_of(raw_target, line)?;
     if target.is_empty() {
         return Err(Declined::at(line, "a note needs a state"));
     }
     Ok(NoteHead {
         side,
         target,
+        color,
         label,
         one_line,
     })
+}
+
+/// Splits a trailing `#color` or `#fill;line:…` style off a note target.
+fn split_note_color(raw: &str) -> (&str, Option<String>) {
+    let mut quoted = false;
+    let mut split_at = None;
+    let bytes = raw.as_bytes();
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'"' => quoted = !quoted,
+            b'#' if !quoted && i > 0 && bytes[i - 1].is_ascii_whitespace() => {
+                split_at = Some(i);
+                break;
+            }
+            _ => {}
+        }
+    }
+    match split_at {
+        Some(at) => (raw[..at].trim_end(), Some(raw[at..].trim().to_owned())),
+        None => (raw, None),
+    }
 }
 
 /// How deep in braces `text`, a line of JSON, leaves it, from `depth`;

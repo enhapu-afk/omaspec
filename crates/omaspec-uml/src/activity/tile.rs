@@ -3,7 +3,7 @@
 //! Every point keeps the swimlane it moves with.
 
 use super::{ActionShape, Arrow};
-use crate::color::Paint;
+use crate::color::{Gradient, Paint};
 use crate::svg::{Align, Stroke};
 use crate::text::Block;
 
@@ -26,6 +26,7 @@ pub enum Shape {
         rect: (f32, f32, f32, f32),
         text: Block,
         fill: Paint,
+        gradient: Option<Gradient>,
         shape: ActionShape,
         lane: usize,
     },
@@ -49,6 +50,7 @@ pub enum Shape {
         radius: f32,
         text: Block,
         fill: Paint,
+        gradient: Option<Gradient>,
         lane: usize,
     },
     End {
@@ -67,6 +69,7 @@ pub enum Shape {
         rect: (f32, f32, f32, f32),
         text: Block,
         fill: Paint,
+        gradient: Option<Gradient>,
         lane: usize,
     },
     /// A partition: a frame around a flow, its name in a tab.
@@ -76,6 +79,7 @@ pub enum Shape {
         /// How far right of the frame's left side its name starts.
         title_at: f32,
         fill: Paint,
+        gradient: Option<Gradient>,
         kind: super::FrameKind,
         lane: usize,
     },

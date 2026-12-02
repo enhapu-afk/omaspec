@@ -5,7 +5,7 @@
 
 use super::Skinparam;
 use crate::Declined;
-use crate::color::{Color, Paint};
+use crate::color::{Color, Gradient, Paint};
 use crate::common::normalize_key as normalize;
 use crate::style::{Element, LEGEND, Prop, TEXT};
 use crate::text::Font;
@@ -14,6 +14,7 @@ use crate::text::Font;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
     pub fill: Paint,
+    pub gradient: Option<Gradient>,
     pub border: Color,
     pub thickness: f32,
     pub font: Font,
@@ -39,6 +40,7 @@ pub struct Skin {
     /// Corner radius of boxes.
     pub round: f32,
     pub background: Paint,
+    pub page_gradient: Option<Gradient>,
     pub arrow: Color,
     pub arrow_thickness: f32,
     pub arrow_font: Font,
@@ -109,6 +111,7 @@ impl Default for Skin {
         let black = Color::BLACK;
         let head = Look {
             fill: Some(Color::hex(0xE2E2F0)),
+            gradient: None,
             border: DARK,
             thickness: 0.5,
             font: Font::new(14.0, black),
@@ -121,6 +124,7 @@ impl Default for Skin {
             strict: false,
             round: 2.5,
             background: None,
+            page_gradient: None,
             arrow: DARK,
             arrow_thickness: 1.0,
             arrow_font: Font::new(13.0, black),
@@ -145,18 +149,21 @@ impl Default for Skin {
             group_label_font: Font::new(11.0, black).bold(),
             note: Look {
                 fill: Some(Color::hex(0xFEFFDD)),
+                gradient: None,
                 border: DARK,
                 thickness: 0.5,
                 font: Font::new(13.0, black),
             },
             divider: Look {
                 fill: Some(Color::hex(0xEEEEEE)),
+                gradient: None,
                 border: black,
                 thickness: 1.0,
                 font: Font::new(13.0, black).bold(),
             },
             reference: Look {
                 fill: Some(Color::WHITE),
+                gradient: None,
                 border: black,
                 thickness: 1.5,
                 font: Font::new(12.0, black),
@@ -165,6 +172,7 @@ impl Default for Skin {
             delay_font: Font::new(11.0, black),
             box_look: Look {
                 fill: Some(Color::hex(0xDDDDDD)),
+                gradient: None,
                 border: DARK,
                 thickness: 0.5,
                 font: Font::new(13.0, black).bold(),
@@ -299,7 +307,7 @@ impl Skin {
                 "defaultfontsize" => font_size = Some(p.number(4.0, 100.0)?),
                 "defaultfontcolor" => font_color = Some(p.solid()?),
                 "roundcorner" => skin.round = p.corner()?,
-                "backgroundcolor" => skin.background = p.paint()?,
+                "backgroundcolor" => (skin.background, skin.page_gradient) = p.fill()?,
                 "arrowcolor" => skin.arrow = p.solid()?,
                 // PlantUML colors no sequence arrow's head apart from its
                 // line, whichever names it, and takes any value.
@@ -372,9 +380,12 @@ impl Skin {
                             font.italic = words.contains(&"italic");
                         }
                         "backgroundcolor" => {
-                            let fill = p.paint()?;
+                            let (fill, gradient) = p.fill()?;
                             match look_of(&mut skin, element) {
-                                Some(look) => look.fill = fill,
+                                Some(look) => {
+                                    look.fill = fill;
+                                    look.gradient = gradient;
+                                }
                                 None if element == "sequencegroupheader" => {
                                     skin.group_header_fill = fill;
                                 }

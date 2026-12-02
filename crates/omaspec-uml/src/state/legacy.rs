@@ -562,6 +562,7 @@ impl Reader {
                 side,
                 text,
                 line,
+                color: None,
             });
         }
         Ok(Diagram {

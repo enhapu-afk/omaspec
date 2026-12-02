@@ -462,4 +462,6 @@ pub struct Note {
     pub side: Side,
     pub text: Text,
     pub line: usize,
+    /// Inline color or style written on the note (`note left of A #pink`).
+    pub color: Option<String>,
 }

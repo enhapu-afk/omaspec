@@ -31,6 +31,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
     let mut skin = Skin::from_params(&d.frame.skinparams)?;
     skin.vertical_if = d.frame.vertical_if;
     let mut canvas = Canvas::new(&skin.font_name, skin.monochrome);
+    canvas.page_gradient(skin.page_gradient);
     canvas.sketch(skin.sketch);
     canvas.shadows(skin.shadow);
     let family = canvas.family();
@@ -120,16 +121,18 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
         let mut given = crate::svg::Given::default();
         for (lane, &(left, right)) in columns.iter().enumerate() {
             if let Some(color) = &d.lanes[lane].color {
-                let fill = crate::color::parse(color)
+                let (fill, grad) = crate::color::parse_fill(color)
                     .map_err(|e| Declined::at(d.lanes[lane].title.line, e))?;
                 canvas.plain(|canvas| {
-                    canvas.rect(
-                        Layer::Background,
-                        (left, lanes_top, right - left, bottom - lanes_top),
-                        0.0,
-                        fill,
-                        None,
-                    );
+                    canvas.gradient(grad, |canvas| {
+                        canvas.rect(
+                            Layer::Background,
+                            (left, lanes_top, right - left, bottom - lanes_top),
+                            0.0,
+                            fill,
+                            None,
+                        );
+                    });
                 });
             }
             // A swimlane's name and each line between two are parts no
@@ -405,13 +408,16 @@ impl Painter<'_> {
                 rect: (x, y, w, h),
                 text,
                 fill,
+                gradient,
                 shape,
                 lane,
             } => {
                 let (x, y) = self.at(*lane, *x, *y);
                 let look = &skin.activity;
                 let stroke = Stroke::new(look.border, look.thickness);
-                action_shape(canvas, *shape, (x, y, *w, *h), skin.round, *fill, stroke);
+                canvas.gradient(*gradient, |canvas| {
+                    action_shape(canvas, *shape, (x, y, *w, *h), skin.round, *fill, stroke);
+                });
                 let side = room(*shape).1;
                 canvas.text_across(
                     Layer::Front,
@@ -443,12 +449,14 @@ impl Painter<'_> {
                     ]
                 };
                 let look = &skin.diamond;
-                canvas.polygon(
-                    Layer::Front,
-                    &points,
-                    look.fill,
-                    Some(Stroke::new(look.border, look.thickness)),
-                );
+                canvas.gradient(look.gradient, |canvas| {
+                    canvas.polygon(
+                        Layer::Front,
+                        &points,
+                        look.fill,
+                        Some(Stroke::new(look.border, look.thickness)),
+                    );
+                });
                 canvas.text(
                     Layer::Front,
                     text,
@@ -471,12 +479,15 @@ impl Painter<'_> {
                 radius,
                 text,
                 fill,
+                gradient,
                 lane,
             } => {
                 let c = self.at(*lane, center.0, center.1);
                 let look = &skin.activity;
                 let stroke = Stroke::new(look.border, look.thickness);
-                canvas.ellipse(Layer::Front, c, (*radius, *radius), *fill, Some(stroke));
+                canvas.gradient(*gradient, |canvas| {
+                    canvas.ellipse(Layer::Front, c, (*radius, *radius), *fill, Some(stroke));
+                });
                 canvas.text(
                     Layer::Front,
                     text,
@@ -532,10 +543,13 @@ impl Painter<'_> {
                 rect: (x, y, w, h),
                 text,
                 fill,
+                gradient,
                 lane,
             } => {
                 let (x, y) = self.at(*lane, *x, *y);
-                note(canvas, skin, (x, y, *w, *h), text, *fill);
+                canvas.gradient(*gradient, |canvas| {
+                    note(canvas, skin, (x, y, *w, *h), text, *fill);
+                });
             }
             Shape::Label {
                 at,
@@ -555,6 +569,7 @@ impl Painter<'_> {
                 title,
                 title_at,
                 fill,
+                gradient,
                 kind,
                 lane,
             } => {
@@ -576,7 +591,9 @@ impl Painter<'_> {
                             (x + w, y + h),
                             (x, y + h),
                         ];
-                        canvas.polygon(Layer::Background, &outline, *fill, Some(stroke));
+                        canvas.gradient(*gradient, |canvas| {
+                            canvas.polygon(Layer::Background, &outline, *fill, Some(stroke));
+                        });
                         canvas.line(
                             Layer::Background,
                             (x, y + tab_h),
@@ -592,7 +609,15 @@ impl Painter<'_> {
                         return;
                     }
                     FrameKind::Rectangle | FrameKind::Card => {
-                        canvas.rect(Layer::Background, (x, y, w, h), round, *fill, Some(stroke));
+                        canvas.gradient(*gradient, |canvas| {
+                            canvas.rect(
+                                Layer::Background,
+                                (x, y, w, h),
+                                round,
+                                *fill,
+                                Some(stroke),
+                            );
+                        });
                         if *kind == FrameKind::Card {
                             let band = y + title.height + 6.0;
                             canvas.line(Layer::Background, (x, band), (x + w, band), stroke);
@@ -606,7 +631,9 @@ impl Painter<'_> {
                         return;
                     }
                 }
-                canvas.rect(Layer::Background, (x, y, w, h), round, *fill, Some(stroke));
+                canvas.gradient(*gradient, |canvas| {
+                    canvas.rect(Layer::Background, (x, y, w, h), round, *fill, Some(stroke));
+                });
                 let (tab_w, tab_h, corner) = if title.width == 0.0 {
                     (w / 3.0, 12.0, 7.0)
                 } else {

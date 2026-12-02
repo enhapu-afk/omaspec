@@ -87,6 +87,7 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, Map), Declined> {
     };
     skin.choice_words |= diagram.mermaid;
     let mut canvas = Canvas::new(&skin.font_name, skin.monochrome);
+    canvas.page_gradient(skin.page_gradient);
     canvas.sketch(skin.sketch);
     canvas.shadows(skin.shadow);
     canvas.faces(&skin.faces);
@@ -433,7 +434,7 @@ fn measure_node(
                 title_shift: 0.0,
                 sideways: false,
                 name_at: None,
-                gradient: gradient_of(node)?,
+                gradient: gradient_of(node, skin)?,
             },
         });
     }
@@ -533,7 +534,7 @@ fn measure_node(
             title_shift: 0.0,
             sideways: direction == Direction::Right,
             name_at: None,
-            gradient: gradient_of(node)?,
+            gradient: gradient_of(node, skin)?,
         },
     })
 }
@@ -543,13 +544,20 @@ fn flat(kind: Kind) -> bool {
     matches!(kind, Kind::State | Kind::Fork | Kind::Join | Kind::Region)
 }
 
-/// The gradient written on the state (`#red-green`), if its color is one.
-fn gradient_of(node: &Node) -> Result<Option<color::Gradient>, Declined> {
-    node.fill
-        .as_deref()
-        .and_then(color::parse_gradient)
-        .transpose()
-        .map_err(|err| Declined::at(node.line, err))
+/// The gradient written on the state (`#red-green`), if its color is one,
+/// or the skin's gradient for that kind when the state writes no color.
+fn gradient_of(node: &Node, skin: &Skin) -> Result<Option<color::Gradient>, Declined> {
+    if let Some(fill) = node.fill.as_deref() {
+        return color::parse_gradient(fill)
+            .transpose()
+            .map_err(|err| Declined::at(node.line, err));
+    }
+    Ok(match node.kind {
+        Kind::State => skin.state.gradient,
+        Kind::Choice => skin.diamond_gradient.or(skin.state.gradient),
+        Kind::Note => skin.note.gradient,
+        _ => None,
+    })
 }
 
 pub(super) fn paints(node: &Node, skin: &Skin) -> Result<(Paint, Stroke, Color), Declined> {
@@ -557,7 +565,7 @@ pub(super) fn paints(node: &Node, skin: &Skin) -> Result<(Paint, Stroke, Color),
     // bars use it when it is there; otherwise they use the border, not the
     // pale state fill, so they stay visible on the background.
     let own = match &node.fill {
-        Some(_) if let Some(g) = gradient_of(node)? => Some(g.from),
+        Some(_) if let Some(g) = gradient_of(node, skin)? => Some(g.from),
         Some(value) => color::parse(value).map_err(|err| Declined::at(node.line, err))?,
         None => None,
     };
@@ -763,13 +771,57 @@ fn place_notes(
         h: f32,
         text: Block,
         line: usize,
+        colors: Option<graph::open::NoteColors>,
     }
     let mut sized = Vec::with_capacity(container.notes.len());
     for note in &container.notes {
         if note.target >= rects.len() {
             return Err(Declined::at(note.line, "a note needs a state"));
         }
-        let text = note.text.measure_written(skin.note.font, family)?;
+        let mut font = skin.note.font;
+        let colors = if let Some(raw) = &note.color {
+            let inline = color::Inline::read(raw).map_err(|err| Declined::at(note.line, err))?;
+            let (fill, gradient) = match inline.fill.as_deref() {
+                Some(v) => color::parse_fill(v).map_err(|err| Declined::at(note.line, err))?,
+                None => (skin.note.fill, skin.note.gradient),
+            };
+            let border = match inline.line.as_deref() {
+                Some(v) => color::parse(v)
+                    .map_err(|err| Declined::at(note.line, err))?
+                    .unwrap_or(skin.note.border),
+                None => skin.note.border,
+            };
+            if let Some(ink) = inline.text.as_deref() {
+                if let Some(c) = color::parse(ink).map_err(|err| Declined::at(note.line, err))? {
+                    font.color = c;
+                }
+            } else if inline.fill.is_some() {
+                let grounds = color::grounds(fill, gradient);
+                if !grounds.is_empty() && grounds.iter().any(|g| font.color.contrast(*g) < 4.5) {
+                    let white = grounds
+                        .iter()
+                        .map(|g| Color::WHITE.contrast(*g))
+                        .fold(f32::INFINITY, f32::min);
+                    let black = grounds
+                        .iter()
+                        .map(|g| Color::BLACK.contrast(*g))
+                        .fold(f32::INFINITY, f32::min);
+                    font.color = if white > black {
+                        Color::WHITE
+                    } else {
+                        Color::BLACK
+                    };
+                }
+            }
+            Some(graph::open::NoteColors {
+                fill,
+                gradient,
+                border,
+            })
+        } else {
+            None
+        };
+        let text = note.text.measure_written(font, family)?;
         let (w, h) = note_size(&text);
         sized.push(Draft {
             target: note.target,
@@ -778,6 +830,7 @@ fn place_notes(
             h,
             text,
             line: note.line,
+            colors,
         });
     }
     let mut groups: Vec<(usize, Side, Vec<usize>)> = Vec::new();
@@ -819,7 +872,7 @@ fn place_notes(
                 tether: None,
                 on: None,
                 line: note.line,
-                colors: None,
+                colors: note.colors,
             });
             let last = placed.len() - 1;
             // An edge label can sit in the same gap. Step the note off it,
@@ -1356,7 +1409,7 @@ fn paint_outline(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
         }
         Kind::Note => {
             let rect = (rect.x, rect.y, rect.w, rect.h);
-            note_shape(canvas, skin, Layer::Frames, rect, None);
+            note_shape(canvas, skin, Layer::Frames, rect, None, None);
         }
         Kind::Data => data::paint_outline(canvas, node),
         Kind::Entry | Kind::Exit => paint_point(canvas, node),
@@ -1583,12 +1636,13 @@ fn note_box(
     (note, tie): (&PlacedNote, Option<crate::sheet::Tie>),
     tail: Option<&crate::sheet::Tail>,
 ) {
+    let border = note.colors.map_or(skin.note.border, |c| c.border);
     if let Some((from, to)) = tie {
-        let line = Stroke::new(skin.note.border, skin.note.thickness).dashed(4.0, 3.0);
+        let line = Stroke::new(border, skin.note.thickness).dashed(4.0, 3.0);
         canvas.line(Layer::Front, from, to, line);
     }
     let sheet = (note.x, note.y, note.w, note.h);
-    note_shape(canvas, skin, Layer::Front, sheet, tail);
+    note_shape(canvas, skin, Layer::Front, sheet, tail, note.colors);
 }
 
 /// How far the corner of a note `w` wide and `h` high is folded.
@@ -1668,19 +1722,26 @@ fn note_shape(
     layer: Layer,
     (x, y, w, h): (f32, f32, f32, f32),
     tail: Option<&crate::sheet::Tail>,
+    colors: Option<graph::open::NoteColors>,
 ) {
-    let stroke = Some(Stroke::new(skin.note.border, skin.note.thickness));
+    let (fill, gradient, border) = match colors {
+        Some(c) => (c.fill, c.gradient, c.border),
+        None => (skin.note.fill, skin.note.gradient, skin.note.border),
+    };
+    let stroke = Some(Stroke::new(border, skin.note.thickness));
     let fold = note_fold(w, h);
     let sheet = Rect { x, y, w, h };
-    canvas.path(
-        layer,
-        &crate::sheet::outline(sheet, fold, tail),
-        crate::sheet::reach(sheet, tail),
-        skin.note.fill,
-        stroke,
-    );
-    let corner = crate::sheet::corner(sheet, fold);
-    canvas.path(layer, &corner, (x, y, x + w, y + h), skin.note.fill, stroke);
+    canvas.gradient(gradient, |canvas| {
+        canvas.path(
+            layer,
+            &crate::sheet::outline(sheet, fold, tail),
+            crate::sheet::reach(sheet, tail),
+            fill,
+            stroke,
+        );
+        let corner = crate::sheet::corner(sheet, fold);
+        canvas.path(layer, &corner, (x, y, x + w, y + h), fill, stroke);
+    });
 }
 
 /// Each state's words in its part, each line's and each note's in a part
@@ -3455,5 +3516,63 @@ mod tests {
         assert!(svg.contains(&format!("url(#{id})")), "{svg}");
         let inner = &svg[svg.find("<svg x=").unwrap()..];
         assert!(!inner.contains("fill=\"#EEEEEE\""), "{inner}");
+    }
+
+    #[test]
+    fn note_colors_and_gradients_work_across_state_sequence_and_activity() {
+        // State diagram: note colors, note gradient, and page/skinparam gradients.
+        let svg = crate::render(
+            "@startuml\nskinparam backgroundColor #ffffff-eeeeee\nskinparam stateBackgroundColor #ddeeff-aaccff\nstate A\nnote left of A #pink : pink note\nnote right of A #red-green : grad note\n@enduml\n",
+        )
+        .unwrap();
+        assert!(svg.contains("#FFC0CB"), "state note #pink missing: {svg}");
+        assert!(
+            svg.contains("omaspec-gradient-ff0000-008000-down"),
+            "state note gradient missing: {svg}"
+        );
+        assert!(
+            svg.contains("omaspec-gradient-ffffff-eeeeee-down-page"),
+            "state page gradient missing: {svg}"
+        );
+        assert!(
+            svg.contains("omaspec-gradient-ddeeff-aaccff-down"),
+            "state skinparam gradient missing: {svg}"
+        );
+
+        // Sequence diagram: page, participant, and note gradients.
+        let svg = crate::render(
+            "@startuml\nskinparam backgroundColor #ffffff/eeeeee\nparticipant A #red/blue\nA -> B : hi\nnote left #red-green : shaded\n@enduml\n",
+        )
+        .unwrap();
+        assert!(
+            svg.contains("omaspec-gradient-ffffff-eeeeee-falling-page"),
+            "sequence page gradient missing: {svg}"
+        );
+        assert!(
+            svg.contains("omaspec-gradient-ff0000-0000ff-falling"),
+            "sequence participant gradient missing: {svg}"
+        );
+        assert!(
+            svg.contains("omaspec-gradient-ff0000-008000-down"),
+            "sequence note gradient missing: {svg}"
+        );
+
+        // Activity diagram: page, skinparam, and inline action gradients.
+        let svg = crate::render(
+            "@startuml\nskinparam backgroundColor #ffffff|eeeeee\nskinparam activityBackgroundColor #eeeeee-cccccc\nstart\n#red-green:step one;\n:step two;\nstop\n@enduml\n",
+        )
+        .unwrap();
+        assert!(
+            svg.contains("omaspec-gradient-ffffff-eeeeee-across-page"),
+            "activity page gradient missing: {svg}"
+        );
+        assert!(
+            svg.contains("omaspec-gradient-ff0000-008000-down"),
+            "activity action gradient missing: {svg}"
+        );
+        assert!(
+            svg.contains("omaspec-gradient-eeeeee-cccccc-down"),
+            "activity skinparam gradient missing: {svg}"
+        );
     }
 }

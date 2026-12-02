@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use super::Skinparam;
 use crate::Declined;
-use crate::color::{Color, Paint};
+use crate::color::{Color, Gradient, Paint};
 use crate::common::normalize_key;
 use crate::style::{Element, LEGEND, Prop};
 use crate::svg::Stroke;
@@ -18,6 +18,7 @@ use crate::text::Font;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
     pub fill: Paint,
+    pub gradient: Option<Gradient>,
     pub border: Color,
     pub thickness: f32,
     pub font: Font,
@@ -34,6 +35,7 @@ pub struct Skin {
     /// `skinparam style strictuml`: an open arrow head.
     pub strict: bool,
     pub background: Paint,
+    pub page_gradient: Option<Gradient>,
     /// Corner radius of a state. PlantUML's `RoundCorner` is twice it.
     pub round: f32,
     /// States, choices and history. Start, end and bars use the border
@@ -62,6 +64,7 @@ pub struct Skin {
     /// A choice's fill and border where skinparams give it its own
     /// (`activityDiamondBackgroundColor` in the old activity syntax).
     pub diamond_fill: Option<Paint>,
+    pub diamond_gradient: Option<Gradient>,
     pub diamond_border: Option<Color>,
     /// The start, the end and the bars, where skinparams give them a color
     /// of their own (`StartColor`, `EndColor`, `BarColor`); else the
@@ -93,9 +96,11 @@ impl Default for Skin {
             shadow: false,
             strict: false,
             background: None,
+            page_gradient: None,
             round: 8.0,
             state: Look {
                 fill: Some(Color::hex(0xF1F1F1)),
+                gradient: None,
                 border: dark,
                 thickness: 1.0,
                 font: Font::new(14.0, black),
@@ -106,6 +111,7 @@ impl Default for Skin {
             arrow_font: Font::new(12.0, black),
             note: Look {
                 fill: Some(Color::hex(0xFEFFDD)),
+                gradient: None,
                 border: dark,
                 thickness: 0.5,
                 font: Font::new(13.0, black),
@@ -117,6 +123,7 @@ impl Default for Skin {
             stereotypes: Vec::new(),
             attribute: Attribute::default(),
             diamond_fill: None,
+            diamond_gradient: None,
             diamond_border: None,
             start: None,
             end: None,
@@ -335,7 +342,7 @@ impl Skin {
                 "defaultfontsize" => font_size = Some(p.number(4.0, 100.0)?),
                 "defaultfontcolor" => font_color = Some(p.solid()?),
                 "roundcorner" | "stateroundcorner" => skin.round = p.corner()?,
-                "backgroundcolor" => skin.background = p.paint()?,
+                "backgroundcolor" => (skin.background, skin.page_gradient) = p.fill()?,
                 "arrowcolor" => skin.arrow.color = p.solid()?,
                 "arrowheadcolor" => skin.arrow_head = Some(p.solid()?),
                 "linetype" => skin.curve = crate::curve::linetype(p)?,
@@ -347,7 +354,7 @@ impl Skin {
                         _ => return Err(p.unsupported()),
                     };
                 }
-                "statebackgroundcolor" => skin.state.fill = p.paint()?,
+                "statebackgroundcolor" => (skin.state.fill, skin.state.gradient) = p.fill()?,
                 "statebordercolor" => skin.state.border = p.solid()?,
                 "stateborderthickness" => skin.state.thickness = p.number(0.0, 20.0)?,
                 "stateshape" => {
@@ -360,9 +367,13 @@ impl Skin {
                 "statestartcolor" => skin.start = Some(p.solid()?),
                 "stateendcolor" => skin.end = Some(p.solid()?),
                 "statebarcolor" => skin.bar = Some(p.solid()?),
-                "statediamondbackgroundcolor" if activity => skin.diamond_fill = Some(p.paint()?),
+                "statediamondbackgroundcolor" if activity => {
+                    let (fill, grad) = p.fill()?;
+                    skin.diamond_fill = Some(fill);
+                    skin.diamond_gradient = grad;
+                }
                 "statediamondbordercolor" if activity => skin.diamond_border = Some(p.solid()?),
-                "notebackgroundcolor" => skin.note.fill = p.paint()?,
+                "notebackgroundcolor" => (skin.note.fill, skin.note.gradient) = p.fill()?,
                 "notebordercolor" => skin.note.border = p.solid()?,
                 "noteborderthickness" => skin.note.thickness = p.number(0.0, 20.0)?,
                 _ => {
@@ -453,7 +464,7 @@ impl Skin {
             };
             let look = &mut skin.stereotypes[at].1;
             match key.as_str() {
-                "statebackgroundcolor" => look.fill = p.paint()?,
+                "statebackgroundcolor" => (look.fill, look.gradient) = p.fill()?,
                 "statebordercolor" => look.border = p.solid()?,
                 "stateborderthickness" => look.thickness = p.number(0.0, 20.0)?,
                 "statefontcolor" => look.font.color = p.solid()?,
@@ -775,7 +786,7 @@ mod tests {
     fn declines_what_would_change_the_picture() {
         for (key, value) in [
             ("StateFontName", "a<b"),
-            ("StateBackgroundColor", "#red/blue"),
+            ("StateBackgroundColor", "#red/nocolor"),
         ] {
             let err = skin(&[("roundCorner", "3"), (key, value)]).unwrap_err();
             assert_eq!(err.line, Some(1), "{key}");

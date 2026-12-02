@@ -381,15 +381,16 @@ impl Layout<'_> {
             Node::Connector { text, color } => {
                 let block = self.measure(text, self.skin.activity.font)?;
                 let d = (block.width.max(block.height) + 10.0).max(CONNECTOR);
-                let fill = match color {
-                    Some(c) => color::parse(c).map_err(|e| Declined::at(text.line, e))?,
-                    None => self.skin.activity.fill,
+                let (fill, gradient) = match color {
+                    Some(c) => color::parse_fill(c).map_err(|e| Declined::at(text.line, e))?,
+                    None => (self.skin.activity.fill, self.skin.activity.gradient),
                 };
                 let shape = Shape::Connector {
                     center: (d / 2.0, d / 2.0),
                     radius: d / 2.0,
                     text: block,
                     fill,
+                    gradient,
                     lane,
                 };
                 circle(shape, d, true)
@@ -461,9 +462,9 @@ impl Layout<'_> {
         let skin = self.skin;
         let body = self.measure(&note.text, skin.note.font)?;
         let (nw, nh) = (body.width + 22.0, body.height + 10.0);
-        let fill = match &note.color {
-            Some(c) => color::parse(c).map_err(|e| Declined::at(note.text.line, e))?,
-            None => skin.note.fill,
+        let (fill, gradient) = match &note.color {
+            Some(c) => color::parse_fill(c).map_err(|e| Declined::at(note.text.line, e))?,
+            None => (skin.note.fill, skin.note.gradient),
         };
         let nx = match note.right {
             true => x + w + NOTE_GAP,
@@ -473,6 +474,7 @@ impl Layout<'_> {
             rect: (nx, y + (h - nh) / 2.0, nw, nh),
             text: body,
             fill,
+            gradient,
             lane,
         })
     }
@@ -487,9 +489,9 @@ impl Layout<'_> {
     ) -> Result<Tile, Declined> {
         let skin = self.skin;
         let block = self.measure(text, skin.activity.font)?;
-        let fill = match color {
-            Some(c) => color::parse(c).map_err(|e| Declined::at(text.line, e))?,
-            None => skin.activity.fill,
+        let (fill, gradient) = match color {
+            Some(c) => color::parse_fill(c).map_err(|e| Declined::at(text.line, e))?,
+            None => (skin.activity.fill, skin.activity.gradient),
         };
         let (w, h) = (
             block.width + 2.0 * skin.padding + room(shape).0,
@@ -500,9 +502,9 @@ impl Layout<'_> {
         if let Some(note) = note {
             let body = self.measure(&note.text, skin.note.font)?;
             let (nw, nh) = (body.width + 22.0, body.height + 10.0);
-            let fill = match &note.color {
-                Some(c) => color::parse(c).map_err(|e| Declined::at(note.text.line, e))?,
-                None => skin.note.fill,
+            let (nfill, ngrad) = match &note.color {
+                Some(c) => color::parse_fill(c).map_err(|e| Declined::at(note.text.line, e))?,
+                None => (skin.note.fill, skin.note.gradient),
             };
             let nx = if note.right {
                 w + NOTE_GAP
@@ -513,7 +515,8 @@ impl Layout<'_> {
             shapes.push(Shape::Note {
                 rect: (nx, ((h - nh) / 2.0).max(0.0), nw, nh),
                 text: body,
-                fill,
+                fill: nfill,
+                gradient: ngrad,
                 lane,
             });
         }
@@ -521,6 +524,7 @@ impl Layout<'_> {
             rect: (0.0, top, w, h),
             text: block,
             fill,
+            gradient,
             shape,
             lane,
         });
@@ -701,6 +705,7 @@ impl Layout<'_> {
                     rect: (x - w / 2.0, y, w, h),
                     text,
                     fill: self.skin.activity.fill,
+                    gradient: self.skin.activity.gradient,
                     shape: ActionShape::Plain,
                     lane,
                 });
@@ -792,6 +797,7 @@ impl Layout<'_> {
                     rect: (-w / 2.0, 0.0, w, h),
                     text: block,
                     fill: self.skin.activity.fill,
+                    gradient: self.skin.activity.gradient,
                     shape: ActionShape::Plain,
                     lane,
                 };
@@ -925,6 +931,7 @@ impl Layout<'_> {
                     rect: (x - w / 2.0, y, w, h),
                     text,
                     fill: self.skin.activity.fill,
+                    gradient: self.skin.activity.gradient,
                     shape: ActionShape::Plain,
                     lane,
                 });
@@ -977,9 +984,9 @@ impl Layout<'_> {
     ) -> Result<Tile, Declined> {
         let (look, _) = self.skin.frame_of(kind);
         let name = self.measure(title, look.font)?;
-        let fill = match color {
-            Some(c) => color::parse(c).map_err(|e| Declined::at(title.line, e))?,
-            None => look.fill,
+        let (fill, gradient) = match color {
+            Some(c) => color::parse_fill(c).map_err(|e| Declined::at(title.line, e))?,
+            None => (look.fill, look.gradient),
         };
         let mut inner = self.flow(flow, lane)?;
         // A name in the middle, or a package's tab above the frame, takes
@@ -1041,6 +1048,7 @@ impl Layout<'_> {
                 title: name,
                 title_at,
                 fill,
+                gradient,
                 kind,
                 lane,
             }],

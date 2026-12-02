@@ -162,6 +162,15 @@ impl Font {
     }
 }
 
+/// Vertical placement of a run (`<sub>`, `<sup>`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Script {
+    #[default]
+    Normal,
+    Sub,
+    Sup,
+}
+
 /// The style of one piece of a line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
@@ -171,6 +180,7 @@ pub struct Style {
     pub underline: bool,
     pub strike: bool,
     pub mono: bool,
+    pub script: Script,
     pub color: Color,
     /// A wavy line under the words (`~~waved~~`, `<w>`).
     pub wave: bool,
@@ -194,6 +204,7 @@ impl From<Font> for Style {
             underline: false,
             strike: false,
             mono: false,
+            script: Script::Normal,
             color: font.color,
             wave: false,
             lines: None,
@@ -452,8 +463,9 @@ fn with_markup(carried: &[String], line: &str, after: &str) -> String {
 /// `<color:red>`), in the order they opened. A link's insides and an
 /// escaped mark (`~**`) open nothing.
 fn open_after(mut open: Vec<String>, text: &str, after: &str) -> Vec<String> {
-    const TAGS: [&str; 10] = [
-        "b", "i", "u", "s", "strike", "color", "size", "font", "back", "w",
+    const TAGS: [&str; 14] = [
+        "b", "i", "u", "s", "strike", "color", "size", "font", "back", "w", "sub", "sup", "code",
+        "plain",
     ];
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
@@ -550,10 +562,39 @@ pub fn block(text: &str, font: Font, family: Family) -> Result<Block, String> {
     let several = text.contains('\n') || find_newline_escape(text).is_some();
     let all: Vec<&str> = text.split('\n').collect();
     let mut skip = 0;
+    let mut in_code = false;
     for (at, &line) in all.iter().enumerate() {
         if skip > 0 {
             skip -= 1;
             continue;
+        }
+        let trimmed = line.trim();
+        if READING.get() == Reading::PlantUml {
+            if !in_code && trimmed.eq_ignore_ascii_case("<code>") {
+                flush(&mut lines, &mut rows)?;
+                counts.clear();
+                in_code = true;
+                continue;
+            }
+            if in_code {
+                if trimmed.eq_ignore_ascii_case("</code>") {
+                    in_code = false;
+                    continue;
+                }
+                let mut mono = Style::from(font);
+                mono.mono = true;
+                lines.push(line_of(
+                    vec![Piece {
+                        text: line.to_owned(),
+                        style: mono,
+                        link: None,
+                        icon: None,
+                    }],
+                    font.size,
+                    family,
+                ));
+                continue;
+            }
         }
         if let Some(kind) = crate::embedded::opens(line)
             && let Some(end) = crate::embedded::closes(&all[at + 1..])
@@ -1171,7 +1212,7 @@ fn check_other_markup(line: &str) -> Result<(), String> {
 }
 
 /// Tags PlantUML knows that the engine does not draw.
-const UNSUPPORTED_TAGS: [&str; 6] = ["sub", "sup", "code", "latex", "math", "plain"];
+const UNSUPPORTED_TAGS: [&str; 0] = [];
 
 /// The markers that switch a style on and off, in pairs.
 const TOGGLES: [(&str, Toggle); 5] = [
@@ -1265,7 +1306,7 @@ fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             i += end + 4;
             continue;
         }
-        // A character by its code (`<U+221E>`).
+        // A character by its code (`<U+221E>`) or hex emoji (`<:1f600:>`).
         if c == '<'
             && let Some(close) = rest.find('>')
             && let Some(code) = unicode(&rest[1..close])
@@ -1275,6 +1316,57 @@ fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             }
             text.push(code);
             i += close + 1;
+            continue;
+        }
+        if c == '<'
+            && let Some(close) = rest.find('>')
+            && let Some(em) = emoji_tag(&rest[1..close])
+        {
+            if mermaid {
+                return Err(format!("`{}` is not supported yet", &rest[..=close]));
+            }
+            text.push_str(&em);
+            i += close + 1;
+            continue;
+        }
+        // Inline `<math>...</math>` or `<latex>...</latex>` formula.
+        if c == '<'
+            && !mermaid
+            && let Some((kind, expr, consumed)) = formula_tag(rest)
+        {
+            flush(&mut out, &mut text, style);
+            let diagram = crate::embedded::picture_or_why(kind, &[expr])?;
+            out.push(Piece {
+                text: String::new(),
+                style,
+                link: None,
+                icon: Some(Icon {
+                    width: diagram.width,
+                    height: diagram.height,
+                    color: None,
+                    picture: Picture::Diagram(diagram),
+                }),
+            });
+            i += consumed;
+            continue;
+        }
+        // Inline `<code>...</code>` or `<plain>...</plain>` (verbatim contents).
+        if c == '<'
+            && !mermaid
+            && let Some((is_code, body, consumed)) = verbatim_tag(rest)
+        {
+            flush(&mut out, &mut text, style);
+            let mut inner = style;
+            if is_code {
+                inner.mono = true;
+            }
+            out.push(Piece {
+                text: body.to_owned(),
+                style: inner,
+                link: None,
+                icon: None,
+            });
+            i += consumed;
             continue;
         }
         // A picture file (`<img:logo.png>`), or what says it cannot be
@@ -1441,9 +1533,8 @@ fn tag_change(tag: &str, style: Style) -> Result<Option<Tag>, String> {
     if let Some(name) = lower.strip_prefix('/') {
         let name = name.trim();
         return Ok(match name {
-            "b" | "i" | "u" | "s" | "strike" | "del" | "color" | "size" | "font" | "back" | "w" => {
-                Some(Tag::Close(canonical(name).into()))
-            }
+            "b" | "i" | "u" | "s" | "strike" | "del" | "color" | "size" | "font" | "back" | "w"
+            | "sub" | "sup" | "code" | "plain" => Some(Tag::Close(canonical(name).into())),
             _ => None,
         });
     }
@@ -1475,6 +1566,16 @@ fn tag_change(tag: &str, style: Style) -> Result<Option<Tag>, String> {
         ("u", None) => new.underline = true,
         ("s" | "strike" | "del", None) => new.strike = true,
         ("w", None) => new.wave = true,
+        ("sub", None) => {
+            new.script = Script::Sub;
+            new.size = (style.size * 0.72).max(5.0);
+        }
+        ("sup", None) => {
+            new.script = Script::Sup;
+            new.size = (style.size * 0.72).max(5.0);
+        }
+        ("code", None) => new.mono = true,
+        ("plain", None) => {}
         ("u" | "s" | "strike" | "del" | "w", Some(_)) => {
             match name {
                 "u" => new.underline = true,
@@ -1572,6 +1673,60 @@ fn unicode(tag: &str) -> Option<char> {
     u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
 }
 
+/// Hex emoji tag `<:1f600:>` or `<:1f468-200d-1f4bb:>`.
+fn emoji_tag(tag: &str) -> Option<String> {
+    let inner = tag.strip_prefix(':')?.strip_suffix(':')?;
+    if inner.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    for part in inner.split('-') {
+        if part.is_empty() || part.len() > 6 || !part.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let cp = u32::from_str_radix(part, 16).ok()?;
+        out.push(char::from_u32(cp)?);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Inline `<math>...</math>` or `<latex>...</latex>`.
+fn formula_tag(rest: &str) -> Option<(&'static str, &str, usize)> {
+    for (kind, open, close) in [
+        ("math", "<math>", "</math>"),
+        ("latex", "<latex>", "</latex>"),
+    ] {
+        if rest
+            .as_bytes()
+            .get(..open.len())
+            .is_some_and(|b| b.eq_ignore_ascii_case(open.as_bytes()))
+        {
+            let after = &rest[open.len()..];
+            let lower = after.to_ascii_lowercase();
+            let end = lower.find(close)?;
+            return Some((kind, after[..end].trim(), open.len() + end + close.len()));
+        }
+    }
+    None
+}
+
+/// Inline `<code>...</code>` or `<plain>...</plain>`.
+fn verbatim_tag(rest: &str) -> Option<(bool, &str, usize)> {
+    for (is_code, open, close) in [(true, "<code>", "</code>"), (false, "<plain>", "</plain>")] {
+        if rest
+            .as_bytes()
+            .get(..open.len())
+            .is_some_and(|b| b.eq_ignore_ascii_case(open.as_bytes()))
+        {
+            let after = &rest[open.len()..];
+            let lower = after.to_ascii_lowercase();
+            let end = lower.find(close)?;
+            return Some((is_code, &after[..end], open.len() + end + close.len()));
+        }
+    }
+    None
+}
+
 /// `now` with what the tag `name` changed taken back to `before`, and
 /// nothing else: a toggle or another tag that opened or closed inside it
 /// keeps its own.
@@ -1583,6 +1738,9 @@ fn undo(name: &str, before: Style, now: Style) -> Style {
         "u" => (style.underline, style.lines) = (before.underline, before.lines),
         "s" => (style.strike, style.lines) = (before.strike, before.lines),
         "w" => (style.wave, style.lines) = (before.wave, before.lines),
+        "sub" | "sup" => (style.script, style.size) = (before.script, before.size),
+        "code" => style.mono = before.mono,
+        "plain" => {}
         "color" => style.color = before.color,
         "size" => style.size = before.size,
         "back" => style.back = before.back,
@@ -1864,11 +2022,48 @@ mod tests {
             ("<back:#red/blue>x", "gradients"),
             ("<font color=transparent>x", "transparent"),
             ("<font size=0>x", "out of range"),
-            ("<sup>x</sup>", "<sup>"),
         ] {
             let err = block(text, font(), Family::Sans).unwrap_err();
             assert!(err.contains(part), "{text}: {err}");
         }
+        // `<sub>`, `<sup>`, `<code>`, `<:1f600:>` and `<math>`/`<latex>` are drawn now.
+        let b = block(
+            "H<sub>2</sub>O + x<sup>2</sup> <:1f600:> <code>a*b</code>",
+            font(),
+            Family::Sans,
+        )
+        .unwrap();
+        assert_eq!(b.lines.len(), 1);
+        assert!(
+            b.lines[0]
+                .runs
+                .iter()
+                .any(|r| r.style.script == Script::Sub && r.text == "2")
+        );
+        assert!(
+            b.lines[0]
+                .runs
+                .iter()
+                .any(|r| r.style.script == Script::Sup && r.text == "2")
+        );
+        assert!(b.lines[0].runs.iter().any(|r| r.text.contains('😀')));
+        assert!(
+            b.lines[0]
+                .runs
+                .iter()
+                .any(|r| r.style.mono && r.text == "a*b")
+        );
+        let code_block = block(
+            "before\n<code>\n  **raw**\n</code>\nafter",
+            font(),
+            Family::Sans,
+        )
+        .unwrap();
+        assert_eq!(code_block.lines.len(), 3);
+        assert!(code_block.lines[1].runs[0].style.mono);
+        assert_eq!(code_block.lines[1].runs[0].text, "  **raw**");
+        let math = block("Area <math>pi * r^2</math>", font(), Family::Sans).unwrap();
+        assert!(math.lines[0].runs.iter().any(|r| r.icon.is_some()));
     }
 
     #[test]

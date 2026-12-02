@@ -1397,6 +1397,7 @@ impl Canvas {
     ) {
         let mut at = x;
         let mut placed = false;
+        let mut prev_shifted = false;
         // The handwriting face has no arrows: drawn in its hand instead.
         let runs = if self.font == HAND_FONT {
             hand_arrows(&line.runs, self.family)
@@ -1488,12 +1489,23 @@ impl Canvas {
                     kind: Mark::Wave,
                 });
             }
+            let run_y = match s.script {
+                crate::text::Script::Normal => baseline,
+                crate::text::Script::Sub => baseline + s.size * 0.30,
+                crate::text::Script::Sup => baseline - s.size * 0.45,
+            };
+            let shifted = s.script != crate::text::Script::Normal;
             for (words, width, picture) in pieces {
                 out.push_str("<tspan");
                 if !placed {
-                    let _ = write!(out, r#" x="{}" y="{}""#, n(at), n(baseline));
+                    let _ = write!(out, r#" x="{}" y="{}""#, n(at), n(run_y));
                     placed = true;
+                } else if shifted {
+                    let _ = write!(out, r#" y="{}""#, n(run_y));
+                } else if prev_shifted {
+                    let _ = write!(out, r#" y="{}""#, n(baseline));
                 }
+                prev_shifted = shifted;
                 if picture {
                     // The emoji face has one cut: a bold or a slant asked
                     // of it is a browser's own, thickened or skewed.
