@@ -13,7 +13,7 @@
 //! rows, its name under them.
 
 use super::skin::Skin;
-use super::{Bar, Diagram, Row, Scale};
+use super::{Bar, Diagram, LabelColumn, Language, Row, Scale};
 use super::{axis, date};
 use crate::Declined;
 use crate::annotations::Annotations;
@@ -62,6 +62,9 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
 
 struct Geom {
     axis_x: f32,
+    label_x: f32,
+    label_w: f32,
+    label_align: Align,
     t0: i64,
     t1: i64,
     day: f32,
@@ -92,38 +95,119 @@ fn paint(
         let label = block(text, font, family, line)?;
         name_w = name_w.max(label.width);
     }
+    let resource_names = collect_resources(diagram);
+    if !resource_names.is_empty() && !diagram.hide_resource_footbox {
+        for rname in &resource_names {
+            let label = block(rname, skin.label, family, 0)?;
+            name_w = name_w.max(label.width);
+        }
+    }
     let (t0, t1) = bounds(diagram);
-    let columns = columns(diagram.scale, diagram.origin, t0, t1);
+    let columns = columns(
+        diagram.scale,
+        diagram.origin,
+        diagram.language,
+        diagram.week_numbering,
+        t0,
+        t1,
+    );
     let (t0, t1) = match (columns.first(), columns.last()) {
         (Some(first), Some(last)) => (first.start, last.end),
         _ => (t0, t1),
     };
+    let day_w = diagram.scale.day_width() * diagram.zoom;
+    let span_w = (t1 - t0) as f32 * day_w;
+    let (axis_x, label_x) = match diagram.label_column {
+        LabelColumn::First => (name_w + GAP, 0.0),
+        LabelColumn::Last => (0.0, span_w + GAP),
+    };
     let geom = Geom {
-        axis_x: name_w + GAP,
+        axis_x,
+        label_x,
+        label_w: name_w,
+        label_align: diagram.label_align,
         t0,
         t1,
-        day: diagram.scale.day_width() * diagram.zoom,
+        day: day_w,
     };
     let line = block("0", skin.header, family, 0)?.height;
     let label_h = block("0", skin.label, family, 0)?.height;
     let section_h = block("0", skin.section, family, 0)?.height;
     // The classic row is 22. A larger theme font grows it, or the names stack.
     let row_h = ROW.max(label_h.max(section_h) + 4.0);
-    let groups = groups(diagram.scale, diagram.origin, &columns);
-    let two_lines = if columns.is_empty() {
-        diagram.origin.is_some()
+    let groups = groups(diagram.scale, diagram.origin, diagram.language, &columns);
+    let header_lines = if columns.is_empty() {
+        if diagram.calendar && diagram.origin.is_some() {
+            3
+        } else if diagram.origin.is_some() {
+            2
+        } else {
+            1
+        }
+    } else if !groups.is_empty() {
+        2
     } else {
-        !groups.is_empty()
+        1
     };
-    let rows_top = top + band(two_lines, line);
+    let rows_top = top + band(header_lines, line);
     if columns.is_empty() {
-        paint_axis(canvas, diagram, skin, family, &geom, top, line)?;
+        if diagram.calendar && diagram.origin.is_some() {
+            paint_calendar(canvas, diagram, skin, family, &geom, top, line)?;
+        } else {
+            paint_axis(canvas, diagram, skin, family, &geom, top, line)?;
+        }
     } else {
         paint_columns(canvas, skin, family, &geom, &columns, &groups, top, line)?;
     }
     let right = x_of(&geom, geom.t1);
+
+    // Pre-compute visual Y coordinates for every row (honoring `same_row_as` and note cards).
+    let mut row_ys = Vec::with_capacity(diagram.rows.len());
+    let mut note_blocks: Vec<Option<Block>> = Vec::with_capacity(diagram.rows.len());
+    let mut cursor_y = rows_top;
+    for (index, row) in diagram.rows.iter().enumerate() {
+        let shared_y = match row {
+            Row::Bar(bar) => bar.same_row_as.as_deref().and_then(|target| {
+                diagram.rows[..index]
+                    .iter()
+                    .enumerate()
+                    .find_map(|(prev_i, prev)| match prev {
+                        Row::Bar(b) if b.key == target || b.label == target => Some(row_ys[prev_i]),
+                        _ => None,
+                    })
+            }),
+            Row::Section { .. } => None,
+        };
+        let note_block = match row {
+            Row::Bar(bar) => match &bar.note {
+                Some(note) => Some(block(&note.value, skin.note_font, family, note.line)?),
+                None => None,
+            },
+            Row::Section { .. } => None,
+        };
+        let y = if let Some(y) = shared_y {
+            y
+        } else {
+            let y = cursor_y;
+            cursor_y += row_h;
+            y
+        };
+        if let Some(ref nb) = note_block {
+            let needed_bottom = y + row_h + nb.height + 12.0;
+            if needed_bottom > cursor_y {
+                cursor_y = needed_bottom;
+            }
+        }
+        row_ys.push(y);
+        note_blocks.push(note_block);
+    }
     // A row at least, so a `vert` alone has a line to draw.
-    let bottom = rows_top + row_h * diagram.rows.len().max(1) as f32;
+    let bottom = if diagram.rows.is_empty() {
+        rows_top + row_h
+    } else {
+        cursor_y
+    };
+    let chart_right = right.max(geom.label_x + geom.label_w);
     let grid = Stroke::new(skin.grid, 1.0);
     canvas.begin_group(Layer::Background, crate::GRID);
     if columns.is_empty() {
@@ -149,7 +233,7 @@ fn paint(
     canvas.whole();
     let mut given = crate::svg::Given::default();
     for (index, row) in diagram.rows.iter().enumerate() {
-        let y = rows_top + index as f32 * row_h;
+        let y = row_ys[index];
         match row {
             Row::Section { text, line } => {
                 let part = crate::svg::element("section", crate::svg::first_line(text));
@@ -157,7 +241,7 @@ fn paint(
                     canvas.plain(|canvas| {
                         canvas.rect(
                             Layer::Background,
-                            (0.0, y, right.max(name_w), row_h),
+                            (0.0, y, chart_right, row_h),
                             0.0,
                             Some(skin.section_fill),
                             None,
@@ -167,8 +251,8 @@ fn paint(
                     canvas.text(
                         Layer::Front,
                         &label,
-                        (0.0, y + (row_h - label.height) / 2.0),
-                        Align::Left,
+                        (label_anchor_x(&geom), y + (row_h - label.height) / 2.0),
+                        geom.label_align,
                     );
                     Ok(())
                 })?;
@@ -182,9 +266,13 @@ fn paint(
                     false => crate::svg::first_line(&bar.label),
                 };
                 let part = given.unique(crate::svg::element(kind, name));
+                let shared = bar.same_row_as.is_some();
                 canvas.part(&part, |canvas| {
-                    paint_bar(canvas, skin, family, &geom, bar, y, row_h)
+                    paint_bar(canvas, diagram, skin, family, &geom, bar, y, row_h, shared)
                 })?;
+                if let Some(nb) = &note_blocks[index] {
+                    paint_note(canvas, skin, &geom, bar, nb, y + row_h + 2.0);
+                }
             }
         }
     }
@@ -192,6 +280,20 @@ fn paint(
         for day in geom.t0..geom.t1 {
             let absolute = origin.saturating_add(day);
             if diagram.closed.binary_search(&absolute).is_ok() {
+                canvas.plain(|canvas| {
+                    canvas.rect(
+                        Layer::Background,
+                        (x_of(&geom, day), rows_top, geom.day, bottom - rows_top),
+                        0.0,
+                        Some(skin.closed),
+                        None,
+                    );
+                });
+            }
+        }
+    } else if !diagram.closed.is_empty() {
+        for day in geom.t0..geom.t1 {
+            if diagram.closed.binary_search(&day).is_ok() {
                 canvas.plain(|canvas| {
                     canvas.rect(
                         Layer::Background,
@@ -230,17 +332,39 @@ fn paint(
         let Some((from_index, from)) = find_bar(diagram, pred) else {
             continue;
         };
-        let y0 = rows_top + from_index as f32 * row_h + row_h / 2.0;
-        let y1 = rows_top + index as f32 * row_h + row_h / 2.0;
+        let y0 = row_ys[from_index] + row_h / 2.0;
+        let y1 = row_ys[index] + row_h / 2.0;
         let part = given.unique(crate::svg::link_name(&from.key, &bar.key, ""));
         canvas.part(&part, |canvas| {
             link(
                 canvas,
                 skin,
-                (x_of(&geom, from.end), y0),
-                (x_of(&geom, bar.start), y1),
+                (x_of(&geom, from.end.clamp(geom.t0, geom.t1)), y0),
+                (x_of(&geom, bar.start.clamp(geom.t0, geom.t1)), y1),
             );
         });
+    }
+    let mut foot_y = bottom;
+    if !resource_names.is_empty() && !diagram.hide_resource_footbox {
+        foot_y = paint_resource_footbox(
+            canvas,
+            diagram,
+            skin,
+            family,
+            &geom,
+            &resource_names,
+            foot_y + 6.0,
+            row_h,
+        )?;
+    }
+    if diagram.calendar && diagram.show_footbox && diagram.origin.is_some() && columns.is_empty() {
+        canvas.line(
+            Layer::Background,
+            (geom.axis_x, foot_y),
+            (right, foot_y),
+            grid,
+        );
+        paint_calendar(canvas, diagram, skin, family, &geom, foot_y + 4.0, line)?;
     }
     // Both head the rows: the dates over them, the names beside them; a
     // `vert`'s name under them and a footer are not theirs.
@@ -264,50 +388,76 @@ fn paint(
             crate::map::Edge::Top,
         ),
         heading(
-            0.0,
+            geom.label_x,
             rows_top,
-            geom.axis_x,
+            geom.label_w + GAP,
             bottom - rows_top,
             crate::map::Edge::Left,
         ),
     ])
 }
 
+fn label_anchor_x(geom: &Geom) -> f32 {
+    match geom.label_align {
+        Align::Left => geom.label_x,
+        Align::Center => geom.label_x + geom.label_w / 2.0,
+        Align::Right => geom.label_x + geom.label_w,
+    }
+}
+
 /// A task's name and its bar; a linked task's are links.
+#[allow(clippy::too_many_arguments)]
 fn paint_bar(
     canvas: &mut Canvas,
+    diagram: &Diagram,
     skin: &Skin,
     family: Family,
     geom: &Geom,
     bar: &Bar,
     y: f32,
     row_h: f32,
+    shared_row: bool,
 ) -> Result<(), Declined> {
     canvas.linked(bar.link.as_ref(), &[Layer::Front, Layer::Bars], |canvas| {
-        paint_task(canvas, skin, family, geom, bar, y, row_h)
+        paint_task(
+            canvas, diagram, skin, family, geom, bar, y, row_h, shared_row,
+        )
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_task(
     canvas: &mut Canvas,
+    diagram: &Diagram,
     skin: &Skin,
     family: Family,
     geom: &Geom,
     bar: &Bar,
     y: f32,
     row_h: f32,
+    shared_row: bool,
 ) -> Result<(), Declined> {
-    let label = block(&bar.label, skin.label, family, bar.line)?;
-    canvas.text(
-        Layer::Front,
-        &label,
-        (0.0, y + (row_h - label.height) / 2.0),
-        Align::Left,
-    );
+    if !shared_row {
+        let label = block(&bar.label, skin.label, family, bar.line)?;
+        canvas.text(
+            Layer::Front,
+            &label,
+            (label_anchor_x(geom), y + (row_h - label.height) / 2.0),
+            geom.label_align,
+        );
+    }
     let mid = y + row_h / 2.0;
-    let fill = bar.color.unwrap_or(skin.bar);
-    let border = Stroke::new(bar.border.unwrap_or(skin.bar_border), 1.0);
     if bar.milestone || bar.shown_end <= bar.start {
+        if bar.start < geom.t0 || bar.start > geom.t1 {
+            return Ok(());
+        }
+        let fill = bar.color.or(skin.milestone).unwrap_or(skin.bar);
+        let border = Stroke::new(
+            bar.border
+                .or(skin.milestone_border)
+                .unwrap_or(skin.bar_border),
+            1.0,
+        );
         let x = x_of(geom, bar.start);
         canvas.polygon(
             Layer::Bars,
@@ -322,9 +472,16 @@ fn paint_task(
         );
         return Ok(());
     }
-    let x = x_of(geom, bar.start);
+    let fill = bar.color.unwrap_or(skin.bar);
+    let border = Stroke::new(bar.border.unwrap_or(skin.bar_border), 1.0);
+    let vis_start = bar.start.max(geom.t0);
+    let vis_end = bar.shown_end.min(geom.t1);
+    if vis_end <= vis_start {
+        return Ok(());
+    }
+    let x = x_of(geom, vis_start);
     // A day of a year's column is a tenth of a pixel: a bar stays in sight.
-    let width = ((bar.shown_end - bar.start) as f32 * geom.day).max(2.0);
+    let width = ((vis_end - vis_start) as f32 * geom.day).max(2.0);
     let bar_y = y + (row_h - BAR) / 2.0;
     canvas.rect(
         Layer::Bars,
@@ -347,6 +504,236 @@ fn paint_task(
                 );
             });
         }
+    }
+    if shared_row {
+        let label = block(&bar.label, skin.label, family, bar.line)?;
+        canvas.text(
+            Layer::Front,
+            &label,
+            (x + width + 4.0, y + (row_h - label.height) / 2.0),
+            Align::Left,
+        );
+    } else if !bar.resources.is_empty() && !diagram.hide_resource_names {
+        let names = bar
+            .resources
+            .iter()
+            .map(super::Resource::label)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let res_font = Font::new((skin.label.size - 2.0).max(9.0), skin.label.color);
+        let res_label = block(&names, res_font, family, bar.line)?;
+        canvas.text(
+            Layer::Front,
+            &res_label,
+            (x + width + 4.0, y + (row_h - res_label.height) / 2.0),
+            Align::Left,
+        );
+    }
+    Ok(())
+}
+
+fn paint_note(canvas: &mut Canvas, skin: &Skin, geom: &Geom, bar: &Bar, note: &Block, top: f32) {
+    let x = x_of(geom, bar.start.clamp(geom.t0, geom.t1));
+    let pad_x = 6.0;
+    let pad_y = 4.0;
+    let w = note.width + pad_x * 2.0;
+    let h = note.height + pad_y * 2.0;
+    canvas.rect(
+        Layer::Bars,
+        (x, top, w, h),
+        2.0,
+        Some(skin.note_fill),
+        Some(Stroke::new(skin.note_border, 1.0)),
+    );
+    canvas.text(Layer::Front, note, (x + pad_x, top + pad_y), Align::Left);
+}
+
+fn collect_resources(diagram: &Diagram) -> Vec<String> {
+    let mut names = Vec::new();
+    for row in &diagram.rows {
+        if let Row::Bar(bar) = row {
+            for r in &bar.resources {
+                if !names.contains(&r.name) {
+                    names.push(r.name.clone());
+                }
+            }
+        }
+    }
+    for (name, _) in &diagram.resource_off {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    names
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_resource_footbox(
+    canvas: &mut Canvas,
+    diagram: &Diagram,
+    skin: &Skin,
+    family: Family,
+    geom: &Geom,
+    resources: &[String],
+    top: f32,
+    row_h: f32,
+) -> Result<f32, Declined> {
+    let base = diagram.origin.unwrap_or(0);
+    let grid = Stroke::new(skin.grid, 1.0);
+    let right = x_of(geom, geom.t1);
+    let small = Font::new((skin.header.size - 1.0).max(8.5), skin.label.color);
+    let mut y = top;
+    canvas.line(Layer::Background, (geom.axis_x, y), (right, y), grid);
+    for name in resources {
+        let label = block(name, skin.label, family, 0)?;
+        canvas.text(
+            Layer::Front,
+            &label,
+            (label_anchor_x(geom), y + (row_h - label.height) / 2.0),
+            geom.label_align,
+        );
+        let off_days = diagram
+            .resource_off
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, d)| d.as_slice())
+            .unwrap_or(&[]);
+        for day in geom.t0..geom.t1 {
+            let abs = base.saturating_add(day);
+            let x = x_of(geom, day);
+            if off_days.binary_search(&abs).is_ok() || diagram.closed.binary_search(&abs).is_ok() {
+                canvas.plain(|canvas| {
+                    canvas.rect(
+                        Layer::Background,
+                        (x, y, geom.day, row_h),
+                        0.0,
+                        Some(skin.closed),
+                        None,
+                    );
+                });
+                continue;
+            }
+            let mut total: f32 = 0.0;
+            for row in &diagram.rows {
+                if let Row::Bar(bar) = row
+                    && !bar.milestone
+                    && day >= bar.start
+                    && day < bar.shown_end
+                {
+                    for r in &bar.resources {
+                        if &r.name == name {
+                            total += r.share;
+                        }
+                    }
+                }
+            }
+            if total > 0.0 && geom.day >= 12.0 {
+                let text = format!("{}", (total / 100.0 * 8.0).round() as i32);
+                let fill = if total > 100.0 {
+                    Color::hex(0xE06C75)
+                } else {
+                    skin.bar
+                };
+                canvas.plain(|canvas| {
+                    canvas.rect(
+                        Layer::Bars,
+                        (x + 1.0, y + 2.0, (geom.day - 2.0).max(2.0), row_h - 4.0),
+                        1.0,
+                        Some(fill),
+                        None,
+                    );
+                });
+                let num = block(&text, small, family, 0)?;
+                canvas.text(
+                    Layer::Front,
+                    &num,
+                    (x + geom.day / 2.0, y + (row_h - num.height) / 2.0),
+                    Align::Center,
+                );
+            }
+        }
+        y += row_h;
+        canvas.line(Layer::Background, (geom.axis_x, y), (right, y), grid);
+    }
+    Ok(y)
+}
+
+/// Three-row PlantUML daily calendar: month+year, weekday initial, day number.
+fn paint_calendar(
+    canvas: &mut Canvas,
+    diagram: &Diagram,
+    skin: &Skin,
+    family: Family,
+    geom: &Geom,
+    top: f32,
+    line: f32,
+) -> Result<(), Declined> {
+    let origin = diagram.origin.unwrap_or(0);
+    let step_y = (line + 2.0).max(14.0);
+    let row_month = top;
+    let row_weekday = top + step_y;
+    let row_day = top + step_y * 2.0;
+
+    // Month+year banners spanning each month's columns.
+    let mut day = geom.t0;
+    while day < geom.t1 {
+        let (year, month, _) = date::civil_from_days(origin.saturating_add(day));
+        let mut end = day + 1;
+        while end < geom.t1 {
+            let (ny, nm, _) = date::civil_from_days(origin.saturating_add(end));
+            if ny != year || nm != month {
+                break;
+            }
+            end += 1;
+        }
+        let x0 = x_of(geom, day);
+        let x1 = x_of(geom, end);
+        let title = diagram.language.month_year(year, month);
+        let label = block(&title, skin.header, family, 0)?;
+        if label.width + 4.0 <= x1 - x0 {
+            canvas.text(
+                Layer::Front,
+                &label,
+                ((x0 + x1) / 2.0, row_month),
+                Align::Center,
+            );
+        } else {
+            let short = diagram.language.month_short(month);
+            let slabel = block(short, skin.header, family, 0)?;
+            if slabel.width + 2.0 <= x1 - x0 {
+                canvas.text(
+                    Layer::Front,
+                    &slabel,
+                    ((x0 + x1) / 2.0, row_month),
+                    Align::Center,
+                );
+            }
+        }
+        day = end;
+    }
+
+    let span = geom.t1 - geom.t0;
+    let mut step = if geom.day >= 12.0 && span <= 60 { 1 } else { 5 };
+    if skin.header.size > 10.5 && geom.day > 0.0 {
+        let sample = block("30", skin.header, family, 0)?;
+        let fit = ((sample.width + 4.0) / geom.day).ceil() as i64;
+        if fit > step {
+            step = fit;
+        }
+    }
+    let mut d = geom.t0;
+    while d < geom.t1 {
+        let abs = origin.saturating_add(d);
+        let cx = x_of(geom, d) + geom.day / 2.0;
+        if step == 1 {
+            let iso = date::iso_weekday(abs);
+            let wd = block(diagram.language.weekday_short(iso), skin.header, family, 0)?;
+            canvas.text(Layer::Front, &wd, (cx, row_weekday), Align::Center);
+        }
+        let (_, _, dom) = date::civil_from_days(abs);
+        let num = block(&dom.to_string(), skin.header, family, 0)?;
+        canvas.text(Layer::Front, &num, (cx, row_day), Align::Center);
+        d += step;
     }
     Ok(())
 }
@@ -436,24 +823,33 @@ fn paint_named_ticks(
 /// The columns of the axis from `t0` to `t1` on a coarse scale, the first
 /// starting at or before `t0`, the last ending at or after `t1`; none on a
 /// daily scale, which draws its own.
-fn columns(scale: Scale, origin: Option<i64>, t0: i64, t1: i64) -> Vec<Column> {
+fn columns(
+    scale: Scale,
+    origin: Option<i64>,
+    language: Language,
+    week_numbering: Option<i64>,
+    t0: i64,
+    t1: i64,
+) -> Vec<Column> {
     if scale == Scale::Daily {
         return Vec::new();
     }
     let base = origin.unwrap_or(0);
     let mut out = Vec::new();
     let mut start = column_start(scale, origin, t0);
+    let mut col_idx: i64 = 0;
     loop {
         let end = column_end(scale, base, start);
         out.push(Column {
             start,
             end,
-            name: column_name(scale, origin, start),
+            name: column_name(scale, origin, language, week_numbering, col_idx, start),
         });
         if end >= t1 {
             return out;
         }
         start = end;
+        col_idx += 1;
     }
 }
 
@@ -493,35 +889,50 @@ fn column_end(scale: Scale, base: i64, start: i64) -> i64 {
 
 /// What the axis calls the column that starts on `start`: a week's ISO
 /// number (or the day its Monday falls on), a month, a quarter, a year.
-fn column_name(scale: Scale, origin: Option<i64>, start: i64) -> String {
+fn column_name(
+    scale: Scale,
+    origin: Option<i64>,
+    language: Language,
+    week_numbering: Option<i64>,
+    col_idx: i64,
+    start: i64,
+) -> String {
     let Some(base) = origin else {
-        return (start.div_euclid(7) + 1).to_string();
+        let n = match week_numbering {
+            Some(first) => first + col_idx,
+            None => start.div_euclid(7) + 1,
+        };
+        return n.to_string();
     };
     let (year, month, day) = date::civil_from_days(base + start);
     match scale {
         Scale::Daily => day.to_string(),
         Scale::Weekly { dates: true } => day.to_string(),
-        Scale::Weekly { dates: false } => date::iso_week(base + start).to_string(),
-        Scale::Monthly => MONTHS[month as usize - 1].to_owned(),
+        Scale::Weekly { dates: false } => match week_numbering {
+            Some(first) => (first + col_idx).to_string(),
+            None => date::iso_week(base + start).to_string(),
+        },
+        Scale::Monthly => language.month_short(month).to_owned(),
         Scale::Quarterly => format!("Q{}", (month - 1) / 3 + 1),
         Scale::Yearly => year.to_string(),
     }
 }
 
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
 /// The spans above the columns: the months a week's columns fall in, the
 /// years of the months' and quarters'. None for years, nor without dates.
-fn groups(scale: Scale, origin: Option<i64>, columns: &[Column]) -> Vec<Column> {
+fn groups(
+    scale: Scale,
+    origin: Option<i64>,
+    language: Language,
+    columns: &[Column],
+) -> Vec<Column> {
     let Some(base) = origin else {
         return Vec::new();
     };
     let of = |column: &Column| {
         let (year, month, _) = date::civil_from_days(base + column.start);
         match scale {
-            Scale::Weekly { .. } => Some(format!("{} {year}", MONTHS[month as usize - 1])),
+            Scale::Weekly { .. } => Some(language.month_year_short(year, month)),
             Scale::Monthly | Scale::Quarterly => Some(year.to_string()),
             Scale::Daily | Scale::Yearly => None,
         }
@@ -584,6 +995,9 @@ fn paint_columns(
 }
 
 fn bounds(diagram: &Diagram) -> (i64, i64) {
+    if let Some((start, end)) = diagram.print_between {
+        return (start, end.max(start.saturating_add(1)));
+    }
     let mut t0 = 0;
     let mut t1 = 1;
     let mut any = false;
@@ -626,10 +1040,14 @@ fn find_bar<'a>(diagram: &'a Diagram, key: &str) -> Option<(usize, &'a Bar)> {
         })
 }
 
-fn band(dated: bool, line: f32) -> f32 {
-    let needed = if dated { line * 2.0 + 4.0 } else { line + 4.0 };
-    // The classic band, so a 10px header does not move an existing chart.
-    needed.max(if dated { 28.0 } else { 16.0 })
+fn band(lines: usize, line: f32) -> f32 {
+    let needed = line * lines as f32 + 4.0;
+    let classic = match lines {
+        3 => 44.0,
+        2 => 28.0,
+        _ => 16.0,
+    };
+    needed.max(classic)
 }
 
 fn x_of(geom: &Geom, day: i64) -> f32 {

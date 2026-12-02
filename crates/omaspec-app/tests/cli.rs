@@ -493,7 +493,7 @@ fn lint_fails_on_errors_and_with_strict_on_warnings() {
     let java = dir.join("java.puml");
     fs::write(
         &java,
-        "@startgantt\nsaturday are closed\n[A] lasts 3 days\n@endgantt\n",
+        "@startgantt\n2020-07-04 is colored in salmon\n[A] lasts 3 days\n@endgantt\n",
     )
     .unwrap();
     let out = omaspec(&["lint", java.to_str().unwrap()]);

@@ -1,8 +1,6 @@
 //! Closed weekdays, closed/re-opened calendar dates and working-day
 //! duration advancement for Gantt charts.
 
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 
 use super::date;

@@ -2,7 +2,6 @@
 //! 1970-01-01 is day 0. Howard Hinnant's rata die.
 
 /// Component order for numeric dates when year is not first (`DD/MM/YYYY` vs `MM/DD/YYYY`).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DateOrder {
     #[default]
@@ -11,7 +10,6 @@ pub enum DateOrder {
     Mdy,
 }
 
-#[allow(dead_code)]
 impl DateOrder {
     pub fn from_format(fmt: &str) -> Option<DateOrder> {
         let mut letters = Vec::new();
@@ -79,7 +77,6 @@ pub fn checked(y: i32, m: u32, d: u32) -> Option<i64> {
 /// or `MM/DD/YYYY` according to `order`.
 /// Returns `Ok(days)` for a valid date, `Err(true)` when it is shaped like a
 /// date with an out-of-range calendar day, or `Err(false)` when not a date.
-#[allow(dead_code)]
 pub fn parse_numeric(token: &str, order: DateOrder) -> Result<i64, bool> {
     let sep = if token.contains('-') {
         '-'
@@ -128,7 +125,6 @@ pub(super) fn iso_weekday(days: i64) -> u8 {
 }
 
 /// ISO weekday name (`monday`..`sunday`, singular or plural) to `1..=7`.
-#[allow(dead_code)]
 pub(super) fn parse_weekday(word: &str) -> Option<u8> {
     match word.trim().to_ascii_lowercase().as_str() {
         "monday" | "mondays" => Some(1),

@@ -1178,10 +1178,10 @@ mod tests {
         assert!(messages(flow, Language::Mermaid).is_empty());
     }
 
-    /// The hint on a Gantt closed-days line, which only Java draws.
+    /// The hint on a Gantt colored-day line, which only Java draws.
     fn found_java() -> Finding {
         lint(
-            "@startgantt\nsaturday are closed\n[A] lasts 3 days\n@endgantt\n",
+            "@startgantt\n2020-07-04 is colored in salmon\n[A] lasts 3 days\n@endgantt\n",
             Language::PlantUml,
         )
         .remove(0)
@@ -1198,7 +1198,7 @@ mod tests {
     #[test]
     fn a_line_only_java_draws_is_named() {
         let found = messages(
-            "@startgantt\nsaturday are closed\n[A] lasts 3 days\n@endgantt\n",
+            "@startgantt\n2020-07-04 is colored in salmon\n[A] lasts 3 days\n@endgantt\n",
             Language::PlantUml,
         );
         assert_eq!(found.len(), 1, "{found:?}");
@@ -1218,7 +1218,8 @@ mod tests {
         let skin = "@startuml\nskinparam componentStyle fancy\n[Web] --> [Api]\n@enduml\n";
         assert!(lint(skin, Language::PlantUml).iter().all(|f| !only_java(f)));
         assert!(drawing(skin).is_some_and(|f| only_java(&f) && f.line == 1));
-        let written = "@startgantt\n!$a = 1\nsaturday are closed\n[A] lasts 3 days\n@endgantt\n";
+        let written =
+            "@startgantt\n!$a = 1\n2020-07-04 is colored in salmon\n[A] lasts 3 days\n@endgantt\n";
         assert!(drawing(written).is_some_and(|f| only_java(&f)));
         assert!(drawing("@startuml\n!include other.puml\nA -> B\n@enduml\n").is_none());
         // REQ-115: what of the standard library Omaspec lacks is said; C4,

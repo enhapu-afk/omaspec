@@ -1,18 +1,24 @@
 //! From the body's lines to a [`Diagram`]. Dates are resolved before the
 //! chart is returned, so the drawer only places bars.
 
-use super::date;
-use super::{Bar, Diagram, Marks, Row, Scale};
+use super::closed::{Calendar, Rule as ClosedRule, Rules as ClosedRules, When};
+use super::date::{self, DateOrder};
+use super::{Bar, Diagram, LabelColumn, Language, Marks, Resource, Row, Scale};
 use crate::Declined;
 use crate::color::{self, Color};
-use crate::common::{Frame, keyword, snippet, take_link};
+use crate::common::{Frame, Text, keyword, snippet, take_link};
 use crate::source::{Line, starts_with_ci};
+use crate::svg::Align;
 
 pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
     let mut builder = Builder::empty();
     let mut at = 0;
     while at < lines.len() {
         if let Some(next) = builder.frame.line(lines, at)? {
+            at = next;
+            continue;
+        }
+        if let Some(next) = builder.try_note(lines, at)? {
             at = next;
             continue;
         }
@@ -25,12 +31,23 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
 struct Builder {
     tasks: Vec<Task>,
     events: Vec<Event>,
+    last_task: Option<usize>,
     project: Option<i64>,
     zoom: f32,
     zoom_set: bool,
     scale: Option<Scale>,
     /// The line of `printscale`.
     scale_line: usize,
+    date_order: DateOrder,
+    rules: ClosedRules,
+    language: Language,
+    hide_footbox: bool,
+    hide_resource_names: bool,
+    hide_resource_footbox: bool,
+    print_between: Option<(When, When, usize)>,
+    week_numbering: Option<i64>,
+    label_column: LabelColumn,
+    label_align: Align,
     frame: Frame,
 }
 
@@ -39,13 +56,65 @@ impl Builder {
         Self {
             tasks: Vec::new(),
             events: Vec::new(),
+            last_task: None,
             project: None,
             zoom: 1.0,
             zoom_set: false,
             scale: None,
             scale_line: 0,
-            frame: Frame::default(),
+            date_order: DateOrder::default(),
+            rules: ClosedRules::default(),
+            language: Language::default(),
+            hide_footbox: false,
+            hide_resource_names: false,
+            hide_resource_footbox: false,
+            print_between: None,
+            week_numbering: None,
+            label_column: LabelColumn::default(),
+            label_align: Align::Left,
+            frame: Frame::styled(super::skin::STYLE),
         }
+    }
+
+    fn try_note(&mut self, lines: &[Line], at: usize) -> Result<Option<usize>, Declined> {
+        let Line { no, text, .. } = lines[at];
+        let Some(rest) = keyword(text, "note") else {
+            return Ok(None);
+        };
+        let rest = keyword(rest, "bottom")
+            .or_else(|| keyword(rest, "top"))
+            .unwrap_or(rest);
+        let Some(target) = self.last_task else {
+            return Err(fail(no, "a note needs a task before it"));
+        };
+        if let Some(after_colon) = rest.strip_prefix(':') {
+            self.tasks[target].note = Some(Text {
+                value: after_colon.trim().to_owned(),
+                line: no,
+                col: None,
+            });
+            return Ok(Some(at + 1));
+        }
+        if !rest.is_empty() {
+            return Err(fail(
+                no,
+                format!("`{}` is not supported yet", snippet(text)),
+            ));
+        }
+        let mut body = Vec::new();
+        for (offset, line) in lines[at + 1..].iter().enumerate() {
+            let trimmed = line.text.trim();
+            if trimmed.eq_ignore_ascii_case("end note") || trimmed.eq_ignore_ascii_case("endnote") {
+                self.tasks[target].note = Some(Text {
+                    value: body.join("\n"),
+                    line: no,
+                    col: None,
+                });
+                return Ok(Some(at + 1 + offset + 1));
+            }
+            body.push(line.text);
+        }
+        Err(fail(no, "note has no `end note`"))
     }
 
     fn statement(&mut self, text: &str, no: usize) -> Result<(), Declined> {
@@ -57,30 +126,67 @@ impl Builder {
             });
             return Ok(());
         }
-        banned(text, no)?;
+        if let Some(rest) = keyword(text, "language") {
+            let (code, tail) = split_word(rest);
+            if !tail.is_empty() {
+                return Err(fail(
+                    no,
+                    format!("`{}` is not supported yet", snippet(tail)),
+                ));
+            }
+            self.language = Language::parse(code)
+                .ok_or_else(|| fail(no, format!("language `{code}` is not supported yet")))?;
+            return Ok(());
+        }
+        if let Some(rest) = keyword(text, "dateformat") {
+            let fmt = rest.trim().trim_matches('"');
+            self.date_order = DateOrder::from_format(fmt)
+                .ok_or_else(|| fail(no, format!("dateformat `{fmt}` is not supported yet")))?;
+            return Ok(());
+        }
+        if let Some(rest) = keyword(text, "hide") {
+            return self.hide_directive(rest, no);
+        }
+        if let Some(rest) = keyword(text, "label") {
+            return self.label_directive(rest, no);
+        }
+        if let Some(rest) = keyword(text, "weeks") {
+            return self.weeks_numbering(rest, no);
+        }
+        if let Some(rest) = keyword(text, "print") {
+            return self.print_between(rest, no);
+        }
         if let Some(rest) = keyword(text, "project") {
             return self.project_starts(rest, no);
         }
-        if let Some(rest) = keyword(text, "printscale").or_else(|| keyword(text, "projectscale")) {
+        if let Some(rest) = keyword(text, "printscale")
+            .or_else(|| keyword(text, "projectscale"))
+            .or_else(|| keyword(text, "ganttscale"))
+        {
             return self.print_scale(rest, no);
-        }
-        if keyword(text, "ganttscale").is_some() {
-            return Err(fail(no, "only a daily scale is supported yet"));
-        }
-        if keyword(text, "print").is_some() {
-            return Err(fail(
-                no,
-                format!("`{}` is not supported yet", snippet(text)),
-            ));
         }
         if let Some(rest) = keyword(text, "zoom") {
             return self.zoom(rest, no);
         }
+        if text.starts_with('{') && self.try_resource_off(text, no)? {
+            return Ok(());
+        }
+        if self.try_closed_rule(text, no)? {
+            return Ok(());
+        }
+        banned(text, no)?;
         if let Some((from, to)) = arrow_of(text) {
             return self.arrow(&from, &to, no);
         }
+        if let Some(rest) = keyword(text, "then") {
+            let prev = self
+                .last_task
+                .map(|i| self.tasks[i].key.clone())
+                .ok_or_else(|| fail(no, "`then` needs a task before it"))?;
+            return self.tasks_then_from(rest, no, Some(prev));
+        }
         if text.starts_with('[') {
-            return self.tasks_then(text, no);
+            return self.tasks_then_from(text, no, None);
         }
         Err(fail(
             no,
@@ -88,10 +194,163 @@ impl Builder {
         ))
     }
 
+    fn hide_directive(&mut self, rest: &str, no: usize) -> Result<(), Declined> {
+        if let Some(after) = keyword(rest, "footbox")
+            && after.is_empty()
+        {
+            self.hide_footbox = true;
+            return Ok(());
+        }
+        if let Some(after) = keyword(rest, "resources") {
+            if let Some(tail) = keyword(after, "names")
+                && tail.is_empty()
+            {
+                self.hide_resource_names = true;
+                return Ok(());
+            }
+            if let Some(tail) = keyword(after, "footbox")
+                && tail.is_empty()
+            {
+                self.hide_resource_footbox = true;
+                return Ok(());
+            }
+        }
+        Err(fail(
+            no,
+            format!("`hide {}` is not supported yet", snippet(rest)),
+        ))
+    }
+
+    fn label_directive(&mut self, rest: &str, no: usize) -> Result<(), Declined> {
+        let rest = keyword(rest, "on").ok_or_else(|| fail(no, "`label` needs `on`"))?;
+        let (col, rest) = if let Some(after) = keyword(rest, "first") {
+            (LabelColumn::First, after)
+        } else if let Some(after) = keyword(rest, "last") {
+            (LabelColumn::Last, after)
+        } else {
+            return Err(fail(
+                no,
+                format!("`label on {}` is not supported yet", snippet(rest)),
+            ));
+        };
+        let rest = keyword(rest, "column").ok_or_else(|| fail(no, "`label on` needs `column`"))?;
+        self.label_column = col;
+        if rest.is_empty() {
+            return Ok(());
+        }
+        let rest = keyword(rest, "and").unwrap_or(rest);
+        let lower = rest.trim().to_ascii_lowercase();
+        self.label_align = match lower.as_str() {
+            "left-aligned" | "left aligned" | "left" => Align::Left,
+            "right-aligned" | "right aligned" | "right" => Align::Right,
+            "center-aligned" | "center aligned" | "center" => Align::Center,
+            _ => {
+                return Err(fail(
+                    no,
+                    format!("`{}` is not supported yet", snippet(rest)),
+                ));
+            }
+        };
+        Ok(())
+    }
+
+    fn weeks_numbering(&mut self, rest: &str, no: usize) -> Result<(), Declined> {
+        let rest = keyword(rest, "are")
+            .and_then(|r| keyword(r, "numbered"))
+            .and_then(|r| keyword(r, "from"))
+            .ok_or_else(|| {
+                fail(
+                    no,
+                    format!("`weeks {}` is not supported yet", snippet(rest)),
+                )
+            })?;
+        let (n, tail) = leading_int(rest, no)?;
+        if !tail.is_empty() {
+            return Err(fail(
+                no,
+                format!("`{}` is not supported yet", snippet(tail)),
+            ));
+        }
+        self.week_numbering = Some(n);
+        Ok(())
+    }
+
+    fn print_between(&mut self, rest: &str, no: usize) -> Result<(), Declined> {
+        let rest = keyword(rest, "between").ok_or_else(|| {
+            fail(
+                no,
+                format!("`print {}` is not supported yet", snippet(rest)),
+            )
+        })?;
+        let (start, rest) = parse_when(rest, self.date_order, no)?;
+        let rest =
+            keyword(rest, "and").ok_or_else(|| fail(no, "`print between` needs `and <end>`"))?;
+        let (end, tail) = parse_when(rest, self.date_order, no)?;
+        if !tail.is_empty() {
+            return Err(fail(
+                no,
+                format!("`{}` is not supported yet", snippet(tail)),
+            ));
+        }
+        self.print_between = Some((start, end, no));
+        Ok(())
+    }
+
+    fn try_resource_off(&mut self, text: &str, no: usize) -> Result<bool, Declined> {
+        let Some((name, rest)) = brace_token(text) else {
+            return Ok(false);
+        };
+        let Some(rest) = keyword(rest, "is") else {
+            return Ok(false);
+        };
+        let Some(rest) = keyword(rest, "off")
+            .or_else(|| keyword(rest, "on").and_then(|r| keyword(r, "holiday")))
+        else {
+            return Ok(false);
+        };
+        let rest = keyword(rest, "on").unwrap_or(rest);
+        let rules = parse_day_targets(rest, true, self.date_order, no)?;
+        for rule in rules {
+            self.rules.resource_off.push((name.clone(), rule));
+        }
+        Ok(true)
+    }
+
+    fn try_closed_rule(&mut self, text: &str, no: usize) -> Result<bool, Declined> {
+        if text.starts_with('[') {
+            return Ok(false);
+        }
+        let lower = text.to_ascii_lowercase();
+        let (lhs, closed) = if let Some(pos) = lower.rfind(" are closed")
+            && lower[pos + " are closed".len()..].trim().is_empty()
+        {
+            (text[..pos].trim(), true)
+        } else if let Some(pos) = lower.rfind(" is closed")
+            && lower[pos + " is closed".len()..].trim().is_empty()
+        {
+            (text[..pos].trim(), true)
+        } else if let Some(pos) = lower.rfind(" are open")
+            && lower[pos + " are open".len()..].trim().is_empty()
+        {
+            (text[..pos].trim(), false)
+        } else if let Some(pos) = lower.rfind(" is open")
+            && lower[pos + " is open".len()..].trim().is_empty()
+        {
+            (text[..pos].trim(), false)
+        } else {
+            return Ok(false);
+        };
+        let rules = parse_day_targets(lhs, closed, self.date_order, no)?;
+        self.rules.items.extend(rules);
+        Ok(true)
+    }
+
     fn project_starts(&mut self, rest: &str, no: usize) -> Result<(), Declined> {
         let rest = keyword(rest, "starts").ok_or_else(|| fail(no, "`project` needs `starts`"))?;
-        let rest = keyword(rest, "at").unwrap_or(rest);
-        let (when, rest) = parse_when(rest, no)?;
+        let rest = keyword(rest, "at")
+            .or_else(|| keyword(rest, "on"))
+            .unwrap_or(rest);
+        let (when, rest) = parse_when(rest, self.date_order, no)?;
         if !rest.is_empty() {
             return Err(fail(
                 no,
@@ -108,7 +367,7 @@ impl Builder {
         Ok(())
     }
 
-    /// `printscale weekly`, `weekly with calendar date`, `monthly zoom 2`.
+    /// `printscale weekly`, `weekly with calendar date`, `weekly with week numbering from 1`, `monthly zoom 2`.
     fn print_scale(&mut self, rest: &str, no: usize) -> Result<(), Declined> {
         let (word, mut rest) = split_word(rest);
         let mut scale = match word.to_ascii_lowercase().as_str() {
@@ -124,15 +383,32 @@ impl Builder {
                 ));
             }
         };
-        if let Some(after) = keyword(rest, "with") {
-            let after = keyword(after, "calendar")
-                .and_then(|after| keyword(after, "date"))
-                .ok_or_else(|| fail(no, format!("`{}` is not supported yet", snippet(rest))))?;
-            let Scale::Weekly { dates } = &mut scale else {
-                return Err(fail(no, "`with calendar date` is for a weekly scale"));
-            };
-            *dates = true;
-            rest = after;
+        while let Some(after) = keyword(rest, "with") {
+            if let Some(next) = keyword(after, "calendar").and_then(|r| keyword(r, "date")) {
+                let Scale::Weekly { dates } = &mut scale else {
+                    return Err(fail(no, "`with calendar date` is for a weekly scale"));
+                };
+                *dates = true;
+                rest = next;
+            } else if let Some(next) = keyword(after, "week").and_then(|r| keyword(r, "numbering"))
+            {
+                if !matches!(scale, Scale::Weekly { .. }) {
+                    return Err(fail(no, "`with week numbering` is for a weekly scale"));
+                }
+                if let Some(from_rest) = keyword(next, "from") {
+                    let (n, tail) = leading_int(from_rest, no)?;
+                    self.week_numbering = Some(n);
+                    rest = tail;
+                } else {
+                    self.week_numbering = Some(1);
+                    rest = next;
+                }
+            } else {
+                return Err(fail(
+                    no,
+                    format!("`{}` is not supported yet", snippet(rest)),
+                ));
+            }
         }
         if self.scale.is_some() {
             return Err(fail(no, "the scale is already set"));
@@ -168,8 +444,12 @@ impl Builder {
         Ok(())
     }
 
-    fn tasks_then(&mut self, text: &str, no: usize) -> Result<(), Declined> {
-        let mut previous: Option<String> = None;
+    fn tasks_then_from(
+        &mut self,
+        text: &str,
+        no: usize,
+        mut previous: Option<String>,
+    ) -> Result<(), Declined> {
         for part in split_then(text) {
             let key = self.one_task(part, no, previous.as_deref())?;
             previous = Some(key);
@@ -192,9 +472,11 @@ impl Builder {
             None
         };
         let index = self.touch(label, alias, no)?;
+        self.last_task = Some(index);
         let follow = previous.map(str::to_owned);
+        let order = self.date_order;
         let task = &mut self.tasks[index];
-        clauses(task, rest, no)?;
+        clauses(task, rest, order, no)?;
         if let Some(key) = follow
             && task.start.is_none()
             && !task.milestone
@@ -202,6 +484,7 @@ impl Builder {
             task.start = Some(Anchor::After {
                 key,
                 edge: Edge::End,
+                offset: 0,
             });
         }
         Ok(self.tasks[index].key.clone())
@@ -259,6 +542,7 @@ impl Builder {
             Some(Anchor::After {
                 key,
                 edge: Edge::End,
+                offset: 0,
             }) if key == &pred => true,
             Some(_) => return Err(fail(no, "this task already has a start")),
         };
@@ -271,6 +555,7 @@ impl Builder {
             task.start = Some(Anchor::After {
                 key: pred.clone(),
                 edge: Edge::End,
+                offset: 0,
             });
         }
         task.link_from = Some(pred);
@@ -278,7 +563,9 @@ impl Builder {
     }
 
     fn finish(self) -> Result<Diagram, Declined> {
-        let (solved, origin) = solve(&self.tasks, self.project)?;
+        let origin = origin_of(self.project, &self.tasks, &self.rules, self.print_between);
+        let cal = self.rules.build(origin)?;
+        let solved = solve(&self.tasks, origin, &cal)?;
         let scale = self.scale.unwrap_or_default();
         check_span(&self.tasks, &solved, scale, origin)?;
         if origin.is_none() && !matches!(scale, Scale::Daily | Scale::Weekly { .. }) {
@@ -288,6 +575,28 @@ impl Builder {
                  `Project starts 2026-01-05`, or a task's date",
             ));
         }
+        let print_between = match self.print_between {
+            Some((a, b, line)) => {
+                let start = a.resolve(origin, line)?;
+                let end_incl = b.resolve(origin, line)?;
+                if end_incl < start {
+                    return Err(fail(line, "the end date is before the start date"));
+                }
+                let end_excl = end_incl
+                    .checked_add(1)
+                    .ok_or_else(|| fail(line, "this duration is too long"))?;
+                Some((start, end_excl))
+            }
+            None => None,
+        };
+        let mut low = solved.iter().map(|s| s.start).fold(0, i64::min);
+        let mut high = solved.iter().map(|s| s.end).fold(1, i64::max);
+        if let Some((a, b)) = print_between {
+            low = low.min(a);
+            high = high.max(b);
+        }
+        let closed_days = cal.closed_in(low, high);
+        let resource_off = self.rules.build_resource_off(origin, low, high)?;
         let mut rows = Vec::new();
         for event in self.events {
             match event {
@@ -310,31 +619,33 @@ impl Builder {
                         marks: Marks::default(),
                         link_from: task.link_from.clone(),
                         link: task.link.clone(),
-                        resources: Vec::new(),
-                        same_row_as: None,
-                        note: None,
+                        resources: task.resources.clone(),
+                        same_row_as: task.same_row_as.clone(),
+                        note: task.note.clone(),
                     }));
                 }
             }
         }
+        let calendar = origin.is_some() && scale == Scale::Daily;
+        let show_footbox = calendar && !self.hide_footbox;
         Ok(Diagram {
             rows,
             origin,
-            closed: Vec::new(),
+            closed: closed_days,
             zoom: self.zoom,
             scale,
             axis: super::Axis::default(),
             verts: Vec::new(),
-            calendar: false,
-            show_footbox: false,
-            language: super::Language::default(),
-            print_between: None,
-            week_numbering: None,
-            label_column: super::LabelColumn::default(),
-            label_align: crate::svg::Align::Left,
-            hide_resource_names: false,
-            hide_resource_footbox: false,
-            resource_off: Vec::new(),
+            calendar,
+            show_footbox,
+            language: self.language,
+            print_between,
+            week_numbering: self.week_numbering,
+            label_column: self.label_column,
+            label_align: self.label_align,
+            hide_resource_names: self.hide_resource_names,
+            hide_resource_footbox: self.hide_resource_footbox,
+            resource_off,
             frame: self.frame,
         })
     }
@@ -344,18 +655,9 @@ impl Builder {
 /// number, which lives on [`Line`], not on the slice index.
 fn banned(text: &str, no: usize) -> Result<(), Declined> {
     let outside = outside_brackets(text).to_ascii_lowercase();
-    if outside.contains("closed") {
-        return Err(fail(no, "closed days are not supported yet"));
-    }
     if !text.starts_with('[') && (outside.contains("are colored") || outside.contains("is colored"))
     {
         return Err(fail(no, "colored days are not supported yet"));
-    }
-    if outside.contains("week numbering") || keyword(text, "weeks").is_some() {
-        return Err(fail(no, "week numbering is not supported yet"));
-    }
-    if outside.contains('{') {
-        return Err(fail(no, "resources are not supported yet"));
     }
     Ok(())
 }
@@ -399,6 +701,12 @@ struct Task {
     link_from: Option<String>,
     /// `links to [[url]]`.
     link: Option<crate::text::Link>,
+    /// `on {Alice:50%} {Bob}`.
+    resources: Vec<Resource>,
+    /// `displays on same row as [Target]`.
+    same_row_as: Option<String>,
+    /// `note bottom ... end note`.
+    note: Option<Text>,
 }
 
 impl Task {
@@ -417,6 +725,9 @@ impl Task {
             done: None,
             link_from: None,
             link: None,
+            resources: Vec::new(),
+            same_row_as: None,
+            note: None,
         }
     }
 }
@@ -426,11 +737,6 @@ enum Event {
     Task(usize),
 }
 
-enum When {
-    Day(i64),
-    Date(i64),
-}
-
 enum Edge {
     Start,
     End,
@@ -438,10 +744,14 @@ enum Edge {
 
 enum Anchor {
     Fixed(When),
-    After { key: String, edge: Edge },
+    After {
+        key: String,
+        edge: Edge,
+        offset: i64,
+    },
 }
 
-fn clauses(task: &mut Task, mut rest: &str, no: usize) -> Result<(), Declined> {
+fn clauses(task: &mut Task, mut rest: &str, order: DateOrder, no: usize) -> Result<(), Declined> {
     while !rest.is_empty() {
         let before = rest.len();
         rest = if let Some(next) = keyword(rest, "and") {
@@ -451,16 +761,29 @@ fn clauses(task: &mut Task, mut rest: &str, no: usize) -> Result<(), Declined> {
             set_duration(task, days, no)?;
             next
         } else if let Some(next) = keyword(rest, "starts") {
-            let (anchor, next) = when_anchor(next, no)?;
+            let (anchor, next) = when_anchor(next, order, no)?;
             set_start(task, anchor, no)?;
             next
         } else if let Some(next) = keyword(rest, "ends") {
-            let (anchor, next) = end_anchor(next, no)?;
+            let (anchor, next) = end_anchor(next, order, no)?;
             set_end(task, anchor, no)?;
             next
         } else if let Some(next) = keyword(rest, "happens") {
-            let (anchor, next) = when_anchor(next, no)?;
+            let (anchor, next) = when_anchor(next, order, no)?;
             push_happens(task, anchor, no)?;
+            next
+        } else if let Some(next) = keyword(rest, "on") {
+            let (resources, next) = parse_resources(next, no)?;
+            task.resources.extend(resources);
+            next
+        } else if let Some(next) = keyword(rest, "displays") {
+            let next = keyword(next, "on")
+                .and_then(|r| keyword(r, "same"))
+                .and_then(|r| keyword(r, "row"))
+                .and_then(|r| keyword(r, "as"))
+                .ok_or_else(|| fail(no, "`displays` needs `on same row as [Task]`"))?;
+            let (target, next) = bracket(next, no)?;
+            task.same_row_as = Some(target);
             next
         } else if let Some(next) = keyword(rest, "is") {
             is_clause(task, next, no)?
@@ -594,26 +917,41 @@ fn is_clause<'a>(task: &mut Task, rest: &'a str, no: usize) -> Result<&'a str, D
     ))
 }
 
-fn when_anchor(rest: &str, no: usize) -> Result<(Anchor, &str), Declined> {
-    let rest = keyword(rest, "at").unwrap_or(rest);
+fn when_anchor(rest: &str, order: DateOrder, no: usize) -> Result<(Anchor, &str), Declined> {
+    let rest = keyword(rest, "at")
+        .or_else(|| keyword(rest, "on"))
+        .unwrap_or(rest);
     if rest.starts_with('[') {
-        task_anchor(rest, no)
-    } else {
-        let (when, rest) = parse_when(rest, no)?;
-        Ok((Anchor::Fixed(when), rest))
+        return task_anchor(rest, 0, no);
     }
-}
-
-fn end_anchor(rest: &str, no: usize) -> Result<(Anchor, &str), Declined> {
-    let rest = keyword(rest, "at").unwrap_or(rest);
-    if rest.starts_with('[') {
-        return Err(fail(no, "ending at another task is not supported yet"));
+    if let Some(after) = keyword(rest, "after")
+        && after.starts_with('[')
+    {
+        return task_anchor(after, 0, no);
     }
-    let (when, rest) = parse_when(rest, no)?;
+    if rest.starts_with(|c: char| c.is_ascii_digit())
+        && let Ok((days, after_dur)) = duration(rest, no)
+        && let Some(after) = keyword(after_dur, "after")
+        && after.starts_with('[')
+    {
+        return task_anchor(after, days, no);
+    }
+    let (when, rest) = parse_when(rest, order, no)?;
     Ok((Anchor::Fixed(when), rest))
 }
 
-fn task_anchor(text: &str, no: usize) -> Result<(Anchor, &str), Declined> {
+fn end_anchor(rest: &str, order: DateOrder, no: usize) -> Result<(Anchor, &str), Declined> {
+    let rest = keyword(rest, "at")
+        .or_else(|| keyword(rest, "on"))
+        .unwrap_or(rest);
+    if rest.starts_with('[') {
+        return Err(fail(no, "ending at another task is not supported yet"));
+    }
+    let (when, rest) = parse_when(rest, order, no)?;
+    Ok((Anchor::Fixed(when), rest))
+}
+
+fn task_anchor(text: &str, offset: i64, no: usize) -> Result<(Anchor, &str), Declined> {
     let (name, rest) = bracket(text, no)?;
     let rest = rest
         .strip_prefix("'s")
@@ -626,7 +964,107 @@ fn task_anchor(text: &str, no: usize) -> Result<(Anchor, &str), Declined> {
     } else {
         return Err(fail(no, "a link needs `'s start` or `'s end`"));
     };
-    Ok((Anchor::After { key: name, edge }, rest))
+    Ok((
+        Anchor::After {
+            key: name,
+            edge,
+            offset,
+        },
+        rest,
+    ))
+}
+
+fn brace_token(text: &str) -> Option<(String, &str)> {
+    let rest = text.trim_start().strip_prefix('{')?;
+    let end = rest.find('}')?;
+    let inner = rest[..end].trim();
+    if inner.is_empty() {
+        return None;
+    }
+    Some((inner.to_owned(), rest[end + 1..].trim_start()))
+}
+
+fn parse_resources(mut rest: &str, no: usize) -> Result<(Vec<Resource>, &str), Declined> {
+    let mut out = Vec::new();
+    while let Some((raw, after)) = brace_token(rest) {
+        let (name, share, explicit) = match raw.split_once(':') {
+            Some((name, pct)) => {
+                let pct = pct.trim().strip_suffix('%').ok_or_else(|| {
+                    fail(
+                        no,
+                        format!("resource `{raw}` needs a percentage like `50%`"),
+                    )
+                })?;
+                let value: f32 = pct.trim().parse().map_err(|_| {
+                    fail(no, format!("resource `{raw}` needs a numeric percentage"))
+                })?;
+                if !value.is_finite() || value <= 0.0 || value > 100.0 {
+                    return Err(fail(no, "resource allocation has to be from 1% to 100%"));
+                }
+                (name.trim().to_owned(), value, true)
+            }
+            None => (raw, 100.0, false),
+        };
+        if name.is_empty() {
+            return Err(fail(no, "a resource needs a name"));
+        }
+        out.push(Resource {
+            name,
+            share,
+            explicit,
+        });
+        rest = after;
+    }
+    if out.is_empty() {
+        return Err(fail(no, "`on` needs a resource like `{Alice}`"));
+    }
+    Ok((out, rest))
+}
+
+fn parse_day_targets(
+    text: &str,
+    closed: bool,
+    order: DateOrder,
+    no: usize,
+) -> Result<Vec<ClosedRule>, Declined> {
+    let mut rules = Vec::new();
+    let mut rest = text.trim();
+    if rest.is_empty() {
+        return Err(fail(no, "a day or date is missing"));
+    }
+    while !rest.is_empty() {
+        if let Some(after) = keyword(rest, "and") {
+            rest = after;
+            continue;
+        }
+        let (word, after_word) = split_word(rest);
+        let word_clean = word.trim_end_matches(',');
+        if let Some(iso) = date::parse_weekday(word_clean) {
+            rules.push(ClosedRule::Weekday { iso, closed });
+            rest = after_word;
+            continue;
+        }
+        let (start, after_start) = parse_when(rest, order, no)?;
+        if let Some(after_to) = keyword(after_start, "to") {
+            let (end, after_end) = parse_when(after_to, order, no)?;
+            rules.push(ClosedRule::Span {
+                from: start,
+                to: end,
+                closed,
+                line: no,
+            });
+            rest = after_end;
+        } else {
+            rules.push(ClosedRule::Span {
+                from: start,
+                to: start,
+                closed,
+                line: no,
+            });
+            rest = after_start;
+        }
+    }
+    Ok(rules)
 }
 
 fn duration(text: &str, no: usize) -> Result<(i64, &str), Declined> {
@@ -692,15 +1130,18 @@ fn leading_int(text: &str, no: usize) -> Result<(i64, &str), Declined> {
     Ok((value, text[end..].trim_start()))
 }
 
-fn parse_when(text: &str, no: usize) -> Result<(When, &str), Declined> {
+fn parse_when(text: &str, order: DateOrder, no: usize) -> Result<(When, &str), Declined> {
     let text = text.trim_start();
     if let Some(rest) = strip_dplus(text) {
         let (day, rest) = leading_int(rest, no)?;
         return Ok((When::Day(day), rest));
     }
     let (token, rest) = split_word(text);
-    if token_is_iso(token) {
-        return Ok((When::Date(iso_date(token, no)?), rest));
+    let token_clean = token.trim_end_matches(',');
+    match date::parse_numeric(token_clean, order) {
+        Ok(days) => return Ok((When::Date(days), rest)),
+        Err(true) => return Err(fail(no, "this date is not a real day")),
+        Err(false) => {}
     }
     if looks_natural(text) {
         let (date, rest) = natural(text, no)?;
@@ -712,31 +1153,6 @@ fn parse_when(text: &str, no: usize) -> Result<(When, &str), Declined> {
 fn strip_dplus(text: &str) -> Option<&str> {
     let rest = text.strip_prefix(['D', 'd'])?;
     rest.strip_prefix('+')
-}
-
-fn token_is_iso(token: &str) -> bool {
-    token.starts_with(|c: char| c.is_ascii_digit()) && token.contains(['-', '/'])
-}
-
-fn iso_date(token: &str, no: usize) -> Result<i64, Declined> {
-    let sep = if token.contains('-') { '-' } else { '/' };
-    let mut parts = token.split(sep);
-    let year = parts.next().unwrap_or("");
-    let month = parts.next().unwrap_or("");
-    let day = parts.next().unwrap_or("");
-    if parts.next().is_some() || year.len() != 4 {
-        return Err(fail(no, "this date is not supported yet"));
-    }
-    let year: i32 = year
-        .parse()
-        .map_err(|_| fail(no, "this date is not supported yet"))?;
-    let month: u32 = month
-        .parse()
-        .map_err(|_| fail(no, "this date is not supported yet"))?;
-    let day: u32 = day
-        .parse()
-        .map_err(|_| fail(no, "this date is not supported yet"))?;
-    date::checked(year, month, day).ok_or_else(|| fail(no, "this date is not a real day"))
 }
 
 fn looks_natural(text: &str) -> bool {
@@ -887,8 +1303,7 @@ struct Solved {
     end: i64,
 }
 
-fn solve(tasks: &[Task], project: Option<i64>) -> Result<(Vec<Solved>, Option<i64>), Declined> {
-    let origin = origin_of(project, tasks);
+fn solve(tasks: &[Task], origin: Option<i64>, cal: &Calendar) -> Result<Vec<Solved>, Declined> {
     let mut solved: Vec<Option<Solved>> = (0..tasks.len()).map(|_| None).collect();
     for _ in 0..=tasks.len() {
         let mut progress = false;
@@ -896,13 +1311,13 @@ fn solve(tasks: &[Task], project: Option<i64>) -> Result<(Vec<Solved>, Option<i6
             if solved[index].is_some() {
                 continue;
             }
-            if let Some(done) = solve_one(&tasks[index], tasks, &solved, origin, index)? {
+            if let Some(done) = solve_one(&tasks[index], tasks, &solved, origin, cal, index)? {
                 solved[index] = Some(done);
                 progress = true;
             }
         }
         if solved.iter().all(Option::is_some) {
-            return Ok((solved.into_iter().flatten().collect(), origin));
+            return Ok(solved.into_iter().flatten().collect());
         }
         if !progress {
             let index = solved.iter().position(Option::is_none).unwrap_or(0);
@@ -921,6 +1336,7 @@ fn solve_one(
     tasks: &[Task],
     solved: &[Option<Solved>],
     origin: Option<i64>,
+    cal: &Calendar,
     index: usize,
 ) -> Result<Option<Solved>, Declined> {
     if task.milestone {
@@ -932,7 +1348,8 @@ fn solve_one(
         }
         let mut best = None;
         for anchor in &task.happens {
-            let Some(time) = anchor_time(anchor, tasks, solved, origin, index, task.line)? else {
+            let Some(time) = anchor_time(anchor, tasks, solved, origin, cal, index, task.line)?
+            else {
                 return Ok(None);
             };
             best = Some(best.map_or(time, |got: i64| got.max(time)));
@@ -943,12 +1360,12 @@ fn solve_one(
             end: time,
         }));
     }
-    let start = ready(&task.start, tasks, solved, origin, index, task.line)?;
-    let end = ready(&task.end, tasks, solved, origin, index, task.line)?;
+    let start = ready(&task.start, tasks, solved, origin, cal, index, task.line)?;
+    let end = ready(&task.end, tasks, solved, origin, cal, index, task.line)?;
     if (start.is_none() && task.start.is_some()) || (end.is_none() && task.end.is_some()) {
         return Ok(None);
     }
-    Ok(Some(schedule(task, start, end)?))
+    Ok(Some(schedule(task, start, end, cal)?))
 }
 
 /// `None` while a predecessor is still open. An absent anchor is not pending.
@@ -957,12 +1374,13 @@ fn ready(
     tasks: &[Task],
     solved: &[Option<Solved>],
     origin: Option<i64>,
+    cal: &Calendar,
     index: usize,
     line: usize,
 ) -> Result<Option<i64>, Declined> {
     match anchor {
         None => Ok(None),
-        Some(anchor) => anchor_time(anchor, tasks, solved, origin, index, line),
+        Some(anchor) => anchor_time(anchor, tasks, solved, origin, cal, index, line),
     }
 }
 
@@ -971,12 +1389,13 @@ fn anchor_time(
     tasks: &[Task],
     solved: &[Option<Solved>],
     origin: Option<i64>,
+    cal: &Calendar,
     index: usize,
     line: usize,
 ) -> Result<Option<i64>, Declined> {
     match anchor {
         Anchor::Fixed(when) => Ok(Some(when_index(when, origin, line)?)),
-        Anchor::After { key, edge } => {
+        Anchor::After { key, edge, offset } => {
             let pred = tasks
                 .iter()
                 .position(|task| task.key == *key || task.label == *key)
@@ -987,26 +1406,33 @@ fn anchor_time(
             let Some(done) = &solved[pred] else {
                 return Ok(None);
             };
-            Ok(Some(match edge {
+            let base = match edge {
                 Edge::Start => done.start,
                 Edge::End => done.end,
-            }))
+            };
+            let shifted = if *offset == 0 {
+                base
+            } else if cal.has_closures() {
+                cal.advance(base, *offset, line)?.1
+            } else {
+                base.checked_add(*offset)
+                    .ok_or_else(|| fail(line, "this duration is too long"))?
+            };
+            Ok(Some(shifted))
         }
     }
 }
 
 fn when_index(when: &When, origin: Option<i64>, line: usize) -> Result<i64, Declined> {
-    match *when {
-        When::Day(day) => Ok(day),
-        When::Date(date) => {
-            let origin =
-                origin.ok_or_else(|| fail(line, "this task's date cannot be worked out"))?;
-            Ok(date - origin)
-        }
-    }
+    when.resolve(origin, line)
 }
 
-fn schedule(task: &Task, start: Option<i64>, inclusive: Option<i64>) -> Result<Solved, Declined> {
+fn schedule(
+    task: &Task,
+    start: Option<i64>,
+    inclusive: Option<i64>,
+    cal: &Calendar,
+) -> Result<Solved, Declined> {
     let exclusive = match inclusive {
         Some(day) => Some(
             day.checked_add(1)
@@ -1016,30 +1442,55 @@ fn schedule(task: &Task, start: Option<i64>, inclusive: Option<i64>) -> Result<S
     };
     let (start, end) = match (start, exclusive, task.duration) {
         (Some(start), Some(end), Some(days)) => {
-            let got = start
-                .checked_add(days)
-                .ok_or_else(|| fail(task.line, "this duration is too long"))?;
+            let (s, got) = if cal.has_closures() {
+                cal.advance(start, days, task.line)?
+            } else {
+                (
+                    start,
+                    start
+                        .checked_add(days)
+                        .ok_or_else(|| fail(task.line, "this duration is too long"))?,
+                )
+            };
             if got != end {
                 return Err(fail(
                     task.line,
                     "the start, the end and the duration disagree",
                 ));
             }
-            (start, end)
+            (s, end)
         }
         (Some(start), Some(end), None) => (start, end),
-        (Some(start), None, Some(days)) => (
-            start,
-            start
-                .checked_add(days)
-                .ok_or_else(|| fail(task.line, "this duration is too long"))?,
-        ),
-        (None, Some(end), Some(days)) => (
-            end.checked_sub(days)
-                .ok_or_else(|| fail(task.line, "this duration is too long"))?,
-            end,
-        ),
-        (None, None, Some(days)) => (0, days),
+        (Some(start), None, Some(days)) => {
+            if cal.has_closures() {
+                cal.advance(start, days, task.line)?
+            } else {
+                (
+                    start,
+                    start
+                        .checked_add(days)
+                        .ok_or_else(|| fail(task.line, "this duration is too long"))?,
+                )
+            }
+        }
+        (None, Some(end), Some(days)) => {
+            if cal.has_closures() {
+                cal.retreat(end - 1, days, task.line)?
+            } else {
+                (
+                    end.checked_sub(days)
+                        .ok_or_else(|| fail(task.line, "this duration is too long"))?,
+                    end,
+                )
+            }
+        }
+        (None, None, Some(days)) => {
+            if cal.has_closures() {
+                cal.advance(0, days, task.line)?
+            } else {
+                (0, days)
+            }
+        }
         _ => return Err(fail(task.line, "this task needs a duration")),
     };
     if end < start {
@@ -1119,15 +1570,31 @@ fn check_span(
     Ok(())
 }
 
-fn origin_of(project: Option<i64>, tasks: &[Task]) -> Option<i64> {
+fn origin_of(
+    project: Option<i64>,
+    tasks: &[Task],
+    rules: &ClosedRules,
+    print_between: Option<(When, When, usize)>,
+) -> Option<i64> {
     if let Some(project) = project {
         return Some(project);
     }
-    let mut earliest = None;
+    let mut earliest = rules.earliest_date();
+    let mut consider = |d: i64| {
+        earliest = Some(earliest.map_or(d, |got: i64| got.min(d)));
+    };
+    if let Some((a, b, _)) = print_between {
+        if let When::Date(d) = a {
+            consider(d);
+        }
+        if let When::Date(d) = b {
+            consider(d);
+        }
+    }
     for task in tasks {
         for anchor in task.start.iter().chain(&task.end).chain(&task.happens) {
             if let Anchor::Fixed(When::Date(date)) = anchor {
-                earliest = Some(earliest.map_or(*date, |got: i64| got.min(*date)));
+                consider(*date);
             }
         }
     }
@@ -1432,10 +1899,14 @@ mod tests {
     }
 
     #[test]
-    fn closed_days_and_a_bad_date_name_the_line() {
-        let err = crate::parse("@startgantt\nsaturday are closed\n@endgantt\n").unwrap_err();
-        assert_eq!(err.line, Some(1));
-        assert!(err.reason.contains("closed"), "{}", err.reason);
+    fn closed_days_skip_weekends_and_bad_date_names_line() {
+        // 2020-07-03 is Friday; closing Sat/Sun makes a 3-day task finish Tue 2020-07-07 (excl. 2020-07-08).
+        let chart = gantt(
+            "@startgantt\nProject starts 2020-07-03\nsaturday are closed\nsunday are closed\n[A] lasts 3 days\n@endgantt\n",
+        );
+        let a = bar(&chart, 0);
+        assert_eq!((a.start, a.end), (0, 5));
+        assert!(!chart.closed.is_empty());
         let err = crate::parse("@startgantt\nProject starts 2019-02-29\n@endgantt\n").unwrap_err();
         assert_eq!(err.line, Some(1));
         assert!(err.reason.contains("real day"), "{}", err.reason);

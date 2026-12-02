@@ -5,8 +5,84 @@
 use crate::Declined;
 use crate::color::{Color, Paint};
 use crate::common::{Skinparam, normalize_key};
+use crate::style::{Element, LEGEND, Prop, TEXT};
 use crate::svg::Stroke;
 use crate::text::Font;
+
+const BOX_PROPS: &[Prop] = &[
+    Prop::BackGroundColor,
+    Prop::LineColor,
+    Prop::LineThickness,
+    Prop::FontColor,
+    Prop::FontSize,
+    Prop::FontStyle,
+    Prop::RoundCorner,
+    Prop::Shadowing,
+];
+
+/// Elements reached by `<style>` in a Gantt chart (`ganttDiagram`).
+pub const STYLE: &[Element] = &[
+    Element::keys(
+        &["document", "ganttDiagram"],
+        &[
+            (Prop::BackGroundColor, "BackgroundColor"),
+            (Prop::FontColor, "DefaultFontColor"),
+            (Prop::FontSize, "DefaultFontSize"),
+            (Prop::FontName, "DefaultFontName"),
+            (Prop::RoundCorner, "RoundCorner"),
+            (Prop::Shadowing, "Shadowing"),
+        ],
+    ),
+    Element::new(&["document", "ganttDiagram", "task"], "Task", BOX_PROPS),
+    Element::new(
+        &["document", "ganttDiagram", "milestone"],
+        "Milestone",
+        BOX_PROPS,
+    ),
+    Element::new(
+        &["document", "ganttDiagram", "separator"],
+        "Separator",
+        &[
+            Prop::BackGroundColor,
+            Prop::LineColor,
+            Prop::FontColor,
+            Prop::FontSize,
+            Prop::FontStyle,
+        ],
+    ),
+    Element::new(&["document", "ganttDiagram", "note"], "Note", BOX_PROPS),
+    Element::new(
+        &["document", "ganttDiagram", "closed"],
+        "Closed",
+        &[Prop::BackGroundColor, Prop::FontColor],
+    ),
+    Element::new(
+        &["document", "ganttDiagram", "timeline"],
+        "Timeline",
+        &[
+            Prop::BackGroundColor,
+            Prop::LineColor,
+            Prop::FontColor,
+            Prop::FontSize,
+            Prop::FontStyle,
+        ],
+    ),
+    Element::keys(
+        &["document", "ganttDiagram", "arrow"],
+        &[
+            (Prop::LineColor, "ArrowColor"),
+            (Prop::LineThickness, "ArrowThickness"),
+            (Prop::FontColor, "ArrowFontColor"),
+            (Prop::FontSize, "ArrowFontSize"),
+            (Prop::FontStyle, "ArrowFontStyle"),
+        ],
+    ),
+    Element::new(&["document", "ganttDiagram", "legend"], "Legend", LEGEND),
+    Element::new(&["document", "ganttDiagram", "title"], "Title", TEXT),
+    Element::new(&["document", "ganttDiagram", "header"], "Header", TEXT),
+    Element::new(&["document", "ganttDiagram", "footer"], "Footer", TEXT),
+    Element::new(&["document", "ganttDiagram", "caption"], "Caption", TEXT),
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skin {
@@ -25,10 +101,15 @@ pub struct Skin {
     pub section: Font,
     pub bar: Color,
     pub bar_border: Color,
+    pub milestone: Option<Color>,
+    pub milestone_border: Option<Color>,
     pub section_fill: Color,
     pub grid: Color,
-    /// A column a Mermaid chart skips. Only drawn when the chart has one.
+    /// A column a chart skips. Only drawn when the chart has one.
     pub closed: Color,
+    pub note_fill: Color,
+    pub note_border: Color,
+    pub note_font: Font,
     pub arrow: Stroke,
     pub arrow_font: Font,
     pub title: Font,
@@ -54,9 +135,14 @@ impl Default for Skin {
             section: Font::new(13.0, black).bold(),
             bar: Color::hex(0x8EB8D8),
             bar_border: dark,
+            milestone: None,
+            milestone_border: None,
             section_fill: Color::hex(0xEEEEEE),
             grid: Color::hex(0xE6E6E6),
             closed: Color::hex(0xD0D0D0),
+            note_fill: Color::hex(0xFEFFDD),
+            note_border: dark,
+            note_font: Font::new(12.0, black),
             arrow: Stroke::new(dark, 1.0),
             arrow_font: Font::new(12.0, black),
             title: Font::new(14.0, black).bold(),
@@ -103,7 +189,6 @@ const OTHER: &[&str] = &[
     "map",
     "mindmap",
     "node",
-    "note",
     "object",
     "package",
     "participant",
@@ -127,6 +212,7 @@ const NO_EFFECT: [&str; 5] = ["dpi", "nodesep", "ranksep", "svglinktarget", "lin
 struct Owned {
     label: bool,
     section: bool,
+    note: bool,
     arrow: bool,
     title: bool,
     header: bool,
@@ -212,6 +298,86 @@ impl Skin {
                     skin.caption.color = p.solid()?;
                     owned.caption = true;
                 }
+                "taskbackgroundcolor" => skin.bar = p.solid()?,
+                "taskbordercolor" | "tasklinecolor" => skin.bar_border = p.solid()?,
+                "taskfontcolor" => {
+                    skin.label.color = p.solid()?;
+                    owned.label = true;
+                }
+                "taskfontsize" => {
+                    skin.label.size = p.number(4.0, 100.0)?;
+                    owned.label = true;
+                }
+                "taskfontstyle" => apply_font_style(p, &mut skin.label)?,
+                "taskroundcorner" => skin.round = p.corner()?,
+                "taskshadowing"
+                | "taskborderthickness"
+                | "milestoneshadowing"
+                | "milestoneborderthickness"
+                | "noteshadowing"
+                | "noteborderthickness"
+                | "noteroundcorner"
+                | "milestoneroundcorner"
+                | "arrowfontstyle"
+                | "titlefontstyle"
+                | "headerfontstyle"
+                | "footerfontstyle"
+                | "captionfontstyle"
+                | "separatorbordercolor"
+                | "separatorlinecolor"
+                | "timelinebackgroundcolor"
+                | "closedfontcolor"
+                | "notefontname"
+                | "taskfontname"
+                | "milestonefontname"
+                | "separatorfontname"
+                | "timelinefontname"
+                | "titlefontname"
+                | "headerfontname"
+                | "footerfontname"
+                | "captionfontname"
+                | "ganttbackgroundcolor" => {
+                    if key == "ganttbackgroundcolor" {
+                        skin.background = p.paint()?;
+                    }
+                }
+                "milestonebackgroundcolor" => skin.milestone = Some(p.solid()?),
+                "milestonebordercolor" | "milestonelinecolor" => {
+                    skin.milestone_border = Some(p.solid()?)
+                }
+                "milestonefontcolor" | "milestonefontsize" | "milestonefontstyle" => {}
+                "separatorbackgroundcolor" => skin.section_fill = p.solid()?,
+                "separatorfontcolor" => {
+                    skin.section.color = p.solid()?;
+                    owned.section = true;
+                }
+                "separatorfontsize" => {
+                    skin.section.size = p.number(4.0, 100.0)?;
+                    owned.section = true;
+                }
+                "separatorfontstyle" => apply_font_style(p, &mut skin.section)?,
+                "closedbackgroundcolor" => skin.closed = p.solid()?,
+                "timelinebordercolor" | "timelinelinecolor" => skin.grid = p.solid()?,
+                "timelinefontcolor" => {
+                    skin.header.color = p.solid()?;
+                    owned.header = true;
+                }
+                "timelinefontsize" => {
+                    skin.header.size = p.number(4.0, 100.0)?;
+                    owned.header = true;
+                }
+                "timelinefontstyle" => apply_font_style(p, &mut skin.header)?,
+                "notebackgroundcolor" => skin.note_fill = p.solid()?,
+                "notebordercolor" | "notelinecolor" => skin.note_border = p.solid()?,
+                "notefontcolor" => {
+                    skin.note_font.color = p.solid()?;
+                    owned.note = true;
+                }
+                "notefontsize" => {
+                    skin.note_font.size = p.number(4.0, 100.0)?;
+                    owned.note = true;
+                }
+                "notefontstyle" => apply_font_style(p, &mut skin.note_font)?,
                 _ => return Err(p.unsupported()),
             }
         }
@@ -232,13 +398,29 @@ impl Skin {
         self.grid = background.mix(ink, 0.14);
         self.bar_border = background.mix(ink, 0.6);
         self.closed = background.mix(ink, 0.22);
+        self.note_fill = background.mix(ink, 0.12);
+        self.note_border = background.mix(ink, 0.5);
     }
+}
+
+fn apply_font_style(p: &Skinparam, font: &mut Font) -> Result<(), Declined> {
+    let (bold, italic) = match p.value.trim().to_ascii_lowercase().as_str() {
+        "plain" | "normal" => (false, false),
+        "bold" => (true, false),
+        "italic" => (false, true),
+        "bold italic" | "italic bold" => (true, true),
+        _ => return Err(p.unsupported()),
+    };
+    font.bold = bold;
+    font.italic = italic;
+    Ok(())
 }
 
 fn apply_default(skin: &mut Skin, size: Option<f32>, color: Option<Color>, owned: &Owned) {
     let slots = [
         (&mut skin.label, owned.label),
         (&mut skin.section, owned.section),
+        (&mut skin.note_font, owned.note),
         (&mut skin.arrow_font, owned.arrow),
         (&mut skin.title, owned.title),
         (&mut skin.header, owned.header),

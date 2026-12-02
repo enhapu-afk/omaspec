@@ -13,6 +13,8 @@ mod locale;
 mod mermaid;
 mod parse;
 mod skin;
+#[cfg(test)]
+mod tests;
 
 pub use crate::common::Skinparam;
 pub use axis::{Axis, Every};
