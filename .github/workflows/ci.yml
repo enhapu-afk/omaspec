@@ -20,6 +20,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: x86_64-pc-windows-gnu
       - name: System libraries for iced (Wayland, X11, fonts)
         run: |
           sudo apt-get update
@@ -35,6 +36,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets
       - name: The fuzz targets still build (they run each night, outside the workspace)
         run: cargo check --manifest-path fuzz/Cargo.toml --bins
+      - name: The engine and binary stay buildable for Windows
+        run: cargo check --target x86_64-pc-windows-gnu -p omaspec-app -p omaspec-render -p omaspec-core -p omaspec-uml -p omaspec-model -p omaspec-theme
       - run: cargo test --workspace
       - name: A dense flowchart in under a second, as a release build draws it
         run: cargo test --release -p omaspec-render --test dense

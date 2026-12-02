@@ -148,9 +148,49 @@ jobs:
             omaspec-*.tar.gz.sha256
           if-no-files-found: error
 
-  # One job writes the release, so the two builds never race to create it.
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Test
+        run: cargo test --locked -p omaspec-core -p omaspec-theme -p omaspec-uml -p omaspec-model
+      - name: Build
+        run: cargo build --locked --release -p omaspec-app --target x86_64-pc-windows-msvc
+      - name: Smoke test CLI
+        shell: bash
+        run: |
+          bin="target/x86_64-pc-windows-msvc/release/omaspec.exe"
+          "$bin" --version
+          "$bin" example crossing.mmd > crossing.mmd
+          "$bin" render crossing.mmd -o crossing.svg
+          grep -q "<svg" crossing.svg
+      - name: Package
+        shell: bash
+        run: |
+          version="${TAG#v}"
+          dir="omaspec-$version-x86_64-windows"
+          mkdir -p "$dir"
+          cp "target/x86_64-pc-windows-msvc/release/omaspec.exe" "$dir/"
+          cp LICENSE README.md "$dir/"
+          if [ -f crates/omaspec-render/fonts/OFL.txt ]; then
+            cp crates/omaspec-render/fonts/OFL.txt "$dir/"
+          fi
+          powershell -NoProfile -Command "Compress-Archive -Path '$dir' -DestinationPath '$dir.zip'"
+          sha256sum "$dir.zip" > "$dir.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omaspec-windows-x86_64
+          path: |
+            omaspec-*.zip
+            omaspec-*.zip.sha256
+          if-no-files-found: error
+
+  # One job writes the release, so the builds never race to create it.
   release:
-    needs: start
+    needs: [start, build-windows]
     if: ${{ !cancelled() && (github.event_name == 'push' || inputs.publish) }}
     runs-on: ubuntu-latest
     steps:
@@ -180,3 +220,5 @@ jobs:
           files: |
             omaspec-*.tar.gz
             omaspec-*.tar.gz.sha256
+            omaspec-*.zip
+            omaspec-*.zip.sha256
