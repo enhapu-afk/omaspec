@@ -152,6 +152,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: dtolnay/rust-toolchain@stable
+      - name: Use LF line endings for checkout
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
@@ -218,7 +220,4 @@ jobs:
           body_path: ${{ steps.notes.outputs.path }}
           fail_on_unmatched_files: true
           files: |
-            omaspec-*.tar.gz
-            omaspec-*.tar.gz.sha256
-            omaspec-*.zip
-            omaspec-*.zip.sha256
+            omaspec-*

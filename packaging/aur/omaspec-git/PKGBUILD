@@ -11,9 +11,10 @@ pkgdesc="Native PlantUML and Mermaid editor and live preview for Omarchy"
 arch=('x86_64' 'aarch64')
 url="https://github.com/enhapu-afk/omaspec"
 license=('MIT' 'OFL-1.1-no-RFN')
-depends=('gcc-libs' 'glibc' 'fontconfig' 'libxkbcommon' 'wayland' 'vulkan-icd-loader')
+depends=('gcc-libs' 'glibc' 'fontconfig' 'libxkbcommon' 'wayland')
 makedepends=('cargo' 'git')
 optdepends=(
+  'vulkan-icd-loader: GPU rendering (falls back to software rendering without it)'
   'plantuml: optional, Java; draws the few PlantUML types the native engine does not (Graphviz, tree diagrams)'
   'wl-clipboard: copy diagrams to the clipboard'
   'git: compare a diagram with a git commit'
