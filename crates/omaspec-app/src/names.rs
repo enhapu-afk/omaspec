@@ -183,7 +183,7 @@ pub fn refs_command(
 ) -> Result<ExitCode> {
     let root = root(project)?;
     let found = refs_in(&root, name, machine)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = crate::commands::stdout();
     if json {
         let all: Vec<Value> = found.iter().map(ref_json).collect();
         serde_json::to_writer_pretty(&mut out, &all)?;
@@ -242,7 +242,8 @@ pub fn rename_command(
         Ok(plan) => plan,
         Err(why) => {
             if json {
-                println!("{}", json!({ "renamed": false, "error": why }));
+                let mut out = crate::commands::stdout();
+                writeln!(out, "{}", json!({ "renamed": false, "error": why }))?;
             } else {
                 eprintln!("not renamed: {why}");
             }
@@ -250,6 +251,7 @@ pub fn rename_command(
         }
     };
     let mut lines: Vec<(String, usize, String)> = Vec::new();
+    let mut write_errors: Vec<String> = Vec::new();
     for file in plan.files() {
         let text = &owned
             .iter()
@@ -268,12 +270,15 @@ pub fn rename_command(
                 lines.push((file.to_owned(), line, text.trim().to_owned()));
             }
         }
-        if !dry_run {
-            crate::files::write_atomic(&root.join(file), after.as_bytes())
-                .with_context(|| format!("{file} not written"))?;
+        if !dry_run && let Err(err) = crate::files::write_atomic(&root.join(file), after.as_bytes())
+        {
+            write_errors.push(format!("{file} not written: {err:#}"));
         }
     }
-    let mut out = std::io::stdout().lock();
+    if !write_errors.is_empty() {
+        anyhow::bail!("{}", write_errors.join("; "));
+    }
+    let mut out = crate::commands::stdout();
     if json {
         let value = json!({
             "renamed": !dry_run,

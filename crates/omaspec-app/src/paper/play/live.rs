@@ -26,6 +26,7 @@ pub(super) const PILLS: usize = 3;
 /// New lines past this many at once are shown where they lead, not run
 /// along one by one: a trace read from its middle, or a burst.
 const RUN_AT_MOST: usize = 8;
+const MAX_LINE: u64 = 16 << 20;
 
 pub(super) struct LiveRun {
     pub(super) path: PathBuf,
@@ -89,9 +90,8 @@ impl LiveRun {
         if len > self.read {
             file.seek(SeekFrom::Start(self.read)).ok()?;
             let before = self.rest.len();
-            file.take(len - self.read)
-                .read_to_end(&mut self.rest)
-                .ok()?;
+            let chunk = (len - self.read).min(MAX_LINE);
+            file.take(chunk).read_to_end(&mut self.rest).ok()?;
             self.read += (self.rest.len() - before) as u64;
         }
         let mut steps = Vec::new();
@@ -102,6 +102,10 @@ impl LiveRun {
             if let Some(step) = self.followers.line(text.trim_end_matches(['\n', '\r'])) {
                 steps.push(step);
             }
+        }
+        if self.rest.len() > MAX_LINE as usize {
+            self.rest.clear();
+            self.rest.shrink_to(64 << 10);
         }
         if steps.is_empty() && !again {
             return None;

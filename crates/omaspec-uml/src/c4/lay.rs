@@ -271,20 +271,20 @@ impl Geom<'_> {
         let top = oy + self.gaps.top;
         let left = ox + INNER;
         let shape_span = self.place_shapes(&shape_ids, left, top)?;
-        let bound_x = if shape_ids.is_empty() {
-            left
+        let bound_y = if shape_ids.is_empty() {
+            top
         } else {
-            shape_span.right + self.gaps.x
+            shape_span.bottom + self.gaps.y
         };
-        let bound_span = self.place_bounds(&bound_ids, bound_x, top)?;
+        let bound_span = self.place_bounds(&bound_ids, left, bound_y)?;
         if !shape_ids.is_empty() && !bound_ids.is_empty() {
-            let shape_h = shape_span.bottom - shape_span.top;
-            let bound_h = bound_span.bottom - bound_span.top;
-            if shape_h + 1.0 < bound_h {
-                self.shift_shapes(&shape_ids, (bound_h - shape_h) / 2.0);
-            } else if bound_h + 1.0 < shape_h {
+            let shape_w = shape_span.right - shape_span.left;
+            let bound_w = bound_span.right - bound_span.left;
+            if shape_w + 1.0 < bound_w {
+                self.shift_shapes_x(&shape_ids, (bound_w - shape_w) / 2.0);
+            } else if bound_w + 1.0 < shape_w {
                 for id in &bound_ids {
-                    self.shift_tree(*id, (shape_h - bound_h) / 2.0);
+                    self.shift_tree_x(*id, (shape_w - bound_w) / 2.0);
                 }
             }
         }
@@ -522,23 +522,23 @@ impl Geom<'_> {
             .collect()
     }
 
-    pub(super) fn shift_shapes(&mut self, ids: &[usize], dy: f32) {
+    pub(super) fn shift_shapes_x(&mut self, ids: &[usize], dx: f32) {
         for id in ids {
             if let Some(shape) = &mut self.shapes[*id] {
-                shape.rect.y += dy;
+                shape.rect.x += dx;
             }
         }
     }
 
-    pub(super) fn shift_tree(&mut self, id: usize, dy: f32) {
+    pub(super) fn shift_tree_x(&mut self, id: usize, dx: f32) {
         if let Some(boundary) = &mut self.boundaries[id] {
-            boundary.rect.y += dy;
+            boundary.rect.x += dx;
         }
         let shapes = self.child_shapes(Some(id));
-        self.shift_shapes(&shapes, dy);
+        self.shift_shapes_x(&shapes, dx);
         let children = self.child_bounds(Some(id));
         for child in children {
-            self.shift_tree(child, dy);
+            self.shift_tree_x(child, dx);
         }
     }
 
@@ -573,11 +573,17 @@ pub(super) fn union(span: Span, rect: Rect) -> Span {
 
 pub(super) fn gaps(diagram: &Diagram, family: Family) -> Result<Gaps, Declined> {
     let mut chip_w = 0.0_f32;
+    let mut horiz_chip_w = 0.0_f32;
     let mut chip_h = 0.0_f32;
     for rel in &diagram.rels {
         let (width, height) = chip_size(diagram, rel, family)?;
         chip_w = chip_w.max(width);
         chip_h = chip_h.max(height);
+        let same_parent = diagram.shapes.get(rel.from).map(|s| s.parent)
+            == diagram.shapes.get(rel.to).map(|s| s.parent);
+        if same_parent || matches!(rel.kind, RelKind::Left | RelKind::Right) {
+            horiz_chip_w = horiz_chip_w.max(width);
+        }
     }
     let mut leave = vec![0usize; diagram.shapes.len()];
     let mut self_count = 0usize;
@@ -594,9 +600,13 @@ pub(super) fn gaps(diagram: &Diagram, family: Family) -> Result<Gaps, Declined> 
         }
     }
     let max_side = leave.into_iter().max().unwrap_or(1);
-    let spread = max_side.saturating_sub(1) as f32 * 12.0;
-    let x = (chip_w + 40.0 + spread).max(72.0);
-    let y = (chip_h + 28.0).max(40.0);
+    let spread = max_side.div_ceil(2).saturating_sub(1) as f32 * 10.0;
+    let x = if horiz_chip_w > 0.0 {
+        (horiz_chip_w + 32.0 + spread).max(56.0)
+    } else {
+        (48.0 + spread).max(56.0)
+    };
+    let y = (chip_h + 40.0 + spread * 0.5).max(56.0);
     let lane = (y - chip_h / 2.0 - 8.0).clamp(14.0, 40.0);
     let self_pad = if self_count == 0 {
         0.0

@@ -2,7 +2,6 @@
 //! ring ([`omaspec_uml::state::draw_orbit`]), in the look of its states;
 //! the SVG on standard output without `-o`.
 
-use std::fs;
 use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
@@ -10,8 +9,8 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use omaspec_model::Machine;
 
-use crate::commands::language;
-use crate::files::read_input;
+use crate::commands::{language, stdout};
+use crate::files::{ensure_not_same, read_input, write_atomic};
 
 pub fn run(file: &Path, output: Option<&Path>) -> Result<ExitCode> {
     use omaspec_render::export::{self, Format};
@@ -30,9 +29,10 @@ pub fn run(file: &Path, output: Option<&Path>) -> Result<ExitCode> {
     let rendered = omaspec_render::render_orbit(&input.text, lang, place.as_ref())
         .map_err(|err| anyhow::anyhow!("{err}"))?;
     let Some(output) = output else {
-        std::io::stdout().write_all(rendered.svg.as_bytes())?;
+        stdout().write_all(rendered.svg.as_bytes())?;
         return Ok(ExitCode::SUCCESS);
     };
+    ensure_not_same(Some(file), output)?;
     let format = output
         .extension()
         .and_then(|ext| ext.to_str())
@@ -40,6 +40,6 @@ pub fn run(file: &Path, output: Option<&Path>) -> Result<ExitCode> {
         .filter(|format| matches!(format, Format::Svg | Format::Png | Format::Pdf))
         .with_context(|| format!("{} is no .svg, .png or .pdf", output.display()))?;
     let bytes = export::export(&rendered.svg, format, &export::Options::default())?;
-    fs::write(output, bytes).with_context(|| format!("writing {}", output.display()))?;
+    write_atomic(output, &bytes)?;
     Ok(ExitCode::SUCCESS)
 }

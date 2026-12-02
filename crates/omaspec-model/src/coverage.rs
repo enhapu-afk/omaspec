@@ -68,14 +68,23 @@ impl Coverage {
                 })
                 .or_insert(new);
         }
-        let states = spec
-            .machine
-            .states
-            .iter()
-            .zip(&self.states)
-            .filter(|(s, _)| s.kind == Kind::State)
-            .map(|(s, &hits)| (s.name.clone(), mark(hits)))
-            .collect();
+        let mut states: HashMap<String, Mark> = HashMap::new();
+        for (s, &hits) in spec.machine.states.iter().zip(&self.states) {
+            if s.kind != Kind::State {
+                continue;
+            }
+            let new = mark(hits);
+            states
+                .entry(s.name.clone())
+                .and_modify(|had| {
+                    if let (Mark::Taken(a), Mark::Taken(b)) = (*had, new) {
+                        *had = Mark::Taken(a + b);
+                    } else if matches!(new, Mark::Taken(_)) {
+                        *had = new;
+                    }
+                })
+                .or_insert(new);
+        }
         let (covered, total) = self.transitions_covered();
         Marks {
             transitions,
@@ -97,13 +106,17 @@ impl Coverage {
         let mut marks = self.marks(spec);
         marks.river = true;
         let m = &spec.machine;
-        marks.left = self
-            .left
-            .iter()
-            .enumerate()
-            .filter(|&(s, &times)| times > 0 && m.states[s].kind == Kind::State)
-            .map(|(s, &times)| (m.states[s].name.clone(), times))
-            .collect();
+        for (s, &times) in self.left.iter().enumerate() {
+            if times > 0 && m.states[s].kind == Kind::State {
+                if let Some((_, total)) =
+                    marks.left.iter_mut().find(|(n, _)| *n == m.states[s].name)
+                {
+                    *total += times;
+                } else {
+                    marks.left.push((m.states[s].name.clone(), times));
+                }
+            }
+        }
         marks
     }
 
@@ -280,5 +293,23 @@ mod tests {
         let cov = coverage(&spec, &[trace]);
         assert_eq!(cov.deviations, 0);
         assert_eq!(cov.transitions_covered(), (1, 2));
+    }
+
+    #[test]
+    fn homonymous_child_states_keep_taken_marks_when_one_is_visited() {
+        let code = "@startuml\ntitle Unit\n[*] --> Standby\nstate Standby {\n  [*] --> S1\n}\nstate Active {\n  [*] --> A1\n}\nStandby --> Active : wake\n@enduml\n";
+        let mut spec = Spec::read(code, Language::PlantUml, "unit.puml").unwrap();
+        for s in &mut spec.machine.states {
+            if s.name == "S1" || s.name == "A1" {
+                s.name = "Idle".into();
+            }
+        }
+        let trace = "{\"object\":\"Unit\",\"state\":\"Standby/Idle\"}\n";
+        let cov = coverage(&spec, &[trace]);
+        let marks = cov.marks(&spec);
+        assert_eq!(
+            marks.states.get("Idle"),
+            Some(&omaspec_uml::state::Mark::Taken(1))
+        );
     }
 }

@@ -148,7 +148,11 @@ pub(super) fn body_line(chart: &mut Chart, no: usize, line: &str) -> Result<(), 
         if before.is_empty() {
             return Err(fail(no, "an unknown line"));
         }
+        let depth = chart.stack.len();
         statement(chart, no, before)?;
+        if chart.stack.len() <= depth {
+            return Err(fail(no, "an unknown line"));
+        }
         let (inner, closes) = split_trailing_close(after);
         if !inner.is_empty() {
             body_line(chart, no, inner)?;

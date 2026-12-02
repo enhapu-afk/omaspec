@@ -53,7 +53,9 @@ impl Place {
 /// left there by mistake does not open every diagram's `!include` to all
 /// of it.
 pub fn project_root(dir: &Path) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
     root_below(dir, home.as_deref())
 }
 

@@ -788,8 +788,17 @@ fn confine(root: &Path, path: &Path) -> Result<PathBuf> {
         .canonicalize()
         .map_err(|_| anyhow::anyhow!("`{}` is not in a folder that exists", path.display()))?;
     let full = parent.join(name);
-    // Follow it if it is there: a symbolic link out of the folder is refused.
-    let real = full.canonicalize().unwrap_or_else(|_| full.clone());
+    // Follow it if it is there (including a dangling symbolic link, which
+    // must not slip through as a missing output file).
+    let real = match std::fs::symlink_metadata(&full) {
+        Ok(_) => full.canonicalize().map_err(|_| {
+            anyhow::anyhow!(
+                "`{}` is outside the folder the server runs in",
+                path.display()
+            )
+        })?,
+        Err(_) => full.clone(),
+    };
     let inside = real.strip_prefix(&base).map_err(|_| {
         anyhow::anyhow!(
             "`{}` is outside the folder the server runs in",
@@ -1890,6 +1899,20 @@ mod tests {
                 .unwrap()
                 .contains("outside")
         );
+        // A dangling symbolic link to an uncreated file outside `root` is
+        // refused on output tools too, never followed.
+        let escaped = secret.join("created-outside.svg");
+        std::os::unix::fs::symlink(&escaped, root.join("dangling.svg")).unwrap();
+        let out_try = call_in(
+            root.clone(),
+            "matrix",
+            json!({
+                "code": "@startuml\n[*] --> Closed\n@enduml\n",
+                "output": "dangling.svg",
+            }),
+        );
+        assert_eq!(out_try["isError"], true, "{out_try}");
+        assert!(!escaped.exists());
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&secret);
     }

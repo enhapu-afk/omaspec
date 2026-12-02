@@ -143,6 +143,7 @@ pub(super) fn themed(theme: &Theme) -> Option<Themed> {
 /// `look` in the `config` of the front matter, the YAML between `---`
 /// lines before the diagram: a key one level inside `config:`.
 fn front_look(body: &str) -> Option<String> {
+    let body = body.strip_prefix('\u{feff}').unwrap_or(body);
     let mut lines = body.lines().skip_while(|line| line.trim().is_empty());
     if lines.next()?.trim() != "---" {
         return None;
@@ -178,13 +179,25 @@ fn front_look(body: &str) -> Option<String> {
 /// index, as written, and trimmed.
 pub(super) fn significant(body: &str) -> impl Iterator<Item = (usize, &str, &str)> {
     let mut front = false;
+    let mut seen_first = false;
     body.lines().enumerate().filter_map(move |(index, raw)| {
+        let raw = if index == 0 {
+            raw.strip_prefix('\u{feff}').unwrap_or(raw)
+        } else {
+            raw
+        };
         let line = raw.trim();
         if line.is_empty() {
             return None;
         }
-        if line == "---" {
-            front = !front;
+        if !seen_first {
+            seen_first = true;
+            if line == "---" {
+                front = true;
+                return None;
+            }
+        } else if front && line == "---" {
+            front = false;
             return None;
         }
         (!front).then_some((index, raw, line))
@@ -255,5 +268,15 @@ mod tests {
         assert!(init("%%{init: {}\n").is_err());
         assert!(init("%%{init}%%\n").is_err());
         assert!(init("%%{init: }%%\n").is_err());
+    }
+
+    #[test]
+    fn bom_and_mid_diagram_dashes_do_not_hide_directives_or_headers() {
+        assert_eq!(
+            header("\u{feff}---\ntitle: X\n---\nflowchart LR\n").as_deref(),
+            Some("flowchart lr")
+        );
+        // A `---` after the header is diagram content, not front matter.
+        assert!(init("stateDiagram-v2\nA\n---\n%%{init: }%%\n").is_err());
     }
 }

@@ -90,6 +90,8 @@ pub fn confine(scratch: &Path, command: &Path) -> Result<RestrictionStatus> {
 fn readable(command: &Path) -> Vec<PathBuf> {
     let home = env::var_os("HOME").map(PathBuf::from);
     let home = home.as_deref();
+    let temp = env::temp_dir();
+    let temp = temp.canonicalize().unwrap_or(temp);
     let xdg = |var: &str, default: &str| {
         env::var_os(var)
             .map(PathBuf::from)
@@ -110,7 +112,10 @@ fn readable(command: &Path) -> Vec<PathBuf> {
         .map(|jdk| PathBuf::from(jdk).join("bin/java"))
         .into_iter()
         .chain(find("java"));
-    paths.extend(java.filter_map(|java| jdk(&java)));
+    paths.extend(
+        java.filter_map(|java| jdk(&java))
+            .filter(|dir| safe_read_dir(dir, home, &temp)),
+    );
     let program = if command.components().count() > 1 {
         Some(command.to_path_buf())
     } else {
@@ -120,9 +125,19 @@ fn readable(command: &Path) -> Vec<PathBuf> {
         program
             .and_then(|p| p.canonicalize().ok())
             .and_then(|p| p.parent().map(Path::to_path_buf))
-            .filter(|dir| home.is_none_or(|h| !h.starts_with(dir))),
+            .filter(|dir| safe_read_dir(dir, home, &temp)),
     );
     paths
+}
+
+/// Prevents a command's parent folder or `JAVA_HOME` from opening `/`,
+/// the shared temporary directory, or `$HOME` as a whole.
+fn safe_read_dir(dir: &Path, home: Option<&Path>, temp: &Path) -> bool {
+    dir != Path::new("/")
+        && !dir.as_os_str().is_empty()
+        && !dir.starts_with(temp)
+        && !temp.starts_with(dir)
+        && home.is_none_or(|h| !h.starts_with(dir))
 }
 
 /// The first `name` in `PATH`.
@@ -257,5 +272,19 @@ mod tests {
         let found = jdk(&root.join("shims/java")).unwrap();
         assert_eq!(found, root.join("jdk").canonicalize().unwrap());
         let _ = std::fs::remove_dir_all(&root);
+
+        let home = Some(Path::new("/home/alice"));
+        let temp = Path::new("/tmp");
+        assert!(!safe_read_dir(Path::new("/"), None, temp));
+        assert!(!safe_read_dir(Path::new("/tmp"), home, temp));
+        assert!(!safe_read_dir(Path::new("/tmp/sub"), home, temp));
+        assert!(!safe_read_dir(Path::new("/home/alice"), home, temp));
+        assert!(!safe_read_dir(Path::new("/home"), home, temp));
+        assert!(safe_read_dir(Path::new("/usr/lib/jvm/java-21"), home, temp));
+        assert!(safe_read_dir(
+            Path::new("/home/alice/.local/bin"),
+            home,
+            temp
+        ));
     }
 }

@@ -995,3 +995,32 @@ fn template(language: Language) -> &'static str {
 fn normalize(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacing_folded_diagram_region_without_brackets_drops_ghost_fold() {
+        let look = Look::new(
+            &omaspec_theme::Palette::fallback(),
+            &omaspec_theme::Tweaks::default(),
+            iced::Font::MONOSPACE,
+        );
+        let mut doc = Doc::unsaved(1, "@startuml\nalt ok\n  A -> B\nend\n@enduml\n", &look);
+        doc.analyze();
+        doc.editor.collapse_all();
+        assert!(
+            doc.editor.document().fold_map().display_row_count()
+                < doc.editor.document().buffer().line_count()
+        );
+        let text = doc.text();
+        let start = text.find("alt ok").unwrap();
+        let end = text.find("@enduml").unwrap();
+        doc.replace(vec![(start..end, "A -> B\nB -> C\nC -> A\n".to_owned())]);
+        assert_eq!(
+            doc.editor.document().fold_map().display_row_count(),
+            doc.editor.document().buffer().line_count()
+        );
+    }
+}

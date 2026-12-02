@@ -195,3 +195,39 @@ fn clear(laid: &super::lay::Laid) -> bool {
     }
     true
 }
+
+#[test]
+fn non_boundary_elements_cannot_open_brace_chains() {
+    let mut line = String::from("C4Context\n");
+    line.push_str(&"Person(p, \"x\") { ".repeat(300));
+    assert!(super::mermaid_refusal(&line).is_some());
+}
+
+#[test]
+fn nested_internet_banking_stays_compact_and_clear() {
+    let source = "\
+C4Context
+  title System Context diagram for Internet Banking System
+  Enterprise_Boundary(b0, \"BankBoundary0\") {
+    Person(customerA, \"Banking Customer A\", \"A customer of the bank.\")
+    Person(customerB, \"Banking Customer B\")
+    System(SystemAA, \"Internet Banking System\", \"Allows customers to view accounts.\")
+    Enterprise_Boundary(b1, \"BankBoundary\") {
+      SystemDb_Ext(SystemE, \"Mainframe Banking System\", \"Core banking information.\")
+      System_Boundary(b2, \"BankBoundary2\") {
+        System(SystemA, \"Banking System A\")
+        System(SystemB, \"Banking System B\")
+      }
+      System_Ext(SystemC, \"E-mail system\", \"Microsoft Exchange.\")
+    }
+  }
+  BiRel(customerA, SystemAA, \"Uses\")
+  BiRel(SystemAA, SystemE, \"Uses\")
+  Rel(SystemAA, SystemC, \"Sends e-mails\", \"SMTP\")
+  Rel(SystemC, customerA, \"Sends e-mails to\")
+";
+    let laid = lay(&diagram(source), Family::Sans).unwrap();
+    let width = laid.boundaries[0].rect.right();
+    assert!(width < 1200.0, "width = {width}");
+    assert!(clear(&laid), "a label or a line crosses a box");
+}

@@ -293,13 +293,15 @@ fn without_java_plantuml_is_unavailable() {
     );
     assert!(err.to_string().contains("concurrent"), "{err}");
     assert!(err.to_string().contains("plantuml"));
-    let component = "@startuml\nskinparam component<<A>> {\n  BackgroundColor Pink\n}\npackage P {\n  [Engine]\n}\n@enduml\n";
+    let stereo_block = "@startuml\nskinparam component<<A>> {\n  BackgroundColor Pink\n}\npackage P {\n  [Engine] <<A>>\n}\n@enduml\n";
+    assert!(renderer.render(stereo_block, Language::PlantUml).is_ok());
+    let component = "@startuml\nskin rose\npackage P {\n  [Engine]\n}\n@enduml\n";
     let err = renderer.render(component, Language::PlantUml).unwrap_err();
     assert!(
         matches!(err, RenderError::Unavailable { line: Some(1), .. }),
         "{err}"
     );
-    assert!(err.to_string().contains("skinparam"), "{err}");
+    assert!(err.to_string().contains("skin"), "{err}");
     // A kind it draws, with a line it does not: that line.
     let sequence = "@startuml\nA -> B\nskin rose\n@enduml\n";
     let err = renderer.render(sequence, Language::PlantUml).unwrap_err();

@@ -34,7 +34,7 @@ impl App {
             self.notice = Some("nothing saved to go back to".into());
             return Task::none();
         };
-        match std::fs::read_to_string(&path) {
+        match crate::files::read_input(Some(&path)).map(|input| input.text) {
             Ok(text) => {
                 let doc = self.doc_mut();
                 doc.reload(&text);
@@ -324,9 +324,10 @@ impl App {
                 continue;
             };
             // Mid-save the file can be briefly missing; the next event retries.
-            let Ok(text) = std::fs::read_to_string(&path) else {
+            let Ok(input) = crate::files::read_input(Some(&path)) else {
                 continue;
             };
+            let text = input.text;
             if doc.is_saved_text(&text) {
                 continue;
             }

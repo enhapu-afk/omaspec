@@ -35,6 +35,10 @@ const MAX_STEPS: usize = 200_000;
 const MAX_LINES: usize = 100_000;
 /// Bytes in one written line or value.
 const MAX_TEXT: usize = 1 << 20;
+/// Bytes across all written lines.
+const MAX_OUT_BYTES: usize = 16 << 20;
+/// Largest run kept in [`LAST`].
+const MAX_CACHED: usize = 1 << 20;
 /// Files a diagram includes, and their bytes together.
 const MAX_INCLUDES: usize = 256;
 const MAX_INCLUDED: usize = 8 << 20;
@@ -145,8 +149,14 @@ pub fn run(
         return result.map(Some);
     }
     let result = expand(lines, None);
-    let key = lines.iter().copied().map(Owned::from).collect();
-    LAST.set(Some((key, result.clone())));
+    let in_bytes: usize = lines.iter().map(|l| l.text.len()).sum();
+    let out_bytes: usize = result
+        .as_ref()
+        .map_or(0, |out| out.iter().map(|l| l.text.len()).sum());
+    if in_bytes.saturating_add(out_bytes) <= MAX_CACHED {
+        let key = lines.iter().copied().map(Owned::from).collect();
+        LAST.set(Some((key, result.clone())));
+    }
     result.map(Some)
 }
 
@@ -232,6 +242,7 @@ enum Flow {
 #[derive(Default)]
 struct Out {
     lines: Vec<Owned>,
+    bytes: usize,
     /// Blank lines not yet given to a written line.
     blanks: usize,
 }
@@ -248,6 +259,10 @@ impl Out {
             }
             if self.lines.len() >= MAX_LINES {
                 return Err(fail(line.no, "the preprocessor writes too many lines"));
+            }
+            self.bytes = self.bytes.saturating_add(part.len());
+            if self.bytes > MAX_OUT_BYTES {
+                return Err(fail(line.no, "the preprocessor writes too much text"));
             }
             self.lines.push(Owned {
                 no: call.unwrap_or(line.no),
@@ -292,6 +307,7 @@ impl Machine<'_> {
                     while self.eval_text(rest, line.no, frame)?.truthy() {
                         self.step(line.no)?;
                         if let Flow::Return(value) = self.exec(&body[at + 1..end], frame, out)? {
+                            self.depth -= 1;
                             return Ok(Flow::Return(value));
                         }
                     }
@@ -1043,6 +1059,8 @@ impl Machine<'_> {
                 Value::Str(String::new())
             }
             "%call_user_func" => {
+                self.step(no)?;
+                self.enter(no)?;
                 let rest: Vec<Arg> = values
                     .iter()
                     .skip(1)
@@ -1051,7 +1069,9 @@ impl Machine<'_> {
                         expr: Expr::Lit(value.clone()),
                     })
                     .collect();
-                self.call(&first(), &rest, no, frame)?
+                let value = self.call(&first(), &rest, no, frame);
+                self.depth -= 1;
+                value?
             }
             _ => builtin::call(name, &values).map_err(|reason| fail(no, reason))?,
         })
@@ -1196,7 +1216,11 @@ fn params(text: &str, no: usize) -> Result<Vec<Param>, Declined> {
 
 /// The arguments written in a line: text for `!unquoted`, else expressions.
 fn args_of(raw: &str, unquoted: bool, no: usize) -> Result<Vec<Arg>, Declined> {
-    split_args(raw)
+    let parts = split_args(raw);
+    if parts.len() > 256 {
+        return Err(fail(no, "a call is given too many arguments"));
+    }
+    parts
         .into_iter()
         .map(|arg| {
             if unquoted {
@@ -1247,6 +1271,9 @@ fn macro_text(name: &str, define: &Define, raw: &str, no: usize) -> Result<Strin
                 .unwrap_or(body.len() - at - c.len_utf8());
         let word = &body[at..end];
         out.push_str(values.get(word).map_or(word, String::as_str));
+        if out.len() > MAX_TEXT {
+            return Err(fail(no, "a line grows too long in the preprocessor"));
+        }
         at = end;
     }
     Ok(out.replace("##", ""))
@@ -1808,5 +1835,38 @@ mod tests {
         assert_eq!(whole_call("$p(\"x)\", 1)"), Some(("$p", "\"x)\", 1")));
         assert_eq!(whole_call("$p(1) more"), None);
         assert_eq!(closing_paren("f(don't)", 1), Some(7));
+    }
+
+    #[test]
+    fn call_user_func_while_returns_and_budgets_stay_bounded() {
+        let chain = vec!["\"%call_user_func\""; 100].join(", ");
+        let err = declined(&format!("@startuml\nA : %call_user_func({chain})\n@enduml"));
+        assert!(err.reason.contains("nests too deep"), "{}", err.reason);
+
+        // Returning from inside `!while` leaves the depth as it was.
+        let loop_fn = concat!(
+            "@startuml\n",
+            "!function $find()\n!while 1\n!return \"ok\"\n!endwhile\n!endfunction\n",
+            "!$i = 0\n!while $i < 80\n!$v = $find()\n!$i = $i + 1\n!endwhile\n",
+            "A -> B : $v\n@enduml",
+        );
+        assert!(crate::render(loop_fn).is_ok());
+
+        // Total written text cannot grow past MAX_OUT_BYTES.
+        let flood = concat!(
+            "@startuml\n!$s = \"abcd\"\n!$i = 0\n",
+            "!while $i < 16\n!$s = $s + $s\n!$i = $i + 1\n!endwhile\n",
+            "!$j = 0\n!while $j < 200\nA -> B : $s\n!$j = $j + 1\n!endwhile\n@enduml",
+        );
+        let err = declined(flood);
+        assert!(err.reason.contains("too much text"), "{}", err.reason);
+
+        // Parameterized `!define` checks MAX_TEXT while expanding.
+        let body = vec!["x"; 2000].join(" ");
+        let arg = "a".repeat(1000);
+        let err = declined(&format!(
+            "@startuml\n!define M(x) {body}\nM({arg})\n@enduml"
+        ));
+        assert!(err.reason.contains("grows too long"), "{}", err.reason);
     }
 }

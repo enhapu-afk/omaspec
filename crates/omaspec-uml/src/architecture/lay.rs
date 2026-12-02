@@ -484,10 +484,13 @@ pub(super) fn member_of(diagram: &Diagram, node: usize, group: usize) -> bool {
 }
 
 pub(super) fn group_depth(diagram: &Diagram, index: usize) -> usize {
-    match diagram.groups[index].parent {
-        None => 0,
-        Some(parent) => 1 + group_depth(diagram, parent),
+    let mut depth = 0usize;
+    let mut cur = diagram.groups[index].parent;
+    while let Some(parent) = cur {
+        depth += 1;
+        cur = diagram.groups[parent].parent;
     }
+    depth
 }
 
 pub(super) fn node_bounds(node: &PlacedNode) -> Rect {

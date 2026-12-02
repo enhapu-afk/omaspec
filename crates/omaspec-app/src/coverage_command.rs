@@ -3,8 +3,7 @@
 //! what was taken and what never was drawn over it. The source stays as
 //! it is.
 
-use std::fs;
-use std::io::{Write, stdout};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -13,8 +12,8 @@ use omaspec_model::{Coverage, Kind, Spec, Transition, coverage};
 use omaspec_render::export::{self, Format};
 use serde::Serialize;
 
-use crate::commands::language;
-use crate::files::read_input;
+use crate::commands::{language, stdout};
+use crate::files::{ensure_not_same, read_input, write_atomic};
 
 pub struct Args<'a> {
     pub file: &'a Path,
@@ -130,7 +129,7 @@ pub(crate) fn measure(args: &Args) -> Result<Report> {
     let texts: Vec<String> = args
         .traces
         .iter()
-        .map(|path| fs::read_to_string(path).with_context(|| format!("reading {}", path.display())))
+        .map(|path| read_input(Some(path)).map(|input| input.text))
         .collect::<Result<_>>()?;
     let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
     let cov = coverage(&spec, &refs);
@@ -141,6 +140,10 @@ pub(crate) fn measure(args: &Args) -> Result<Report> {
         .is_none_or(|min| omaspec_model::coverage_share(covered, total) >= min);
     let image = match args.output {
         Some(output) => {
+            ensure_not_same(Some(args.file), output)?;
+            for trace in args.traces {
+                ensure_not_same(Some(trace), output)?;
+            }
             draw(
                 &input.text,
                 lang,
@@ -223,7 +226,7 @@ fn draw(
     let rendered = omaspec_render::render_marked(code, lang, place.as_ref(), &marks)
         .map_err(|err| anyhow::anyhow!("{}: {err}", file.display()))?;
     let bytes = export::export(&rendered.svg, format, &export::Options::default())?;
-    fs::write(output, bytes).with_context(|| format!("writing {}", output.display()))?;
+    write_atomic(output, &bytes)?;
     Ok(())
 }
 

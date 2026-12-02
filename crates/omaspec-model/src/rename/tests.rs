@@ -369,3 +369,53 @@ fn a_state_is_not_renamed_onto_a_note_s_name() {
     assert_eq!(err, "noted.puml has a note N1 already");
     assert!(rename("A", "N2", None, Some(Thing::State), &files, &specs).is_ok());
 }
+
+#[test]
+fn mermaid_triple_colons_arrow_directions_and_rnotes_stay_intact() {
+    let mmd = "---\ntitle: Flow\n---\nstateDiagram-v2\n[*] --> Left\nLeft:::left --> Right:::left : shift\nclassDef left fill:#f00\nclass Left left\n";
+    let files = [File {
+        path: "flow.mmd",
+        text: mmd,
+        kind: FileKind::Diagram(Language::Mermaid),
+    }];
+    let mmd_specs = specs(&files);
+    let plan = rename("Left", "Port", None, Some(Thing::State), &files, &mmd_specs).unwrap();
+    assert_eq!(
+        plan.apply("flow.mmd", mmd),
+        "---\ntitle: Flow\n---\nstateDiagram-v2\n[*] --> Port\nPort:::left --> Right:::left : shift\nclassDef left fill:#f00\nclass Port left\n"
+    );
+    let ev = rename(
+        "shift",
+        "slide",
+        None,
+        Some(Thing::Event),
+        &files,
+        &mmd_specs,
+    )
+    .unwrap();
+    assert!(
+        ev.apply("flow.mmd", mmd)
+            .contains("Left:::left --> Right:::left : slide\n")
+    );
+
+    let puml = "@startuml\ntitle Compass\n[*] --> Left\nLeft -left-> Right : turn\nnote left of Left : stays\nnote right of Left\n  Left text\nend  note\n@enduml\n";
+    let files = [File {
+        path: "compass.puml",
+        text: puml,
+        kind: FileKind::Diagram(Language::PlantUml),
+    }];
+    let puml_specs = specs(&files);
+    let plan = rename(
+        "Left",
+        "West",
+        None,
+        Some(Thing::State),
+        &files,
+        &puml_specs,
+    )
+    .unwrap();
+    assert_eq!(
+        plan.apply("compass.puml", puml),
+        "@startuml\ntitle Compass\n[*] --> West\nWest -left-> Right : turn\nnote left of West : stays\nnote right of West\n  Left text\nend  note\n@enduml\n"
+    );
+}

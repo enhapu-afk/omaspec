@@ -144,16 +144,26 @@ pub fn source_from_png(png: &[u8]) -> Option<Source> {
     let mut pos = 8;
     while pos + 12 <= png.len() {
         let len = u32::from_be_bytes(png[pos..pos + 4].try_into().expect("4 bytes")) as usize;
+        let Some(end) = pos.checked_add(12).and_then(|n| n.checked_add(len)) else {
+            break;
+        };
+        if end > png.len() {
+            break;
+        }
         let kind = &png[pos + 4..pos + 8];
-        let data = &png[pos + 8..png.len().min(pos + 8 + len)];
-        pos = pos.saturating_add(12).saturating_add(len);
+        let data = &png[pos + 8..pos + 8 + len];
+        pos = end;
         if kind == b"IEND" {
             break;
         }
         if !matches!(kind, b"tEXt" | b"iTXt" | b"zTXt") {
             continue;
         }
-        let Some(nul) = data.iter().position(|&b| b == 0).filter(|&n| n > 0) else {
+        let Some(nul) = data
+            .iter()
+            .position(|&b| b == 0)
+            .filter(|&n| (1..=79).contains(&n))
+        else {
             continue;
         };
         let slot = match latin1(&data[..nul]).to_lowercase().as_str() {
@@ -195,7 +205,7 @@ fn lines(text: &str) -> Vec<String> {
 /// The text of a `tEXt`, `zTXt` or `iTXt` chunk after its keyword.
 fn chunk_text(kind: &[u8], rest: &[u8]) -> Option<String> {
     match kind {
-        b"tEXt" => Some(latin1(rest)),
+        b"tEXt" => (rest.len() <= MAX_TEXT).then(|| latin1(rest)),
         b"zTXt" => {
             let inflated = decompress_to_vec_zlib_with_limit(rest.get(1..)?, MAX_TEXT).ok()?;
             Some(latin1(&inflated))
@@ -208,6 +218,9 @@ fn chunk_text(kind: &[u8], rest: &[u8]) -> Option<String> {
             let bytes = if rest[0] == 1 {
                 decompress_to_vec_zlib_with_limit(body, MAX_TEXT).ok()?
             } else {
+                if body.len() > MAX_TEXT {
+                    return None;
+                }
                 body.to_vec()
             };
             Some(String::from_utf8_lossy(&bytes).into_owned())
@@ -331,9 +344,8 @@ pub fn source_from_svg(svg: &str) -> Option<Source> {
 /// when `xml` does not parse, as a page does not.
 fn own_source(xml: &str) -> Result<Option<Source>, ()> {
     let options = roxmltree::ParsingOptions {
-        allow_dtd: true,
+        allow_dtd: false,
         nodes_limit: 4_000_000,
-        // No resolver: external entities are never loaded.
         ..Default::default()
     };
     let doc = roxmltree::Document::parse_with_options(xml, options).map_err(|_| ())?;
@@ -492,5 +504,16 @@ mod tests {
             None
         );
         assert_eq!(source_from_svg("not xml"), None);
+        // DTD entity bombs are refused instead of expanding in memory.
+        let dtd = concat!(
+            "<!DOCTYPE svg [<!ENTITY x \"@startuml\nA -> B\n@enduml\">]>",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><metadata>",
+            "<sf:source xmlns:sf=\"urn:omaspec:source\" lang=\"plantuml\">&x;</sf:source>",
+            "</metadata></svg>",
+        );
+        assert_eq!(source_from_svg(dtd), None);
+        // Truncated PNG text chunks are ignored.
+        let truncated = b"\x89PNG\r\n\x1a\n\0\0\0\xfftEXtplantuml\0@startuml\nA -> B\n@enduml";
+        assert_eq!(source_from_png(truncated), None);
     }
 }

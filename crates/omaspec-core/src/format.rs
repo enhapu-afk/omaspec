@@ -152,10 +152,23 @@ fn plantuml(code: &str) -> String {
     let mut verbatim: Option<String> = None;
     // Inside a story map: where its lines stand.
     let mut story: Option<Story> = None;
+    let mut in_comment = false;
 
     for line in &lines {
         let line = line.trim_end();
         let trimmed = trim_line(line);
+
+        if in_comment {
+            if trimmed.is_empty() {
+                out.blank();
+            } else {
+                out.push(format!("{}{trimmed}", INDENT.repeat(out.level)));
+                if trimmed.contains("'/") {
+                    in_comment = false;
+                }
+            }
+            continue;
+        }
 
         if let Some(kind) = &verbatim {
             let end = format!("@end{kind}");
@@ -207,6 +220,17 @@ fn plantuml(code: &str) -> String {
             out.push(trimmed.to_owned());
             continue;
         }
+        if trimmed.starts_with('\'') {
+            out.push(format!("{}{trimmed}", INDENT.repeat(out.level)));
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("/'") {
+            out.push(format!("{}{trimmed}", INDENT.repeat(out.level)));
+            if !rest.contains("'/") {
+                in_comment = true;
+            }
+            continue;
+        }
 
         let stripped = strip_strings(trimmed);
         let mid = plantuml_mid(&stripped);
@@ -238,6 +262,14 @@ fn plantuml_opener(t: &str) -> bool {
         return false;
     }
     if re!(r"(?i)^(?:repeat\s+while|fork\s+again|split\s+again)\b").is_match(t) {
+        return false;
+    }
+    // `switch -> router` or `loop : step` names a participant or a state.
+    if let Some(c) =
+        re!(r"(?i)^(alt|opt|loop|par|break|critical|group|box|partition|if|while|repeat|fork|split|switch|legend)\b")
+            .captures(t)
+        && re!(r"^\s*[-<.:]").is_match(&t[c[0].len()..])
+    {
         return false;
     }
     re!(r"(?i)^(alt|opt|loop|par|break|critical|group|box|partition)\b").is_match(t)
@@ -324,7 +356,7 @@ fn mermaid(code: &str) -> String {
             continue;
         }
         let stripped = strip_strings(trimmed);
-        let mid = re!(r"(?i)^(else|and|option|section)\b").is_match(&stripped);
+        let mid = mermaid_mid(&stripped);
         let closer = !mid && mermaid_closer(&stripped);
         let opener = braces(&stripped).open == 0 && mermaid_opener(trimmed);
         out.indented(trimmed, &stripped, mid, closer, opener);
@@ -332,16 +364,26 @@ fn mermaid(code: &str) -> String {
     out.finish(ended_with_newline)
 }
 
+fn mermaid_mid(t: &str) -> bool {
+    let Some(c) = re!(r"(?i)^(else|and|option|section)\b").captures(t) else {
+        return false;
+    };
+    !re!(r"^(?:[(\[{]|\s*[-<.:])").is_match(&t[c[0].len()..])
+}
+
 fn mermaid_closer(t: &str) -> bool {
     re!(r"(?i)^end(?:note)?\b").is_match(t) || re!(r"^\}\s*$").is_match(t)
 }
 
 fn mermaid_opener(t: &str) -> bool {
-    if re!(r"(?i)^(else|and|option|section)\b").is_match(t) || mermaid_closer(t) {
+    if mermaid_mid(t) || mermaid_closer(t) {
         return false;
     }
-    re!(r"(?i)^(subgraph|loop|alt|opt|par|critical|break|rect|box)\b").is_match(t)
-        || (re!(r"(?i)^note\b").is_match(t) && !t.contains(':'))
+    if let Some(c) = re!(r"(?i)^(subgraph|loop|alt|opt|par|critical|break|rect|box)\b").captures(t)
+    {
+        return !re!(r"^(?:[(\[{]|\s*[-<.:])").is_match(&t[c[0].len()..]);
+    }
+    re!(r"(?i)^note\b").is_match(t) && !t.contains(':')
 }
 
 #[cfg(test)]
@@ -448,5 +490,14 @@ mod tests {
         let code = "@startuml\nif (x) then\n:a;\nelseif (y)\n:b;\nendif\n@enduml";
         let once = format(code, Language::PlantUml);
         assert_eq!(format(&once, Language::PlantUml), once);
+    }
+
+    #[test]
+    fn comments_and_keyword_named_nodes_do_not_shift_indentation() {
+        let puml = "@startuml\n' state A {\n/'\nstate B {\n'/\nswitch -> router : forward\nA -> B\n@enduml";
+        assert_eq!(format(puml, Language::PlantUml), puml);
+        let mmd = "flowchart TD\n  box[Shipping] --> section[Checkout]\n  Loop --> End\n";
+        let want = "flowchart TD\nbox[Shipping] --> section[Checkout]\nLoop --> End\n";
+        assert_eq!(format(mmd, Language::Mermaid), want);
     }
 }

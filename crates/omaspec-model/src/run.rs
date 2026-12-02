@@ -167,8 +167,60 @@ impl Run {
     /// What can be taken now, in the order the transitions are written: a
     /// transition from a state it is in (or one around it) with an event
     /// or a guard, and the ways out of a choice it waits at. An inner
-    /// state's transition hides an outer one for the same event.
+    /// state's transition hides an outer one for the same event; an outer
+    /// transition with several events stays offered while any of its events
+    /// is unshadowed.
     pub fn options(&self, m: &Machine) -> Vec<usize> {
+        let candidates = self.candidates(m);
+        candidates
+            .iter()
+            .copied()
+            .filter(|&t| {
+                let tr = &m.transitions[t];
+                tr.trigger.events.is_empty()
+                    || !tr.trigger.events.iter().all(|e| {
+                        let k = crate::across::key(crate::across::event_of(e));
+                        event_shadowed(m, &candidates, t, &k)
+                    })
+            })
+            .collect()
+    }
+
+    /// What can be taken now on the event with key `event_key`, where no
+    /// inner unguarded transition hides it for that event.
+    pub(crate) fn options_for_event(&self, m: &Machine, event_key: &str) -> Vec<usize> {
+        let candidates = self.candidates(m);
+        candidates
+            .iter()
+            .copied()
+            .filter(|&t| {
+                m.transitions[t]
+                    .trigger
+                    .events
+                    .iter()
+                    .any(|e| crate::across::key(crate::across::event_of(e)) == event_key)
+                    && !event_shadowed(m, &candidates, t, event_key)
+            })
+            .collect()
+    }
+
+    /// The events of `transition` not hidden by an inner unguarded
+    /// transition in this run.
+    pub(crate) fn unshadowed_events<'m>(&self, m: &'m Machine, transition: usize) -> Vec<&'m str> {
+        let candidates = self.candidates(m);
+        m.transitions[transition]
+            .trigger
+            .events
+            .iter()
+            .map(String::as_str)
+            .filter(|e| {
+                let k = crate::across::key(crate::across::event_of(e));
+                !event_shadowed(m, &candidates, transition, &k)
+            })
+            .collect()
+    }
+
+    fn candidates(&self, m: &Machine) -> Vec<usize> {
         let current = |t: usize| {
             let from = m.transitions[t].from;
             match m.states[from].kind {
@@ -189,23 +241,6 @@ impl Run {
             .collect();
         candidates.sort_by_key(|&t| m.transitions[t].line);
         candidates
-            .iter()
-            .copied()
-            .filter(|&t| {
-                let tr = &m.transitions[t];
-                !candidates.iter().any(|&u| {
-                    let inner = &m.transitions[u];
-                    u != t
-                        && m.ancestors(inner.from).any(|a| a == tr.from)
-                        && inner.trigger.guard.is_none()
-                        && inner
-                            .trigger
-                            .events
-                            .iter()
-                            .any(|e| tr.trigger.events.contains(e))
-                })
-            })
-            .collect()
     }
 
     /// Takes `transition`, then what follows by itself; what each step did.
@@ -631,6 +666,21 @@ impl Run {
             self.step(m, t, steps, clock, beat);
         }
     }
+}
+
+fn event_shadowed(m: &Machine, candidates: &[usize], t: usize, event_key: &str) -> bool {
+    let tr = &m.transitions[t];
+    candidates.iter().any(|&u| {
+        let inner = &m.transitions[u];
+        u != t
+            && m.ancestors(inner.from).any(|a| a == tr.from)
+            && inner.trigger.guard.is_none()
+            && inner
+                .trigger
+                .events
+                .iter()
+                .any(|e| crate::across::key(crate::across::event_of(e)) == event_key)
+    })
 }
 
 /// The start of `region` of `state`.
@@ -1065,5 +1115,17 @@ mod tests {
         }
         take(&mut run, &m, "resume");
         assert_eq!(names(&m, run.active()), ["Low"]);
+    }
+
+    #[test]
+    fn multi_event_outer_transition_keeps_unshadowed_events() {
+        let m = machine(
+            "[*] --> Session\nstate Session {\n  [*] --> Working\n  Working --> Saving : quit\n}\nSession --> Closed : quit, disconnect",
+        );
+        let (run, _) = Run::start(&m).unwrap();
+        assert_eq!(names(&m, run.active()), ["Working"]);
+        assert_eq!(labels(&m, &run.options(&m)), ["quit", "quit, disconnect"]);
+        assert_eq!(run.options_for_event(&m, "quit").len(), 1);
+        assert_eq!(run.options_for_event(&m, "disconnect").len(), 1);
     }
 }

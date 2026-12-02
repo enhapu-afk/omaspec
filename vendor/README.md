@@ -40,7 +40,9 @@ files keep their CRLF line endings.
   partitions, subgraphs) can fold. `Document` keeps those regions beside
   the bracket folds (`set_fold_regions`, `collapse_all`, `expand_all`).
   A region is `(header byte, last byte)`. It shifts with edits, drops
-  when the span collapses, and opens when an edit lands on a hidden row.
+  when the span collapses or shrinks to one row (reconciling active folds
+  and invalidating the cached `FoldMap` even on non-bracket edits), and
+  opens when an edit lands on a hidden row.
   `FoldMap::with_regions` resolves it, also for jumps (which open a
   collapsed region that hides their target), carets added above or below,
   and column selection. `scrive-iced` exposes the same on `CodeEditor`.
@@ -99,15 +101,17 @@ The Wayland pinch is marked "Omaspec" in the touched files.
   objects next to the relative pointer, and drop them with the pointer.
 - `seat/dnd.rs`: `wl_data_device` accepts `text/uri-list` and sends each
   local `file://` path as `WindowEvent::DroppedFile`. The list is read
-  once the pipe is readable, after the event loop flushes the request.
+  once the pipe is readable, after the event loop flushes the request;
+  `finish` is sent only on a completed drop with a selected action, and
+  every drop path destroys the `wl_data_offer`.
   Omarchy is Wayland; without this a dropped SVG or PNG never reached
   the editor.
 - `seat/mod.rs`, `state.rs`: one data device per seat, beside the pointer.
 - `seat/dnd.rs`, `seat/mod.rs`, `wayland/mod.rs`, `platform/wayland.rs`:
   the data device keeps the clipboard offer it receives, and
-  `platform::wayland::selection_offer()` hands it out. Hyprland sends the
-  clipboard only to the first data device of a client, which is this one;
-  `smithay-clipboard` (below) reads it from here.
+  `platform::wayland::selection_offer()` hands it out (clearing a dead
+  proxy). Hyprland sends the clipboard only to the first data device of a
+  client, which is this one; `smithay-clipboard` (below) reads it from here.
 
 ```bash
 diff -ru ~/.cargo/registry/src/*/winit-0.30.13/src/platform_impl/linux/wayland/seat \

@@ -183,6 +183,14 @@ fn an_icon_pack_a_port_and_a_stray_line_are_named() {
     assert_eq!(plain.nodes[0].icon, Icon::Plain);
     assert_eq!(plain.nodes[0].label, "Api");
     let _ = Side::Left;
+    // Multi-byte UTF-8 tokens before `:R` never slice inside a character.
+    assert!(mermaid_refusal("architecture-beta\n  äaaaaaa:R --> L:b\n").is_some());
+    // Excessively deep group chains decline cleanly.
+    let mut deep = String::from("architecture-beta\n  group g0[G0]\n");
+    for i in 1..=70 {
+        deep.push_str(&format!("  group g{i}[G{i}] in g{}\n", i - 1));
+    }
+    assert!(mermaid_refusal(&deep).is_some());
 }
 
 fn clear(laid: &super::lay::Laid) -> bool {

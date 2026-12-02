@@ -3,7 +3,6 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result};
 
@@ -87,7 +86,30 @@ pub fn only_owner(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
 }
 
+pub fn ensure_not_same(input: Option<&Path>, output: &Path) -> Result<()> {
+    let Some(input) = input else {
+        return Ok(());
+    };
+    let same_abs = std::path::absolute(input)
+        .ok()
+        .zip(std::path::absolute(output).ok())
+        .is_some_and(|(a, b)| a == b);
+    let same_real = input
+        .canonicalize()
+        .ok()
+        .zip(output.canonicalize().ok())
+        .is_some_and(|(a, b)| a == b);
+    anyhow::ensure!(
+        !(same_abs || same_real),
+        "{} would overwrite {}",
+        output.display(),
+        input.display()
+    );
+    Ok(())
+}
+
 pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = path
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -96,11 +118,14 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
         .file_name()
         .context("not a file path")?
         .to_string_lossy();
-    let tmp = dir.join(format!(".{name}.omaspec-{}", std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".{name}.omaspec-{}-{seq}", std::process::id()));
+    let mut file =
+        fs::File::create_new(&tmp).with_context(|| format!("writing {}", path.display()))?;
     let result = (|| -> Result<()> {
-        let mut file = fs::File::create_new(&tmp)?;
         file.write_all(contents)?;
         file.sync_all()?;
+        drop(file);
         if let Ok(meta) = fs::metadata(path) {
             fs::set_permissions(&tmp, meta.permissions())?;
         }
@@ -113,9 +138,45 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
     result.with_context(|| format!("writing {}", path.display()))
 }
 
+/// The user's home directory (`HOME`, or `USERPROFILE` on Windows).
+pub fn user_home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()))
+        .map(PathBuf::from)
+}
+
+/// Per-user state root (`$XDG_STATE_HOME`, `%LOCALAPPDATA%` on Windows, or
+/// `~/.local/state`).
+pub fn user_state_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    #[cfg(windows)]
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    Some(user_home()?.join(".local").join("state"))
+}
+
+/// Per-user data root (`$XDG_DATA_HOME`, `%LOCALAPPDATA%` on Windows, or
+/// `~/.local/share`).
+pub fn user_data_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    #[cfg(windows)]
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    Some(user_home()?.join(".local").join("share"))
+}
+
 /// Puts `bytes` on the Wayland clipboard with `wl-copy`, which keeps
 /// serving it after Omaspec exits.
+#[cfg(not(windows))]
 pub fn copy_to_clipboard(bytes: &[u8], mime: &str) -> Result<()> {
+    use std::process::{Command, Stdio};
     let mut child = Command::new("wl-copy")
         .args(["--type", mime])
         .stdin(Stdio::piped())
@@ -129,4 +190,92 @@ pub fn copy_to_clipboard(bytes: &[u8], mime: &str) -> Result<()> {
     let status = child.wait()?;
     anyhow::ensure!(status.success(), "wl-copy failed: {status}");
     Ok(())
+}
+
+/// Puts `bytes` on the Windows clipboard: PNGs as both registered `"PNG"`
+/// and `CF_DIB` bitmap data, SVG and text formats as Unicode text (plus
+/// `"image/svg+xml"` for vector-aware editors).
+#[cfg(windows)]
+pub fn copy_to_clipboard(bytes: &[u8], mime: &str) -> Result<()> {
+    use clipboard_win::{Clipboard, Setter, formats, raw, register_format};
+
+    let _clip = Clipboard::new_attempts(10)
+        .map_err(|code| anyhow::anyhow!("cannot open Windows clipboard: {code}"))?;
+    raw::empty().map_err(|code| anyhow::anyhow!("cannot clear Windows clipboard: {code}"))?;
+
+    if mime == "image/png" {
+        if let Some(fmt) = register_format("PNG") {
+            raw::set_without_clear(fmt.get(), bytes)
+                .map_err(|code| anyhow::anyhow!("cannot write PNG to clipboard: {code}"))?;
+        }
+        if let Some(dib) = png_to_cf_dib(bytes) {
+            // CF_DIB = 8
+            let _ = raw::set_without_clear(8, &dib);
+        }
+        return Ok(());
+    }
+
+    if mime == "image/svg+xml"
+        && let Some(fmt) = register_format("image/svg+xml")
+    {
+        let _ = raw::set_without_clear(fmt.get(), bytes);
+    }
+
+    let text = std::str::from_utf8(bytes).context("clipboard payload is not UTF-8 text")?;
+    formats::Unicode
+        .write_clipboard(&text)
+        .map_err(|code| anyhow::anyhow!("cannot write text to Windows clipboard: {code}"))?;
+    Ok(())
+}
+
+/// Decodes a PNG into a top-down 32-bit BGRA `BITMAPINFOHEADER` (`CF_DIB`)
+/// buffer so classic Win32 programs can paste images alongside `"PNG"`.
+#[cfg(windows)]
+fn png_to_cf_dib(png_bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let w = i32::try_from(info.width).ok()?;
+    let h = i32::try_from(info.height).ok()?;
+    let pixels = &buf[..info.buffer_size()];
+    let pixel_count = (info.width as usize).checked_mul(info.height as usize)?;
+    let mut dib = Vec::with_capacity(40 + pixel_count.checked_mul(4)?);
+    // BITMAPINFOHEADER (40 bytes), negative biHeight = top-down scanlines.
+    dib.extend_from_slice(&40u32.to_le_bytes());
+    dib.extend_from_slice(&w.to_le_bytes());
+    dib.extend_from_slice(&(-h).to_le_bytes());
+    dib.extend_from_slice(&1u16.to_le_bytes()); // biPlanes
+    dib.extend_from_slice(&32u16.to_le_bytes()); // biBitCount
+    dib.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    dib.extend_from_slice(&((pixel_count * 4) as u32).to_le_bytes());
+    dib.extend_from_slice(&0i32.to_le_bytes());
+    dib.extend_from_slice(&0i32.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes());
+    match info.color_type {
+        png::ColorType::Rgba => {
+            for px in pixels.chunks_exact(4) {
+                dib.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+            }
+        }
+        png::ColorType::Rgb => {
+            for px in pixels.chunks_exact(3) {
+                dib.extend_from_slice(&[px[2], px[1], px[0], 255]);
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for px in pixels.chunks_exact(2) {
+                dib.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
+            }
+        }
+        png::ColorType::Grayscale => {
+            for &g in pixels {
+                dib.extend_from_slice(&[g, g, g, 255]);
+            }
+        }
+        png::ColorType::Indexed => return None,
+    }
+    Some(dib)
 }

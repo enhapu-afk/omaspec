@@ -101,6 +101,21 @@ pub const MAX_DEPTH: usize = 64;
 /// stack in a debug build, where some 300 `<use>` in a row did not fit.
 pub const MAX_CHAIN: usize = 8;
 
+/// Maximum transitive reference expansions across the document, stopping
+/// exponential `<use>`/`<pattern>`/`<clipPath>` DAG fan-out within
+/// [`MAX_CHAIN`].
+const MAX_EXPANSIONS: usize = 25_000;
+
+const URL_PRESENTATION_ATTRS: &[&str] = &[
+    "clip-path",
+    "mask",
+    "filter",
+    "marker",
+    "marker-start",
+    "marker-mid",
+    "marker-end",
+];
+
 #[derive(Debug)]
 pub struct SanitizeError(String);
 
@@ -146,6 +161,7 @@ pub fn sanitize_with(svg: &str, links: Links) -> Result<String, SanitizeError> {
         targets: HashMap::new(),
         refs: vec![Vec::new()],
         open: vec![0],
+        ancestor_refs: Vec::new(),
     };
     writer.element(root, 0)?;
     writer.chain()?;
@@ -168,6 +184,9 @@ struct Writer {
     refs: Vec<Vec<String>>,
     /// The elements with an id being written, around the one at hand.
     open: Vec<usize>,
+    /// Targets referenced on each open ancestor element, inherited by
+    /// descendants that carry an `id`.
+    ancestor_refs: Vec<Vec<String>>,
 }
 
 impl Writer {
@@ -211,6 +230,11 @@ impl Writer {
                     if css_blocked(value) {
                         continue;
                     }
+                    if URL_PRESENTATION_ATTRS.contains(&local)
+                        && value.trim().eq_ignore_ascii_case("inherit")
+                    {
+                        continue;
+                    }
                     safe_css(value, false)
                 }
             };
@@ -226,18 +250,25 @@ impl Writer {
             }
             let _ = write!(out, r#" {prefix}{local}="{}""#, escape(&value, true));
         }
+        let inherited: Vec<String> = if id.is_some() {
+            self.ancestor_refs.iter().flatten().cloned().collect()
+        } else {
+            Vec::new()
+        };
         let opened = id.map(|id| {
             let at = self.refs.len();
-            self.refs.push(Vec::new());
+            self.refs.push(inherited);
             self.targets.entry(id).or_default().push(at);
             self.open.push(at);
         });
-        for target in pointed {
+        for target in &pointed {
             for &at in &self.open {
                 self.refs[at].push(target.clone());
             }
         }
+        self.ancestor_refs.push(pointed);
         self.children(node, name, depth)?;
+        self.ancestor_refs.pop();
         if opened.is_some() {
             self.open.pop();
         }
@@ -306,9 +337,27 @@ impl Writer {
                 }
             }
             if !longer {
-                return Ok(());
+                break;
             }
         }
+        let mut weight = vec![1usize; self.refs.len()];
+        for _ in 0..=MAX_CHAIN {
+            for (at, pointed) in self.refs.iter().enumerate() {
+                let mut total = 1usize;
+                for id in pointed {
+                    for &to in self.targets.get(id).into_iter().flatten() {
+                        total = total.saturating_add(weight[to]);
+                    }
+                }
+                if total > MAX_EXPANSIONS {
+                    return Err(SanitizeError(format!(
+                        "references expand to more than {MAX_EXPANSIONS} elements"
+                    )));
+                }
+                weight[at] = total;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -319,13 +368,13 @@ fn url_targets(value: &str) -> Vec<String> {
     let mut targets = Vec::new();
     let mut from = 0;
     while let Some(at) = lower[from..].find("url(").map(|i| from + i) {
-        let open = at + "url(".len();
-        let close = css[open..].find(')').map_or(css.len(), |i| open + i);
-        let target = css[open..close].trim().trim_matches(['"', '\'']).trim();
+        let open = at + "url(".len() - 1;
+        let close = matching_paren(&css, open).unwrap_or(css.len());
+        let target = css[open + 1..close].trim().trim_matches(['"', '\'']).trim();
         if let Some(id) = target.strip_prefix('#') {
             targets.push(id.to_owned());
         }
-        from = close;
+        from = close.saturating_add(1).min(css.len());
     }
     targets
 }
@@ -345,16 +394,20 @@ pub(crate) fn relative(href: &str) -> bool {
 }
 
 /// A relative path that goes no more than `up` folders above the one it is
-/// read from, its `..` written or escaped.
+/// read from, its `..` and separators written or escaped.
 fn inside(href: &str, up: usize) -> bool {
     let path = href.split('#').next().unwrap_or_default();
     let decoded = path
         .to_ascii_lowercase()
         .replace("%2e", ".")
-        .replace("%2f", "/");
+        .replace("%2f", "/")
+        .replace("%5c", "\\")
+        .replace("%3a", ":")
+        .replace("%3f", "?");
     let mut depth: isize = 0;
     let floor = -isize::try_from(up).unwrap_or(isize::MAX);
     relative(href)
+        && relative(&decoded)
         && decoded.split('/').all(|part| {
             match part {
                 "" | "." => {}
@@ -396,7 +449,7 @@ fn safe_href<'a>(element: &str, value: &'a str, links: Links) -> Option<&'a str>
 fn safe_css(css: &str, sheet: bool) -> String {
     let normalized = normalize_css(css);
     let cleaned = neutralize_css(&normalized, sheet);
-    if cleaned == normalized {
+    if cleaned == normalized && !css.contains("/*") {
         css.to_owned()
     } else {
         cleaned
@@ -410,7 +463,8 @@ fn css_blocked(css: &str) -> bool {
 }
 
 /// Decodes CSS escapes and drops comments. Text inside quotes stays
-/// quoted, so a comment marker or an escape there is part of the string.
+/// quoted, with escaped quotes/backslashes/newlines kept escaped so string
+/// boundaries stay identical during neutralization.
 fn normalize_css(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
     let mut chars = css.chars().peekable();
@@ -429,7 +483,7 @@ fn normalize_css(css: &str) -> String {
                 out.push(ch);
                 while let Some(inner) = chars.next() {
                     if inner == '\\' {
-                        push_escape(&mut chars, &mut out);
+                        push_escape(&mut chars, &mut out, Some(ch));
                         continue;
                     }
                     out.push(inner);
@@ -438,7 +492,7 @@ fn normalize_css(css: &str) -> String {
                     }
                 }
             }
-            '\\' => push_escape(&mut chars, &mut out),
+            '\\' => push_escape(&mut chars, &mut out, None),
             _ => out.push(ch),
         }
     }
@@ -447,8 +501,13 @@ fn normalize_css(css: &str) -> String {
 
 /// The character produced by a CSS escape. The backslash is already
 /// consumed. A trailing backslash stays; a backslash before a newline
-/// produces nothing.
-fn push_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out: &mut String) {
+/// produces nothing. Inside a string delimited by `quote`, decoded quotes,
+/// backslashes and line breaks stay backslash-escaped.
+fn push_escape(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    out: &mut String,
+    quote: Option<char>,
+) {
     let Some(next) = chars.next() else {
         out.push('\\');
         return;
@@ -459,7 +518,7 @@ fn push_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out: &mut S
         }
         return;
     }
-    if next.is_ascii_hexdigit() {
+    let decoded = if next.is_ascii_hexdigit() {
         let mut hex = String::new();
         hex.push(next);
         for _ in 0..5 {
@@ -475,10 +534,14 @@ fn push_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out: &mut S
             chars.next();
         }
         let code = u32::from_str_radix(&hex, 16).unwrap_or(0);
-        out.push(css_code_point(code));
-        return;
+        css_code_point(code)
+    } else {
+        next
+    };
+    if quote.is_some_and(|q| decoded == q || matches!(decoded, '\\' | '\n' | '\r')) {
+        out.push('\\');
     }
-    out.push(next);
+    out.push(decoded);
 }
 
 fn css_code_point(code: u32) -> char {
@@ -517,7 +580,7 @@ fn neutralize_css(css: &str, sheet: bool) -> String {
             let Some(close) = matching_paren(css, open) else {
                 break;
             };
-            if name == "image-set(" {
+            if name.ends_with("image-set(") {
                 out.push_str("none");
             } else {
                 let target = css[open + 1..close].trim().trim_matches(['"', '\'']);
@@ -526,6 +589,7 @@ fn neutralize_css(css: &str, sheet: bool) -> String {
                 // any other kind can carry a script, and goes.
                 if (target.starts_with('#') && !sheet)
                     || embedded.starts_with("data:font/woff2")
+                    || embedded.starts_with("data:font/woff")
                     || embedded.starts_with("data:font/ttf")
                 {
                     out.push_str(&css[i..close + 1]);
@@ -549,17 +613,23 @@ fn ident_continues(css: &str, index: usize) -> bool {
         .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || !ch.is_ascii())
 }
 
-fn css_function(lower: &str, index: usize) -> Option<&'static str> {
-    if index > 0
-        && lower[..index].chars().next_back().is_some_and(|ch| {
-            ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || !ch.is_ascii()
-        })
-    {
+fn css_function(lower: &str, index: usize) -> Option<&str> {
+    let is_ident =
+        |ch: char| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || !ch.is_ascii();
+    if index > 0 && lower[..index].chars().next_back().is_some_and(is_ident) {
         return None;
     }
-    ["image-set(", "url(", "src("]
-        .into_iter()
-        .find(|name| lower[index..].starts_with(name))
+    let ident_len: usize = lower[index..]
+        .chars()
+        .take_while(|&ch| is_ident(ch))
+        .map(char::len_utf8)
+        .sum();
+    if ident_len == 0 || !lower[index + ident_len..].starts_with('(') {
+        return None;
+    }
+    let call = &lower[index..index + ident_len + 1];
+    (matches!(call, "url(" | "src(" | "image-set(") || call.ends_with("-image-set("))
+        .then_some(call)
 }
 
 fn end_of_string(css: &str, start: usize) -> usize {
@@ -924,5 +994,48 @@ mod tests {
     fn output_is_well_formed_and_stable() {
         let once = clean(r#"<text x="1">"quoted" &amp; 'single'</text>"#);
         assert_eq!(sanitize(&once).unwrap(), once);
+    }
+
+    #[test]
+    fn blocks_escaped_quote_desync_webkit_image_set_and_url_comments() {
+        let out = clean(concat!(
+            r#"<style>a { content: "a\""; background: url(https://evil.example/q); content: "\""; }</style>"#,
+            r#"<style>a { content: "a\22 "; background: url(https://evil.example/hex); content: "\22 "; }</style>"#,
+            r#"<rect style="fill: -webkit-image-set(url(https://evil.example/w.png) 1x)" width="1" height="1"/>"#,
+            r##"<rect style="fill: url(/*); background: url(https://evil.example/c); a: (*/#ok)" width="1" height="1"/>"##,
+            r#"<a href="%2fetc/passwd"><text>root</text></a>"#,
+        ));
+        let lower = out.to_ascii_lowercase();
+        assert!(!lower.contains("evil.example"), "{out}");
+        assert!(!lower.contains("webkit-image-set"), "{out}");
+        assert!(!lower.contains("passwd"), "{out}");
+    }
+
+    #[test]
+    fn blocks_ancestor_inheritance_chains_and_exponential_use_dags() {
+        // Inherited paint servers across un-ID'd wrapper elements count toward MAX_CHAIN.
+        let mut defs =
+            r#"<pattern id="p0" width="2" height="2"><rect width="1" height="1"/></pattern>"#
+                .to_owned();
+        for i in 1..=MAX_CHAIN {
+            let prev = i - 1;
+            defs.push_str(&format!(
+                r#"<g fill="url(#p{prev})"><pattern id="p{i}" width="2" height="2"><rect width="1" height="1" clip-path="inherit"/></pattern></g>"#
+            ));
+        }
+        let inherited = format!(
+            r#"<svg xmlns="{SVG_NS}"><defs>{defs}</defs><rect width="4" height="4" fill="url(#p{MAX_CHAIN})"/></svg>"#
+        );
+        assert!(sanitize(&inherited).is_err());
+
+        // Exponential <use> DAG within MAX_CHAIN is rejected before usvg expands it.
+        let mut dag = r#"<rect id="d0" width="1" height="1"/>"#.to_owned();
+        for i in 1..=6 {
+            let prev = i - 1;
+            let uses = format!(r##"<use href="#d{prev}"/>"##).repeat(10);
+            dag.push_str(&format!(r#"<g id="d{i}">{uses}</g>"#));
+        }
+        let bomb = format!(r##"<svg xmlns="{SVG_NS}"><defs>{dag}</defs><use href="#d6"/></svg>"##);
+        assert!(sanitize(&bomb).is_err());
     }
 }

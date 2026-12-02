@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use roxmltree::{Document, Node, NodeType};
+use roxmltree::{Document, Node, NodeType, ParsingOptions};
 
 use crate::sanitize::{self, SanitizeError};
 
@@ -180,12 +180,36 @@ pub fn both(light: &str, dark: &str) -> Result<String, Mismatch> {
 /// What opens the sheet of the dark colors in a picture [`both`] made.
 const DARK: &str = "@media (prefers-color-scheme: dark) {";
 
+/// Byte range of the `<style>` text node holding [`DARK`], if any.
+fn dark_style_range(svg: &str) -> Option<std::ops::Range<usize>> {
+    let options = ParsingOptions {
+        allow_dtd: false,
+        ..Default::default()
+    };
+    let doc = Document::parse_with_options(svg, options).ok()?;
+    let mut found = None;
+    for node in doc.descendants() {
+        if node.is_element() && node.tag_name().name() == "style" {
+            for child in node.children().filter(|c| c.node_type() == NodeType::Text) {
+                let range = child.range();
+                if svg.get(range.clone()).is_some_and(|t| t.contains(DARK)) {
+                    found = Some(range);
+                }
+            }
+        }
+    }
+    found
+}
+
 /// The dark picture of `svg`, one that [`both`] made: its dark colors
 /// hold whatever the scheme. None when `svg` has one scheme only.
 pub fn dark(svg: &str) -> Option<String> {
-    let start = svg.rfind(DARK)?;
+    let style = dark_style_range(svg)?;
+    let sheet = &svg[style.clone()];
+    let rel = sheet.rfind(DARK)?;
+    let start = style.start + rel;
     let rules = start + DARK.len();
-    let end = rules + svg[rules..].find("}</style>")?;
+    let end = style.start + rel + DARK.len() + sheet[rel + DARK.len()..].rfind('}')?;
     Some([&svg[..start], &svg[rules..end], &svg[end + 1..]].concat())
 }
 
@@ -194,10 +218,14 @@ pub fn dark(svg: &str) -> Option<String> {
 /// the picture's own sheets that follow them. None when `svg` has one
 /// scheme only.
 pub fn dark_paints(svg: &str) -> Vec<&str> {
-    let Some(start) = svg.rfind(DARK) else {
+    let Some(style) = dark_style_range(svg) else {
         return Vec::new();
     };
-    let mut rest = svg[start + DARK.len()..].trim_start();
+    let sheet = &svg[style];
+    let Some(start) = sheet.rfind(DARK) else {
+        return Vec::new();
+    };
+    let mut rest = sheet[start + DARK.len()..].trim_start();
     let mut rules = Vec::new();
     // A color holds no brace, so each rule ends at the first.
     while rest.starts_with('[') || rest.starts_with(".omaspec-dark-") {
@@ -403,5 +431,12 @@ mod tests {
             both.contains(r#"[fill-opacity="0.02"] { fill-opacity: 0.06; }"#),
             "{both}"
         );
+        // Literal `@media (prefers-color-scheme: dark) {` inside `<text>` is not a dark sheet.
+        let tricky = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>{}</text></svg>"#,
+            super::DARK
+        );
+        assert!(dark_paints(&tricky).is_empty());
+        assert_eq!(dark(&tricky), None);
     }
 }

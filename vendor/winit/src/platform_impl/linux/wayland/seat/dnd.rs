@@ -41,7 +41,11 @@ static SELECTION: Mutex<Option<(WlDataOffer, Vec<String>)>> = Mutex::new(None);
 
 /// The clipboard's current offer and its MIME types.
 pub(crate) fn selection_offer() -> Option<(WlDataOffer, Vec<String>)> {
-    SELECTION.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    let mut guard = SELECTION.lock().unwrap_or_else(PoisonError::into_inner);
+    if guard.as_ref().is_some_and(|(offer, _)| !offer.is_alive()) {
+        *guard = None;
+    }
+    guard.clone()
 }
 
 impl DataDeviceHandler for WinitState {
@@ -102,20 +106,23 @@ impl DataDeviceHandler for WinitState {
         data_device: &WlDataDevice,
     ) {
         let Some(window) = self.dnd_window.take() else {
+            if let Some(offer) = drag_offer(data_device) {
+                offer.destroy();
+            }
             return;
         };
         let Some(offer) = drag_offer(data_device) else {
             return;
         };
         let Some(mime) = uri_list_mime(&offer) else {
-            offer.finish();
+            offer.destroy();
             return;
         };
         let pipe = match offer.receive(mime) {
             Ok(pipe) => pipe,
             Err(err) => {
                 tracing::warn!("file drop: {err}");
-                offer.finish();
+                offer.destroy();
                 return;
             }
         };
@@ -130,19 +137,22 @@ impl DataDeviceHandler for WinitState {
                         ReadList::More => PostAction::Continue,
                         ReadList::Done => {
                             deliver(state, window, &got);
-                            offer.finish();
+                            if !offer.selected_action.is_empty() {
+                                offer.finish();
+                            }
+                            offer.destroy();
                             PostAction::Remove
                         }
                         ReadList::Failed(err) => {
                             tracing::warn!("file drop: {err}");
-                            offer.finish();
+                            offer.destroy();
                             PostAction::Remove
                         }
                     },
                 );
         if let Err(err) = inserted {
             tracing::warn!("file drop: {err:?}");
-            on_error.finish();
+            on_error.destroy();
         }
     }
 }

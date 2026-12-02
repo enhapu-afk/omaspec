@@ -10,6 +10,8 @@ const MAX_NESTING: usize = 100;
 /// Operators in one expression. A chain such as `1 + 1 + …` is read and run
 /// in a loop, but its tree is as deep as it is long when it is freed.
 const MAX_OPERATORS: usize = 1000;
+/// Arguments in one call.
+const MAX_ARGS: usize = 256;
 
 /// A value: PlantUML's preprocessor knows integers and strings (and JSON,
 /// which declines).
@@ -427,6 +429,9 @@ impl Parser {
                 }
                 self.enter()?;
                 loop {
+                    if args.len() >= MAX_ARGS {
+                        return Err(format!("`{name}` is given too many arguments"));
+                    }
                     args.push(self.arg()?);
                     if self.eat(&Tok::Close) {
                         self.leave();

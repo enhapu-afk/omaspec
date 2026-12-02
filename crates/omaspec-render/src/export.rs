@@ -187,9 +187,6 @@ impl std::error::Error for ExportError {}
 /// this; only the embedded source is written after it.
 fn linked(svg: &str, options: &Options) -> Result<String, ExportError> {
     let faced = crate::fonts::embed(svg);
-    if options.links.is_empty() && faced.len() == svg.len() {
-        return Ok(faced);
-    }
     let links = crate::sanitize::Links { up: options.up };
     crate::sanitize::sanitize_with(&crate::anchors::lay(&faced, options.links), links)
         .map_err(|e| ExportError::Svg(e.to_string()))
@@ -242,7 +239,7 @@ pub fn export(svg: &str, format: Format, options: &Options) -> Result<Vec<u8>, E
             })
         }
         Format::Jpeg => jpeg(&parse(svg)?, options.scale),
-        Format::Pdf => pdf(svg, &parse(svg)?, options),
+        Format::Pdf => pdf(&linked(svg, options)?, &parse(svg)?, options),
         Format::Markdown => markdown(options.source.ok_or(ExportError::NeedsSource)?),
         Format::Zip => zip_bundle(svg, options),
         Format::Html => {
@@ -737,7 +734,7 @@ fn zip_bundle(svg: &str, options: &Options<'_>) -> Result<Vec<u8>, ExportError> 
         source.folds,
     )
     .into_bytes();
-    let pdf_bytes = pdf(svg, &parse(svg)?, options)?;
+    let pdf_bytes = pdf(&laid, &parse(svg)?, options)?;
     let mut cursor = Cursor::new(Vec::new());
     let mut archive = ZipWriter::new(&mut cursor);
     write_zip(&mut archive, &format!("{stem}.svg"), &svg_bytes, true)?;
@@ -804,7 +801,8 @@ fn stem(file: Option<&str>) -> String {
 }
 
 /// The source's own file name, or `diagram`, with `.puml` or `.mmd` added
-/// when it has no extension (an unsaved tab is `untitled`).
+/// when it has no extension or its extension would collide with the `.svg`
+/// or `.pdf` bundle entry.
 fn source_name(source: Source<'_>) -> String {
     let name = source
         .file
@@ -815,10 +813,13 @@ fn source_name(source: Source<'_>) -> String {
         })
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| stem(None));
-    if std::path::Path::new(&name).extension().is_some() {
-        name
-    } else {
-        format!("{name}.{}", source.language.extension())
+    let ext = std::path::Path::new(&name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("svg" | "pdf") | None => format!("{name}.{}", source.language.extension()),
+        Some(_) => name,
     }
 }
 
@@ -883,7 +884,7 @@ mod tests {
 
     use super::*;
 
-    const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="20" height="10" fill="red"/><text x="2" y="18" font-size="8">hi</text></svg>"#;
+    const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="20"><rect width="20" height="10" fill="red"/><text x="2" y="18" font-size="8">hi</text></svg>"#;
 
     /// REQ-068: `--text-as-paths` writes the words as outlines, sanitized,
     /// with the source still inside; nothing is left for a viewer's own
@@ -1258,5 +1259,33 @@ mod tests {
         let pixmap = rasterize(&parse(&svg).unwrap(), 1.0).unwrap();
         // Still blank paper: the file was not loaded.
         assert_eq!(pixmap.pixel(1, 1).unwrap().green(), 255);
+    }
+
+    #[test]
+    fn svg_and_pdf_named_sources_export_to_pdf_zip_and_html_preserving_folds() {
+        let folds = vec!["Session".to_owned()];
+        let source = Source {
+            code: "@startuml\nstate Session {\n  [*] --> Idle\n}\n@enduml\n",
+            language: Language::PlantUml,
+            file: Some("door.svg"),
+            folds: &folds,
+        };
+        let options = Options {
+            source: Some(source),
+            ..Options::default()
+        };
+        assert!(export(SVG, Format::Pdf, &options).is_ok());
+        assert!(export(SVG, Format::Zip, &options).is_ok());
+        let html = String::from_utf8(export(SVG, Format::Html, &options).unwrap()).unwrap();
+        let start = html.find("<svg").unwrap();
+        let end = html[start..].find("</svg>").unwrap() + start + "</svg>".len();
+        let embedded = embed::source_from_svg(&html[start..end]).unwrap();
+        assert_eq!(embedded.folds, folds);
+
+        // Unsanitized SVG passed directly to Format::Svg is sanitized unconditionally.
+        let dirty = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script><rect width="5" height="5"/></svg>"#;
+        let cleaned =
+            String::from_utf8(export(dirty, Format::Svg, &Options::default()).unwrap()).unwrap();
+        assert!(!cleaned.contains("script"), "{cleaned}");
     }
 }

@@ -9,8 +9,6 @@
 //! change nothing here. States and participants go by their names; a
 //! renamed one is one removed and one added.
 
-use std::collections::HashMap;
-
 use omaspec_core::diff::{Step, script};
 use omaspec_core::lint::{Finding, Severity};
 use omaspec_core::{Kind as DiagramKind, Language, classify};
@@ -141,24 +139,18 @@ const UNREAD_NEW: &str = "Omaspec does not fully read the new version, so it can
 
 /// The changes from machine `a` to machine `b`, states first.
 pub(crate) fn machines(a: &Machine, b: &Machine) -> Vec<Change> {
-    let keys_a: Vec<String> = (0..a.states.len()).map(|s| key(a, s)).collect();
-    let keys_b: Vec<String> = (0..b.states.len()).map(|s| key(b, s)).collect();
-    let index_b: HashMap<&str, usize> = keys_b
-        .iter()
-        .enumerate()
-        .map(|(i, k)| (k.as_str(), i))
-        .collect();
-    let index_a: HashMap<&str, usize> = keys_a
-        .iter()
-        .enumerate()
-        .map(|(i, k)| (k.as_str(), i))
-        .collect();
+    let PairedStates {
+        pair_a,
+        pair_b,
+        keys_a,
+        keys_b,
+    } = pair_states(a, b);
     let mut changes = Vec::new();
     for (i, s) in a.states.iter().enumerate() {
         if is_marker(s.kind) {
             continue;
         }
-        let Some(&j) = index_b.get(keys_a[i].as_str()) else {
+        let Some(j) = pair_a[i] else {
             changes.push(change(
                 ChangeKind::Removed,
                 format!("{} {} removed.", capital(kind_name(s.kind)), s.name),
@@ -192,7 +184,7 @@ pub(crate) fn machines(a: &Machine, b: &Machine) -> Vec<Change> {
         }
     }
     for (j, t) in b.states.iter().enumerate() {
-        if !is_marker(t.kind) && !index_a.contains_key(keys_b[j].as_str()) {
+        if !is_marker(t.kind) && pair_b[j].is_none() {
             let place = match t.parent {
                 Some(p) => format!(" in {}", b.states[p].name),
                 None => String::new(),
@@ -264,7 +256,7 @@ fn transitions(a: &Machine, keys_a: &[String], b: &Machine, keys_b: &[String]) -
             paired_old[i] = true;
             paired_new[j] = true;
             if round > 0 {
-                changes.extend(changed(a, b, x, &new[j]));
+                changes.extend(changed(a, keys_a, b, keys_b, x, &new[j]));
             }
         }
     }
@@ -272,7 +264,7 @@ fn transitions(a: &Machine, keys_a: &[String], b: &Machine, keys_b: &[String]) -
         if !paired_old[i] {
             changes.push(change(
                 ChangeKind::Removed,
-                format!("Transition removed: {}.", describe(a, x)),
+                format!("Transition removed: {}.", describe(a, keys_a, x)),
                 Some(x.line),
                 None,
             ));
@@ -282,7 +274,7 @@ fn transitions(a: &Machine, keys_a: &[String], b: &Machine, keys_b: &[String]) -
         if !paired_new[j] {
             changes.push(change(
                 ChangeKind::Added,
-                format!("New transition: {}.", describe(b, y)),
+                format!("New transition: {}.", describe(b, keys_b, y)),
                 None,
                 Some(y.line),
             ));
@@ -296,7 +288,14 @@ fn same_rest(x: &Arrow, y: &Arrow) -> bool {
 }
 
 /// What changed in a transition that kept its source.
-fn changed(a: &Machine, b: &Machine, x: &Arrow, y: &Arrow) -> Vec<Change> {
+fn changed(
+    a: &Machine,
+    keys_a: &[String],
+    b: &Machine,
+    keys_b: &[String],
+    x: &Arrow,
+    y: &Arrow,
+) -> Vec<Change> {
     let mut out = Vec::new();
     let mut say = |message: String| {
         out.push(change(
@@ -307,8 +306,8 @@ fn changed(a: &Machine, b: &Machine, x: &Arrow, y: &Arrow) -> Vec<Change> {
         ))
     };
     if x.to != y.to {
-        let (was, is) = (name(a, x.to), name(b, y.to));
-        let from = name(b, y.from);
+        let (was, is) = (name(a, keys_a, x.to), name(b, keys_b, y.to));
+        let from = name(b, keys_b, y.from);
         say(match (starts(y.from), when(y)) {
             (Some(machine), _) => format!("{machine} now starts in {is} instead of {was}."),
             (None, Some(when)) => format!("{when}, {from} now goes to {is} instead of {was}."),
@@ -323,10 +322,10 @@ fn changed(a: &Machine, b: &Machine, x: &Arrow, y: &Arrow) -> Vec<Change> {
             true => "it needed none".to_owned(),
             false => format!("it happened on {}", x.events.join(", ")),
         };
-        say(format!("{} {now}; {was}.", capital(&path(b, y))));
+        say(format!("{} {now}; {was}.", capital(&path(b, keys_b, y))));
     }
     if x.trigger.guard != y.trigger.guard {
-        let what = capital(&with_events(b, y));
+        let what = capital(&with_events(b, keys_b, y));
         say(match (&x.trigger.guard, &y.trigger.guard) {
             (Some(was), Some(is)) => format!("{what} now has the guard [{is}] instead of [{was}]."),
             (None, Some(is)) => format!("{what} now has the guard [{is}]."),
@@ -335,7 +334,7 @@ fn changed(a: &Machine, b: &Machine, x: &Arrow, y: &Arrow) -> Vec<Change> {
         });
     }
     if x.trigger.action != y.trigger.action {
-        let what = capital(&with_events(b, y));
+        let what = capital(&with_events(b, keys_b, y));
         say(match (&x.trigger.action, &y.trigger.action) {
             (Some(was), Some(is)) => format!("{what} now does {is} instead of {was}."),
             (None, Some(is)) => format!("{what} now does {is}."),
@@ -362,21 +361,21 @@ fn when(x: &Arrow) -> Option<String> {
 }
 
 /// `Idle to Busy`.
-fn path(m: &Machine, x: &Arrow) -> String {
-    format!("{} to {}", name(m, x.from), name(m, x.to))
+fn path(m: &Machine, keys: &[String], x: &Arrow) -> String {
+    format!("{} to {}", name(m, keys, x.from), name(m, keys, x.to))
 }
 
 /// `Idle to Busy on job`.
-fn with_events(m: &Machine, x: &Arrow) -> String {
+fn with_events(m: &Machine, keys: &[String], x: &Arrow) -> String {
     match x.events.is_empty() {
-        true => path(m, x),
-        false => format!("{} on {}", path(m, x), x.events.join(", ")),
+        true => path(m, keys, x),
+        false => format!("{} on {}", path(m, keys, x), x.events.join(", ")),
     }
 }
 
 /// `Idle to Busy on job [ready] / start`.
-fn describe(m: &Machine, x: &Arrow) -> String {
-    let mut text = with_events(m, x);
+fn describe(m: &Machine, keys: &[String], x: &Arrow) -> String {
+    let mut text = with_events(m, keys, x);
     if let Some(guard) = &x.trigger.guard {
         text.push_str(&format!(" [{guard}]"));
     }
@@ -386,16 +385,98 @@ fn describe(m: &Machine, x: &Arrow) -> String {
     text
 }
 
-/// How the diff knows a state across versions: a named one by its name, a
-/// start, an end or a history by its kind, the state it sits in and its
-/// region.
-fn key(m: &Machine, s: usize) -> String {
-    let state = &m.states[s];
-    if !state.name.is_empty() {
-        return state.name.clone();
+struct PairedStates {
+    pair_a: Vec<Option<usize>>,
+    pair_b: Vec<Option<usize>>,
+    keys_a: Vec<String>,
+    keys_b: Vec<String>,
+}
+
+/// Pairs named states of `a` and `b` (first by enclosing container path and
+/// name, then uniquely across containers when a single state moved), and
+/// builds canonical diff keys for every state and marker.
+fn pair_states(a: &Machine, b: &Machine) -> PairedStates {
+    let qual = |m: &Machine, s: usize| -> String {
+        let mut path: Vec<&str> = m.ancestors(s).map(|p| m.states[p].name.as_str()).collect();
+        path.reverse();
+        path.push(m.states[s].name.as_str());
+        path.join("\x1f")
+    };
+    let mut pair_a = vec![None; a.states.len()];
+    let mut pair_b = vec![None; b.states.len()];
+    let qual_a: Vec<String> = (0..a.states.len()).map(|s| qual(a, s)).collect();
+    let qual_b: Vec<String> = (0..b.states.len()).map(|s| qual(b, s)).collect();
+    for (i, s) in a.states.iter().enumerate() {
+        if is_marker(s.kind) {
+            continue;
+        }
+        if let Some(j) = (0..b.states.len()).find(|&j| {
+            pair_b[j].is_none() && !is_marker(b.states[j].kind) && qual_a[i] == qual_b[j]
+        }) {
+            pair_a[i] = Some(j);
+            pair_b[j] = Some(i);
+        }
     }
-    let parent = state.parent.map_or("", |p| m.states[p].name.as_str());
-    format!("\0{:?}\0{parent}\0{}", state.kind, state.region)
+    for (i, s) in a.states.iter().enumerate() {
+        if is_marker(s.kind) || pair_a[i].is_some() {
+            continue;
+        }
+        let same_a = (0..a.states.len())
+            .filter(|&k| {
+                pair_a[k].is_none() && !is_marker(a.states[k].kind) && a.states[k].name == s.name
+            })
+            .count();
+        if same_a != 1 {
+            continue;
+        }
+        let mut matches_b = (0..b.states.len()).filter(|&j| {
+            pair_b[j].is_none() && !is_marker(b.states[j].kind) && b.states[j].name == s.name
+        });
+        if let (Some(j), None) = (matches_b.next(), matches_b.next()) {
+            pair_a[i] = Some(j);
+            pair_b[j] = Some(i);
+        }
+    }
+    let mut keys_a = vec![String::new(); a.states.len()];
+    let mut keys_b = vec![String::new(); b.states.len()];
+    for (i, s) in a.states.iter().enumerate() {
+        if !is_marker(s.kind) {
+            keys_a[i] = match pair_a[i] {
+                Some(j) => format!("={i}\x1f{}", b.states[j].name),
+                None => format!("<{i}\x1f{}", s.name),
+            };
+        }
+    }
+    for (j, t) in b.states.iter().enumerate() {
+        if !is_marker(t.kind) {
+            keys_b[j] = match pair_b[j] {
+                Some(i) => format!("={i}\x1f{}", t.name),
+                None => format!(">{j}\x1f{}", t.name),
+            };
+        }
+    }
+    for (i, s) in a.states.iter().enumerate() {
+        if is_marker(s.kind) {
+            let parent = s.parent.map_or("", |p| keys_a[p].as_str());
+            keys_a[i] = format!("\0{:?}\0{parent}\0{}", s.kind, s.region);
+        }
+    }
+    for (j, t) in b.states.iter().enumerate() {
+        if is_marker(t.kind) {
+            let parent = t.parent.map_or("", |p| keys_b[p].as_str());
+            keys_b[j] = format!("\0{:?}\0{parent}\0{}", t.kind, t.region);
+        }
+    }
+    PairedStates {
+        pair_a,
+        pair_b,
+        keys_a,
+        keys_b,
+    }
+}
+
+fn display_name(key: &str) -> &str {
+    key.rsplit_once('\x1f').map_or(key, |(_, n)| n)
 }
 
 fn is_marker(kind: Kind) -> bool {
@@ -407,7 +488,7 @@ fn is_marker(kind: Kind) -> bool {
 
 /// What a start key starts: `The machine`, or the state it sits in.
 fn starts(key: &str) -> Option<String> {
-    let parent = key.strip_prefix("\0Start\0")?.split('\0').next()?;
+    let parent = display_name(key.strip_prefix("\0Start\0")?.split('\0').next()?);
     Some(match parent.is_empty() {
         true => "The machine".into(),
         false => parent.to_owned(),
@@ -416,16 +497,17 @@ fn starts(key: &str) -> Option<String> {
 
 /// A state's name in a message, by its key: `Idle`, `the start`, `the end
 /// of Busy`.
-fn name(m: &Machine, key: &str) -> String {
+fn name(m: &Machine, keys: &[String], key: &str) -> String {
     let Some(rest) = key.strip_prefix('\0') else {
-        return key.to_owned();
+        return display_name(key).to_owned();
     };
     let mut parts = rest.split('\0');
-    let (kind, parent, region) = (
+    let (kind, parent_key, region) = (
         parts.next().unwrap_or_default(),
         parts.next().unwrap_or_default(),
         parts.next().unwrap_or_default(),
     );
+    let parent = display_name(parent_key);
     let what = match kind {
         "Start" => "the start",
         "End" => "the end",
@@ -435,16 +517,15 @@ fn name(m: &Machine, key: &str) -> String {
     if parent.is_empty() {
         return what.to_owned();
     }
-    let regions = m
-        .states
-        .iter()
-        .filter(|s| {
+    let parent_idx = keys.iter().position(|k| k == parent_key);
+    let regions = parent_idx
+        .and_then(|p| {
             m.states
-                .get(s.parent.unwrap_or(usize::MAX))
-                .is_some_and(|p| p.name == parent)
+                .iter()
+                .filter(|s| s.parent == Some(p))
+                .map(|s| s.region)
+                .max()
         })
-        .map(|s| s.region)
-        .max()
         .unwrap_or(0);
     match regions {
         0 => format!("{what} of {parent}"),
@@ -1024,5 +1105,20 @@ mod tests {
         assert!(err.contains("not of a class diagram"), "{err}");
         assert_eq!(a_kind("Activity diagram"), "an activity diagram");
         assert_eq!(a_kind("WBS"), "a WBS");
+    }
+
+    #[test]
+    fn homonymous_composite_child_states_produce_no_spurious_diff() {
+        let mut m = Machine::read(
+            "@startuml\n[*] --> Standby\nstate Standby {\n  [*] --> S1\n}\nstate Active {\n  [*] --> A1\n}\nStandby --> Active : wake\n@enduml\n",
+            Language::PlantUml,
+        )
+        .unwrap();
+        for s in &mut m.states {
+            if s.name == "S1" || s.name == "A1" {
+                s.name = "Idle".into();
+            }
+        }
+        assert_eq!(machines(&m, &m), Vec::new());
     }
 }

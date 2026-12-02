@@ -13,7 +13,7 @@
 //! read: no network, no watcher of the folder.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write, stdin, stdout};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write, stdin};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -22,11 +22,13 @@ use anyhow::{Context, Result};
 use omaspec_core::lint::{Finding, Severity};
 use omaspec_model::TraceChecking;
 
-use crate::commands::{fails, reported};
+use crate::commands::{fails, reported, stdout};
 use crate::specs::Projects;
 
 /// How often a followed file is looked at.
 const POLL: Duration = Duration::from_millis(100);
+const MAX_LINE: u64 = 16 << 20;
+const IDLE_LINE_CAP: usize = 64 << 10;
 
 /// Follows the trace `file` (standard input for `None` or `-`), against
 /// the machines of its project or of `project`.
@@ -51,11 +53,28 @@ pub fn trace(
         let mut line = Vec::new();
         loop {
             line.clear();
-            if input.read_until(b'\n', &mut line)? == 0 {
+            let got = (&mut *input).take(MAX_LINE).read_until(b'\n', &mut line)?;
+            if got == 0 {
                 break;
+            }
+            if line.last() != Some(&b'\n') && got as u64 == MAX_LINE {
+                input.skip_until(b'\n')?;
+                line.clear();
+                line.shrink_to(IDLE_LINE_CAP);
+                said.findings(&[Finding::new(
+                    "trace-line",
+                    0,
+                    Severity::Error,
+                    "trace line larger than 16 MB",
+                )])?;
+                continue;
             }
             let text = String::from_utf8_lossy(&line);
             said.findings(&checking.line(text.trim_end_matches(['\n', '\r'])))?;
+            if line.capacity() > IDLE_LINE_CAP {
+                line.clear();
+                line.shrink_to(IDLE_LINE_CAP);
+            }
         }
         Ok::<_, anyhow::Error>(if said.failed {
             ExitCode::FAILURE
@@ -102,13 +121,26 @@ pub fn trace(
         if len > read {
             opened.seek(SeekFrom::Start(read))?;
             let before = rest.len();
-            opened.take(len - read).read_to_end(&mut rest)?;
+            let chunk = (len - read).min(MAX_LINE);
+            opened.take(chunk).read_to_end(&mut rest)?;
             read += (rest.len() - before) as u64;
             // Only lines with their end: the last may be half written.
             while let Some(end) = rest.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = rest.drain(..=end).collect();
                 let text = String::from_utf8_lossy(&line);
                 said.findings(&checking.line(text.trim_end_matches(['\n', '\r'])))?;
+            }
+            if rest.len() > MAX_LINE as usize {
+                rest.clear();
+                rest.shrink_to(IDLE_LINE_CAP);
+                said.findings(&[Finding::new(
+                    "trace-line",
+                    0,
+                    Severity::Error,
+                    "trace line larger than 16 MB",
+                )])?;
+            } else if rest.is_empty() && rest.capacity() > IDLE_LINE_CAP {
+                rest.shrink_to(IDLE_LINE_CAP);
             }
         }
         std::thread::sleep(POLL);
@@ -141,7 +173,7 @@ impl Said {
         if findings.is_empty() {
             return Ok(());
         }
-        let mut out = stdout().lock();
+        let mut out = stdout();
         for f in findings {
             self.failed |= fails(f, self.strict);
             if self.json {

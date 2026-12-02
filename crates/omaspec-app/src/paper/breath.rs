@@ -481,8 +481,9 @@ impl Paper {
         }
         let word_at = |at: usize| {
             let start = line[..at]
-                .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .map_or(0, |i| i + 1);
+                .char_indices()
+                .rfind(|&(_, c)| !(c.is_alphanumeric() || c == '_'))
+                .map_or(0, |(i, c)| i + c.len_utf8());
             let end = line[at..]
                 .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .map_or(line.len(), |i| at + i);
@@ -560,5 +561,25 @@ mod tests {
         assert_eq!(arrived.rect, there);
         assert_eq!(arrived.mark, Mark::Words);
         assert!((arrived.spread - 1.0).abs() < 0.01, "{}", arrived.spread);
+    }
+
+    #[test]
+    fn unwritten_handles_multibyte_utf8_delimiters_before_caret() {
+        let mut paper = super::super::Paper::foldable();
+        let code = "@startuml\ntitle —Flow\nstate pick <<choice>>\n[*] --> pick\n@enduml\n";
+        let drawn = crate::paper::testing::drawn(code, omaspec_core::Language::PlantUml);
+        paper.pretend_requested(1);
+        let _ = paper.rendered(crate::worker::Answer {
+            ticket: crate::worker::Ticket { doc: 0, id: 1 },
+            source: code.into(),
+            language: omaspec_core::Language::PlantUml,
+            result: Ok(drawn),
+        });
+        // Row 1 has `—` (3-byte UTF-8) immediately before `Flow`.
+        let col = "title —".len();
+        assert_eq!(paper.unwritten(code, 1, col), None);
+        // Row 2 has `pick` inside `state pick <<choice>>`.
+        let pick_col = "state pick <<cho".len();
+        assert!(paper.unwritten(code, 2, pick_col).is_some());
     }
 }

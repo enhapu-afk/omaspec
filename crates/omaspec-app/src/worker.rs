@@ -567,20 +567,52 @@ fn timer(input: UnboundedSender<Input>) -> std_mpsc::Sender<(Alarm, Instant)> {
     set
 }
 
-/// Runs `f` on its own thread; `None` if it panicked.
+type Job = Box<dyn FnOnce() + Send>;
+
+fn worker_pool() -> Option<&'static std_mpsc::Sender<Job>> {
+    static POOL: std::sync::LazyLock<Option<std_mpsc::Sender<Job>>> =
+        std::sync::LazyLock::new(|| {
+            let (tx, rx) = std_mpsc::channel::<Job>();
+            let rx = Arc::new(std::sync::Mutex::new(rx));
+            let mut started = 0usize;
+            for n in 0..4 {
+                let rx = Arc::clone(&rx);
+                let spawned = std::thread::Builder::new()
+                    .name(format!("omaspec-worker-{n}"))
+                    // It reads and draws whole project folders, as the render
+                    // thread does; only the pages used are taken.
+                    .stack_size(64 << 20)
+                    .spawn(move || {
+                        while let Ok(job) = rx
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .recv()
+                        {
+                            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                        }
+                    });
+                if spawned.is_ok() {
+                    started += 1;
+                }
+            }
+            (started > 0).then_some(tx)
+        });
+    POOL.as_ref()
+}
+
+/// Runs `f` on the background worker pool; `None` if it panicked or no
+/// worker thread could be started.
 pub fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> impl Future<Output = Option<T>> {
     let (tx, rx) = iced::futures::channel::oneshot::channel();
-    std::thread::Builder::new()
-        .name("omaspec-worker".into())
-        // It reads and draws whole project folders, as the render thread
-        // does; only the pages used are taken.
-        .stack_size(64 << 20)
-        .spawn(move || {
+    if let Some(pool) = worker_pool() {
+        let _ = pool.send(Box::new(move || {
             let _ = tx.send(f());
-        })
-        .expect("a worker thread starts");
+        }));
+    } else {
+        drop(tx);
+    }
     async move { rx.await.ok() }
 }
 

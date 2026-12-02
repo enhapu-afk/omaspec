@@ -217,7 +217,13 @@ impl Reader {
                 if let [_, ids @ .., names] = words.as_slice()
                     && !ids.is_empty()
                 {
+                    let place = self.place();
                     for id in ids.join(" ").split(',').map(str::trim) {
+                        if !id.is_empty() {
+                            self.chart
+                                .names
+                                .push(crate::Mention::used(id, no).within(&place));
+                        }
                         for name in names.split(',').map(str::trim) {
                             if !id.is_empty() && !name.is_empty() {
                                 self.chart.classes.push((id.to_owned(), name.to_owned()));
@@ -228,7 +234,11 @@ impl Reader {
             }
             "style" => {
                 if let Some((ids, style)) = name_and_rest(l) {
+                    let place = self.place();
                     for id in ids.split(',').map(str::trim).filter(|id| !id.is_empty()) {
+                        self.chart
+                            .names
+                            .push(crate::Mention::used(id, no).within(&place));
                         self.chart.styles.push((id.to_owned(), style.to_owned()));
                     }
                 }
@@ -420,12 +430,15 @@ impl Reader {
     /// Mermaid moves it: a state lives in the last state that names it,
     /// and named at the top again it stays where it is. A state that holds
     /// others does not move, nor one into another region of its own state.
-    fn state(&mut self, name: &str, no: usize) -> Option<usize> {
-        let place: Vec<(String, usize)> = self
-            .open
+    fn place(&self) -> Vec<(String, usize)> {
+        self.open
             .iter()
             .map(|&(state, region)| (self.chart.states[state].id.clone(), region))
-            .collect();
+            .collect()
+    }
+
+    fn state(&mut self, name: &str, no: usize) -> Option<usize> {
+        let place = self.place();
         self.chart
             .names
             .push(crate::Mention::used(name, no).within(&place));

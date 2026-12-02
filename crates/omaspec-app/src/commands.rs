@@ -199,7 +199,7 @@ pub fn trace_timing(
         )
     })?;
     let Some(output) = output else {
-        print!("{text}");
+        stdout().write_all(text.as_bytes())?;
         return Ok(ExitCode::SUCCESS);
     };
     let ext = output
@@ -208,7 +208,8 @@ pub fn trace_timing(
         .unwrap_or("")
         .to_ascii_lowercase();
     if matches!(ext.as_str(), "puml" | "plantuml" | "pu") {
-        std::fs::write(output, &text).with_context(|| format!("writing {}", output.display()))?;
+        crate::files::ensure_not_same(input.path.as_deref(), output)?;
+        write_atomic(output, text.as_bytes())?;
         return Ok(ExitCode::SUCCESS);
     }
     // `-o -`: the picture as SVG on standard output, as `render` writes it.
@@ -216,6 +217,7 @@ pub fn trace_timing(
     let format = if to_stdout {
         Format::Svg
     } else {
+        crate::files::ensure_not_same(input.path.as_deref(), output)?;
         Format::from_extension(&ext)
             .filter(|f| matches!(f, Format::Svg | Format::Png | Format::Pdf))
             .with_context(|| format!("{} is no .puml, .svg, .png or .pdf", output.display()))?
@@ -225,11 +227,11 @@ pub fn trace_timing(
     let svg = omaspec_render::sanitize::sanitize(&svg)
         .map_err(|e| anyhow::anyhow!("invalid SVG: {e}"))?;
     if to_stdout {
-        print!("{svg}");
+        stdout().write_all(svg.as_bytes())?;
         return Ok(ExitCode::SUCCESS);
     }
     let bytes = export::export(&svg, format, &export::Options::default())?;
-    std::fs::write(output, bytes).with_context(|| format!("writing {}", output.display()))?;
+    write_atomic(output, &bytes)?;
     Ok(ExitCode::SUCCESS)
 }
 

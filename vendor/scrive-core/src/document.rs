@@ -2370,20 +2370,38 @@ fn opener_live(brackets: &Brackets, buffer: &Buffer, regions: &[(u32, u32)], ope
         })
 }
 
-/// Shift diagram regions through a committed edit and drop any that collapsed.
+/// Shift diagram regions through a committed edit and drop any that collapsed
+/// or shrank onto a single row, returning the mapped openers of dropped regions.
 ///
 /// Omaspec addition to scrive 0.3.0.
-fn shift_regions(regions: &mut Vec<(u32, u32)>, patch: &crate::patch::Patch) {
+fn shift_regions(
+    regions: &mut Vec<(u32, u32)>,
+    buffer: &Buffer,
+    patch: &crate::patch::Patch,
+) -> Vec<u32> {
     if regions.is_empty() || patch.is_empty() {
-        return;
+        return Vec::new();
     }
     for (open, close) in regions.iter_mut() {
         *open = patch.map_offset(*open, Bias::Right);
         *close = patch.map_offset(*close, Bias::Right);
     }
-    regions.retain(|(open, close)| close > open);
+    let mut dropped = Vec::new();
+    regions.retain(|&(open, close)| {
+        let keep =
+            close > open && buffer.offset_to_point(close).row > buffer.offset_to_point(open).row;
+        if !keep {
+            dropped.push(open);
+        }
+        keep
+    });
     regions.sort_by_key(|(open, _)| *open);
+    let before_dedup = regions.len();
     regions.dedup_by_key(|(open, _)| *open);
+    if regions.len() != before_dedup && dropped.is_empty() {
+        dropped.extend(regions.iter().map(|&(open, _)| open));
+    }
+    dropped
 }
 
 /// Add multi-line diagram regions to `ranges`. `rows` limits the header row.
@@ -2643,7 +2661,19 @@ fn rebase_views(
     // code (they travel the undo/redo closure forward and backward like a
     // decoration).
     views.folds.apply_patch(committed.patch());
-    shift_regions(views.regions, committed.patch());
+    let dropped = shift_regions(views.regions, buffer, committed.patch());
+    if !dropped.is_empty() {
+        let mut candidates: Vec<u32> = dropped
+            .into_iter()
+            .filter(|&o| views.folds.first_at_or_after(o) == Some(o))
+            .collect();
+        candidates.sort_unstable();
+        candidates.dedup();
+        views.folds.reconcile_only(&candidates, |o| {
+            opener_live(views.brackets, buffer, views.regions, o)
+        });
+        views.folds.touch();
+    }
     // Fold reveal rides the one mover too (after the position shift above): an
     // edit into HIDDEN text expands its fold — an edit must never alter text the
     // user cannot see. Threaded here, not hand-called per edit path, so undo/redo
@@ -5839,5 +5869,19 @@ mod tests {
         assert_eq!(match_ranges(&d), vec![0..3]);
         d.edit(vec![EditOp::insert(0, "f")]).unwrap(); // "fFOO bar"
         assert_eq!(match_ranges(&d), vec![1..4], "re-anchored, still folded");
+    }
+
+    #[test]
+    fn collapsed_diagram_region_drops_ghost_fold_without_brackets() {
+        let mut d = doc("alt ok\n  A -> B\nend");
+        let end = d.buffer().len() as u32;
+        d.set_fold_regions(vec![(0, end)]);
+        d.collapse_all();
+        assert_eq!(d.fold_map().display_row_count(), 1);
+
+        // Replacing the whole block with non-bracket lines drops the region and its fold.
+        d.edit(vec![EditOp::replace(0..end, "X -> Y\nY -> Z\nZ -> X")]).unwrap();
+        assert_eq!(d.fold_map().display_row_count(), 3);
+        assert!(d.foldable_ranges().is_empty());
     }
 }

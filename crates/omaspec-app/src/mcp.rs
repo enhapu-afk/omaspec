@@ -16,6 +16,8 @@ use serde_json::{Map, Value, json};
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 /// A message may hold at most this many bytes: a diagram of 16 MB, escaped.
 const MAX_MESSAGE: u64 = 64 << 20;
+const IDLE_LINE_CAP: usize = 64 << 10;
+const MAX_BATCH: usize = 64;
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
@@ -50,18 +52,34 @@ fn serve(mut input: impl BufRead, output: &mut impl Write, server: &mut Server) 
         if line.last() != Some(&b'\n') && read as u64 == MAX_MESSAGE {
             // Too long: the rest of it is dropped unread.
             input.skip_until(b'\n')?;
+            line.clear();
+            line.shrink_to(IDLE_LINE_CAP);
             send(
                 output,
                 &error(Value::Null, INVALID_REQUEST, "message larger than 64 MB"),
             )?;
             continue;
         }
-        let text = String::from_utf8_lossy(&line);
-        if text.trim().is_empty() {
-            continue;
-        }
-        if let Some(reply) = server.handle(text.trim()) {
+        let text = match std::str::from_utf8(&line) {
+            Ok(text) => text,
+            Err(_) => {
+                line.clear();
+                line.shrink_to(IDLE_LINE_CAP);
+                send(
+                    output,
+                    &error(Value::Null, PARSE_ERROR, "message is not valid UTF-8"),
+                )?;
+                continue;
+            }
+        };
+        if !text.trim().is_empty()
+            && let Some(reply) = server.handle(text.trim())
+        {
             send(output, &reply)?;
+        }
+        if line.capacity() > IDLE_LINE_CAP {
+            line.clear();
+            line.shrink_to(IDLE_LINE_CAP);
         }
     }
 }
@@ -86,6 +104,11 @@ impl Server {
             Err(err) => return Some(error(Value::Null, PARSE_ERROR, &format!("not JSON: {err}"))),
         };
         match message {
+            Value::Array(batch) if batch.len() > MAX_BATCH => Some(error(
+                Value::Null,
+                INVALID_REQUEST,
+                "batch has more than 64 requests",
+            )),
             // A batch, which protocol version 2025-03-26 allowed.
             Value::Array(batch) if !batch.is_empty() => {
                 let replies: Vec<Value> = batch.into_iter().filter_map(|m| self.one(m)).collect();
@@ -318,5 +341,15 @@ mod tests {
         assert_eq!(lines[0]["id"], 1);
         assert_eq!(lines[1][1]["id"], 3);
         assert_eq!(lines[2]["id"], 4);
+
+        // Invalid UTF-8 returns PARSE_ERROR; oversized batch returns INVALID_REQUEST.
+        let mut bad_out = Vec::new();
+        serve(&b"\xff\xfe\n"[..], &mut bad_out, &mut Server::default()).unwrap();
+        let bad_reply: Value = serde_json::from_slice(&bad_out).unwrap();
+        assert_eq!(bad_reply["error"]["code"], PARSE_ERROR);
+
+        let huge_batch = Value::Array(vec![json!({"jsonrpc":"2.0","id":1,"method":"ping"}); 65]);
+        let reply = ask(&mut Server::default(), huge_batch);
+        assert_eq!(reply["error"]["code"], INVALID_REQUEST);
     }
 }

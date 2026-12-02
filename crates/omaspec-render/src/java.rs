@@ -20,7 +20,7 @@
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStderr, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -61,7 +61,7 @@ struct Process {
     child: Child,
     /// The confined process's only writable folder.
     scratch: Option<PathBuf>,
-    stdin: ChildStdin,
+    writer: Sender<(String, Sender<std::io::Result<()>>)>,
     lines: Receiver<Answer>,
     delimiter: String,
     /// Diagrams served so far; the first one includes the JVM start.
@@ -140,18 +140,31 @@ impl JavaPlantUml {
             self.timeout
         };
 
-        let sent = process
-            .stdin
-            .write_all(block.as_bytes())
-            .and_then(|()| process.stdin.flush());
-        if sent.is_err() {
+        let deadline = Instant::now() + timeout;
+        let (done_tx, done_rx) = mpsc::channel();
+        if process.writer.send((block.to_owned(), done_tx)).is_err() {
             self.process = None;
             return Err(engine_error(
                 "PlantUML stopped; it starts again with the next diagram",
             ));
         }
+        match done_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(Ok(())) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                self.process = None;
+                return Err(engine_error(&format!(
+                    "PlantUML took longer than {} s and was stopped",
+                    timeout.as_secs()
+                )));
+            }
+            _ => {
+                self.process = None;
+                return Err(engine_error(
+                    "PlantUML stopped; it starts again with the next diagram",
+                ));
+            }
+        }
 
-        let deadline = Instant::now() + timeout;
         let mut lines = Vec::new();
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -257,9 +270,10 @@ impl JavaPlantUml {
                 )));
             }
         };
-        let stdin = child.stdin.take().expect("piped");
+        let mut stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
         let stderr = child.stderr.take();
+        let (writer, write_rx) = mpsc::channel::<(String, Sender<std::io::Result<()>>)>();
         let (tx, lines) = mpsc::channel();
         let end = delimiter.clone();
         // Dropped on an error from here on: the process ends, its scratch
@@ -267,12 +281,27 @@ impl JavaPlantUml {
         let mut process = Process {
             child,
             scratch,
-            stdin,
+            writer,
             lines,
             delimiter,
             served: 0,
             fence: None,
         };
+        thread::Builder::new()
+            .name("plantuml-writer".into())
+            .spawn(move || {
+                while let Ok((block, done)) = write_rx.recv() {
+                    let res = stdin
+                        .write_all(block.as_bytes())
+                        .and_then(|()| stdin.flush());
+                    let failed = res.is_err();
+                    let _ = done.send(res);
+                    if failed {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| engine_error(&e.to_string()))?;
         thread::Builder::new()
             .name("plantuml-reader".into())
             .spawn(move || read_answers(stdout, &end, &tx))
@@ -393,18 +422,36 @@ fn is_executable(path: &Path) -> bool {
 /// The first `@start…`/`@end…` block of `source` with a trailing newline,
 /// and the zero-based source line of its first line (-1 when wrapped).
 fn first_block(source: &str) -> (String, isize) {
-    let lines: Vec<&str> = source.lines().collect();
+    let normalized = if source.contains('\r') {
+        std::borrow::Cow::Owned(source.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        std::borrow::Cow::Borrowed(source)
+    };
+    let lines: Vec<&str> = normalized.lines().collect();
     let start = lines
         .iter()
         .position(|l| l.trim_start().to_ascii_lowercase().starts_with("@start"));
     let Some(start) = start else {
-        return (format!("@startuml\n{}\n@enduml\n", source.trim_end()), -1);
+        return (
+            format!("@startuml\n{}\n@enduml\n", normalized.trim_end()),
+            -1,
+        );
     };
     let end = lines[start + 1..]
         .iter()
-        .position(|l| l.trim_start().to_ascii_lowercase().starts_with("@end"))
-        .map_or(lines.len(), |i| start + 1 + i + 1);
-    let mut block = lines[start..end].join("\n");
+        .position(|l| l.trim_start().to_ascii_lowercase().starts_with("@end"));
+    let mut block = match end {
+        Some(i) => lines[start..=start + 1 + i].join("\n"),
+        None => {
+            let tag = lines[start].trim_start();
+            let kind = tag
+                .get(6..)
+                .and_then(|s| s.split(|c: char| !c.is_ascii_alphanumeric()).next())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("uml");
+            format!("{}\n@end{kind}", lines[start..].join("\n"))
+        }
+    };
     block.push('\n');
     (block, start as isize)
 }
@@ -437,10 +484,17 @@ fn parse_output(lines: Vec<String>) -> (Option<(Option<usize>, String)>, String)
 /// keys and session addresses stay behind, whatever a diagram asks for.
 /// `JAVA_TOOL_OPTIONS` is set on its own, ending with the profile;
 /// `_JAVA_OPTIONS` and `JDK_JAVA_OPTIONS` would come after it.
-const KEPT_ENV: [&str; 16] = [
+const KEPT_ENV: [&str; 23] = [
     "PATH",
     "HOME",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "SYSTEMROOT",
+    "WINDIR",
     "TMPDIR",
+    "TEMP",
+    "TMP",
     "LANG",
     "LC_ALL",
     "LC_CTYPE",
@@ -473,10 +527,16 @@ fn kept_env(mut command: Command) -> Command {
 fn java_tool_options(inherited: Option<&str>, tmpdir: Option<&Path>) -> String {
     let mut options = String::new();
     if let Some(dir) = tmpdir {
-        options.push_str(&format!(
-            "-XX:-UsePerfData -XX:-MaxFDLimit -Djava.io.tmpdir={}",
-            dir.display()
-        ));
+        let s = dir.display().to_string();
+        let flag = if s.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'') {
+            format!(
+                "\"-Djava.io.tmpdir={}\"",
+                s.replace('\\', "\\\\").replace('"', "\\\"")
+            )
+        } else {
+            format!("-Djava.io.tmpdir={s}")
+        };
+        options.push_str(&format!("-XX:-UsePerfData -XX:-MaxFDLimit {flag}"));
     }
     if let Some(own) = inherited.filter(|own| !own.is_empty()) {
         if !options.is_empty() {
@@ -504,6 +564,9 @@ mod tests {
         let (block, first) = first_block("A -> B\n");
         assert_eq!(block, "@startuml\nA -> B\n@enduml\n");
         assert_eq!(first, -1);
+        let (unclosed, first) = first_block("@startmindmap\r* Root\r** Leaf");
+        assert_eq!(unclosed, "@startmindmap\n* Root\n** Leaf\n@endmindmap\n");
+        assert_eq!(first, 0);
     }
 
     #[test]

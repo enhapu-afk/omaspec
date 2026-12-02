@@ -28,7 +28,7 @@ impl Trigger {
         };
         let (events, guard) = match outside(head, '[') {
             Some(open) => {
-                let close = head[open..].find(']').map_or(head.len(), |c| open + c);
+                let close = closing_bracket(&head[open..]).map_or(head.len(), |c| open + c);
                 let rest = format!("{} {}", &head[..open], head.get(close + 1..).unwrap_or(""));
                 (rest, nonempty(&head[open + 1..close]))
             }
@@ -63,6 +63,24 @@ fn outside(text: &str, c: char) -> Option<usize> {
         match ch {
             '(' | '[' => depth += 1,
             ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Matching `]` for `text` starting at `[`.
+fn closing_bracket(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, ch) in text.char_indices() {
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
             _ => {}
         }
     }
@@ -111,6 +129,10 @@ mod tests {
             (
                 "speed\\nchanged [v > 50 km/h]<br>/ warn",
                 trigger(&["speed changed"], Some("v > 50 km/h"), Some("warn")),
+            ),
+            (
+                "tick [buf[i] == 0] / flush()",
+                trigger(&["tick"], Some("buf[i] == 0"), Some("flush()")),
             ),
             ("go [open", trigger(&["go"], Some("open"), None)),
             ("", trigger(&[], None, None)),

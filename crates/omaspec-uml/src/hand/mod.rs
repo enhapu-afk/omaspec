@@ -415,7 +415,8 @@ fn usable(start: f32, length: f32, flat: bool) -> (f32, f32) {
     let mid = start + length / 2.0;
     if flat {
         let inset = INSET.min(length / 2.0);
-        (start + inset, start + length - inset)
+        let from = start + inset;
+        (from, (start + length - inset).max(from))
     } else {
         (mid, mid)
     }
@@ -1075,5 +1076,12 @@ mod tests {
                 (40.0, 40.0)
             ]
         );
+        // A short flat side where rounding could cross `start + inset` and
+        // `start + length - inset` never panics in `clamp`.
+        let tiny = End {
+            rect: rect(100.0, 100.0, 3.000_01, 3.000_01),
+            flat: true,
+        };
+        assert!(!shape(tiny, to, &[(150.0, 150.0)]).is_empty());
     }
 }

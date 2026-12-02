@@ -609,6 +609,11 @@ fn tiles_folder(dest: &Path) -> PathBuf {
 /// paths. Not over the `diagram` itself.
 fn write_tiles(dest: &Path, tiles: &[Vec<u8>], diagram: Option<&Path>) -> Result<Vec<PathBuf>> {
     let folder = tiles_folder(dest);
+    anyhow::ensure!(
+        !std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()),
+        "{} is a symbolic link",
+        folder.display()
+    );
     std::fs::create_dir_all(&folder)?;
     let ext = dest
         .extension()
@@ -633,10 +638,16 @@ fn write_tiles(dest: &Path, tiles: &[Vec<u8>], diagram: Option<&Path>) -> Result
 /// by a number alone, PNG or JPEG, as only a drawing of tiles names them
 /// there; the folder too, once nothing else is in it.
 fn clear_tiles(folder: &Path, keep: &[PathBuf]) -> Result<()> {
+    if std::fs::symlink_metadata(folder).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Ok(());
+    }
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Ok(());
     };
     for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
         let path = entry.path();
         let tile =
             path.file_stem()

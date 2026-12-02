@@ -3,8 +3,7 @@
 //! output or into a file, a picture in the look of the machine
 //! (`omaspec_render::render_table`), or JSON.
 
-use std::fs;
-use std::io::{Write, stdout};
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -12,8 +11,8 @@ use anyhow::{Context, Result, bail};
 use omaspec_model::{Machine, Matrix, matrix};
 use serde_json::{Value, json};
 
-use crate::commands::language;
-use crate::files::read_input;
+use crate::commands::{language, stdout};
+use crate::files::{ensure_not_same, read_input, write_atomic};
 
 pub fn run(file: &Path, output: Option<&Path>, json: bool) -> Result<ExitCode> {
     let input = read_input(Some(file))?;
@@ -55,13 +54,13 @@ pub(crate) fn write(
     file: Option<&Path>,
     output: &Path,
 ) -> Result<()> {
+    ensure_not_same(file, output)?;
     let markdown = output
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
     if markdown {
-        return fs::write(output, table.markdown(m))
-            .with_context(|| format!("writing {}", output.display()));
+        return write_atomic(output, table.markdown(m).as_bytes());
     }
     draw(source, lang, file, output)
 }
@@ -75,6 +74,7 @@ pub(crate) fn draw(
     output: &Path,
 ) -> Result<()> {
     use omaspec_render::export::{self, Format};
+    ensure_not_same(file, output)?;
     let format = output
         .extension()
         .and_then(|ext| ext.to_str())
@@ -85,7 +85,7 @@ pub(crate) fn draw(
     let rendered = omaspec_render::render_table(source, lang, place.as_ref())
         .map_err(|err| anyhow::anyhow!("{err}"))?;
     let bytes = export::export(&rendered.svg, format, &export::Options::default())?;
-    fs::write(output, bytes).with_context(|| format!("writing {}", output.display()))?;
+    write_atomic(output, &bytes)?;
     Ok(())
 }
 

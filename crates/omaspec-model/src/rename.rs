@@ -247,7 +247,12 @@ pub fn named_at(
     // A state left of a label, an event right of it.
     if let Some(m) = &piece.machine {
         for state in &m.states {
-            if let Some(span) = at(&key(&state.name), left.clone()) {
+            if let Some(span) = spans(text, &key(&state.name)).into_iter().find(|s| {
+                s.start <= col
+                    && col <= s.end
+                    && s.end <= left.end
+                    && state_span_ok(text, left.end, s)
+            }) {
                 return Some(found(span, Some(piece.file), Thing::State));
             }
         }
@@ -386,7 +391,7 @@ fn state(piece: &Piece, k: &str, new: &str, plan: &mut Plan) {
         let text = piece.line_text(line);
         let trimmed = text.trim().to_ascii_lowercase();
         if in_note {
-            in_note = !(trimmed.starts_with("end note") || trimmed.starts_with("endnote"));
+            in_note = !is_note_end(&trimmed);
             continue;
         }
         if trimmed.starts_with('\'')
@@ -394,23 +399,161 @@ fn state(piece: &Piece, k: &str, new: &str, plan: &mut Plan) {
             || trimmed.starts_with('@')
             || trimmed.starts_with("title")
             || trimmed.starts_with("skinparam")
+            || trimmed.starts_with("classdef ")
             || trimmed.starts_with("```")
         {
             continue;
         }
         // `note on link` names no state, though its words may be one's.
         if on_link(&trimmed) {
-            in_note = !trimmed.contains(':');
+            in_note = head(text) == text.len();
             continue;
         }
-        if trimmed.starts_with("note") && head(text) == text.len() {
-            // A note of several lines, unless it is `note "…" as N`: its
-            // first line names the state, the rest is its text.
-            in_note = !trimmed.starts_with("note \"");
+        let head_end = head(text);
+        if let Some(kw) = note_keyword(&trimmed) {
+            if head_end == text.len() {
+                // A note of several lines, unless it is `note "…" as N`: its
+                // first line names the state, the rest is its text.
+                let after_kw = trimmed[kw.len()..].trim_start();
+                in_note = !after_kw.starts_with('"');
+            }
+            let Some(from) = note_target_start(&text[..head_end]) else {
+                continue;
+            };
+            replace_filtered(plan, piece, line, k, new, from..head_end, false, |s| {
+                state_span_ok(text, head_end, s)
+            });
+            continue;
         }
-        replace(plan, piece, line, k, new, |t| Some(0..head(t)), false);
+        replace_filtered(plan, piece, line, k, new, 0..head_end, false, |s| {
+            state_span_ok(text, head_end, s)
+        });
     }
     by_hand(piece, k, new, plan);
+}
+
+fn note_keyword(trimmed: &str) -> Option<&'static str> {
+    for kw in ["note", "rnote", "hnote"] {
+        if let Some(rest) = trimmed.strip_prefix(kw)
+            && (rest.is_empty()
+                || rest.starts_with(|c: char| c.is_whitespace() || c == ':' || c == '"'))
+        {
+            return Some(kw);
+        }
+    }
+    None
+}
+
+fn is_note_end(trimmed: &str) -> bool {
+    if ["endnote", "endrnote", "endhnote"].iter().any(|kw| {
+        trimmed
+            .strip_prefix(kw)
+            .is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+    }) {
+        return true;
+    }
+    let mut words = trimmed.split_whitespace();
+    words.next() == Some("end") && matches!(words.next(), Some("note" | "rnote" | "hnote"))
+}
+
+/// Byte offset inside `head_slice` right after an unquoted `of` or `over`
+/// keyword on a `note`/`rnote`/`hnote` line.
+fn note_target_start(head_slice: &str) -> Option<usize> {
+    let lower = head_slice.to_ascii_lowercase();
+    let mut quoted = false;
+    let bytes = lower.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'"' {
+            quoted = !quoted;
+            at += 1;
+            continue;
+        }
+        if !quoted && (at == 0 || bytes[at - 1].is_ascii_whitespace()) {
+            for kw in ["of", "over"] {
+                if lower[at..].starts_with(kw)
+                    && bytes
+                        .get(at + kw.len())
+                        .is_some_and(u8::is_ascii_whitespace)
+                {
+                    return Some(at + kw.len());
+                }
+            }
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Whether `span` within `0..head_end` of `text` can stand for a state name
+/// rather than an arrow direction modifier, stereotype, style class, or
+/// syntax keyword.
+fn state_span_ok(text: &str, head_end: usize, span: &Range<usize>) -> bool {
+    let quoted = text[..span.start].matches('"').count() % 2 == 1;
+    if quoted {
+        return true;
+    }
+    let head_slice = &text[..head_end];
+    if head_slice[..span.start].ends_with(":::") {
+        return false;
+    }
+    if head_slice[..span.start].ends_with("<<") && head_slice[span.end..].starts_with(">>") {
+        return false;
+    }
+    if in_arrow(head_slice, span) {
+        return false;
+    }
+    let word = &head_slice[span.clone()];
+    let before = head_slice[..span.start].trim();
+    let after = head_slice[span.end..].trim();
+    if before.is_empty()
+        && ["state", "direction", "class", "style"]
+            .iter()
+            .any(|kw| word.eq_ignore_ascii_case(kw))
+        && !after.is_empty()
+        && !after.starts_with(['-', '.'])
+    {
+        return false;
+    }
+    if word.eq_ignore_ascii_case("as")
+        && head_slice[..span.start].ends_with(|c: char| c.is_whitespace() || c == '"')
+        && head_slice[span.end..].starts_with(|c: char| c.is_whitespace() || c == '"')
+    {
+        return false;
+    }
+    let trimmed = head_slice.trim_start();
+    if trimmed
+        .get(..6)
+        .is_some_and(|p| p.eq_ignore_ascii_case("class "))
+        && after.is_empty()
+    {
+        return false;
+    }
+    if trimmed
+        .get(..6)
+        .is_some_and(|p| p.eq_ignore_ascii_case("style "))
+        && head_end < text.len()
+        && after.is_empty()
+    {
+        return false;
+    }
+    true
+}
+
+fn in_arrow(head_slice: &str, span: &Range<usize>) -> bool {
+    let mut before = &head_slice[..span.start];
+    if before.ends_with(']')
+        && let Some(open) = before.rfind('[')
+    {
+        before = &before[..open];
+    }
+    let mut after = &head_slice[span.end..];
+    if after.starts_with('[')
+        && let Some(close) = after.find(']')
+    {
+        after = &after[close + 1..];
+    }
+    before.ends_with(['-', '.']) && after.starts_with(['-', '.'])
 }
 
 /// Whether the line `trimmed`, in lower case, starts a note on the last
@@ -419,7 +562,7 @@ fn on_link(trimmed: &str) -> bool {
     let mut words = trimmed
         .split(|c: char| c.is_whitespace() || c == ':')
         .filter(|w| !w.is_empty());
-    if words.next() != Some("note") {
+    if !matches!(words.next(), Some("note" | "rnote" | "hnote")) {
         return false;
     }
     let mut next = words.next();
@@ -529,9 +672,24 @@ fn replace(
     let Some(part) = part(text) else {
         return;
     };
+    replace_filtered(plan, piece, line, k, new, part, prose, |_| true);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn replace_filtered(
+    plan: &mut Plan,
+    piece: &Piece,
+    line: usize,
+    k: &str,
+    new: &str,
+    part: Range<usize>,
+    prose: bool,
+    keep: impl Fn(&Range<usize>) -> bool,
+) {
+    let text = piece.line_text(line);
     let part = part.start.min(text.len())..part.end.min(text.len());
     for span in spans(text, k) {
-        if span.start < part.start || span.end > part.end {
+        if span.start < part.start || span.end > part.end || !keep(&span) {
             continue;
         }
         let quoted = text[..span.start].matches('"').count() % 2 == 1;
@@ -545,15 +703,27 @@ fn replace(
     }
 }
 
-/// Where a line's head ends: at its first colon outside quotes, where a
-/// transition's or a message's label starts.
+/// Where a line's head ends: at its first colon outside quotes (skipping
+/// Mermaid's `:::` class separator), where a transition's or a message's
+/// label starts.
 fn head(text: &str) -> usize {
+    let bytes = text.as_bytes();
     let mut quoted = false;
-    for (at, c) in text.char_indices() {
-        match c {
-            '"' => quoted = !quoted,
-            ':' if !quoted => return at,
-            _ => {}
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'"' => {
+                quoted = !quoted;
+                at += 1;
+            }
+            b':' if !quoted => {
+                if bytes[at..].starts_with(b":::") {
+                    at += 3;
+                } else {
+                    return at;
+                }
+            }
+            _ => at += 1,
         }
     }
     text.len()

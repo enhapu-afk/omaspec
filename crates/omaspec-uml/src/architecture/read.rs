@@ -117,6 +117,15 @@ pub(super) fn push_group(
         return Err(fail(line, "an element"));
     }
     let parent = parent_group(diagram, parent, line)?;
+    let mut depth = 0usize;
+    let mut cur = parent;
+    while let Some(index) = cur {
+        depth += 1;
+        if depth >= 64 {
+            return Err(fail(line, "a group nested too deep"));
+        }
+        cur = diagram.groups[index].parent;
+    }
     diagram.groups.push(Group {
         id: id.clone(),
         label,
@@ -263,7 +272,11 @@ pub(super) fn end_right(token: &str, line: usize) -> Result<(String, Side, bool)
 }
 
 pub(super) fn take_group(token: &str, line: usize) -> Result<(String, bool), Stop> {
-    if token.len() >= 7 && token[token.len() - 7..].eq_ignore_ascii_case("{group}") {
+    if token.len() >= 7
+        && token
+            .get(token.len() - 7..)
+            .is_some_and(|s| s.eq_ignore_ascii_case("{group}"))
+    {
         let id = token[..token.len() - 7].trim();
         if id.is_empty() {
             return Err(fail(line, "a service"));

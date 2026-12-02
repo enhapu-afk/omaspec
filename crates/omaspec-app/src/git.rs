@@ -122,7 +122,7 @@ pub fn show(file: &Path, rev: &str) -> Result<String> {
     let name = file.strip_prefix(dir)?;
     let name = crate::specs::file_name(name);
     // `./` makes the path relative to `dir`, not to the repository.
-    let out = git(dir)
+    let mut child = git(dir)
         .args([
             "show",
             "--no-color",
@@ -130,14 +130,30 @@ pub fn show(file: &Path, rev: &str) -> Result<String> {
             "--no-ext-diff",
             &format!("{rev}:./{name}"),
         ])
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .context("cannot run git")?;
+    let mut stdout = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        out.take(crate::files::MAX_SOURCE + 1)
+            .read_to_end(&mut stdout)?;
+    }
+    let mut stderr = Vec::new();
+    if let Some(err) = child.stderr.take() {
+        err.take(64 << 10).read_to_end(&mut stderr)?;
+    }
+    let status = child.wait().context("cannot run git")?;
     anyhow::ensure!(
-        out.status.success(),
+        status.success(),
         "git: {}",
-        String::from_utf8_lossy(&out.stderr).trim()
+        String::from_utf8_lossy(&stderr).trim()
     );
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    anyhow::ensure!(
+        stdout.len() as u64 <= crate::files::MAX_SOURCE,
+        "{rev}:{name}: larger than 16 MB"
+    );
+    Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
 /// The commit `rev` in the repository of `file`, as a history says it
@@ -230,7 +246,7 @@ pub fn files_at(
         }
     }
     let objects: Vec<&str> = wanted.iter().map(|(o, _)| o.as_str()).collect();
-    let texts = blobs(dir, &objects, u64::MAX)?;
+    let texts = blobs(dir, &objects, crate::files::MAX_SOURCE)?;
     Ok(wanted
         .into_iter()
         .zip(texts)
@@ -271,11 +287,17 @@ fn blobs(dir: &Path, objects: &[&str], max: u64) -> Result<Vec<Option<String>>> 
             _ => anyhow::bail!("git: cannot read {object} ({})", header.trim()),
         };
         // The text and the newline after it.
-        let mut body = Vec::new();
-        (&mut reader).take(size + 1).read_to_end(&mut body)?;
-        anyhow::ensure!(body.len() as u64 == size + 1, "git: {object} ends early");
-        body.pop();
-        found.push((size <= max).then(|| String::from_utf8_lossy(&body).into_owned()));
+        if size > max {
+            let skipped = std::io::copy(&mut (&mut reader).take(size + 1), &mut std::io::sink())?;
+            anyhow::ensure!(skipped == size + 1, "git: {object} ends early");
+            found.push(None);
+        } else {
+            let mut body = Vec::with_capacity((size + 1) as usize);
+            (&mut reader).take(size + 1).read_to_end(&mut body)?;
+            anyhow::ensure!(body.len() as u64 == size + 1, "git: {object} ends early");
+            body.pop();
+            found.push(Some(String::from_utf8_lossy(&body).into_owned()));
+        }
     }
     drop(reader);
     let _ = writer.join();

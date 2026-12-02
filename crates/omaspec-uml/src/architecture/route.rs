@@ -92,8 +92,10 @@ pub(super) fn anchor(
 }
 
 pub(super) fn group_anchor(group: Rect, service: Rect, side: Side) -> (f32, f32) {
-    let y = service.cy().clamp(group.y + 28.0, group.bottom() - 10.0);
-    let x = service.cx().clamp(group.x + 28.0, group.right() - 10.0);
+    let y0 = group.y + 28.0;
+    let x0 = group.x + 28.0;
+    let y = service.cy().clamp(y0, (group.bottom() - 10.0).max(y0));
+    let x = service.cx().clamp(x0, (group.right() - 10.0).max(x0));
     match side {
         Side::Left => (group.x, y),
         Side::Right => (group.right(), y),

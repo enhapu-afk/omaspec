@@ -99,7 +99,7 @@ pub fn command(
     let mut renderer = Renderer::new(&crate::commands::render_config());
     let exported = export(dir, out, look, folds, &mut renderer)?;
     if json {
-        let mut stdout = std::io::stdout();
+        let mut stdout = crate::commands::stdout();
         serde_json::to_writer_pretty(&mut stdout, &exported)?;
         writeln!(stdout)?;
     } else {
@@ -197,6 +197,11 @@ pub fn export(
         None => root.join(FOLDER),
     };
     anyhow::ensure!(!folder.is_file(), "{} is a file", folder.display());
+    anyhow::ensure!(
+        !std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()),
+        "{} is a symbolic link",
+        folder.display()
+    );
     let (_, atlas) = read_project(&root);
     anyhow::ensure!(
         !atlas.diagrams.is_empty(),
@@ -328,6 +333,7 @@ pub fn export(
     for (target, bytes) in &pictures {
         let dest = exported.folder.join(target);
         if let Some(parent) = dest.parent() {
+            ensure_no_symlink_dirs(&exported.folder, parent)?;
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("cannot make {}", parent.display()))?;
         }
@@ -341,6 +347,20 @@ pub fn export(
     let zip = export::zip(named.iter().map(|(n, b)| (n.as_str(), *b)))?;
     write_atomic(&exported.zip, &zip)?;
     Ok(exported)
+}
+
+fn ensure_no_symlink_dirs(base: &Path, dir: &Path) -> Result<()> {
+    let Ok(rel) = dir.strip_prefix(base) else {
+        anyhow::bail!("{} lies outside {}", dir.display(), base.display());
+    };
+    let mut cur = base.to_path_buf();
+    for part in rel.components() {
+        cur.push(part);
+        if std::fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
+            anyhow::bail!("{} is a symbolic link", cur.display());
+        }
+    }
+    Ok(())
 }
 
 /// Each diagram's SVG in the folder, as [`svg_of`] names it. Two diagrams

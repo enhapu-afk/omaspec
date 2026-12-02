@@ -5,7 +5,6 @@
 //! cannot be drawn so (a state, a transition from one) is said under the
 //! picture. The sources stay as they are.
 
-use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -13,6 +12,8 @@ use omaspec_core::Language;
 use omaspec_model::{Change, ChangeKind, Kind, Machine, Transition};
 use omaspec_render::export::{self, Format};
 use omaspec_uml::state::{Ghost, Mark, Marks};
+
+use crate::files::{ensure_not_same, write_atomic};
 
 /// The new version `new` (at `file`), with what changed since `old`
 /// drawn over it, written to `output` in the format its extension names.
@@ -38,8 +39,9 @@ pub(crate) fn draw(
     let place = file.and_then(|file| omaspec_render::Place::of(file, None));
     let rendered = omaspec_render::render_marked(new, new_lang, place.as_ref(), &marks)
         .map_err(|err| anyhow::anyhow!("{err}"))?;
+    ensure_not_same(file, output)?;
     let bytes = export::export(&rendered.svg, format, &export::Options::default())?;
-    fs::write(output, bytes).with_context(|| format!("writing {}", output.display()))?;
+    write_atomic(output, &bytes)?;
     Ok(())
 }
 

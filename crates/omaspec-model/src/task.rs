@@ -41,9 +41,9 @@ fn expected(spec: &Spec, ways: &[Run]) -> Expected {
         }
         for t in run.options(m) {
             let tr = &m.transitions[t];
-            for event in &tr.trigger.events {
+            for event in run.unshadowed_events(m, t) {
                 let offer = Offer {
-                    event: event.clone(),
+                    event: event.to_owned(),
                     to: named(m, tr.to),
                     line: spec.line_in_file(tr.line),
                 };

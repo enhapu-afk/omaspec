@@ -426,11 +426,15 @@ impl Object {
         ways
     }
 
-    /// Followed from `state`, where the trace says it is.
-    fn anchor(&mut self, m: &Machine, state: usize) {
-        self.track = match Run::at(m, state) {
-            Some(run) => Track::Ways(self.set_ways(close_paths(m, vec![(run, Vec::new())]))),
-            None => Track::Lost,
+    /// Followed from `states`, where the trace says it is.
+    fn anchor_all(&mut self, m: &Machine, states: &[usize]) {
+        let seeds: Vec<(Run, Vec<Taken>)> = states
+            .iter()
+            .filter_map(|&s| Run::at(m, s).map(|run| (run, Vec::new())))
+            .collect();
+        self.track = match seeds.is_empty() {
+            true => Track::Lost,
+            false => Track::Ways(self.set_ways(close_paths(m, seeds))),
         };
     }
 
@@ -498,10 +502,10 @@ impl Object {
             time: entry.time.clone(),
         };
         let ask = |ways: &[Run]| task(spec, &entry.object, happened(), ways);
-        let state = match &entry.state {
-            Some(name) => match state_named(m, name) {
-                Some(state) => Some(state),
-                None => {
+        let states = match &entry.state {
+            Some(name) => {
+                let found = states_named(m, name);
+                if found.is_empty() {
                     let ways = self.ways_after(m, entry);
                     outcome.deviation(
                         entry.line,
@@ -515,16 +519,17 @@ impl Object {
                     self.pending.clear();
                     return outcome;
                 }
-            },
+                Some(found)
+            }
             None => None,
         };
         let mut pending = std::mem::take(&mut self.pending);
         let fresh = matches!(self.track, Track::Fresh);
         let ways = match std::mem::replace(&mut self.track, Track::Lost) {
-            Track::Fresh => match (entry.event.is_some(), state) {
+            Track::Fresh => match (entry.event.is_some(), states.as_deref()) {
                 // Where it begins.
-                (false, Some(state)) => {
-                    self.anchor(m, state);
+                (false, Some(states)) => {
+                    self.anchor_all(m, states);
                     return outcome;
                 }
                 _ => match Run::start(m) {
@@ -552,8 +557,8 @@ impl Object {
             },
             Track::Ways(ways) => ways,
             Track::Lost => {
-                if let Some(state) = state {
-                    self.anchor(m, state);
+                if let Some(ref states) = states {
+                    self.anchor_all(m, states);
                 }
                 return outcome;
             }
@@ -597,7 +602,7 @@ impl Object {
                             events_list(&self.written)
                         )
                     };
-                    let body = match state {
+                    let body = match states {
                         Some(_) => body,
                         None => format!(
                             "{body} Its later events are checked again from a line that gives its state."
@@ -605,8 +610,8 @@ impl Object {
                     };
                     outcome.deviation(entry.line, say(body), ask(&ways));
                     outcome.passed.clear();
-                    if let Some(state) = state {
-                        self.anchor(m, state);
+                    if let Some(ref states) = states {
+                        self.anchor_all(m, states);
                     }
                     return outcome;
                 }
@@ -631,9 +636,12 @@ impl Object {
             }
             None => ways,
         };
-        let ways = match state {
-            Some(state) => {
-                let keep: Vec<bool> = ways.iter().map(|w| w.is_in(m, state)).collect();
+        let ways = match states.as_deref() {
+            Some(states) => {
+                let keep: Vec<bool> = ways
+                    .iter()
+                    .map(|w| states.iter().any(|&s| w.is_in(m, s)))
+                    .collect();
                 let kept: Vec<Run> = ways
                     .iter()
                     .zip(&keep)
@@ -641,18 +649,22 @@ impl Object {
                     .map(|(w, _)| w.clone())
                     .collect();
                 if kept.is_empty() {
+                    let said = entry
+                        .state
+                        .as_deref()
+                        .filter(|n| n.contains(['/', '.']))
+                        .unwrap_or(&m.states[states[0]].name);
                     outcome.deviation(
                         entry.line,
                         trace_has(format!(
-                            "{} in {}, but by its state machine it can only be in {} ({file}).",
+                            "{} in {said}, but by its state machine it can only be in {} ({file}).",
                             entry.object,
-                            m.states[state].name,
                             states_list(m, &can_be(m, &ways))
                         )),
                         ask(&ways),
                     );
                     outcome.passed.clear();
-                    self.anchor(m, state);
+                    self.anchor_all(m, states);
                     return outcome;
                 }
                 // The ways the state leaves: without an event since the
@@ -699,11 +711,35 @@ impl Object {
     }
 }
 
-/// The state of `m` called `name`, as names compare.
-fn state_named(m: &Machine, name: &str) -> Option<usize> {
+/// The states of `m` called `name`, as names compare; a `Parent/Child` or
+/// `Parent.Child` path narrows to states inside those enclosing states.
+fn states_named(m: &Machine, name: &str) -> Vec<usize> {
+    if name.contains(['/', '.']) {
+        let parts: Vec<String> = name
+            .split(['/', '.'])
+            .map(key)
+            .filter(|p| !p.is_empty())
+            .collect();
+        let Some(leaf) = parts.last() else {
+            return Vec::new();
+        };
+        return (0..m.states.len())
+            .filter(|&s| {
+                if m.states[s].kind != Kind::State || key(&m.states[s].name) != *leaf {
+                    return false;
+                }
+                let mut up = m.ancestors(s);
+                parts[..parts.len() - 1]
+                    .iter()
+                    .rev()
+                    .all(|want| up.next().is_some_and(|a| key(&m.states[a].name) == *want))
+            })
+            .collect();
+    }
     let wanted = key(name);
     (0..m.states.len())
-        .find(|&s| m.states[s].kind == Kind::State && key(&m.states[s].name) == wanted)
+        .filter(|&s| m.states[s].kind == Kind::State && key(&m.states[s].name) == wanted)
+        .collect()
 }
 
 impl Outcome {
@@ -851,22 +887,15 @@ fn react(
     taken: &[Taken],
     out: &mut Vec<(Run, Vec<Taken>)>,
 ) {
-    let names = |t: usize| {
-        m.transitions[t]
-            .trigger
-            .events
-            .iter()
-            .any(|e| key(event_of(e)) == k)
-    };
     let apart = |t: usize| {
         fired
             .iter()
             .all(|&f| orthogonal(m, m.transitions[f].from, m.transitions[t].from))
     };
     let ways: Vec<usize> = run
-        .options(m)
+        .options_for_event(m, k)
         .into_iter()
-        .filter(|&t| names(t) && apart(t))
+        .filter(|&t| apart(t))
         .collect();
     if ways.is_empty() {
         if !fired.is_empty() && !out.iter().any(|(r, _)| r == run) && out.len() < MAX_WAYS {
@@ -1206,5 +1235,38 @@ mod start_tests {
             stays.iter().any(|f| f.contains("can only be in Busy")),
             "{stays:?}"
         );
+    }
+
+    #[test]
+    fn homonymous_child_states_and_partially_shadowed_multi_events_work() {
+        let machine = "@startuml\ntitle Unit\n[*] --> Standby\nstate Standby {\n  [*] --> Idle\n}\nstate Active {\n  [*] --> idle\n  idle --> Working : run\n  Working --> Saving : quit\n}\nStandby --> Active : wake\nActive --> Closed : quit, disconnect\n@enduml\n";
+        let unqualified = findings(
+            machine,
+            &[r#"{"object":"Unit","event":"wake","state":"Idle"}"#],
+        );
+        assert!(unqualified.is_empty(), "{unqualified:?}");
+        let wrong_parent = findings(
+            machine,
+            &[r#"{"object":"Unit","event":"wake","state":"Standby/Idle"}"#],
+        );
+        assert_eq!(wrong_parent.len(), 1, "{wrong_parent:?}");
+        let clean = findings(
+            machine,
+            &[
+                r#"{"object":"Unit","event":"wake","state":"Active/Idle"}"#,
+                r#"{"object":"Unit","event":"run","state":"Working"}"#,
+                r#"{"object":"Unit","event":"disconnect","state":"Closed"}"#,
+            ],
+        );
+        assert!(clean.is_empty(), "{clean:?}");
+        let shadowed = findings(
+            machine,
+            &[
+                r#"{"object":"Unit","event":"wake"}"#,
+                r#"{"object":"Unit","event":"run"}"#,
+                r#"{"object":"Unit","event":"quit","state":"Saving"}"#,
+            ],
+        );
+        assert!(shadowed.is_empty(), "{shadowed:?}");
     }
 }
