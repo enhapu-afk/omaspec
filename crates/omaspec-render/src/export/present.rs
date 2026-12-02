@@ -52,7 +52,7 @@ pub fn page(svg: &str, play: Option<Play>, source: Option<Source>, title: &str) 
     let (paper, accent) = play.map_or_else(|| stage(&LIGHT), |p| (p.paper, p.accent));
     // The source as an SVG export keeps it, which `omaspec extract` reads.
     let svg = match source {
-        Some(s) => embed::svg_with_source(svg, s.code, s.language, s.file),
+        Some(s) => embed::svg_with_folded_source(svg, s.code, s.language, s.file, s.folds),
         None => svg.to_owned(),
     };
     written(&svg, &data, (paper, accent), title)
@@ -508,6 +508,12 @@ const kept = P.words(glide.lines[0], [0, 0, 10, 5], [10, 0, 10, 5], sizes, view,
 assert.deepStrictEqual(kept.old.rect, kept.now.rect); assert.strictEqual(kept.old.alpha, 1); assert.strictEqual(kept.now.alpha, 0.5);
 const lost = P.words(glide.lines[1], [0, 0, 10, 5], null, sizes, view, 0);
 assert.strictEqual(lost.now, null); assert.strictEqual(lost.old.alpha, 1);
+// A folded box growing non-uniformly keeps its circular corner radii.
+const wr = P.warpRect({{x: 0, y: 0, width: 80, height: 40, rx: 6, ry: null}}, [0, 0, 80, 40], [10, 20, 300, 220], 2);
+assert.deepStrictEqual(wr, {{x: 10, y: 20, width: 300, height: 220, rx: 12, ry: 12}});
+const wp = P.warpPath("M6,0 L74,0 A6,6 0 0 1 80,6 L80,34 A6,6 0 0 1 74,40 Z", [0, 0, 80, 40], [10, 20, 300, 220], 2);
+assert(wp.includes("A12,12 0 0 1 310,32"), wp);
+assert(wp.includes("A12,12 0 0 1 298,240"), wp);
 console.log("stepped");
 "#,
             script = script.display().to_string()

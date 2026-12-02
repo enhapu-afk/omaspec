@@ -176,7 +176,127 @@ const Present = (() => {
     };
   }
 
-  return { VEIL, SOFT, scenario, machine, frame, words, fit, onto, ease, gone, come };
+  /// 9-slice 1D warp: keeps `insetSrc` at both ends scaled uniformly to
+  /// `insetDst` so rounded corners and icons never stretch into ovals when
+  /// a folded box grows or shrinks (ROADMAP: HTML fold corners).
+  function warpAxis(v, s0, sSpan, t0, tSpan, insetSrc, insetDst) {
+    if (sSpan <= 1e-3) return t0;
+    if (insetSrc <= 1e-4 || sSpan <= 2 * insetSrc) {
+      return t0 + ((v - s0) / sSpan) * tSpan;
+    }
+    const u = v - s0;
+    if (u <= insetSrc) return t0 + (u / insetSrc) * insetDst;
+    if (u >= sSpan - insetSrc) return t0 + tSpan - ((sSpan - u) / insetSrc) * insetDst;
+    const midSrc = sSpan - 2 * insetSrc;
+    const midDst = Math.max(0, tSpan - 2 * insetDst);
+    return t0 + insetDst + ((u - insetSrc) / midSrc) * midDst;
+  }
+
+  function makeWarper(source, rect, scale) {
+    const [sx, sy, sw, sh] = source;
+    const [x, y, w, h] = rect;
+    const [kx, ky] = [w / Math.max(sw, 1e-3), h / Math.max(sh, 1e-3)];
+    const k = scale || Math.min(kx, ky);
+    const ix = Math.min(18, sw * 0.45);
+    const iy = Math.min(18, sh * 0.45);
+    const dx = Math.min(ix * k, w * 0.45);
+    const dy = Math.min(iy * k, h * 0.45);
+    return {
+      k,
+      wx: (px) => warpAxis(px, sx, sw, x, w, ix, dx),
+      wy: (py) => warpAxis(py, sy, sh, y, h, iy, dy),
+    };
+  }
+
+  function warpRect(box, source, rect, scale) {
+    const { k, wx, wy } = makeWarper(source, rect, scale);
+    const x1 = wx(box.x);
+    const x2 = wx(box.x + box.width);
+    const y1 = wy(box.y);
+    const y2 = wy(box.y + box.height);
+    const nw = Math.max(0, x2 - x1);
+    const nh = Math.max(0, y2 - y1);
+    const rawRx = box.rx || 0;
+    const rawRy = box.ry === null || box.ry === undefined ? rawRx : box.ry;
+    return {
+      x: x1,
+      y: y1,
+      width: nw,
+      height: nh,
+      rx: rawRx > 0 ? Math.min(rawRx * k, nw / 2) : 0,
+      ry: rawRy > 0 ? Math.min(rawRy * k, nh / 2) : 0,
+    };
+  }
+
+  function warpPath(d, source, rect, scale) {
+    const { k, wx, wy } = makeWarper(source, rect, scale);
+    const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g);
+    if (!tokens) return d;
+    const arity = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+    let i = 0;
+    let cmd = "M";
+    let cx = 0, cy = 0, sx0 = 0, sy0 = 0;
+    const out = [];
+    while (i < tokens.length) {
+      if (/^[a-zA-Z]$/.test(tokens[i])) cmd = tokens[i++];
+      const upper = cmd.toUpperCase();
+      const rel = cmd !== upper;
+      const need = arity[upper];
+      if (need === undefined) break;
+      if (need === 0) {
+        out.push("Z");
+        cx = sx0;
+        cy = sy0;
+        continue;
+      }
+      if (i + need > tokens.length) break;
+      const nums = tokens.slice(i, i + need).map(Number);
+      i += need;
+      if (upper === "M" || upper === "L" || upper === "T") {
+        const nx = (rel ? cx : 0) + nums[0];
+        const ny = (rel ? cy : 0) + nums[1];
+        out.push(`${upper}${wx(nx)},${wy(ny)}`);
+        cx = nx;
+        cy = ny;
+        if (upper === "M") {
+          sx0 = nx;
+          sy0 = ny;
+          cmd = rel ? "l" : "L";
+        }
+      } else if (upper === "H") {
+        const nx = (rel ? cx : 0) + nums[0];
+        out.push(`H${wx(nx)}`);
+        cx = nx;
+      } else if (upper === "V") {
+        const ny = (rel ? cy : 0) + nums[0];
+        out.push(`V${wy(ny)}`);
+        cy = ny;
+      } else if (upper === "C") {
+        const ox = rel ? cx : 0, oy = rel ? cy : 0;
+        out.push(
+          `C${wx(ox + nums[0])},${wy(oy + nums[1])} ${wx(ox + nums[2])},${wy(oy + nums[3])} ${wx(ox + nums[4])},${wy(oy + nums[5])}`,
+        );
+        cx = ox + nums[4];
+        cy = oy + nums[5];
+      } else if (upper === "S" || upper === "Q") {
+        const ox = rel ? cx : 0, oy = rel ? cy : 0;
+        out.push(
+          `${upper}${wx(ox + nums[0])},${wy(oy + nums[1])} ${wx(ox + nums[2])},${wy(oy + nums[3])}`,
+        );
+        cx = ox + nums[2];
+        cy = oy + nums[3];
+      } else if (upper === "A") {
+        const nx = (rel ? cx : 0) + nums[5];
+        const ny = (rel ? cy : 0) + nums[6];
+        out.push(`A${nums[0] * k},${nums[1] * k} ${nums[2]} ${nums[3]} ${nums[4]} ${wx(nx)},${wy(ny)}`);
+        cx = nx;
+        cy = ny;
+      }
+    }
+    return out.join(" ");
+  }
+
+  return { VEIL, SOFT, scenario, machine, frame, words, fit, onto, ease, gone, come, warpAxis, warpRect, warpPath };
 })();
 
 if (typeof module !== "undefined") module.exports = Present;
@@ -526,6 +646,57 @@ if (typeof document !== "undefined") {
       /// a group that is faded. Its shapes are stretched to the place of
       /// the moment. Its words are not: each group of words alone keeps
       /// its size and is moved to where it lay in the box.
+      const capturePrims = (root) => {
+        const prims = [];
+        let warpable = true;
+        const walk = (el) => {
+          if (el !== root && el.getAttribute && el.getAttribute("transform")) {
+            warpable = false;
+            return;
+          }
+          const tag = el.tagName;
+          const sw = el.getAttribute ? el.getAttribute("stroke-width") : null;
+          const dash = el.getAttribute ? el.getAttribute("stroke-dasharray") : null;
+          const numAttr = (n) => (el.getAttribute(n) === null ? 0 : Number(el.getAttribute(n)));
+          if (tag === "rect") {
+            prims.push({
+              kind: "rect",
+              el,
+              sw: sw === null ? null : Number(sw),
+              dash,
+              orig: {
+                x: numAttr("x"),
+                y: numAttr("y"),
+                width: numAttr("width"),
+                height: numAttr("height"),
+                rx: el.getAttribute("rx") === null ? 0 : Number(el.getAttribute("rx")),
+                ry: el.getAttribute("ry") === null ? null : Number(el.getAttribute("ry")),
+              },
+            });
+          } else if (tag === "path" && el.getAttribute("d")) {
+            prims.push({ kind: "path", el, sw: sw === null ? null : Number(sw), dash, orig: el.getAttribute("d") });
+          } else if ((tag === "polygon" || tag === "polyline") && el.getAttribute("points")) {
+            const raw = el.getAttribute("points");
+            const nums = (raw.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) || []).map(Number);
+            const pts = [];
+            for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
+            prims.push({ kind: "poly", el, sw: sw === null ? null : Number(sw), dash, orig: raw, pts });
+          } else if (tag === "line") {
+            prims.push({
+              kind: "line",
+              el,
+              sw: sw === null ? null : Number(sw),
+              dash,
+              orig: [numAttr("x1"), numAttr("y1"), numAttr("x2"), numAttr("y2")],
+            });
+          } else if (tag && !["g", "a"].includes(tag)) {
+            warpable = false;
+          }
+          for (const child of el.children || []) walk(child);
+        };
+        walk(root);
+        return { prims, warpable: warpable && prims.length > 0 };
+      };
       const piece = (parent, picture, name, source) => {
         const wrap = make("g", {}, parent);
         const shapes = make("g", { opacity: 0 }, wrap);
@@ -541,7 +712,8 @@ if (typeof document !== "undefined") {
           if (text) make("g", { transform: text }, into).appendChild(copy);
           else into.appendChild(copy);
         }
-        return { wrap, shapes, worded, source };
+        const { prims, warpable } = capturePrims(shapes);
+        return { wrap, shapes, worded, source, prims, warpable, warped: false };
       };
       /// `piece` at `rect`, `alpha` strong, its words `words` strong (as
       /// its shapes where none is given); a unit of its picture is
@@ -551,14 +723,74 @@ if (typeof document !== "undefined") {
         const [sx, sy, sw, sh] = piece.source;
         const [x, y, w, h] = rect;
         const [kx, ky] = [w / Math.max(sw, 1e-3), h / Math.max(sh, 1e-3)];
+        const k = scale || Math.min(kx, ky);
         piece.wrap.setAttribute("opacity", 1);
         piece.shapes.setAttribute("opacity", alpha);
         for (const { into } of piece.worded) into.setAttribute("opacity", words === undefined ? alpha : words);
-        piece.shapes.setAttribute("transform", `translate(${x},${y}) scale(${kx},${ky}) translate(${-sx},${-sy})`);
+        if (piece.warpable && Math.abs(kx - ky) > 1e-3) {
+          piece.shapes.removeAttribute("transform");
+          piece.warped = true;
+          const { wx, wy } = {
+            wx: (px) => Present.warpAxis(px, sx, sw, x, w, Math.min(18, sw * 0.45), Math.min(Math.min(18, sw * 0.45) * k, w * 0.45)),
+            wy: (py) => Present.warpAxis(py, sy, sh, y, h, Math.min(18, sh * 0.45), Math.min(Math.min(18, sh * 0.45) * k, h * 0.45)),
+          };
+          for (const p of piece.prims) {
+            if (p.sw !== null) p.el.setAttribute("stroke-width", p.sw * k);
+            if (p.dash) {
+              p.el.setAttribute(
+                "stroke-dasharray",
+                p.dash.replace(/[-+]?(?:\d+\.?\d*|\.\d+)/g, (m) => String(Number(m) * k)),
+              );
+            }
+            if (p.kind === "rect") {
+              const wr = Present.warpRect(p.orig, piece.source, rect, k);
+              p.el.setAttribute("x", wr.x);
+              p.el.setAttribute("y", wr.y);
+              p.el.setAttribute("width", wr.width);
+              p.el.setAttribute("height", wr.height);
+              if (wr.rx > 0) p.el.setAttribute("rx", wr.rx);
+              if (wr.ry > 0) p.el.setAttribute("ry", wr.ry);
+            } else if (p.kind === "path") {
+              p.el.setAttribute("d", Present.warpPath(p.orig, piece.source, rect, k));
+            } else if (p.kind === "poly") {
+              p.el.setAttribute("points", p.pts.map(([px, py]) => `${wx(px)},${wy(py)}`).join(" "));
+            } else if (p.kind === "line") {
+              p.el.setAttribute("x1", wx(p.orig[0]));
+              p.el.setAttribute("y1", wy(p.orig[1]));
+              p.el.setAttribute("x2", wx(p.orig[2]));
+              p.el.setAttribute("y2", wy(p.orig[3]));
+            }
+          }
+        } else {
+          if (piece.warped) {
+            piece.warped = false;
+            for (const p of piece.prims) {
+              if (p.sw !== null) p.el.setAttribute("stroke-width", p.sw);
+              if (p.dash) p.el.setAttribute("stroke-dasharray", p.dash);
+              if (p.kind === "rect") {
+                p.el.setAttribute("x", p.orig.x);
+                p.el.setAttribute("y", p.orig.y);
+                p.el.setAttribute("width", p.orig.width);
+                p.el.setAttribute("height", p.orig.height);
+                if (p.orig.rx > 0) p.el.setAttribute("rx", p.orig.rx);
+                if (p.orig.ry !== null) p.el.setAttribute("ry", p.orig.ry);
+              } else if (p.kind === "path") {
+                p.el.setAttribute("d", p.orig);
+              } else if (p.kind === "poly") {
+                p.el.setAttribute("points", p.orig);
+              } else if (p.kind === "line") {
+                p.el.setAttribute("x1", p.orig[0]);
+                p.el.setAttribute("y1", p.orig[1]);
+                p.el.setAttribute("x2", p.orig[2]);
+                p.el.setAttribute("y2", p.orig[3]);
+              }
+            }
+          }
+          piece.shapes.setAttribute("transform", `translate(${x},${y}) scale(${kx},${ky}) translate(${-sx},${-sy})`);
+        }
         for (const { into, at } of piece.worded) {
           // The middle of the words, where it lay in the box.
           const [cx, cy] = [at[0] + at[2] / 2, at[1] + at[3] / 2];
-          const k = scale || Math.min(kx, ky);
           into.setAttribute(
             "transform",
             `translate(${x + (cx - sx) * kx},${y + (cy - sy) * ky}) scale(${k}) translate(${-cx},${-cy})`,
