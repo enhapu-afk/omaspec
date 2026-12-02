@@ -1,0 +1,446 @@
+use super::draw::{block, fitted};
+use super::*;
+use crate::Diagram as Kind;
+use crate::color::Color;
+use crate::parse as parse_source;
+use crate::text::{Family, Font};
+
+fn timing(source: &str) -> Diagram {
+    match parse_source(source).unwrap() {
+        Kind::Timing(diagram) => diagram,
+        other => panic!("not timing: {other:?}"),
+    }
+}
+
+fn svg_attr(svg: &str, name: &str) -> f32 {
+    let needle = format!(" {name}=\"");
+    let at = svg.find(&needle).unwrap() + needle.len();
+    svg[at..at + svg[at..].find('"').unwrap()].parse().unwrap()
+}
+
+#[test]
+fn a_name_is_a_key_before_a_label() {
+    let diagram = timing(
+        "@startuml\nconcise \"B\" as A\nconcise \"X\" as B\n@0\nA is on\nB is off\n@enduml\n",
+    );
+    let names =
+        |row: &Row| -> Vec<String> { row.states.iter().map(|s| s.mark.name.clone()).collect() };
+    assert_eq!(names(&diagram.rows[0]), ["on"]);
+    assert_eq!(names(&diagram.rows[1]), ["off"]);
+}
+
+#[test]
+fn states_messages_and_a_constraint() {
+    let diagram = timing(
+        "@startuml\n\
+         robust \"Web Browser\" as WB\n\
+         concise \"Web User\" as WU\n\
+         WB is Initializing\n\
+         @0\n\
+         WU is Idle\n\
+         WB is Idle\n\
+         @100\n\
+         WU -> WB : URL\n\
+         WB is Processing\n\
+         @300\n\
+         WB is Waiting\n\
+         WB@0 <-> @50 : {50 ms lag}\n\
+         @enduml\n",
+    );
+    assert_eq!(
+        diagram.rows[0].initial.as_ref().unwrap().name,
+        "Initializing"
+    );
+    assert_eq!(
+        diagram.rows[0].order,
+        ["Initializing", "Idle", "Processing", "Waiting"]
+    );
+    assert_eq!(diagram.messages[0].label, "URL");
+    assert!((diagram.messages[0].time - 100.0).abs() < 1e-9);
+    assert!((diagram.constraints[0].end - 50.0).abs() < 1e-9);
+}
+
+#[test]
+fn anchors_binary_and_invalid_dates() {
+    let diagram = timing(
+        "clock clk with period 1\n\
+         binary \"Enable\" as EN\n\
+         @0 as :start\n\
+         EN is low\n\
+         @5 as :en_high\n\
+         @:en_high EN is high\n\
+         @:en_high-2 EN is low\n",
+    );
+    let times: Vec<f64> = diagram.rows[1]
+        .states
+        .iter()
+        .map(|state| state.time)
+        .collect();
+    assert_eq!(times, [0.0, 3.0, 5.0]);
+    let err =
+        parse_source("@startuml\nrobust \"W\" as W\n@2019/02/29\nW is Idle\n@enduml").unwrap_err();
+    assert_eq!(err.line, Some(2));
+    assert!(err.reason.contains("real day"), "{}", err.reason);
+    let err = parse_source("@startuml\nbinary \"E\" as E\n@0\nE is maybe\n@enduml").unwrap_err();
+    assert_eq!(err.line, Some(3));
+}
+
+#[test]
+fn a_style_on_a_state_is_named_as_one() {
+    for (color, reason) in [
+        ("#LightCyan;line:Aqua", "a style (`#LightCyan;line:Aqua`)"),
+        ("#red/green", "color gradients (`#red/green`)"),
+        ("#", "a color is missing"),
+    ] {
+        let source = format!("@startuml\nconcise \"U\" as U\n@0\nU is Idle {color}\n@enduml");
+        let err = parse_source(&source).unwrap_err();
+        assert_eq!(err.line, Some(3), "{color}");
+        assert!(err.reason.contains(reason), "{color}: {}", err.reason);
+    }
+    let diagram = timing("@startuml\nconcise \"U\" as U\n@0\nU is Idle #red:wait;retry\n@enduml");
+    assert!(format!("{diagram:?}").contains("wait;retry"), "{diagram:?}");
+}
+
+#[test]
+fn a_rectangle_row_needs_a_timing_keyword() {
+    assert!(matches!(
+        parse_source("@startuml\nrectangle \"Prep\" as P\n@enduml").unwrap(),
+        Kind::Structure(_)
+    ));
+    let diagram = timing(
+        "@startuml\nrobust \"Web\" as W\nrectangle \"Prep\" as P\n@0\nW is Idle\nP is Idle\n@enduml",
+    );
+    assert_eq!(diagram.rows.len(), 2);
+    assert_eq!(diagram.rows[1].kind, RowKind::Rectangle);
+}
+
+#[test]
+fn a_relative_constraint_counts_from_its_left_time() {
+    let diagram = timing(
+        "@startuml\n\
+         robust \"W\" as W\n\
+         @200 <-> @+150 : {150 ms}\n\
+         @enduml\n",
+    );
+    let constraint = &diagram.constraints[0];
+    assert!((constraint.start - 200.0).abs() < 1e-9);
+    assert!((constraint.end - 350.0).abs() < 1e-9);
+    assert!(constraint.row.is_none());
+}
+
+#[test]
+fn a_constraint_finds_its_row_by_label_and_ends_at_its_right_time() {
+    let diagram = timing(
+        "@startuml\n\
+         robust WebBrowser as WB\n\
+         WB is Idle\n\
+         @200\n\
+         WB is Busy\n\
+         WebBrowser@100 <-> @+100 : lag\n\
+         WB is Waiting\n\
+         @enduml\n",
+    );
+    assert_eq!(diagram.constraints[0].row.as_deref(), Some("WB"));
+    let times: Vec<f64> = diagram.rows[0].states.iter().map(|s| s.time).collect();
+    assert_eq!(times, [200.0]);
+    assert_eq!(diagram.rows[0].states[0].mark.name, "Waiting");
+}
+
+#[test]
+fn a_message_does_not_move_the_row() {
+    let diagram = timing(
+        "@startuml\n\
+         concise Client\n\
+         concise Server\n\
+         @Client\n\
+         0 is send\n\
+         Client -> Server@+25\n\
+         +25 is await\n\
+         @enduml\n",
+    );
+    let times: Vec<f64> = diagram.rows[0]
+        .states
+        .iter()
+        .map(|state| state.time)
+        .collect();
+    assert_eq!(times, [0.0, 25.0]);
+    assert!((diagram.messages[0].to_time - 25.0).abs() < 1e-9);
+    assert_eq!(diagram.rows[0].states[1].mark.name, "await");
+}
+
+#[test]
+fn hide_and_manual_time_axis() {
+    let hidden = timing("@startuml\nclock clk with period 1\nhide time-axis\n@enduml\n");
+    assert!(hidden.hide_axis);
+
+    let manual_src = "@startuml\n\
+        manual time-axis\n\
+        scale 100 as 50 pixels\n\
+        concise \"Bus\" as B\n\
+        @0\n\
+        B is Idle\n\
+        @37\n\
+        B is Active\n\
+        @250\n\
+        B is Done\n\
+        @enduml\n";
+    let manual = timing(manual_src);
+    assert!(manual.manual_axis);
+    let svg = crate::render(manual_src).unwrap();
+    assert!(svg.contains(">37</tspan>"), "{svg}");
+    assert!(svg.contains(">250</tspan>"), "{svg}");
+    assert!(!svg.contains(">100</tspan>"), "{svg}");
+    assert!(!svg.contains(">200</tspan>"), "{svg}");
+}
+
+#[test]
+fn states_in_braces_superimposed_high_z_and_unknown() {
+    let source = "@startuml\n\
+        concise \"Data\" as D\n\
+        robust \"Ctrl\" as C\n\
+        binary \"Pin\" as P\n\
+        @0\n\
+        D is {Idle}\n\
+        C is {Ready}\n\
+        P is {0,1}\n\
+        @50\n\
+        D is {Read,Write} #LightGreen\n\
+        C is {Ready,Busy}\n\
+        P is {-}\n\
+        @100\n\
+        D is {-}\n\
+        C is {?}\n\
+        P is {?}\n\
+        @150\n\
+        D is {?}\n\
+        C is {-}\n\
+        P is high\n\
+        @enduml\n";
+    let diagram = timing(source);
+    assert_eq!(diagram.rows[0].states[0].mark.kind, StateKind::Normal);
+    assert_eq!(diagram.rows[0].states[0].mark.name, "Idle");
+    assert_eq!(
+        diagram.rows[0].states[1].mark.kind,
+        StateKind::Simultaneous(vec!["Read".into(), "Write".into()])
+    );
+    assert_eq!(diagram.rows[0].states[2].mark.kind, StateKind::HighZ);
+    assert_eq!(diagram.rows[0].states[3].mark.kind, StateKind::Unknown);
+    assert_eq!(diagram.rows[1].order, ["Ready", "Busy"]);
+
+    let svg = crate::render(source).unwrap();
+    assert!(svg.contains(">Read</tspan>"), "{svg}");
+    assert!(svg.contains(">Write</tspan>"), "{svg}");
+    assert!(svg.contains(">Ready</tspan>"), "{svg}");
+    assert!(svg.contains(">Busy</tspan>"), "{svg}");
+}
+
+#[test]
+fn dates_clock_times_and_use_date_format() {
+    let clock_src = "@startuml\n\
+        concise \"Service\" as S\n\
+        @01:02\n\
+        S is Starting\n\
+        @01:05\n\
+        S is Running\n\
+        @enduml\n";
+    let svg = crate::render(clock_src).unwrap();
+    assert!(svg.contains(">01:02</tspan>"), "{svg}");
+    assert!(svg.contains(">01:05</tspan>"), "{svg}");
+
+    let secs_src = "@startuml\n\
+        use date format \"HH:mm\"\n\
+        robust \"Job\" as J\n\
+        @12:00:00\n\
+        J is Queued\n\
+        @12:30:00\n\
+        J is Done\n\
+        @enduml\n";
+    let svg = crate::render(secs_src).unwrap();
+    assert!(svg.contains(">12:00</tspan>"), "{svg}");
+    assert!(svg.contains(">12:30</tspan>"), "{svg}");
+
+    let date_src = "@startuml\n\
+        use date format \"dd MMM yyyy\"\n\
+        concise \"Release\" as R\n\
+        @2020/07/04\n\
+        R is Alpha\n\
+        @2020/07/10\n\
+        R is Beta\n\
+        @enduml\n";
+    let svg = crate::render(date_src).unwrap();
+    assert!(svg.contains(">04 Jul 2020</tspan>"), "{svg}");
+    assert!(svg.contains(">10 Jul 2020</tspan>"), "{svg}");
+}
+
+#[test]
+fn mode_compact_global_and_per_participant() {
+    let normal = crate::render(
+        "@startuml\nrobust \"Browser\" as B\nconcise \"User\" as U\n@0\nB is Idle\nU is Idle\n@50\nB is Busy\nU is Active\n@enduml\n",
+    )
+    .unwrap();
+    let global_compact = crate::render(
+        "@startuml\nmode compact\nrobust \"Browser\" as B\nconcise \"User\" as U\n@0\nB is Idle\nU is Idle\n@50\nB is Busy\nU is Active\n@enduml\n",
+    )
+    .unwrap();
+    assert!(
+        svg_attr(&global_compact, "height") < svg_attr(&normal, "height"),
+        "{} vs {}",
+        svg_attr(&global_compact, "height"),
+        svg_attr(&normal, "height")
+    );
+
+    let per_row = timing(
+        "@startuml\ncompact concise \"User\" as U\n@0\nU is Idle\n@50\nU is Busy\n@enduml\n",
+    );
+    assert!(per_row.rows[0].compact);
+}
+
+#[test]
+fn has_predeclares_states_and_aliases() {
+    let src = "@startuml\n\
+        robust \"Web Browser\" as WB\n\
+        WB has \"Initializing\" as Init, \"Processing Request\" as Proc, Idle\n\
+        @0\n\
+        WB is Init\n\
+        @100\n\
+        WB is Proc\n\
+        @200\n\
+        WB is Idle\n\
+        @enduml\n";
+    let diagram = timing(src);
+    assert_eq!(
+        diagram.rows[0].order,
+        ["Initializing", "Processing Request", "Idle"]
+    );
+    assert_eq!(diagram.rows[0].states[0].mark.name, "Initializing");
+    assert_eq!(diagram.rows[0].states[1].mark.name, "Processing Request");
+    let svg = crate::render(src).unwrap();
+    assert!(svg.contains(">Initializing</tspan>"), "{svg}");
+    assert!(svg.contains(">Processing Request</tspan>"), "{svg}");
+}
+
+#[test]
+fn clock_periods_and_relative_offsets() {
+    let src = "@startuml\n\
+        clock \"Clk\" as clk with period 25 pulse 10 offset 5\n\
+        binary \"Enable\" as EN\n\
+        @clk*0\n\
+        EN is low\n\
+        @clk*2\n\
+        EN is high\n\
+        @+3\n\
+        EN is low\n\
+        @enduml\n";
+    let diagram = timing(src);
+    let times: Vec<f64> = diagram.rows[1].states.iter().map(|s| s.time).collect();
+    // offset 5 + 0*25 = 5, offset 5 + 2*25 = 55, + 3*25 = 130
+    assert_eq!(times, [5.0, 55.0, 130.0]);
+}
+
+#[test]
+fn analog_ticks_and_style_with_header() {
+    let src = "@startuml\n\
+        header: Analog Supply\n\
+        title Power Rail\n\
+        <style>\n\
+        timingDiagram {\n\
+          concise {\n\
+            BackGroundColor #E0FFFF\n\
+            LineColor #006666\n\
+          }\n\
+          analog {\n\
+            LineColor #8B0000\n\
+          }\n\
+        }\n\
+        </style>\n\
+        concise \"Mode\" as M\n\
+        analog \"VDD\" between 0.0 and 3.0 as VDD\n\
+        VDD ticks num on multiple 1.5\n\
+        @0\n\
+        M is Sleep\n\
+        VDD is 0.0\n\
+        @50\n\
+        M is Active\n\
+        VDD is 3.0\n\
+        @enduml\n";
+    let diagram = timing(src);
+    assert_eq!(diagram.rows[1].ticks, Some(1.5));
+    assert_eq!(
+        diagram.frame.header.as_ref().map(|t| t.value.as_str()),
+        Some("Analog Supply")
+    );
+    let svg = crate::render(src).unwrap();
+    assert!(svg.contains("Analog Supply"), "{svg}");
+    assert!(svg.contains("#E0FFFF"), "{svg}");
+    assert!(svg.contains("#8B0000"), "{svg}");
+    assert!(svg.contains(">1.5</tspan>"), "{svg}");
+}
+
+#[test]
+fn scale_sets_major_tick_interval() {
+    let scaled = crate::render(
+        "@startuml\n\
+         scale 100 as 50 pixels\n\
+         concise \"Order\" as O\n\
+         @0\n\
+         O is Created\n\
+         @10\n\
+         O is \"Waiting for payment\"\n\
+         @14\n\
+         O is Paid\n\
+         @200\n\
+         O is Shipped\n\
+         @enduml\n",
+    )
+    .unwrap();
+    assert!(scaled.contains(">0</tspan>"), "{scaled}");
+    assert!(scaled.contains(">100</tspan>"), "{scaled}");
+    assert!(scaled.contains(">200</tspan>"), "{scaled}");
+    // Intermediate event instants do not generate axis ticks when scale sets the interval.
+    assert!(!scaled.contains(">10</tspan>"), "{scaled}");
+    assert!(!scaled.contains(">14</tspan>"), "{scaled}");
+}
+
+#[test]
+fn a_box_too_narrow_for_its_name_widens_the_axis_or_shortens_the_name() {
+    let svg = crate::render(
+        "@startuml\nconcise \"Order\" as O\nconcise \"Payment\" as P\n@0\nO is Created\nP is Idle\n@10\nO is \"Waiting for payment\"\nP is Authorizing\n@14\nO is Paid\nP is Captured\n@100\nO is Shipped\nP is Idle\n@enduml\n",
+    )
+    .unwrap();
+    for whole in [">Created<", ">Authorizing<", ">Paid<", ">Captured<"] {
+        assert!(svg.contains(whole), "{whole}");
+    }
+    assert!(svg.contains(">Waiting for…<"), "{svg}");
+    let scaled = crate::render(
+        "@startuml\nscale 100 as 50 pixels\nconcise \"Order\" as O\n@0\nO is Created\n@10\nO is \"Waiting for payment\"\n@14\nO is Paid\n@100\nO is Shipped\n@enduml\n",
+    )
+    .unwrap();
+    assert!(!scaled.contains(">Waiting for payment<"));
+    assert!(!scaled.contains(">Created<"), "five pixels hold no name");
+}
+
+#[test]
+fn a_name_is_cut_to_its_room_or_left_out() {
+    let font = Font::new(12.0, Color::BLACK);
+    let family = Family::Sans;
+    let whole = block("Authorizing", font, family, 0).unwrap();
+    let fits = fitted("Authorizing", whole.width, font, family, 0).unwrap();
+    assert_eq!(fits.unwrap().width, whole.width);
+    let cut = fitted("Authorizing", whole.width / 2.0, font, family, 0)
+        .unwrap()
+        .unwrap();
+    assert!(cut.width <= whole.width / 2.0);
+    assert!(
+        fitted("Authorizing", 3.0, font, family, 0)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn the_core_fixture_draws() {
+    let source = include_str!("../../../omaspec-core/tests/fixtures/timing.puml");
+    let svg = crate::render(source).unwrap();
+    assert!(svg.starts_with("<svg"), "{svg}");
+    assert!(svg.contains("Idle"), "{svg}");
+}

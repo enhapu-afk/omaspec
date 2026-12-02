@@ -35,6 +35,83 @@ pub(super) fn route(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn route_rows(
+    from: Rect,
+    to: Rect,
+    from_slot: usize,
+    from_slots: usize,
+    to_slot: usize,
+    to_slots: usize,
+    from_row: Option<f32>,
+    to_row: Option<f32>,
+) -> Vec<(f32, f32)> {
+    if from_row.is_none() && to_row.is_none() {
+        return route(from, to, from_slot, from_slots, to_slot, to_slots);
+    }
+    let horizontal = (from.cx() - to.cx()).abs() >= (from.cy() - to.cy()).abs();
+    if horizontal {
+        let mut start = port(from, to, from_slot, from_slots);
+        let mut end = port(to, from, to_slot, to_slots);
+        if let Some(y) = from_row {
+            start.1 = y;
+        }
+        if let Some(y) = to_row {
+            end.1 = y;
+        }
+        if (start.1 - end.1).abs() < 0.5 {
+            return vec![start, end];
+        }
+        let sign = if end.0 >= start.0 { 1.0 } else { -1.0 };
+        let span = (end.0 - start.0).abs();
+        let inset = (22.0 + to_slot as f32 * 10.0).min(span * 0.35).max(16.0);
+        let jog = end.0 - sign * inset;
+        return vec![start, (jog, start.1), (jog, end.1), end];
+    }
+    // Stacked vertically (`direction TB`/`BT`): an attribute end meets the
+    // right or left side of its entity at the attribute's row, with a stem
+    // past its crow's foot.
+    let right = to_slot.is_multiple_of(2);
+    let stem = 24.0 + (to_slot / 2) as f32 * 10.0;
+    let side_x = |r: Rect| if right { r.right() } else { r.x };
+    let stem_x = if right {
+        from.right().max(to.right()) + stem
+    } else {
+        from.x.min(to.x) - stem
+    };
+    match (from_row, to_row) {
+        (Some(fy), Some(ty)) => vec![
+            (side_x(from), fy),
+            (stem_x, fy),
+            (stem_x, ty),
+            (side_x(to), ty),
+        ],
+        (Some(fy), None) => {
+            let end = port(to, from, to_slot, to_slots);
+            let mid_y = end.1 + if end.1 > fy { -18.0 } else { 18.0 };
+            vec![
+                (side_x(from), fy),
+                (stem_x, fy),
+                (stem_x, mid_y),
+                (end.0, mid_y),
+                end,
+            ]
+        }
+        (None, Some(ty)) => {
+            let start = port(from, to, from_slot, from_slots);
+            let mid_y = start.1 + if ty > start.1 { 18.0 } else { -18.0 };
+            vec![
+                start,
+                (start.0, mid_y),
+                (stem_x, mid_y),
+                (stem_x, ty),
+                (side_x(to), ty),
+            ]
+        }
+        (None, None) => unreachable!(),
+    }
+}
+
 pub(super) fn port(from: Rect, to: Rect, slot: usize, slots: usize) -> (f32, f32) {
     // The middle of the side, or spread through it when several lines share it.
     let t = if slots <= 1 {

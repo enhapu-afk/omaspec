@@ -337,27 +337,7 @@ impl Frame {
     /// Takes `lines[at]` (and the lines its block holds) if it is one of
     /// the shared lines; the index of the next line, `None` if it is not.
     pub fn line(&mut self, lines: &[Line], at: usize) -> Result<Option<usize>, Declined> {
-        let next = self.read(lines, at)?;
-        // One font draws everything here: a diagram whose `<style>` gives
-        // its parts another font than its title declines where it has one.
-        if next.is_some()
-            && self.fonts.apart()
-            && [
-                &self.title,
-                &self.header,
-                &self.footer,
-                &self.caption,
-                &self.mainframe,
-            ]
-            .iter()
-            .any(|text| text.is_some())
-        {
-            return Err(Declined::at(
-                lines[at].no,
-                "a font name for the diagram's parts but not for its title is not supported yet",
-            ));
-        }
-        Ok(next)
+        self.read(lines, at)
     }
 
     fn read(&mut self, lines: &[Line], at: usize) -> Result<Option<usize>, Declined> {
@@ -513,11 +493,12 @@ impl Frame {
         let no = lines[at].no;
         if let Some(prefix) = rest.strip_suffix('{') {
             let prefix = prefix.trim();
-            if !prefix.is_empty() {
-                skinparam_name(prefix, no, true)?;
-            }
-            if prefix.contains("<<") {
-                return Err(stereotyped(no));
+            let (kind_prefix, stereo_suffix) = match prefix.split_once("<<") {
+                Some((kind, tail)) => (kind.trim(), format!("<<{}", tail.trim())),
+                None => (prefix, String::new()),
+            };
+            if !kind_prefix.is_empty() {
+                skinparam_name(kind_prefix, no, true)?;
             }
             for (offset, line) in lines[at + 1..].iter().enumerate() {
                 if line.text == "}" {
@@ -532,11 +513,16 @@ impl Frame {
                 let (key, value) = skin_pair(line.text)
                     .ok_or_else(|| Declined::at(line.no, "a skinparam needs a value"))?;
                 skinparam_name(key, line.no, true)?;
-                if key.contains("<<") && !self.for_stereotypes(&format!("{prefix}{key}")) {
+                let full_key = if !stereo_suffix.is_empty() && !key.contains("<<") {
+                    format!("{kind_prefix}{key}{stereo_suffix}")
+                } else {
+                    format!("{kind_prefix}{key}")
+                };
+                if full_key.contains("<<") && !self.for_stereotypes(&full_key) {
                     return Err(stereotyped(line.no));
                 }
                 self.skinparams.push(Skinparam {
-                    key: format!("{prefix}{key}"),
+                    key: full_key,
                     value: value.to_owned(),
                     line: line.no,
                     declared: None,
@@ -607,7 +593,7 @@ fn for_states(key: &str) -> bool {
 /// A skinparam for one stereotype of a structure diagram's boxes, or of
 /// their circles.
 fn for_boxes(key: &str) -> bool {
-    const BOXES: [&str; 24] = [
+    const BOXES: [&str; 37] = [
         "class",
         "interface",
         "abstract",
@@ -617,6 +603,12 @@ fn for_boxes(key: &str) -> bool {
         "component",
         "usecase",
         "actor",
+        "agent",
+        "person",
+        "queue",
+        "collections",
+        "boundary",
+        "control",
         "node",
         "database",
         "object",
@@ -632,6 +624,13 @@ fn for_boxes(key: &str) -> bool {
         "stack",
         "hexagon",
         "stereotype",
+        "backgroundcolor",
+        "bordercolor",
+        "borderthickness",
+        "fontcolor",
+        "fontsize",
+        "fontstyle",
+        "roundcorner",
     ];
     let key = normalize_key(key);
     BOXES.iter().any(|b| key.starts_with(b))
@@ -1506,6 +1505,9 @@ mod tests {
                 err.reason
             );
         }
+        let blocked = lines("skinparam state<<x>> {\n  BackgroundColor red\n}").unwrap();
+        assert_eq!(blocked[0].key, "stateBackgroundColor<<x>>");
+        assert_eq!(blocked[0].value, "red");
         for text in [
             "skinparam participant {\n  BackgroundColor<<x>> red\n}",
             "skinparam participantBackgroundColor<<x>> red",
@@ -1513,7 +1515,6 @@ mod tests {
             // structure diagram's.
             "skinparam nodeBackgroundColor<<x>> red",
             "skinparam node {\n  BackgroundColor<<x>> red\n}",
-            "skinparam state<<x>> {\n  BackgroundColor red\n}",
         ] {
             let err = lines(text).unwrap_err();
             assert!(

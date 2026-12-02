@@ -307,9 +307,9 @@ enum Measured {
 }
 
 /// Size of the drawn icon of the shapes that have one.
-fn icon(shape: Shape) -> Option<(f32, f32)> {
+fn icon(shape: Shape, actor_style: crate::actors::ActorStyle) -> Option<(f32, f32)> {
     match shape {
-        Shape::Actor => Some((26.0, 50.0)),
+        Shape::Actor => Some(actor_style.sequence_size()),
         Shape::Boundary => Some((34.0, 24.0)),
         Shape::Control => Some((24.0, 26.0)),
         Shape::Entity => Some((24.0, 28.0)),
@@ -698,7 +698,7 @@ impl<'a> Drawer<'a> {
             };
             let text_w = label.width.max(stereo_w);
             let text_h = label.height + stereo_h;
-            let (width, height) = match (p.shape, icon(p.shape)) {
+            let (width, height) = match (p.shape, icon(p.shape, skin.actor_style)) {
                 (_, Some((w, h))) => (w.max(text_w), h + 3.0 + text_h),
                 (Shape::Collections, _) => {
                     (text_w + 2.0 * HEAD_PAD + 4.0, text_h + 2.0 * HEAD_PAD + 4.0)
@@ -3072,13 +3072,13 @@ impl<'a> Drawer<'a> {
         let stroke = Some(Stroke::new(look.border, look.thickness));
         let text_h = col.stereo_h + col.label.height;
         let left = cx - col.half();
-        if let Some((_, icon_h)) = icon(col.shape) {
+        if let Some((_, icon_h)) = icon(col.shape, skin.actor_style) {
             let (icon_top, text_top) = if bottom {
                 (top + text_h + 3.0, top)
             } else {
                 (top, top + icon_h + 3.0)
             };
-            draw_icon(canvas, col.shape, cx, icon_top, look);
+            draw_icon(canvas, col.shape, skin.actor_style, cx, icon_top, look);
             let (stereo_top, label_top) = self.stacked(col, text_top);
             stereotype(canvas, col, cx, stereo_top);
             canvas.text(Layer::Front, &col.label, (cx, label_top), Align::Center);
@@ -3337,11 +3337,21 @@ fn draw_note(
 
 /// The icons of actor, boundary, control, entity and database, with their
 /// top at `top` and their middle at `cx`.
-fn draw_icon(canvas: &mut Canvas, shape: Shape, cx: f32, top: f32, look: &Look) {
+fn draw_icon(
+    canvas: &mut Canvas,
+    shape: Shape,
+    actor_style: crate::actors::ActorStyle,
+    cx: f32,
+    top: f32,
+    look: &Look,
+) {
     let stroke = Stroke::new(look.border, look.thickness.max(0.5));
     let fill = look.fill;
     let t = top;
     match shape {
+        Shape::Actor if actor_style != crate::actors::ActorStyle::Stickman => {
+            actor_style.paint(canvas, Layer::Front, cx, t, fill, stroke);
+        }
         Shape::Actor => {
             canvas.ellipse(Layer::Front, (cx, t + 8.5), (8.0, 8.0), fill, Some(stroke));
             let d = format!(

@@ -45,14 +45,19 @@ impl Annotations {
     pub fn new(frame: &Frame, fonts: [Font; 4], family: Family) -> Result<Self, Declined> {
         let [title, header, footer, caption] = fonts;
         let look = Look::read(&frame.skinparams)?;
-        let measure = |text: Option<&Text>, font: Font| {
+        let root_family = if frame.fonts.apart() {
+            Family::of(frame.fonts.root_name())
+        } else {
+            family
+        };
+        let measure = |text: Option<&Text>, font: Font, fam: Family| {
             text.map_or(Ok(Block::empty()), |t| {
-                text::block(&t.value, font, family).map_err(|e| Declined::at(t.line, e))
+                text::block(&t.value, font, fam).map_err(|e| Declined::at(t.line, e))
             })
         };
         let legend = match &frame.legend {
             Some(legend) => Some(Placed {
-                text: measure(Some(&legend.text), look.font)?,
+                text: measure(Some(&legend.text), look.font, family)?,
                 top: legend.top,
                 align: legend.align,
             }),
@@ -60,13 +65,13 @@ impl Annotations {
         };
         let (numbered_header, numbered_footer) = frame.numbered();
         Ok(Annotations {
-            title: measure(frame.title.as_ref(), title)?,
-            header: measure(numbered_header.as_ref(), header)?,
-            footer: measure(numbered_footer.as_ref(), footer)?,
-            caption: measure(frame.caption.as_ref(), caption)?,
+            title: measure(frame.title.as_ref(), title, root_family)?,
+            header: measure(numbered_header.as_ref(), header, root_family)?,
+            footer: measure(numbered_footer.as_ref(), footer, root_family)?,
+            caption: measure(frame.caption.as_ref(), caption, root_family)?,
             legend,
             frame: match &frame.mainframe {
-                Some(label) => Some(measure(Some(label), look.frame_font)?),
+                Some(label) => Some(measure(Some(label), look.frame_font, root_family)?),
                 None => None,
             },
             look,

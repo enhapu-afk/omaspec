@@ -201,7 +201,7 @@ fn spread(layout: &mut Layout) {
     for axis in [Axis::Y, Axis::X] {
         // Every step widens one gap and narrows none; the bound is a guard.
         for _ in 0..256 {
-            let Some((at, by)) = narrowest_gap(&areas(layout), axis) else {
+            let Some((at, by)) = narrowest_gap(layout, &areas(layout), axis) else {
                 break;
             };
             insert_space(layout, axis, at, by);
@@ -209,17 +209,41 @@ fn spread(layout: &mut Layout) {
     }
 }
 
-/// The narrowest gap along `axis` under [`MIN_GAP`]: where to cut, and how
+/// Minimum gap needed between `a` and `b` on `axis`: [`MIN_GAP`], or room
+/// for the widest/tallest label of a direct transition between them.
+fn needed_gap(layout: &Layout, a: Rect, b: Rect, axis: Axis) -> f32 {
+    let mut need = MIN_GAP;
+    for edge in &layout.edges {
+        let Some((lw, lh)) = label_size(edge) else {
+            continue;
+        };
+        let Some((from, to)) = ends(layout, edge) else {
+            continue;
+        };
+        let joins = (from.rect == a && to.rect == b) || (from.rect == b && to.rect == a);
+        if joins {
+            let span = match axis {
+                Axis::X => lw + 8.0,
+                Axis::Y => lh + 8.0,
+            };
+            need = need.max(span);
+        }
+    }
+    need
+}
+
+/// The narrowest gap along `axis` under its needed room: where to cut, and how
 /// much room to add there.
-fn narrowest_gap(areas: &[Area], axis: Axis) -> Option<(f32, f32)> {
-    let mut best: Option<(f32, f32)> = None;
+fn narrowest_gap(layout: &Layout, areas: &[Area], axis: Axis) -> Option<(f32, f32)> {
+    let mut best: Option<(f32, f32, f32)> = None;
     for a in areas {
         for b in areas {
             if a.rect.encloses(b.rect) || b.rect.encloses(a.rect) {
                 continue;
             }
+            let need = needed_gap(layout, a.rect, b.rect, axis);
             let gap = b.rect.span(axis).0 - a.rect.span(axis).1;
-            if !(0.0..MIN_GAP).contains(&gap) {
+            if !(0.0..need).contains(&gap) {
                 continue;
             }
             let (a0, a1) = a.rect.span(axis.other());
@@ -233,12 +257,12 @@ fn narrowest_gap(areas: &[Area], axis: Axis) -> Option<(f32, f32)> {
                 let (start, end) = c.rect.span(axis);
                 !c.group && start < at && at < end
             });
-            if !straddled && best.is_none_or(|b| (gap, at) < b) {
-                best = Some((gap, at));
+            if !straddled && best.is_none_or(|(bg, bat, _)| (gap, at) < (bg, bat)) {
+                best = Some((gap, at, need - gap));
             }
         }
     }
-    best.map(|(gap, at)| (at, MIN_GAP - gap))
+    best.map(|(_, at, add)| (at, add))
 }
 
 /// Moves everything beyond `at` on `axis` by `by`.
@@ -518,11 +542,102 @@ fn place_labels(layout: &mut Layout, moved: &[bool]) {
             on_line: true,
         };
         let keep = edge.label_anchor.filter(|_| !moved[i]);
-        if let Some(at) = route::label_spot(&edge.points, size, &room, keep) {
+        let mut chosen = route::label_spot(&edge.points, size, &room, keep)
+            .or(edge.label_anchor)
+            .or_else(|| edge.points.get(edge.points.len() / 2).copied());
+        if let Some(at) = chosen {
+            let rect = Rect::around(at, size);
+            let hits_solid = solids.iter().any(|s| s.overlap(rect) > 0.5);
+            if hits_solid || covered(rect, &placed) > 1.0 {
+                chosen = Some(clear_spot(
+                    at,
+                    size,
+                    &edge.points,
+                    &solids,
+                    &placed,
+                    &groups,
+                ));
+            }
+        }
+        if let Some(at) = chosen {
             layout.edges[i].label_anchor = Some(at);
             placed.push(Rect::around(at, size));
         }
     }
+}
+
+/// Finds a center near `points` (or pushed clear of `solids`) where a label of
+/// `size` covers no state or note, even on slanted or curved mmdr edges.
+fn clear_spot(
+    initial: Point,
+    size: (f32, f32),
+    points: &[Point],
+    solids: &[Rect],
+    placed: &[Rect],
+    groups: &[Rect],
+) -> Point {
+    let mut candidates = vec![initial];
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1.0 {
+            continue;
+        }
+        let (nx, ny) = (-dy / len, dx / len);
+        for t in [0.5, 0.3, 0.7] {
+            let mid = (a.0 + dx * t, a.1 + dy * t);
+            candidates.push(mid);
+            for dist in [
+                size.1 / 2.0 + 4.0,
+                size.0 / 2.0 + 4.0,
+                (size.0.hypot(size.1)) / 2.0 + 6.0,
+            ] {
+                candidates.push((mid.0 + nx * dist, mid.1 + ny * dist));
+                candidates.push((mid.0 - nx * dist, mid.1 - ny * dist));
+            }
+        }
+    }
+    let cost = |c: Point| -> f32 {
+        let r = Rect::around(c, size);
+        let solid_pen: f32 = solids.iter().map(|s| s.grow(2.0).overlap(r)).sum::<f32>() * 1000.0;
+        let label_pen: f32 = placed.iter().map(|p| p.grow(2.0).overlap(r)).sum::<f32>() * 50.0;
+        let group_pen: f32 = groups
+            .iter()
+            .filter(|g| !g.encloses(r) && g.overlap(r) > 0.0 && g.overlap(r) < (size.0 * size.1))
+            .map(|g| g.overlap(r))
+            .sum::<f32>()
+            * 10.0;
+        let dist = ((c.0 - initial.0).powi(2) + (c.1 - initial.1).powi(2)).sqrt();
+        solid_pen + label_pen + group_pen + dist
+    };
+    let mut best = candidates
+        .into_iter()
+        .min_by(|&a, &b| cost(a).total_cmp(&cost(b)))
+        .unwrap_or(initial);
+
+    // Separating-axis pushout if `best` still touches any state or note.
+    for _ in 0..16 {
+        let r = Rect::around(best, size);
+        let Some(hit) = solids.iter().find(|s| s.overlap(r) > 0.25) else {
+            break;
+        };
+        let pad = 3.0;
+        let shifts = [
+            (hit.left - pad - size.0 / 2.0 - best.0, 0.0),
+            (hit.right + pad + size.0 / 2.0 - best.0, 0.0),
+            (0.0, hit.top - pad - size.1 / 2.0 - best.1),
+            (0.0, hit.bottom + pad + size.1 / 2.0 - best.1),
+        ];
+        if let Some((sx, sy)) = shifts
+            .into_iter()
+            .map(|(dx, dy)| (best.0 + dx, best.1 + dy))
+            .min_by(|&a, &b| cost(a).total_cmp(&cost(b)))
+        {
+            best = (sx, sy);
+        }
+    }
+    best
 }
 
 /// Grows the picture to hold the new lines and labels, moving everything
@@ -530,6 +645,12 @@ fn place_labels(layout: &mut Layout, moved: &[bool]) {
 fn fit(layout: &mut Layout) {
     let reach = |layout: &Layout| {
         let mut reach = Rect::new(MARGIN, MARGIN, 0.0, 0.0);
+        for node in layout.nodes.values().filter(|n| !n.hidden) {
+            reach = reach.union(Rect::of(node));
+        }
+        for note in state_notes(layout) {
+            reach = reach.union(Rect::of_note(note));
+        }
         for edge in &layout.edges {
             let line = edge.points.iter().map(|&p| Rect::new(p.0, p.1, 0.0, 0.0));
             for r in line.chain(label_rect(edge)) {
@@ -718,28 +839,37 @@ mod tests {
     #[test]
     fn labels_cover_no_state_and_stay_in_the_picture() {
         for source in DIAGRAMS {
-            let layout = repaired(source);
-            let picture = Rect::new(0.0, 0.0, layout.width, layout.height);
-            let states: Vec<Rect> = layout
-                .nodes
-                .values()
-                .filter(|n| !n.hidden)
-                .map(Rect::of)
-                .chain(state_notes(&layout).iter().map(Rect::of_note))
-                .collect();
-            for edge in &layout.edges {
-                let Some(label) = label_rect(edge) else {
-                    continue;
-                };
-                assert!(
-                    picture.encloses(label),
-                    "{label:?} outside {picture:?}\n{source}"
-                );
-                for state in &states {
+            for scale in [1.0_f32, 1.35, 1.7] {
+                let mut lay = layout(source);
+                for edge in &mut lay.edges {
+                    if let Some(label) = &mut edge.label {
+                        label.width *= scale;
+                        label.height *= scale.min(1.3);
+                    }
+                }
+                repair(&mut lay);
+                let picture = Rect::new(0.0, 0.0, lay.width, lay.height);
+                let states: Vec<Rect> = lay
+                    .nodes
+                    .values()
+                    .filter(|n| !n.hidden)
+                    .map(Rect::of)
+                    .chain(state_notes(&lay).iter().map(Rect::of_note))
+                    .collect();
+                for edge in &lay.edges {
+                    let Some(label) = label_rect(edge) else {
+                        continue;
+                    };
                     assert!(
-                        state.overlap(label) <= 1.0,
-                        "{label:?} covers {state:?}\n{source}"
+                        picture.encloses(label),
+                        "scale={scale}: {label:?} outside {picture:?}\n{source}"
                     );
+                    for state in &states {
+                        assert!(
+                            state.overlap(label) <= 1.0,
+                            "scale={scale}: {label:?} covers {state:?}\n{source}"
+                        );
+                    }
                 }
             }
         }

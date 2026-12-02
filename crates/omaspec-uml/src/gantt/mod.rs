@@ -2,13 +2,14 @@
 //! not use [`crate::graph`].
 //!
 //! A task's `ends` date is its last day: the bar runs up to the next day,
-//! which is where the following task starts. Anything outside the everyday
-//! subset declines and names the line. Mermaid `gantt` is read by
+//! which is where the following task starts. Mermaid `gantt` is read by
 //! [`from_mermaid`] into the same chart.
 
 mod axis;
+mod closed;
 mod date;
 mod draw;
+mod locale;
 mod mermaid;
 mod parse;
 mod skin;
@@ -16,11 +17,45 @@ mod skin;
 pub use crate::common::Skinparam;
 pub use axis::{Axis, Every};
 pub use draw::{draw, draw_mapped};
+pub use locale::Language;
 pub use mermaid::{from_mermaid, mermaid_refusal};
 pub use parse::parse;
 
 use crate::color::Color;
-use crate::common::Frame;
+use crate::common::{Frame, Text};
+use crate::svg::Align;
+
+/// Where the column of task names stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LabelColumn {
+    #[default]
+    First,
+    Last,
+}
+
+/// One resource assigned to a task (`on {Alice}` or `{Alice:50%}`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resource {
+    pub name: String,
+    /// Allocation percentage (default `100.0`).
+    pub share: f32,
+    /// Whether `:NN%` was explicitly written in the source.
+    pub explicit: bool,
+}
+
+impl Resource {
+    pub fn label(&self) -> String {
+        if self.explicit {
+            if (self.share - self.share.round()).abs() < 1e-4 {
+                format!("{{{}:{}%}}", self.name, self.share.round() as i32)
+            } else {
+                format!("{{{}:{:.1}%}}", self.name, self.share)
+            }
+        } else {
+            format!("{{{}}}", self.name)
+        }
+    }
+}
 
 /// A parsed Gantt chart, with every task's dates worked out.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,10 +64,8 @@ pub struct Diagram {
     /// Rata die of day 0 when the chart has a real date. `None` when every
     /// time is `D+n` or a bare duration.
     pub origin: Option<i64>,
-    /// Absolute days (`origin` plus a bar offset) that a Mermaid duration
-    /// skips. The column stays, shaded, so the date on the axis is the real
-    /// one. Empty when every column is a working day, which is every
-    /// PlantUML chart: closed days there still decline.
+    /// Sorted days (`origin.unwrap_or(0) + day`) that durations skip. The
+    /// column stays, shaded, so the date on the axis is the real one.
     pub closed: Vec<i64>,
     /// `zoom`, default 1. One day is `16 * zoom` pixels on a daily scale.
     pub zoom: f32,
@@ -43,6 +76,26 @@ pub struct Diagram {
     pub axis: Axis,
     /// Mermaid's `vert` tasks: lines down the chart.
     pub verts: Vec<Vert>,
+    /// Whether a dated daily chart draws PlantUML's month + weekday + day calendar.
+    pub calendar: bool,
+    /// Whether the bottom calendar footbox is drawn (`false` with `hide footbox` or Mermaid).
+    pub show_footbox: bool,
+    /// Calendar header language (`language de|ja|zh|ko|fr|es|en`).
+    pub language: Language,
+    /// `Print between <start> and <end>`: `(start_day, end_day_exclusive)`.
+    pub print_between: Option<(i64, i64)>,
+    /// `printscale weekly with week numbering from <n>`.
+    pub week_numbering: Option<i64>,
+    /// `Label on first column` or `Label on last column`.
+    pub label_column: LabelColumn,
+    /// Horizontal alignment of column labels (`left`, `center`, `right`).
+    pub label_align: Align,
+    /// `hide resources names`.
+    pub hide_resource_names: bool,
+    /// `hide resources footbox`.
+    pub hide_resource_footbox: bool,
+    /// Off-days per resource (`(name, sorted_abs_days)`).
+    pub resource_off: Vec<(String, Vec<i64>)>,
     pub frame: Frame,
 }
 
@@ -89,6 +142,7 @@ impl Scale {
 }
 
 /// One row, top to bottom as the tasks and separators were first written.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
     Section { text: String, line: usize },
@@ -128,6 +182,12 @@ pub struct Bar {
     pub link_from: Option<String>,
     /// Mermaid `click … href`: a click on the bar and its name follows it.
     pub link: Option<crate::text::Link>,
+    /// Assigned resources (`on {Alice:50%} {Bob}`).
+    pub resources: Vec<Resource>,
+    /// `displays on same row as [Target]`.
+    pub same_row_as: Option<String>,
+    /// `note bottom … end note` attached to this task or milestone.
+    pub note: Option<Text>,
 }
 
 /// Mermaid status tags on one task. They combine: `crit, done` sets both.

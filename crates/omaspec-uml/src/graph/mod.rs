@@ -313,19 +313,19 @@ pub struct Rect {
 }
 
 impl Rect {
-    fn right(self) -> f32 {
+    pub fn right(self) -> f32 {
         self.x + self.w
     }
 
-    fn bottom(self) -> f32 {
+    pub fn bottom(self) -> f32 {
         self.y + self.h
     }
 
-    fn cx(self) -> f32 {
+    pub fn cx(self) -> f32 {
         self.x + self.w / 2.0
     }
 
-    fn cy(self) -> f32 {
+    pub fn cy(self) -> f32 {
         self.y + self.h / 2.0
     }
 }
@@ -629,9 +629,17 @@ fn in_ranks(
         .map(|(_, hold)| *hold)
         .chain(holds.iter().copied())
         .collect();
-    // A held box is ranked as one with its neighbor.
-    let (holds, unheld) = hold::check(n, within, &between, &every);
-    let group = hold::groups(n, &holds);
+    // A held box is ranked as one with its neighbor; across frames, their
+    // frames share that rank (docs/adr/0038).
+    let (mut holds, unheld) = hold::check(n, within, tree.as_ref(), wanted.len(), &between, &every);
+    let same_frame =
+        |a: usize, b: usize| within.get(a).copied().flatten() == within.get(b).copied().flatten();
+    let same_holds: Vec<hold::Same> = holds
+        .iter()
+        .copied()
+        .filter(|h| same_frame(h.node, h.beside))
+        .collect();
+    let group = hold::groups(n, &same_holds);
     // Each such line that holds, with the room it asks for. One whose
     // hold is not kept runs within the rank all the same where its boxes
     // stand in one already (the same line written twice, or back): as
@@ -639,7 +647,7 @@ fn in_ranks(
     let mut level: Vec<Option<Level>> = vec![None; edges.len()];
     for (at, (index, hold)) in wanted.iter().enumerate() {
         let kept = !unheld.iter().any(|(not, _)| *not == at);
-        if kept || group[hold.node] == group[hold.beside] {
+        if kept || (same_frame(hold.node, hold.beside) && group[hold.node] == group[hold.beside]) {
             level[*index] = Some(Level {
                 after: hold.after == Some(true),
                 kept,
@@ -654,7 +662,8 @@ fn in_ranks(
         .collect();
     // The ranks know nothing of such a line: it is no edge to them. The
     // box it holds keeps room on the side it is held from, for the line,
-    // its heads, its multiplicities and its label.
+    // its heads, its multiplicities and its label; across frames, that
+    // room sits in the gap between the frames instead.
     let written = edges;
     let mut roomy = nodes.to_vec();
     let mut inner = edges.to_vec();
@@ -685,14 +694,16 @@ fn in_ranks(
             .filter(|(at, other)| leveled[*at] && same_pair(other, &edge))
             .map(|(_, other)| span_of(other))
             .fold(span_of(&edge), f32::max);
-        let held = &mut roomy[edge.to];
-        let side = if line.after {
-            &mut held.before
-        } else {
-            &mut held.loop_extra
-        };
-        if line.kept {
-            *side += line.span - spacing.cross;
+        if same_frame(edge.from, edge.to) {
+            let held = &mut roomy[edge.to];
+            let side = if line.after {
+                &mut held.before
+            } else {
+                &mut held.loop_extra
+            };
+            if line.kept {
+                *side += line.span - spacing.cross;
+            }
         }
         inner[index] = Edge {
             from: usize::MAX,
@@ -700,12 +711,106 @@ fn in_ranks(
             ..edge
         };
     }
-    let (nodes, edges) = (roomy.as_slice(), inner.as_slice());
-    let grouped = hold::ranked(edges, &group);
+    let cross_wanted: Vec<(usize, hold::Same)> = wanted
+        .iter()
+        .copied()
+        .filter(|&(idx, h)| !same_frame(h.node, h.beside) && level[idx].is_some_and(|l| l.kept))
+        .collect();
+    let cross_only: Vec<hold::Same> = cross_wanted.iter().map(|&(_, h)| h).collect();
+    let grouped = hold::ranked(&inner, &group);
     let (rank, back) = match &tree {
-        Some(tree) => nest::ranks(tree, &grouped),
+        Some(tree) => {
+            let (mut r, mut b, cross_kept) = nest::ranks(tree, &grouped, &group, &cross_only);
+            if cross_kept.iter().any(|&k| !k) {
+                let mut retry_cross = Vec::new();
+                for ((edge_idx, ch), ok) in cross_wanted.iter().copied().zip(cross_kept) {
+                    if ok {
+                        retry_cross.push(ch);
+                    } else {
+                        level[edge_idx] = None;
+                        inner[edge_idx] = Edge {
+                            level: None,
+                            ..written[edge_idx]
+                        };
+                        holds.retain(|h| *h != ch);
+                    }
+                }
+                let regrouped = hold::ranked(&inner, &group);
+                (r, b, _) = nest::ranks(tree, &regrouped, &group, &retry_cross);
+            }
+            // A second opposite line across frames between two boxes that
+            // share a rank already runs within that rank as well.
+            let mut promoted = false;
+            for &(idx, ch) in &wanted {
+                if level[idx].is_none()
+                    && !same_frame(ch.node, ch.beside)
+                    && r[group[ch.node]] == r[group[ch.beside]]
+                {
+                    let edge = written[idx];
+                    let span = span_of(&edge);
+                    level[idx] = Some(Level {
+                        after: ch.after == Some(true),
+                        kept: false,
+                        span,
+                    });
+                    for (other_idx, other_line) in level.iter_mut().enumerate() {
+                        if let Some(ol) = other_line
+                            && same_pair(&written[other_idx], &edge)
+                        {
+                            ol.span = ol.span.max(span);
+                        }
+                    }
+                    inner[idx] = Edge {
+                        from: usize::MAX,
+                        to: usize::MAX,
+                        ..edge
+                    };
+                    promoted = true;
+                }
+            }
+            if promoted {
+                let active_cross: Vec<hold::Same> = holds
+                    .iter()
+                    .copied()
+                    .filter(|h| !same_frame(h.node, h.beside))
+                    .collect();
+                let regrouped = hold::ranked(&inner, &group);
+                (r, b, _) = nest::ranks(tree, &regrouped, &group, &active_cross);
+            }
+            (r, b)
+        }
         None => ranks(n, &grouped),
     };
+    let cross_gaps: Vec<(usize, usize, f32)> = level
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, l)| {
+            let l = (*l)?;
+            let e = &written[idx];
+            (l.kept && !same_frame(e.from, e.to)).then_some((e.from, e.to, l.span))
+        })
+        .collect();
+    let mut held_real = vec![false; n];
+    for h in &holds {
+        if h.node < n {
+            held_real[h.node] = true;
+        }
+        if h.beside < n {
+            held_real[h.beside] = true;
+        }
+    }
+    for (idx, l) in level.iter().enumerate() {
+        if l.is_some() {
+            let e = &written[idx];
+            if e.from < n {
+                held_real[e.from] = true;
+            }
+            if e.to < n {
+                held_real[e.to] = true;
+            }
+        }
+    }
+    let (nodes, edges) = (roomy.as_slice(), inner.as_slice());
     // A box of rank r takes rank 2r: every line passes a rank between its
     // boxes, where a label takes room (docs/adr/0020).
     let rank: Vec<usize> = (0..n).map(|x| 2 * rank[group[x]]).collect();
@@ -740,9 +845,17 @@ fn in_ranks(
         Some(tree) => {
             // A frame too narrow for the lines to pass its name grows, once.
             for attempt in 0..2 {
-                borders = place_framed(nodes, &mut slots, &rows, &held, tree);
+                borders = place_framed(
+                    nodes,
+                    &mut slots,
+                    &rows,
+                    &held,
+                    tree,
+                    &cross_gaps,
+                    &held_real,
+                );
                 ports = self::ports(nodes, &slots, &chains, edges, &labels);
-                let placer = nest::Placer::new(&slots, &rows, &held, tree);
+                let placer = nest::Placer::new(&slots, &rows, &held, tree, &cross_gaps);
                 for wants in doubled::point_wants(&slots, &rows, &chains, &ports, &flat) {
                     placer.fit(&mut slots, &mut borders, &wants);
                 }
@@ -778,7 +891,7 @@ fn in_ranks(
             }
         }
         None => {
-            place_across(&mut slots, &rows);
+            place_across(&mut slots, &rows, &held_real);
             ports = self::ports(nodes, &slots, &chains, edges, &labels);
             for (row, wants) in rows
                 .iter()
@@ -812,7 +925,7 @@ fn in_ranks(
         &level,
         written,
         (&rank, &rows, &slots),
-        (within, frames, &spans),
+        (within, frames, &spans, tree.as_ref()),
         direction,
     );
     lanes.keep_notes((nodes, &slots, &rows), (within, &spans));
@@ -863,12 +976,44 @@ fn in_ranks(
             .filter(|(at, _)| *at != edge.from && *at != edge.to)
             .map(|(_, rect)| *rect)
             .collect();
-        let bound = within
-            .get(edge.from)
-            .copied()
-            .flatten()
-            .filter(|f| within.get(edge.to).copied().flatten() == Some(*f))
-            .and_then(|f| Some((*frame_rects.get(f)?, frames.get(f)?.name.height)));
+        let shared_frame = if same_frame(edge.from, edge.to) {
+            within.get(edge.from).copied().flatten()
+        } else {
+            tree.as_ref()
+                .and_then(|t| nest::common_frame(t, edge.from, edge.to))
+        };
+        let bound =
+            shared_frame.and_then(|f| Some((*frame_rects.get(f)?, frames.get(f)?.name.height)));
+        let cross_middle = (!same_frame(edge.from, edge.to))
+            .then(|| {
+                let t = tree.as_ref()?;
+                let (fa, fb) = nest::parting(t.holders.get(edge.from)?, t.holders.get(edge.to)?);
+                let turn = |r: Rect| match direction {
+                    Direction::Down => (r.x, r.right()),
+                    Direction::Right => (r.y, r.bottom()),
+                };
+                let (ax, ar) = turn(rects[edge.from]);
+                let (bx, br) = turn(rects[edge.to]);
+                let (lo, hi) = if ax <= bx {
+                    let l = fa
+                        .and_then(|f| frame_rects.get(f))
+                        .map_or(ar, |r| turn(*r).1);
+                    let h = fb
+                        .and_then(|f| frame_rects.get(f))
+                        .map_or(bx, |r| turn(*r).0);
+                    (l, h)
+                } else {
+                    let l = fb
+                        .and_then(|f| frame_rects.get(f))
+                        .map_or(br, |r| turn(*r).1);
+                    let h = fa
+                        .and_then(|f| frame_rects.get(f))
+                        .map_or(ax, |r| turn(*r).0);
+                    (l, h)
+                };
+                (hi > lo).then_some((lo + hi) / 2.0)
+            })
+            .flatten();
         level_routes[index] = Some(level_route(
             [
                 (rects[edge.from], nodes[edge.from].short),
@@ -876,6 +1021,7 @@ fn in_ranks(
             ],
             &others,
             bound,
+            cross_middle,
             edge,
             line,
             (nth, count, along),
@@ -1167,6 +1313,13 @@ struct Lanes {
     gaps: Vec<f32>,
 }
 
+type LaneFrames<'a> = (
+    &'a [Option<usize>],
+    &'a [Frame],
+    &'a [nest::Span],
+    Option<&'a nest::Tree>,
+);
+
 impl Lanes {
     /// A note along the flow of a box in a frame's first or last rank lies
     /// inside the frame: the frame keeps its room there, as the lanes'.
@@ -1201,7 +1354,7 @@ impl Lanes {
         level: &[Option<Level>],
         written: &[Edge],
         (rank, rows, slots): (&[usize], &[Vec<usize>], &[Slot]),
-        (within, frames, spans): (&[Option<usize>], &[Frame], &[nest::Span]),
+        (within, frames, spans, tree): LaneFrames<'_>,
         direction: Direction,
     ) -> Lanes {
         let mut lanes = Lanes {
@@ -1244,11 +1397,11 @@ impl Lanes {
                 _ => LEVEL_OVER + (lanes - 1) as f32 * step + reach,
             };
             let (over, under) = (need(count.div_ceil(2)), need(count / 2));
-            let frame = within
-                .get(edge.from)
-                .copied()
-                .flatten()
-                .filter(|f| within.get(edge.to).copied().flatten() == Some(*f));
+            let frame = if within.get(edge.from) == within.get(edge.to) {
+                within.get(edge.from).copied().flatten()
+            } else {
+                tree.and_then(|t| nest::common_frame(t, edge.from, edge.to))
+            };
             let span = frame.and_then(|f| Some((f, spans.get(f).copied().flatten()?)));
             match span {
                 Some((f, (first, _))) if first == r => {
@@ -1356,10 +1509,12 @@ struct Level {
 /// lane of its own, as wide as the `widest` label along the flow;
 /// within `bound`, the frame both stand in and the height of its name,
 /// a line takes the side it fits on.
+#[allow(clippy::too_many_arguments)]
 fn level_route(
     [(a, a_short), (b, b_short)]: [(Rect, Option<Short>); 2],
     others: &[Rect],
     bound: Option<(Rect, f32)>,
+    cross_middle: Option<f32>,
     edge: &Edge,
     line: &Level,
     (nth, count, widest): (usize, usize, f32),
@@ -1437,11 +1592,11 @@ fn level_route(
     // The middle of the room before the second box; where the hold is
     // not kept that room is not there, and the box may stand on the
     // other side: the middle of the line itself.
-    let middle = match (line.kept, line.after) {
+    let middle = cross_middle.unwrap_or(match (line.kept, line.after) {
         (false, _) => (start + end) / 2.0,
         (true, true) => b.x - line.span / 2.0,
         (true, false) => b.right() + line.span / 2.0,
-    };
+    });
     let (across, along) = match direction {
         Direction::Down => (edge.label_width, edge.label_height),
         Direction::Right => (edge.label_height, edge.label_width),
@@ -2002,7 +2157,7 @@ fn sort_row(row: &mut [usize], slots: &[Slot], pos: &[f32], by_preds: bool) {
 }
 
 /// Places every slot across the flow.
-fn place_across(slots: &mut [Slot], rows: &[Vec<usize>]) {
+fn place_across(slots: &mut [Slot], rows: &[Vec<usize>], held_real: &[bool]) {
     let widths: Vec<f32> = rows.iter().map(|row| row_width(slots, row)).collect();
     let max_width = widths.iter().copied().fold(0.0, f32::max);
     for (row, width) in rows.iter().zip(widths) {
@@ -2015,7 +2170,7 @@ fn place_across(slots: &mut [Slot], rows: &[Vec<usize>]) {
             }
         }
     }
-    straighten(slots, rows);
+    straighten(slots, rows, held_real);
 }
 
 /// The same with frames, which keep their padding and stay apart on every
@@ -2027,6 +2182,8 @@ fn place_framed(
     rows: &[Vec<usize>],
     frames: &[Vec<usize>],
     tree: &nest::Tree,
+    cross_gaps: &[(usize, usize, f32)],
+    held_real: &[bool],
 ) -> Vec<(f32, f32)> {
     let flat: Vec<bool> = slots
         .iter()
@@ -2051,7 +2208,7 @@ fn place_framed(
             (point && !own.is_empty() && own.len() < neighbors.len()).then_some(own)
         })
         .collect();
-    let sep = |slots: &[Slot], a: usize, b: usize| nest::sep(slots, frames, tree, a, b);
+    let sep = |slots: &[Slot], a: usize, b: usize| nest::sep(slots, frames, tree, cross_gaps, a, b);
     let widths: Vec<f32> = rows
         .iter()
         .map(|row| {
@@ -2070,7 +2227,7 @@ fn place_framed(
             }
         }
     }
-    let placer = nest::Placer::new(slots, rows, frames, tree);
+    let placer = nest::Placer::new(slots, rows, frames, tree, cross_gaps);
     let mut borders = placer.settle(slots, 1.0);
     for pass in 0..STRAIGHTEN_PASSES {
         let down = pass % 2 == 0;
@@ -2084,6 +2241,16 @@ fn place_framed(
             placer.fit(slots, &mut borders, &wants);
         }
     }
+    tuck_dead_ends_framed(
+        slots,
+        rows,
+        frames,
+        tree,
+        cross_gaps,
+        &placer,
+        &mut borders,
+        held_real,
+    );
     placer.settle(slots, nest::HELD)
 }
 
@@ -2331,7 +2498,7 @@ fn gap(slots: &[Slot], a: usize, b: usize) -> f32 {
 /// connect to, keeping their order and gaps, so a line between two boxes
 /// runs straight where it can. A few passes down and up; each fits one
 /// rank by least squares under its order.
-fn straighten(slots: &mut [Slot], rows: &[Vec<usize>]) {
+fn straighten(slots: &mut [Slot], rows: &[Vec<usize>], held_real: &[bool]) {
     for pass in 0..STRAIGHTEN_PASSES {
         let down = pass % 2 == 0;
         let ranks: Vec<usize> = if down {
@@ -2343,10 +2510,214 @@ fn straighten(slots: &mut [Slot], rows: &[Vec<usize>]) {
             fit_row(slots, &rows[rank], down);
         }
     }
+    tuck_dead_ends_unframed(slots, rows, held_real);
 }
 
 fn center(slot: &Slot) -> f32 {
     slot.cross + slot.before + slot.box_cross / 2.0
+}
+
+fn dead_end_leaf(slots: &[Slot], held_real: &[bool], mut cur: usize) -> Option<usize> {
+    let mut steps = 0usize;
+    while slots[cur].real.is_none() && slots[cur].preds.len() == 1 && slots[cur].succs.len() == 1 {
+        cur = slots[cur].succs[0];
+        steps += 1;
+        if steps > slots.len() {
+            return None;
+        }
+    }
+    let s = &slots[cur];
+    let real = s.real?;
+    (!held_real.get(real).copied().unwrap_or(false) && s.succs.is_empty() && s.preds.len() == 1)
+        .then_some(cur)
+}
+
+/// Finds dead-end chains whose leaf stands stranded in empty room away from
+/// its parent (`REQ-069`): far past the parent's reach, with open slack
+/// toward the parent in its rank.
+fn collect_stranded_dead_chains(
+    slots: &[Slot],
+    rows: &[Vec<usize>],
+    held_real: &[bool],
+    min_sep: impl Fn(usize, usize) -> f32,
+) -> Vec<Option<usize>> {
+    let mut row_of = vec![None; slots.len()];
+    for (r, row) in rows.iter().enumerate() {
+        for (idx, &slot) in row.iter().enumerate() {
+            row_of[slot] = Some((r, idx));
+        }
+    }
+    let mut pred_of = vec![None; slots.len()];
+    for (p, parent) in slots.iter().enumerate() {
+        if parent.real.is_none() || parent.succs.len() < 2 {
+            continue;
+        }
+        let has_continuing = parent
+            .succs
+            .iter()
+            .any(|&n| dead_end_leaf(slots, held_real, n).is_none());
+        if !has_continuing {
+            continue;
+        }
+        let parent_c = center(parent);
+        for &start in &parent.succs {
+            let Some(leaf) = dead_end_leaf(slots, held_real, start) else {
+                continue;
+            };
+            let leaf_c = center(&slots[leaf]);
+            let reach =
+                parent.box_cross / 2.0 + slots[leaf].box_cross / 2.0 + slots[leaf].gap * 1.5;
+            if (leaf_c - parent_c).abs() <= reach {
+                continue;
+            }
+            let Some((r, pos)) = row_of[leaf] else {
+                continue;
+            };
+            let row = &rows[r];
+            let slack = if leaf_c < parent_c {
+                row.get(pos + 1).map_or(f32::INFINITY, |&next| {
+                    slots[next].cross
+                        - (slots[leaf].cross + slots[leaf].pack_cross + min_sep(leaf, next))
+                })
+            } else if pos > 0 {
+                let prev_n = row[pos - 1];
+                slots[leaf].cross
+                    - (slots[prev_n].cross + slots[prev_n].pack_cross + min_sep(prev_n, leaf))
+            } else {
+                f32::INFINITY
+            };
+            if slack <= 4.0 {
+                continue;
+            }
+            let mut prev = p;
+            let mut cur = start;
+            loop {
+                pred_of[cur] = Some(prev);
+                if slots[cur].real.is_some() {
+                    break;
+                }
+                prev = cur;
+                cur = slots[cur].succs[0];
+            }
+        }
+    }
+    pred_of
+}
+
+fn tuck_dead_ends_unframed(slots: &mut [Slot], rows: &[Vec<usize>], held_real: &[bool]) {
+    let pred_of = collect_stranded_dead_chains(slots, rows, held_real, |a, b| gap(slots, a, b));
+    if pred_of.iter().all(Option::is_none) {
+        return;
+    }
+    for row in rows.iter().skip(1) {
+        if !row.iter().any(|&s| pred_of[s].is_some()) {
+            continue;
+        }
+        let wants: Vec<(usize, f32, f32)> = row
+            .iter()
+            .map(|&slot| {
+                let s = &slots[slot];
+                match pred_of[slot] {
+                    Some(prev) => (
+                        slot,
+                        center(&slots[prev]) - s.before - s.box_cross / 2.0,
+                        1.0,
+                    ),
+                    None => (slot, s.cross, 5000.0),
+                }
+            })
+            .collect();
+        fit_to(slots, row, &wants);
+    }
+    for row in rows.iter().take(rows.len().saturating_sub(1)).skip(1).rev() {
+        if !row
+            .iter()
+            .any(|&s| pred_of[s].is_some() && slots[s].real.is_none())
+        {
+            continue;
+        }
+        let wants: Vec<(usize, f32, f32)> = row
+            .iter()
+            .map(|&slot| {
+                let s = &slots[slot];
+                if pred_of[slot].is_some() && s.real.is_none() {
+                    let next = s.succs[0];
+                    (
+                        slot,
+                        center(&slots[next]) - s.before - s.box_cross / 2.0,
+                        2.0,
+                    )
+                } else {
+                    (slot, s.cross, 5000.0)
+                }
+            })
+            .collect();
+        fit_to(slots, row, &wants);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tuck_dead_ends_framed(
+    slots: &mut [Slot],
+    rows: &[Vec<usize>],
+    frames: &[Vec<usize>],
+    tree: &nest::Tree,
+    cross_gaps: &[(usize, usize, f32)],
+    placer: &nest::Placer,
+    borders: &mut [(f32, f32)],
+    held_real: &[bool],
+) {
+    let pred_of = collect_stranded_dead_chains(slots, rows, held_real, |a, b| {
+        nest::sep(slots, frames, tree, cross_gaps, a, b)
+    });
+    if pred_of.iter().all(Option::is_none) {
+        return;
+    }
+    for row in rows.iter().skip(1) {
+        if !row.iter().any(|&s| pred_of[s].is_some()) {
+            continue;
+        }
+        let wants: Vec<(usize, f32, f32)> = row
+            .iter()
+            .map(|&slot| {
+                let s = &slots[slot];
+                match pred_of[slot] {
+                    Some(prev) => (
+                        slot,
+                        center(&slots[prev]) - s.before - s.box_cross / 2.0,
+                        1.0,
+                    ),
+                    None => (slot, s.cross, 5000.0),
+                }
+            })
+            .collect();
+        placer.fit(slots, borders, &wants);
+    }
+    for row in rows.iter().take(rows.len().saturating_sub(1)).skip(1).rev() {
+        if !row
+            .iter()
+            .any(|&s| pred_of[s].is_some() && slots[s].real.is_none())
+        {
+            continue;
+        }
+        let wants: Vec<(usize, f32, f32)> = row
+            .iter()
+            .map(|&slot| {
+                let s = &slots[slot];
+                if pred_of[slot].is_some() && s.real.is_none() {
+                    let next = s.succs[0];
+                    (
+                        slot,
+                        center(&slots[next]) - s.before - s.box_cross / 2.0,
+                        2.0,
+                    )
+                } else {
+                    (slot, s.cross, 5000.0)
+                }
+            })
+            .collect();
+        placer.fit(slots, borders, &wants);
+    }
 }
 
 /// Places `row` as near as its order allows to where its neighbors are:
@@ -3866,5 +4237,31 @@ mod tests {
         }
         assert!(laid.nodes[1].y > laid.nodes[0].y);
         assert!(laid.nodes[3].y > laid.nodes[1].y);
+    }
+
+    #[test]
+    fn req_069_a_dead_end_stands_beside_what_leads_to_it_not_far_off() {
+        // Spine 0 -> 1 -> 2 -> {3, 4, 5, 6, 7, 8} shifts the continuing branch 1
+        // toward a wide lower fan-out, while 9 is a dead end from 0.
+        let mut nodes = vec![node(60.0, 28.0); 10];
+        nodes[9] = node(50.0, 28.0);
+        let edges = [
+            edge(0, 9),
+            edge(0, 1),
+            edge(1, 2),
+            edge(2, 3),
+            edge(2, 4),
+            edge(2, 5),
+            edge(2, 6),
+            edge(2, 7),
+            edge(2, 8),
+        ];
+        let laid = layout(&nodes, &edges, Direction::Down);
+        let (parent, cont, dead) = (laid.nodes[0], laid.nodes[1], laid.nodes[9]);
+        let gap_between = (cont.x - dead.right()).max(dead.x - cont.right());
+        assert!(
+            gap_between <= 80.0 && (dead.cx() - parent.cx()).abs() <= 140.0,
+            "dead end {dead:?} tucked near parent {parent:?} and neighbor {cont:?}"
+        );
     }
 }

@@ -5,9 +5,9 @@
 use super::super::{Head, Link};
 use super::{
     Block, Declined, Direction, Draft, Family, Group, Item, Look, Measured, NOTE_GAP, Placed, Rect,
-    Scene, Side, Skin, arrow_stroke, card_rects, child_origin, containers, frame_of, graph,
-    graph_direction, legible_on, link_blocks, measure_element, name_band, note_colors, note_size,
-    onto_tab, place_notes, tab_of,
+    Scene, Side, Skin, arrow_stroke_and_colors, card_rects, child_origin, containers, frame_of,
+    graph, graph_direction, legible_on, link_blocks, measure_element, name_band, note_colors,
+    note_size, onto_tab, place_notes, tab_of,
 };
 use crate::graph::open::{self, Line, Nested, Room};
 
@@ -194,6 +194,22 @@ impl<'a> Nested for Elements<'a> {
             group.direction,
         )?;
         measured.item.name_before = name_before(group, index);
+        if measured.item.composite {
+            let (inward_gap, aside, min_w) = inward_room(group, index, self.skin, self.family)?;
+            if inward_gap > measured.item.gap {
+                let extra = inward_gap - measured.item.gap;
+                measured.item.gap = inward_gap;
+                measured.height += extra;
+            }
+            if aside > 0.0 {
+                measured.item.aside = aside;
+                measured.width += aside;
+            }
+            if min_w > 0.0 {
+                measured.item.inward_min_w = min_w;
+                measured.width = measured.width.max(min_w);
+            }
+        }
         // As wide as the qualifiers on one side of it, side by side, as
         // PlantUML widens a box for them (as high, in a flow to the right).
         let room = qualified_room(group, index, self.skin, self.family)?;
@@ -209,7 +225,10 @@ impl<'a> Nested for Elements<'a> {
     }
 
     fn level(&self, group: &'a Group, index: usize) -> Option<bool> {
-        group.edges.get(index)?.level
+        match group.edges.get(index) {
+            Some(edge) => edge.level,
+            None => group.crossings.get(index - group.edges.len())?.arrow.level,
+        }
     }
 
     /// Under `groupInheritance`, the lines up into one box under a
@@ -278,15 +297,12 @@ impl<'a> Nested for Elements<'a> {
             return Err(Declined::at(arrow.line, "a line needs two elements"));
         }
         let blocks = link_blocks(arrow, self.skin, self.family)?;
+        let (stroke, colors) = arrow_stroke_and_colors(self.skin, arrow)?;
         let look = Look {
             note: blocks.note,
             qualifiers: blocks.qualifiers,
-            ..Look::of(
-                arrow,
-                blocks.from_card,
-                blocks.to_card,
-                arrow_stroke(self.skin, arrow)?,
-            )
+            colors,
+            ..Look::of(arrow, blocks.from_card, blocks.to_card, stroke)
         };
         Ok((blocks.label, look))
     }
@@ -326,21 +342,7 @@ impl<'a> Nested for Elements<'a> {
     /// onto its outline, where it meets the box around it off the middle
     /// of a side.
     fn clip(&self, end: &Placed, points: &mut [crate::graph::route::Point], at_start: bool) {
-        let ellipse = match end.item.shape {
-            super::Shape::Diamond => false,
-            super::Shape::Lollipop => true,
-            super::Shape::UseCase if !end.item.composite => true,
-            super::Shape::Package | super::Shape::Folder => {
-                return onto_tab(end, points, at_start);
-            }
-            super::Shape::Queue => return super::shapes::onto_queue(end.rect, points, at_start),
-            super::Shape::Action | super::Shape::Process => {
-                let process = end.item.shape == super::Shape::Process;
-                return super::shapes::onto_arrow(end.rect, process, points, at_start);
-            }
-            _ => return,
-        };
-        open::onto_outline(end.rect, ellipse, points, at_start);
+        clip_end(end, points, at_start);
     }
 
     /// A closed package's or folder's tab: lines meet its body under it.
@@ -600,4 +602,69 @@ pub(super) fn lollipop_rooms(
         }
     }
     Ok(rooms)
+}
+
+/// Room a container keeps inside its borders for lines between itself and
+/// something inside it: under its name band (`gap`), beside its members on
+/// the right (`aside`), and enough width for a label beside a centered stem.
+fn inward_room(
+    group: &Group,
+    index: usize,
+    skin: &Skin,
+    family: Family,
+) -> Result<(f32, f32, f32), Declined> {
+    let mut found = false;
+    let mut max_h = 0.0f32;
+    let mut max_w = 0.0f32;
+    for crossing in &group.crossings {
+        if crossing.arrow.hidden {
+            continue;
+        }
+        let inward = (crossing.from.as_slice() == [index]
+            && crossing.to.len() > 1
+            && crossing.to[0] == index)
+            || (crossing.to.as_slice() == [index]
+                && crossing.from.len() > 1
+                && crossing.from[0] == index);
+        if !inward {
+            continue;
+        }
+        found = true;
+        let blocks = link_blocks(&crossing.arrow, skin, family)?;
+        max_h = max_h.max(blocks.label.height);
+        max_w = max_w.max(blocks.label.width);
+    }
+    if !found {
+        return Ok((0.0, 0.0, 0.0));
+    }
+    let gap = 24.0 + if max_h > 0.0 { max_h + 8.0 } else { 0.0 };
+    let aside = if group.nodes[index].children.nodes.len() > 1 {
+        14.0
+    } else {
+        0.0
+    };
+    let min_w = if max_w > 0.0 {
+        2.0 * (max_w + 8.0 + super::COMP_PAD)
+    } else {
+        0.0
+    };
+    Ok((gap, aside, min_w))
+}
+
+pub(super) fn clip_end(end: &Placed, points: &mut [crate::graph::route::Point], at_start: bool) {
+    let ellipse = match end.item.shape {
+        super::Shape::Diamond => false,
+        super::Shape::Lollipop => true,
+        super::Shape::UseCase if !end.item.composite => true,
+        super::Shape::Package | super::Shape::Folder => {
+            return onto_tab(end, points, at_start);
+        }
+        super::Shape::Queue => return super::shapes::onto_queue(end.rect, points, at_start),
+        super::Shape::Action | super::Shape::Process => {
+            let process = end.item.shape == super::Shape::Process;
+            return super::shapes::onto_arrow(end.rect, process, points, at_start);
+        }
+        _ => return,
+    };
+    open::onto_outline(end.rect, ellipse, points, at_start);
 }

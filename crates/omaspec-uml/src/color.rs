@@ -460,6 +460,10 @@ fn hsl_to_rgb(h: f32, s: f32, l: f32) -> Color {
     Color(byte(r), byte(g), byte(b))
 }
 
+pub(crate) fn named_colors() -> &'static [(&'static str, u32)] {
+    NAMES
+}
+
 const NAMES: &[(&str, u32)] = &[
     ("AliceBlue", 0xF0F8FF),
     ("AntiqueWhite", 0xFAEBD7),

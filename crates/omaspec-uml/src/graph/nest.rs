@@ -198,7 +198,12 @@ enum Item {
 /// first rank, one out of it leaves at its last. A depth-first search of
 /// each level turns the edges that close a cycle around. An edge between a
 /// frame and what it holds is not ranked.
-pub(super) fn ranks(tree: &Tree, edges: &[Edge]) -> (Vec<usize>, Vec<bool>) {
+pub(super) fn ranks(
+    tree: &Tree,
+    edges: &[Edge],
+    group: &[usize],
+    cross_holds: &[super::hold::Same],
+) -> (Vec<usize>, Vec<bool>, Vec<bool>) {
     let n = tree.holders.len();
     let count = tree.count();
     let mut back = vec![false; edges.len()];
@@ -229,6 +234,7 @@ pub(super) fn ranks(tree: &Tree, edges: &[Edge]) -> (Vec<usize>, Vec<bool>) {
     }
 
     let mut rel = vec![0i64; n];
+    let mut cross_kept = vec![true; cross_holds.len()];
     let mut order = tree.inside_out();
     order.push(count);
     for level in order {
@@ -286,8 +292,7 @@ pub(super) fn ranks(tree: &Tree, edges: &[Edge]) -> (Vec<usize>, Vec<bool>) {
         }
         // The edges turned the way the flow runs, each with how far below
         // its upper item the lower one starts at least.
-        let mut succ: Vec<Vec<(usize, i64)>> = vec![Vec::new(); m];
-        let mut indeg = vec![0usize; m];
+        let mut dag_edges = Vec::new();
         for (index, a, b) in joins {
             let edge = &edges[index];
             let (Some(from), Some(to)) = (tree.end(edge.from), tree.end(edge.to)) else {
@@ -299,21 +304,85 @@ pub(super) fn ranks(tree: &Tree, edges: &[Edge]) -> (Vec<usize>, Vec<bool>) {
                 (a, b, from, to)
             };
             let length = reach(top).1 - reach(bottom).0 + 1;
-            succ[upper].push((lower, length));
-            indeg[lower] += 1;
+            dag_edges.push((upper, lower, length));
         }
-        let mut base = vec![0i64; m];
-        let mut queue: std::collections::VecDeque<usize> =
-            (0..m).filter(|&item| indeg[item] == 0).collect();
-        while let Some(item) = queue.pop_front() {
-            for &(next, length) in &succ[item] {
-                base[next] = base[next].max(base[item] + length);
-                indeg[next] -= 1;
-                if indeg[next] == 0 {
-                    queue.push_back(next);
+        let mut comp: Vec<usize> = (0..m).collect();
+        let mut off = vec![0i64; m];
+        let mut has_coupled = false;
+        for (ci, hold) in cross_holds.iter().enumerate() {
+            if !cross_kept[ci] {
+                continue;
+            }
+            let (a, b) = (hold.beside, hold.node);
+            let (Some(ca), Some(cb)) = (tree.holders.get(a), tree.holders.get(b)) else {
+                cross_kept[ci] = false;
+                continue;
+            };
+            let same = ca.iter().zip(cb).take_while(|(x, y)| x == y).count();
+            let hold_level = if same == 0 { count } else { ca[same - 1] };
+            if hold_level != level {
+                continue;
+            }
+            let item_a = ca
+                .get(same)
+                .copied()
+                .map_or_else(|| Item::Node(group[a]), Item::Frame);
+            let item_b = cb
+                .get(same)
+                .copied()
+                .map_or_else(|| Item::Node(group[b]), Item::Frame);
+            let (Some(ua), Some(ub)) = (local(item_a), local(item_b)) else {
+                cross_kept[ci] = false;
+                continue;
+            };
+            let diff = rel[a] - rel[b];
+            if comp[ua] == comp[ub] {
+                if off[ub] - off[ua] != diff {
+                    cross_kept[ci] = false;
+                }
+                continue;
+            }
+            let mut test_comp = comp.clone();
+            let mut test_off = off.clone();
+            let (keep_c, merge_c) = (test_comp[ua], test_comp[ub]);
+            let shift = test_off[ua] + diff - test_off[ub];
+            for u in 0..m {
+                if test_comp[u] == merge_c {
+                    test_comp[u] = keep_c;
+                    test_off[u] += shift;
                 }
             }
+            if solve_coupled(m, &test_comp, &test_off, &dag_edges).is_some() {
+                comp = test_comp;
+                off = test_off;
+                has_coupled = true;
+            } else {
+                cross_kept[ci] = false;
+            }
         }
+        let base = if has_coupled && let Some(solved) = solve_coupled(m, &comp, &off, &dag_edges) {
+            solved
+        } else {
+            let mut succ: Vec<Vec<(usize, i64)>> = vec![Vec::new(); m];
+            let mut indeg = vec![0usize; m];
+            for &(upper, lower, length) in &dag_edges {
+                succ[upper].push((lower, length));
+                indeg[lower] += 1;
+            }
+            let mut base = vec![0i64; m];
+            let mut queue: std::collections::VecDeque<usize> =
+                (0..m).filter(|&item| indeg[item] == 0).collect();
+            while let Some(item) = queue.pop_front() {
+                for &(next, length) in &succ[item] {
+                    base[next] = base[next].max(base[item] + length);
+                    indeg[next] -= 1;
+                    if indeg[next] == 0 {
+                        queue.push_back(next);
+                    }
+                }
+            }
+            base
+        };
         for (local, &(_, item)) in items.iter().enumerate() {
             match item {
                 Item::Node(x) => rel[x] = base[local],
@@ -324,9 +393,64 @@ pub(super) fn ranks(tree: &Tree, edges: &[Edge]) -> (Vec<usize>, Vec<bool>) {
                 }
             }
         }
+        for &(_, item) in &items {
+            if let Item::Node(y) = item
+                && let Some(&g) = group.get(y)
+            {
+                rel[y] = rel[g];
+            }
+        }
     }
     let rank = rel.into_iter().map(|r| r.max(0) as usize).collect();
-    (rank, back)
+    (rank, back, cross_kept)
+}
+
+fn solve_coupled(
+    m: usize,
+    comp: &[usize],
+    off: &[i64],
+    dag_edges: &[(usize, usize, i64)],
+) -> Option<Vec<i64>> {
+    let mut min_off = vec![i64::MAX; m];
+    let mut active = vec![false; m];
+    for u in 0..m {
+        let c = comp[u];
+        active[c] = true;
+        min_off[c] = min_off[c].min(off[u]);
+    }
+    let norm: Vec<i64> = (0..m).map(|u| off[u] - min_off[comp[u]]).collect();
+    let mut succ: Vec<Vec<(usize, i64)>> = vec![Vec::new(); m];
+    let mut indeg = vec![0usize; m];
+    for &(u, v, len) in dag_edges {
+        let (cu, cv) = (comp[u], comp[v]);
+        if cu == cv {
+            if norm[v] - norm[u] < len {
+                return None;
+            }
+        } else {
+            succ[cu].push((cv, len + norm[u] - norm[v]));
+            indeg[cv] += 1;
+        }
+    }
+    let total_active = active.iter().filter(|&&a| a).count();
+    let mut comp_base = vec![0i64; m];
+    let mut queue: std::collections::VecDeque<usize> =
+        (0..m).filter(|&c| active[c] && indeg[c] == 0).collect();
+    let mut visited = 0usize;
+    while let Some(c) = queue.pop_front() {
+        visited += 1;
+        for &(next, w) in &succ[c] {
+            comp_base[next] = comp_base[next].max(comp_base[c] + w);
+            indeg[next] -= 1;
+            if indeg[next] == 0 {
+                queue.push_back(next);
+            }
+        }
+    }
+    if visited < total_active {
+        return None;
+    }
+    Some((0..m).map(|u| comp_base[comp[u]] + norm[u]).collect())
 }
 
 /// The first and last rank of every frame; `None` for one that holds no
@@ -414,11 +538,12 @@ pub(super) fn keys(
 /// already sorted: one that stands before another there lies before it
 /// on every other rank too, though its slots lie after it on the mean (a
 /// rank it holds alone, far over, pulls its mean past the other's).
-pub(super) fn held_keys(
+pub(super) fn held_keys_with(
     held: &[Vec<usize>],
     pos: &[f32],
     frames: &[Vec<usize>],
     count: usize,
+    pinned: &[(usize, usize)],
 ) -> Vec<f32> {
     let mut keys = keys(held, pos, frames, count);
     // Each two sibling frames next to each other on a rank, in the order
@@ -444,6 +569,7 @@ pub(super) fn held_keys(
                 .map(|pair| (pair[0].2, pair[1].2)),
         );
     }
+    before.extend_from_slice(pinned);
     // The later of two lies a hair past the earlier, and so on down each
     // such row of frames; a rank sorted under other keys may hold them in
     // a ring, which stops after as many rounds as there are frames.
@@ -459,7 +585,163 @@ pub(super) fn held_keys(
             break;
         }
     }
+    for _ in 0..count {
+        let mut moved = false;
+        for &(earlier, later) in pinned {
+            if keys[later] <= keys[earlier] {
+                keys[later] = keys[earlier].next_up();
+                moved = true;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
     keys
+}
+
+/// Places cross-frame held boxes at the facing edges of their diverging
+/// frames and orders their sibling frames side by side across all box ranks.
+pub(super) fn order_cross_holds(
+    boxes: &mut [Vec<usize>],
+    slots: &[Slot],
+    holds: &[super::hold::Same],
+    frames: &[Vec<usize>],
+    count: usize,
+) -> Vec<(usize, usize)> {
+    let mut pinned = Vec::new();
+    for hold in holds {
+        let Some(after) = hold.after else { continue };
+        let (fa, fb) = (&frames[hold.beside], &frames[hold.node]);
+        if fa == fb {
+            continue;
+        }
+        let same = fa.iter().zip(fb).take_while(|(x, y)| x == y).count();
+        if let (Some(&f_beside), Some(&f_node)) = (fa.get(same), fb.get(same)) {
+            pinned.push(if after {
+                (f_beside, f_node)
+            } else {
+                (f_node, f_beside)
+            });
+        }
+        let Some(row) = boxes
+            .iter_mut()
+            .find(|r| r.contains(&hold.beside) && r.contains(&hold.node))
+        else {
+            continue;
+        };
+        move_to_edge(row, frames, hold.beside, same, after);
+        move_to_edge(row, frames, hold.node, same, !after);
+        let span_of = |row: &[usize], target: usize, chain: &[usize]| -> (usize, usize) {
+            if same < chain.len() {
+                let prefix = &chain[..=same];
+                let lo = row
+                    .iter()
+                    .position(|&s| frames[s].starts_with(prefix))
+                    .unwrap_or(0);
+                let hi = row
+                    .iter()
+                    .rposition(|&s| frames[s].starts_with(prefix))
+                    .map_or(lo, |p| p + 1);
+                (lo, hi)
+            } else {
+                let p = row.iter().position(|&s| s == target).unwrap_or(0);
+                (p, p + 1)
+            }
+        };
+        let (b_lo, b_hi) = span_of(row, hold.node, fb);
+        let moved: Vec<usize> = row.drain(b_lo..b_hi).collect();
+        let (a_lo, a_hi) = span_of(row, hold.beside, fa);
+        let insert_at = if after { a_hi } else { a_lo };
+        row.splice(insert_at..insert_at, moved);
+    }
+    if !pinned.is_empty() {
+        let pos = positions(boxes, slots);
+        let keys = held_keys_with(boxes, &pos, frames, count, &pinned);
+        for row in boxes.iter_mut() {
+            if frames_disagree(row, frames, &keys) {
+                let row_pos = positions(std::slice::from_ref(row), slots);
+                sort_row(row, slots, &row_pos, By::Place, frames, &keys);
+            }
+        }
+    }
+    pinned
+}
+
+fn move_to_edge(
+    row: &mut Vec<usize>,
+    frames: &[Vec<usize>],
+    slot: usize,
+    stop_depth: usize,
+    to_right: bool,
+) {
+    let chain = frames[slot].clone();
+    if chain.len() <= stop_depth {
+        return;
+    }
+    for d in (stop_depth..chain.len()).rev() {
+        let parent_prefix = &chain[..=d];
+        let Some(p_lo) = row
+            .iter()
+            .position(|&s| frames[s].starts_with(parent_prefix))
+        else {
+            continue;
+        };
+        let Some(p_last) = row
+            .iter()
+            .rposition(|&s| frames[s].starts_with(parent_prefix))
+        else {
+            continue;
+        };
+        let p_hi = p_last + 1;
+        let (c_lo, c_hi) = if d + 1 < chain.len() {
+            let child_prefix = &chain[..=d + 1];
+            let lo = row[p_lo..p_hi]
+                .iter()
+                .position(|&s| frames[s].starts_with(child_prefix))
+                .map_or(p_lo, |k| p_lo + k);
+            let hi = row[p_lo..p_hi]
+                .iter()
+                .rposition(|&s| frames[s].starts_with(child_prefix))
+                .map_or(lo, |k| p_lo + k + 1);
+            (lo, hi)
+        } else {
+            let Some(pos) = row[p_lo..p_hi]
+                .iter()
+                .position(|&s| s == slot)
+                .map(|k| p_lo + k)
+            else {
+                continue;
+            };
+            (pos, pos + 1)
+        };
+        if c_lo == p_lo && c_hi == p_hi {
+            continue;
+        }
+        let sub: Vec<usize> = row.drain(c_lo..c_hi).collect();
+        let sub_len = sub.len();
+        let new_p_hi = p_hi - sub_len;
+        let at = if to_right { new_p_hi } else { p_lo };
+        row.splice(at..at, sub);
+    }
+}
+
+fn frames_disagree(row: &[usize], frames: &[Vec<usize>], keys: &[f32]) -> bool {
+    let mut first: Vec<(Option<usize>, usize, usize)> = Vec::new();
+    let mut seen = vec![false; keys.len()];
+    for (index, &slot) in row.iter().enumerate() {
+        let chain = &frames[slot];
+        for (depth, &f) in chain.iter().enumerate() {
+            if !std::mem::replace(&mut seen[f], true) {
+                let around = depth.checked_sub(1).map(|up| chain[up]);
+                first.push((around, index, f));
+            }
+        }
+    }
+    first.sort_unstable();
+    first
+        .windows(2)
+        .any(|pair| pair[0].0 == pair[1].0 && keys[pair[0].2] > keys[pair[1].2])
 }
 
 /// What a rank is sorted by.
@@ -554,19 +836,37 @@ fn gap(slots: &[Slot], a: usize, b: usize, border: bool) -> f32 {
 
 /// The frames around `a` and around `b` that only one of them is in: the
 /// outermost of each, if any.
-fn parting(a: &[usize], b: &[usize]) -> (Option<usize>, Option<usize>) {
+pub(super) fn parting(a: &[usize], b: &[usize]) -> (Option<usize>, Option<usize>) {
     let same = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     (a.get(same).copied(), b.get(same).copied())
 }
 
+/// The innermost frame around both `a` and `b`, if any.
+pub(super) fn common_frame(tree: &Tree, a: usize, b: usize) -> Option<usize> {
+    let (ca, cb) = (tree.holders.get(a)?, tree.holders.get(b)?);
+    let same = ca.iter().zip(cb).take_while(|(x, y)| x == y).count();
+    same.checked_sub(1).map(|at| ca[at])
+}
+
 /// Between two neighbors of a rank: the gap, and the padding of every
 /// frame the step from one to the other leaves or enters.
-pub(super) fn sep(slots: &[Slot], frames: &[Vec<usize>], tree: &Tree, a: usize, b: usize) -> f32 {
+pub(super) fn sep(
+    slots: &[Slot],
+    frames: &[Vec<usize>],
+    tree: &Tree,
+    cross_gaps: &[(usize, usize, f32)],
+    a: usize,
+    b: usize,
+) -> f32 {
     let (fa, fb) = (&frames[a], &frames[b]);
     let same = fa.iter().zip(fb).take_while(|(x, y)| x == y).count();
     let leaving: f32 = fa[same..].iter().map(|&f| tree.pads[f].right).sum();
     let entering: f32 = fb[same..].iter().map(|&f| tree.pads[f].left).sum();
-    gap(slots, a, b, same < fa.len() || same < fb.len()) + leaving + entering
+    let extra = cross_gaps
+        .iter()
+        .find(|&&(x, y, _)| (x == a && y == b) || (x == b && y == a))
+        .map_or(0.0, |&(_, _, span)| span);
+    gap(slots, a, b, same < fa.len() || same < fb.len()).max(extra) + leaving + entering
 }
 
 /// Separation constraints `x[right] >= x[left] + gap` over variables that
@@ -749,7 +1049,13 @@ pub(super) struct Placer {
 }
 
 impl Placer {
-    pub fn new(slots: &[Slot], rows: &[Vec<usize>], frames: &[Vec<usize>], tree: &Tree) -> Self {
+    pub fn new(
+        slots: &[Slot],
+        rows: &[Vec<usize>],
+        frames: &[Vec<usize>],
+        tree: &Tree,
+        cross_gaps: &[(usize, usize, f32)],
+    ) -> Self {
         let s = slots.len();
         let count = tree.count();
         let left = |f: usize| s + 2 * f;
@@ -759,7 +1065,11 @@ impl Placer {
             for pair in row.windows(2) {
                 let (a, b) = (pair[0], pair[1]);
                 let (leaving, entering) = parting(&frames[a], &frames[b]);
-                let gap = gap(slots, a, b, leaving.is_some() || entering.is_some());
+                let cross = cross_gaps
+                    .iter()
+                    .find(|&&(x, y, _)| (x == a && y == b) || (x == b && y == a))
+                    .map_or(0.0, |&(_, _, span)| span);
+                let gap = gap(slots, a, b, leaving.is_some() || entering.is_some()).max(cross);
                 let (from, extra) = match leaving {
                     Some(f) => (right(f), 0.0),
                     None => (a, slots[a].pack_cross),

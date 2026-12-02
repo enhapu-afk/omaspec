@@ -103,9 +103,10 @@ pub(crate) fn parse(
     // names one is written.
     let none = crate::icons::sprite::Sprites::new();
     let sprites = sprites.unwrap_or(&none);
+    let mut inlined = 0usize;
     for (model, text) in &mut writer.out {
-        if text.contains("<$") {
-            *text = crate::icons::sprite::uses(text, sprites)
+        if text.contains("<$") || text.contains("<<$") || text.contains("<<#") {
+            *text = crate::icons::sprite::uses(text, sprites, &mut inlined)
                 .map_err(|why| Declined::at(model.no, why))?;
         }
     }

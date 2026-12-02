@@ -23,11 +23,16 @@ impl Names {
     /// Every part of the diagram `root` holds, by its place in its tree:
     /// the elements depth first, then each group's lines in their slots
     /// (its edges, then its crossings), as the scene holds them.
+    #[cfg(test)]
     pub(in crate::structure) fn of(root: &Group) -> Names {
-        let mut names = Names::default();
         let mut given = Given::default();
-        names.nodes_of(root, &mut Vec::new(), &mut given);
-        names.edges_of(root, &mut Vec::new(), &mut given);
+        Self::of_with(root, &mut given)
+    }
+
+    pub(in crate::structure) fn of_with(root: &Group, given: &mut Given) -> Names {
+        let mut names = Names::default();
+        names.nodes_of(root, &mut Vec::new(), given);
+        names.edges_of(root, &mut Vec::new(), given);
         names
     }
 

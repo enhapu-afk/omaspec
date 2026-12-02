@@ -2,7 +2,8 @@
 //! a constraint stays as long as the times say.
 
 use super::skin::Skin;
-use super::{Constraint, Diagram, Mark, Row, RowKind};
+use super::time;
+use super::{Constraint, Diagram, Mark, Row, RowKind, StateKind};
 use crate::Declined;
 use crate::annotations::Annotations;
 use crate::color::Color;
@@ -11,7 +12,9 @@ use crate::text::{self, Block, Family, Font};
 
 const MARGIN: f32 = 10.0;
 const ROW_GAP: f32 = 8.0;
+const COMPACT_GAP: f32 = 2.0;
 const LEVEL: f32 = 20.0;
+const COMPACT_LEVEL: f32 = 14.0;
 const NAME_GAP: f32 = 14.0;
 const HEAD: f32 = 8.0;
 /// How wide the axis grows at most so that every state's name fits its
@@ -21,6 +24,10 @@ const MOST_AXIS: f64 = 2400.0;
 const NAME_AIR: f32 = 4.0;
 
 pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
+    draw_mapped(diagram).map(|(svg, _)| svg)
+}
+
+pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Declined> {
     let skin = Skin::from_params(&diagram.frame.skinparams)?;
     let mut canvas = Canvas::new(&skin.font_name, skin.monochrome);
     canvas.sketch(skin.sketch);
@@ -34,7 +41,8 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
     let placed = place(diagram, &skin, family, notes.top())?;
     paint(&mut canvas, diagram, &skin, family, &placed)?;
     notes.draw(&mut canvas);
-    Ok(canvas.finish(MARGIN, skin.background))
+    let map = canvas.place(crate::map::Map::default(), MARGIN);
+    Ok((canvas.finish(MARGIN, skin.background), map))
 }
 
 struct Lane {
@@ -58,8 +66,6 @@ struct Place {
 
 fn place(diagram: &Diagram, skin: &Skin, family: Family, top: f32) -> Result<Place, Declined> {
     let (t0, t1, mut px) = axis_of(diagram);
-    // As wide as the boxes' names need, PlantUML's way, up to a width
-    // that still reads on a screen.
     if diagram.scale.is_none() {
         let most = MOST_AXIS / (t1 - t0).max(1e-6);
         px = px.max(names_fit(diagram, skin, family, t1)?.min(most));
@@ -69,18 +75,34 @@ fn place(diagram: &Diagram, skin: &Skin, family: Family, top: f32) -> Result<Pla
     for row in &diagram.rows {
         let label = block(&row.label, skin.label, family, row.line)?;
         name_w = name_w.max(label.width);
-        if let Some(mark) = &row.initial {
-            let text = block(&mark.name, skin.state, family, mark.line)?;
+        let state_font = skin.row_style(row.kind).apply_font(skin.state);
+        if let Some(mark) = &row.initial
+            && !matches!(mark.kind, StateKind::Hidden)
+        {
+            let text = block(&mark.name, state_font, family, mark.line)?;
             preamble = preamble.max(text.width + 16.0);
+        }
+        if row.kind == RowKind::Analog
+            && let Some(mult) = row.ticks
+        {
+            let (low, high) = analog_bounds(row);
+            for val in analog_tick_values(low, high, mult) {
+                let tick = block(&time::format_number(val), skin.header, family, row.line)?;
+                preamble = preamble.max(tick.width + 10.0);
+            }
         }
     }
     name_w += 4.0;
     let axis_x = name_w + NAME_GAP + if preamble > 0.0 { preamble + 8.0 } else { 0.0 };
-    // A highlight's caption sits in the band over the rows, not on the first.
     let mut captions: f32 = 0.0;
     for highlight in &diagram.highlights {
         if !highlight.caption.is_empty() {
-            let caption = block(&highlight.caption, skin.state, family, highlight.line)?;
+            let caption = block(
+                &highlight.caption,
+                skin.highlight_font,
+                family,
+                highlight.line,
+            )?;
             captions = captions.max(caption.height + 6.0);
         }
     }
@@ -104,7 +126,12 @@ fn place(diagram: &Diagram, skin: &Skin, family: Family, top: f32) -> Result<Pla
             height,
             constraints,
         });
-        y += height + ROW_GAP;
+        let gap = if row.compact || diagram.compact {
+            COMPACT_GAP
+        } else {
+            ROW_GAP
+        };
+        y += height + gap;
         let below = note_height(diagram, &row.key, false, skin, family)?;
         if below > 0.0 {
             y += below + 4.0;
@@ -122,33 +149,75 @@ fn place(diagram: &Diagram, skin: &Skin, family: Family, top: f32) -> Result<Pla
     })
 }
 
-/// The pixels per time unit that let every box's name fit in it, its
-/// air at both ends; the last box runs to `t1`.
 fn names_fit(diagram: &Diagram, skin: &Skin, family: Family, t1: f64) -> Result<f64, Declined> {
     let mut px: f64 = 0.0;
     for row in &diagram.rows {
         if !matches!(row.kind, RowKind::Concise | RowKind::Rectangle) {
             continue;
         }
+        let font = skin.row_style(row.kind).apply_font(skin.state);
         for (index, state) in row.states.iter().enumerate() {
             let end = row.states.get(index + 1).map_or(t1, |next| next.time);
             let span = end - state.time;
-            if span <= 0.0 || state.mark.name.is_empty() {
+            if span <= 0.0 {
                 continue;
             }
-            let name = block(&state.mark.name, skin.state, family, state.mark.line)?;
-            px = px.max(f64::from(name.width + 2.0 * NAME_AIR) / span);
+            match &state.mark.kind {
+                StateKind::Normal if !state.mark.name.is_empty() => {
+                    let name = block(&state.mark.name, font, family, state.mark.line)?;
+                    px = px.max(f64::from(name.width + 2.0 * NAME_AIR) / span);
+                }
+                StateKind::Simultaneous(items) => {
+                    for item in items {
+                        let name = block(item, font, family, state.mark.line)?;
+                        px = px.max(f64::from(name.width + 2.0 * NAME_AIR) / span);
+                    }
+                }
+                _ => {}
+            }
         }
     }
     Ok(px)
 }
 
 fn body_height(row: &Row) -> f32 {
+    let level = if row.compact { COMPACT_LEVEL } else { LEVEL };
     match row.kind {
-        RowKind::Robust => row.order.len().max(1) as f32 * LEVEL + 8.0,
-        RowKind::Analog => 52.0,
-        RowKind::Concise | RowKind::Rectangle => 36.0,
-        RowKind::Binary | RowKind::Clock => 30.0,
+        RowKind::Robust => {
+            row.order.len().max(1) as f32 * level + if row.compact { 4.0 } else { 8.0 }
+        }
+        RowKind::Analog => {
+            if row.compact {
+                36.0
+            } else {
+                52.0
+            }
+        }
+        RowKind::Concise | RowKind::Rectangle => {
+            let base: f32 = if row.compact { 24.0 } else { 36.0 };
+            let max_sim = row
+                .states
+                .iter()
+                .map(|s| match &s.mark.kind {
+                    StateKind::Simultaneous(items) => items.len(),
+                    _ => 1,
+                })
+                .max()
+                .unwrap_or(1);
+            if max_sim > 1 {
+                let band = if row.compact { 16.0 } else { 20.0 };
+                base.max(max_sim as f32 * band + 8.0)
+            } else {
+                base
+            }
+        }
+        RowKind::Binary | RowKind::Clock => {
+            if row.compact {
+                20.0
+            } else {
+                30.0
+            }
+        }
     }
 }
 
@@ -169,26 +238,9 @@ fn note_height(
     Ok(height)
 }
 
-/// `(t0, t1, pixels per time unit)`. The axis is about 480 pixels when no
-/// `scale` is set. The last state keeps a visible width: 15% of the span,
-/// and at least 50 pixels, or 100 time units when every event is at one time.
 fn axis_of(diagram: &Diagram) -> (f64, f64, f64) {
-    let mut times = Vec::new();
-    for row in &diagram.rows {
-        times.extend(row.states.iter().map(|state| state.time));
-    }
-    for message in &diagram.messages {
-        times.push(message.time);
-        times.push(message.to_time);
-    }
-    for constraint in &diagram.constraints {
-        times.push(constraint.start);
-        times.push(constraint.end);
-    }
-    for highlight in &diagram.highlights {
-        times.push(highlight.start);
-        times.push(highlight.end);
-    }
+    let mut times = event_times(diagram);
+    times.extend_from_slice(&diagram.visited);
     if times.is_empty() {
         times.push(0.0);
     }
@@ -199,7 +251,7 @@ fn axis_of(diagram: &Diagram) -> (f64, f64, f64) {
     if let Some((across, pixels)) = diagram.scale {
         let px = pixels / across;
         let extra = if one {
-            100.0
+            across.max(50.0 / px)
         } else {
             (span * 0.15).max(50.0 / px)
         };
@@ -230,6 +282,7 @@ fn distinct(times: &[f64]) -> usize {
 
 struct Axis<'a> {
     x: &'a dyn Fn(f64) -> f32,
+    left: f32,
     right: f32,
     t0: f64,
     t1: f64,
@@ -250,6 +303,7 @@ fn paint(
     let x_of = |time: f64| place.axis_x + ((time - place.t0) * place.px) as f32;
     let axis = Axis {
         x: &x_of,
+        left: place.axis_x,
         right: x_of(place.t1),
         t0: place.t0,
         t1: place.t1,
@@ -266,11 +320,17 @@ fn paint(
                     (left, top, width.max(1.0), last.body + last.height - top),
                     0.0,
                     Some(highlight.color.unwrap_or(skin.highlight)),
-                    None,
+                    skin.highlight_border,
                 );
             });
             if !highlight.caption.is_empty() {
-                let caption = block(&highlight.caption, skin.state, family, highlight.line)?;
+                let caption = block(
+                    &highlight.caption,
+                    skin.highlight_font,
+                    family,
+                    highlight.line,
+                )?
+                .written_on(highlight.line);
                 canvas.text(
                     Layer::Front,
                     &caption,
@@ -280,8 +340,6 @@ fn paint(
             }
         }
     }
-    // Each row, note and message named from the source (docs/adr/0037),
-    // the chart drawn as a whole.
     canvas.whole();
     let mut given = crate::svg::Given::default();
     for (index, row) in diagram.rows.iter().enumerate() {
@@ -315,7 +373,6 @@ fn paint(
     for message in &diagram.messages {
         let from = row_center(diagram, place, &message.from);
         let to = row_center(diagram, place, &message.to);
-        // By its rows' keys, however the source names them.
         let name = crate::svg::link_name(
             row_key(diagram, &message.from),
             row_key(diagram, &message.to),
@@ -324,12 +381,15 @@ fn paint(
         canvas.part(&given.unique(name), |canvas| {
             arrow(
                 canvas,
-                skin,
+                skin.strict,
+                skin.arrow,
+                skin.arrow_head,
                 (x_of(message.time), from),
                 (x_of(message.to_time), to),
             );
             if !message.label.is_empty() {
-                let label = block(&message.label, skin.arrow_font, family, message.line)?;
+                let label = block(&message.label, skin.arrow_font, family, message.line)?
+                    .written_on(message.line);
                 let mid_x = (x_of(message.time) + x_of(message.to_time)) / 2.0;
                 let mid_y = (from + to) / 2.0 - label.height - 1.0;
                 canvas.text(Layer::Front, &label, (mid_x, mid_y), Align::Center);
@@ -340,7 +400,6 @@ fn paint(
     Ok(())
 }
 
-/// The word a kind of row is named by, as the source writes it.
 fn kind_word(kind: super::RowKind) -> &'static str {
     match kind {
         super::RowKind::Robust => "robust",
@@ -361,8 +420,6 @@ fn loose_index(diagram: &Diagram, constraint: &Constraint) -> f32 {
         .unwrap_or(0) as f32
 }
 
-/// The key of the row `name` stands for ([`super::row_of`]); `name`
-/// where none is.
 fn row_key<'a>(diagram: &'a Diagram, name: &'a str) -> &'a str {
     super::row_of(&diagram.rows, name).map_or(name, |at| diagram.rows[at].key.as_str())
 }
@@ -389,23 +446,54 @@ fn paint_row(
         (0.0, lane.body + (body - label.height) / 2.0),
         Align::Left,
     );
-    if let Some(mark) = &row.initial {
-        let text = block(
-            &mark.name,
-            colored(skin.state, mark.color),
-            family,
-            mark.line,
-        )?;
+    let ks = skin.row_style(row.kind);
+    let state_font = ks.apply_font(skin.state);
+    if let Some(mark) = &row.initial
+        && !matches!(mark.kind, StateKind::Hidden)
+    {
         let x = axis.name_w + NAME_GAP;
-        let y = lane.body + (body - text.height) / 2.0;
-        canvas.rect(
-            Layer::Frames,
-            (x - 4.0, y - 3.0, text.width + 8.0, text.height + 6.0),
-            3.0,
-            Some(mark.color.unwrap_or(skin.box_fill)),
-            Some(Stroke::new(skin.box_border, 1.0)),
-        );
-        canvas.text(Layer::Front, &text, (x, y), Align::Left);
+        match &mark.kind {
+            StateKind::HighZ => {
+                let mid = lane.body + body / 2.0;
+                canvas.line(
+                    Layer::Frames,
+                    (x - 4.0, mid),
+                    (axis.left - 4.0, mid),
+                    Stroke::new(ks.border.unwrap_or(skin.box_border), 1.5),
+                );
+            }
+            StateKind::Unknown => {
+                let w = (axis.left - x).max(16.0);
+                let h = (state_font.size + 6.0).min(body - 2.0);
+                let y = lane.body + (body - h) / 2.0;
+                let border = Stroke::new(ks.border.unwrap_or(skin.box_border), 1.0);
+                canvas.rect(
+                    Layer::Frames,
+                    (x - 4.0, y, w, h),
+                    3.0,
+                    Some(mark.color.or(ks.fill).unwrap_or(skin.box_fill)),
+                    Some(border),
+                );
+                paint_hatch(canvas, (x - 4.0, y, w, h), border);
+            }
+            _ => {
+                let text = block(
+                    &mark.name,
+                    colored(state_font, mark.color),
+                    family,
+                    mark.line,
+                )?;
+                let y = lane.body + (body - text.height) / 2.0;
+                canvas.rect(
+                    Layer::Frames,
+                    (x - 4.0, y - 3.0, text.width + 8.0, text.height + 6.0),
+                    3.0,
+                    Some(mark.color.or(ks.fill).unwrap_or(skin.box_fill)),
+                    Some(Stroke::new(ks.border.unwrap_or(skin.box_border), 1.0)),
+                );
+                canvas.text(Layer::Front, &text, (x, y), Align::Left);
+            }
+        }
     }
     match row.kind {
         RowKind::Robust => paint_robust(canvas, skin, family, row, lane, axis)?,
@@ -419,6 +507,17 @@ fn paint_row(
     Ok(())
 }
 
+fn row_stroke(skin: &Skin, row: &Row) -> Stroke {
+    let ks = skin.row_style(row.kind);
+    let color = row.fill.or(ks.border).unwrap_or(skin.line);
+    let width = ks.width.unwrap_or(skin.line_width);
+    Stroke {
+        color,
+        width,
+        dash: ks.dash,
+    }
+}
+
 fn paint_robust(
     canvas: &mut Canvas,
     skin: &Skin,
@@ -427,10 +526,14 @@ fn paint_robust(
     lane: &Lane,
     axis: &Axis<'_>,
 ) -> Result<(), Declined> {
-    let stroke = Stroke::new(row.fill.unwrap_or(skin.line), 1.5);
+    let stroke = row_stroke(skin, row);
+    let ks = skin.row_style(row.kind);
+    let state_font = ks.apply_font(skin.state);
+    let level = if row.compact { COMPACT_LEVEL } else { LEVEL };
+    let pad = if row.compact { 2.0 } else { 4.0 };
     let y_of = |name: &str| {
         let index = row.order.iter().position(|got| got == name).unwrap_or(0);
-        lane.body + 4.0 + (index as f32 + 0.5) * LEVEL
+        lane.body + pad + (index as f32 + 0.5) * level
     };
     if row.states.is_empty() {
         let y = lane.body + body_only(lane) / 2.0;
@@ -442,21 +545,83 @@ fn paint_robust(
         );
         return Ok(());
     }
-    let mut points = Vec::new();
-    for (index, state) in row.states.iter().enumerate() {
-        let x = at(axis, state.time);
-        let y = y_of(&state.mark.name);
-        if index == 0 {
-            points.push((x, y));
-        } else {
-            let previous = points.last().copied().unwrap_or((x, y)).1;
-            points.push((x, previous));
-            points.push((x, y));
+    let all_normal = row
+        .states
+        .iter()
+        .all(|s| matches!(s.mark.kind, StateKind::Normal));
+    if all_normal {
+        let mut points = Vec::new();
+        for (index, state) in row.states.iter().enumerate() {
+            let x = at(axis, state.time);
+            let y = y_of(&state.mark.name);
+            if index == 0 {
+                points.push((x, y));
+            } else {
+                let previous = points.last().copied().unwrap_or((x, y)).1;
+                points.push((x, previous));
+                points.push((x, y));
+            }
+        }
+        let last_y = points.last().map(|point| point.1).unwrap_or(lane.body);
+        points.push((axis.right, last_y));
+        canvas.polyline(Layer::Lifelines, &points, stroke);
+    } else {
+        let top_y = lane.body + pad + 0.3 * level;
+        let bottom_y = (lane.body + body_only(lane) - pad - 0.3 * level).max(top_y + 8.0);
+        let mid_y = (top_y + bottom_y) / 2.0;
+        let mut prev_ys: Vec<f32> = Vec::new();
+        for (index, state) in row.states.iter().enumerate() {
+            let start = at(axis, state.time);
+            let end = row
+                .states
+                .get(index + 1)
+                .map(|next| at(axis, next.time))
+                .unwrap_or(axis.right);
+            let curr_ys: Vec<f32> = match &state.mark.kind {
+                StateKind::Normal => vec![y_of(&state.mark.name)],
+                StateKind::Simultaneous(items) => items.iter().map(|s| y_of(s)).collect(),
+                StateKind::HighZ => vec![mid_y],
+                StateKind::Unknown => vec![top_y, bottom_y],
+                StateKind::Hidden => Vec::new(),
+            };
+            if !prev_ys.is_empty() && !curr_ys.is_empty() && prev_ys != curr_ys {
+                let low = prev_ys
+                    .iter()
+                    .chain(&curr_ys)
+                    .copied()
+                    .fold(f32::INFINITY, f32::min);
+                let high = prev_ys
+                    .iter()
+                    .chain(&curr_ys)
+                    .copied()
+                    .fold(f32::NEG_INFINITY, f32::max);
+                if (high - low).abs() > 0.5 {
+                    canvas.line(Layer::Lifelines, (start, low), (start, high), stroke);
+                }
+            }
+            for &y in &curr_ys {
+                canvas.line(Layer::Lifelines, (start, y), (end, y), stroke);
+            }
+            if matches!(state.mark.kind, StateKind::Unknown) {
+                paint_hatch(
+                    canvas,
+                    (start, top_y, (end - start).max(1.0), bottom_y - top_y),
+                    Stroke::new(stroke.color, 1.0),
+                );
+            } else if matches!(state.mark.kind, StateKind::Simultaneous(_)) && curr_ys.len() >= 2 {
+                let low = curr_ys.iter().copied().fold(f32::INFINITY, f32::min);
+                let high = curr_ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                if high - low > 2.0 {
+                    paint_hatch(
+                        canvas,
+                        (start, low, (end - start).max(1.0), high - low),
+                        Stroke::new(stroke.color, 0.75),
+                    );
+                }
+            }
+            prev_ys = curr_ys;
         }
     }
-    let last_y = points.last().map(|point| point.1).unwrap_or(lane.body);
-    points.push((axis.right, last_y));
-    canvas.polyline(Layer::Lifelines, &points, stroke);
     for (index, state) in row.states.iter().enumerate() {
         let end = row
             .states
@@ -464,15 +629,48 @@ fn paint_robust(
             .map(|next| at(axis, next.time))
             .unwrap_or(axis.right);
         let start = at(axis, state.time);
-        paint_mark(
-            canvas,
-            skin,
-            family,
-            &state.mark,
-            (start + end) / 2.0,
-            y_of(&state.mark.name) - skin.state.size,
-            Name::Whole,
-        )?;
+        let mid_x = (start + end) / 2.0;
+        match &state.mark.kind {
+            StateKind::Normal => {
+                paint_mark(
+                    canvas,
+                    state_font,
+                    family,
+                    &state.mark,
+                    mid_x,
+                    y_of(&state.mark.name) - state_font.size,
+                    Name::Whole,
+                )?;
+            }
+            StateKind::Simultaneous(items) => {
+                for item in items {
+                    let lbl = block(
+                        item,
+                        colored(state_font, state.mark.color),
+                        family,
+                        state.mark.line,
+                    )?;
+                    canvas.text(
+                        Layer::Front,
+                        &lbl,
+                        (mid_x, y_of(item) - state_font.size),
+                        Align::Center,
+                    );
+                }
+            }
+            _ if state.mark.note.is_some() => {
+                paint_mark(
+                    canvas,
+                    state_font,
+                    family,
+                    &state.mark,
+                    mid_x,
+                    lane.body + 2.0,
+                    Name::None,
+                )?;
+            }
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -485,21 +683,24 @@ fn paint_boxes(
     lane: &Lane,
     axis: &Axis<'_>,
 ) -> Result<(), Declined> {
-    let radius = if row.kind == RowKind::Rectangle {
-        skin.round
-    } else {
-        skin.round.max(4.0)
+    let ks = skin.row_style(row.kind);
+    let state_font = ks.apply_font(skin.state);
+    let radius = ks.round.unwrap_or_else(|| {
+        if row.kind == RowKind::Rectangle {
+            skin.round
+        } else {
+            skin.round.max(4.0)
+        }
+    });
+    let default_fill = ks.fill.unwrap_or(skin.box_fill);
+    let border_stroke = Stroke {
+        color: ks.border.unwrap_or(skin.box_border),
+        width: ks.width.unwrap_or(1.0),
+        dash: ks.dash,
     };
-    let (fill, border) = if row.kind == RowKind::Rectangle {
-        (
-            skin.rectangle_fill.unwrap_or(skin.box_fill),
-            skin.rectangle_border.unwrap_or(skin.box_border),
-        )
-    } else {
-        (skin.box_fill, skin.box_border)
-    };
-    let y = lane.body + 4.0;
-    let height = body_only(lane) - 8.0;
+    let pad = if row.compact { 2.0 } else { 4.0 };
+    let y = lane.body + pad;
+    let height = (body_only(lane) - 2.0 * pad).max(1.0);
     for (index, state) in row.states.iter().enumerate() {
         let start = at(axis, state.time);
         let end = row
@@ -507,25 +708,115 @@ fn paint_boxes(
             .get(index + 1)
             .map(|next| at(axis, next.time))
             .unwrap_or(axis.right);
-        let fill = state.mark.color.or(row.fill).unwrap_or(fill);
-        canvas.rect(
-            Layer::Frames,
-            (start, y, (end - start).max(1.0), height.max(1.0)),
-            radius,
-            Some(fill),
-            Some(Stroke::new(border, 1.0)),
-        );
-        // A name wider than its box would run into its neighbors' (a trace's
-        // quick steps after a long night): it is cut short to fit.
-        paint_mark(
-            canvas,
-            skin,
-            family,
-            &state.mark,
-            (start + end) / 2.0,
-            y + (height - skin.state.size) / 2.0,
-            Name::Within(end - start - 2.0 * NAME_AIR),
-        )?;
+        let w = (end - start).max(1.0);
+        let fill = state.mark.color.or(row.fill).unwrap_or(default_fill);
+        match &state.mark.kind {
+            StateKind::Hidden => {
+                if state.mark.note.is_some() {
+                    paint_mark(
+                        canvas,
+                        state_font,
+                        family,
+                        &state.mark,
+                        (start + end) / 2.0,
+                        y + (height - state_font.size) / 2.0,
+                        Name::None,
+                    )?;
+                }
+            }
+            StateKind::HighZ => {
+                let mid_y = y + height / 2.0;
+                canvas.line(
+                    Layer::Frames,
+                    (start, mid_y),
+                    (end, mid_y),
+                    Stroke::new(border_stroke.color, 1.5),
+                );
+                if state.mark.note.is_some() {
+                    paint_mark(
+                        canvas,
+                        state_font,
+                        family,
+                        &state.mark,
+                        (start + end) / 2.0,
+                        mid_y - state_font.size - 1.0,
+                        Name::None,
+                    )?;
+                }
+            }
+            StateKind::Unknown => {
+                canvas.rect(
+                    Layer::Frames,
+                    (start, y, w, height),
+                    radius,
+                    Some(fill),
+                    Some(border_stroke),
+                );
+                paint_hatch(
+                    canvas,
+                    (start, y, w, height),
+                    Stroke::new(border_stroke.color, 1.0),
+                );
+                if state.mark.note.is_some() {
+                    paint_mark(
+                        canvas,
+                        state_font,
+                        family,
+                        &state.mark,
+                        (start + end) / 2.0,
+                        y + (height - state_font.size) / 2.0,
+                        Name::None,
+                    )?;
+                }
+            }
+            StateKind::Simultaneous(items) => {
+                let n = items.len().max(1) as f32;
+                let band_h = height / n;
+                let font = colored(state_font, state.mark.color);
+                for (i, item) in items.iter().enumerate() {
+                    let by = y + i as f32 * band_h;
+                    canvas.rect(
+                        Layer::Frames,
+                        (start, by, w, band_h.max(1.0)),
+                        radius.min(band_h / 3.0),
+                        Some(fill),
+                        Some(border_stroke),
+                    );
+                    if let Some(lbl) = fitted(
+                        item,
+                        end - start - 2.0 * NAME_AIR,
+                        font,
+                        family,
+                        state.mark.line,
+                    )? {
+                        canvas.text(
+                            Layer::Front,
+                            &lbl,
+                            ((start + end) / 2.0, by + (band_h - lbl.height) / 2.0),
+                            Align::Center,
+                        );
+                    }
+                }
+            }
+            StateKind::Normal => {
+                canvas.rect(
+                    Layer::Frames,
+                    (start, y, w, height),
+                    radius,
+                    Some(fill),
+                    Some(border_stroke),
+                );
+                paint_mark(
+                    canvas,
+                    state_font,
+                    family,
+                    &state.mark,
+                    (start + end) / 2.0,
+                    y + (height - state_font.size) / 2.0,
+                    Name::Within(end - start - 2.0 * NAME_AIR),
+                )?;
+            }
+        }
     }
     Ok(())
 }
@@ -538,9 +829,11 @@ fn paint_binary(
     lane: &Lane,
     axis: &Axis<'_>,
 ) -> Result<(), Declined> {
-    let top = lane.body + 4.0;
-    let bottom = lane.body + body_only(lane) - 6.0;
-    let stroke = Stroke::new(row.fill.unwrap_or(skin.line), 1.5);
+    let pad = if row.compact { 3.0 } else { 4.0 };
+    let top = lane.body + pad;
+    let bottom = lane.body + body_only(lane) - (pad + 2.0);
+    let stroke = row_stroke(skin, row);
+    let state_font = skin.row_style(row.kind).apply_font(skin.state);
     let high = |mark: &Mark| {
         matches!(
             mark.name.to_ascii_lowercase().as_str(),
@@ -556,22 +849,74 @@ fn paint_binary(
         );
         return Ok(());
     }
-    let mut points = Vec::new();
-    for (index, state) in row.states.iter().enumerate() {
-        let x = at(axis, state.time);
-        let y = if high(&state.mark) { top } else { bottom };
-        if index == 0 {
-            points.push((x, y));
-        } else {
-            let previous = points.last().copied().unwrap_or((x, y)).1;
-            points.push((x, previous));
-            points.push((x, y));
+    let all_normal = row
+        .states
+        .iter()
+        .all(|s| matches!(s.mark.kind, StateKind::Normal));
+    if all_normal {
+        let mut points = Vec::new();
+        for (index, state) in row.states.iter().enumerate() {
+            let x = at(axis, state.time);
+            let y = if high(&state.mark) { top } else { bottom };
+            if index == 0 {
+                points.push((x, y));
+            } else {
+                let previous = points.last().copied().unwrap_or((x, y)).1;
+                points.push((x, previous));
+                points.push((x, y));
+            }
+        }
+        let last_y = points.last().map(|point| point.1).unwrap_or(bottom);
+        points.push((axis.right, last_y));
+        canvas.polyline(Layer::Lifelines, &points, stroke);
+    } else {
+        let mid_y = (top + bottom) / 2.0;
+        let mut prev_ys: Vec<f32> = Vec::new();
+        for (index, state) in row.states.iter().enumerate() {
+            let start = at(axis, state.time);
+            let end = row
+                .states
+                .get(index + 1)
+                .map(|next| at(axis, next.time))
+                .unwrap_or(axis.right);
+            let curr_ys: Vec<f32> = match &state.mark.kind {
+                StateKind::Normal => vec![if high(&state.mark) { top } else { bottom }],
+                StateKind::HighZ => vec![mid_y],
+                StateKind::Unknown | StateKind::Simultaneous(_) => vec![top, bottom],
+                StateKind::Hidden => Vec::new(),
+            };
+            if !prev_ys.is_empty() && !curr_ys.is_empty() && prev_ys != curr_ys {
+                let low = prev_ys
+                    .iter()
+                    .chain(&curr_ys)
+                    .copied()
+                    .fold(f32::INFINITY, f32::min);
+                let high_y = prev_ys
+                    .iter()
+                    .chain(&curr_ys)
+                    .copied()
+                    .fold(f32::NEG_INFINITY, f32::max);
+                if (high_y - low).abs() > 0.5 {
+                    canvas.line(Layer::Lifelines, (start, low), (start, high_y), stroke);
+                }
+            }
+            for &y in &curr_ys {
+                canvas.line(Layer::Lifelines, (start, y), (end, y), stroke);
+            }
+            if matches!(
+                state.mark.kind,
+                StateKind::Unknown | StateKind::Simultaneous(_)
+            ) {
+                paint_hatch(
+                    canvas,
+                    (start, top, (end - start).max(1.0), (bottom - top).max(1.0)),
+                    Stroke::new(stroke.color, 1.0),
+                );
+            }
+            prev_ys = curr_ys;
         }
     }
-    let last_y = points.last().map(|point| point.1).unwrap_or(bottom);
-    points.push((axis.right, last_y));
-    canvas.polyline(Layer::Lifelines, &points, stroke);
-    let mid = lane.body + (body_only(lane) - skin.state.size) / 2.0;
+    let mid = lane.body + (body_only(lane) - state_font.size) / 2.0;
     for (index, state) in row.states.iter().enumerate() {
         if state.mark.note.is_none() {
             continue;
@@ -584,7 +929,7 @@ fn paint_binary(
             .unwrap_or(axis.right);
         paint_mark(
             canvas,
-            skin,
+            state_font,
             family,
             &state.mark,
             (start + end) / 2.0,
@@ -599,8 +944,9 @@ fn paint_clock(canvas: &mut Canvas, skin: &Skin, row: &Row, lane: &Lane, axis: &
     let Some(clock) = row.clock else {
         return;
     };
-    let top = lane.body + 4.0;
-    let bottom = lane.body + body_only(lane) - 6.0;
+    let pad = if row.compact { 3.0 } else { 4.0 };
+    let top = lane.body + pad;
+    let bottom = lane.body + body_only(lane) - (pad + 2.0);
     let edges = clock_edges(axis.t0, axis.t1, clock.period, clock.pulse, clock.offset);
     let mut points: Vec<(f32, f32)> = Vec::new();
     for pair in edges.windows(2) {
@@ -621,12 +967,33 @@ fn paint_clock(canvas: &mut Canvas, skin: &Skin, row: &Row, lane: &Lane, axis: &
         points.push((at(axis, end), y));
     }
     if points.len() >= 2 {
-        canvas.polyline(
-            Layer::Lifelines,
-            &points,
-            Stroke::new(row.fill.unwrap_or(skin.line), 1.5),
-        );
+        canvas.polyline(Layer::Lifelines, &points, row_stroke(skin, row));
     }
+}
+
+fn analog_bounds(row: &Row) -> (f64, f64) {
+    let values: Vec<f64> = row
+        .states
+        .iter()
+        .filter_map(|state| state.mark.name.parse().ok())
+        .collect();
+    let (low, high) = row.analog.unwrap_or_else(|| {
+        let max = values.iter().copied().fold(0.0, f64::max);
+        (0.0, max.max(1.0))
+    });
+    (low.min(high), low.max(high))
+}
+
+fn analog_tick_values(low: f64, high: f64, mult: f64) -> Vec<f64> {
+    if mult <= 0.0 || !mult.is_finite() || high < low {
+        return Vec::new();
+    }
+    let k0 = (low / mult - 1e-9).ceil() as i64;
+    let k1 = (high / mult + 1e-9).floor() as i64;
+    if k1 < k0 || k1.saturating_sub(k0) > 100 {
+        return Vec::new();
+    }
+    (k0..=k1).map(|k| k as f64 * mult).collect()
 }
 
 fn paint_analog(
@@ -639,16 +1006,7 @@ fn paint_analog(
 ) -> Result<(), Declined> {
     let top = lane.body + 4.0;
     let bottom = lane.body + body_only(lane) - 6.0;
-    let values: Vec<f64> = row
-        .states
-        .iter()
-        .filter_map(|state| state.mark.name.parse().ok())
-        .collect();
-    let (low, high) = row.analog.unwrap_or_else(|| {
-        let max = values.iter().copied().fold(0.0, f64::max);
-        (0.0, max.max(1.0))
-    });
-    let (low, high) = (low.min(high), low.max(high));
+    let (low, high) = analog_bounds(row);
     let span = if (high - low).abs() < 1e-9 {
         1.0
     } else {
@@ -658,7 +1016,35 @@ fn paint_analog(
         let unit = ((value - low) / span).clamp(0.0, 1.0);
         bottom - (unit as f32) * (bottom - top)
     };
-    let stroke = Stroke::new(row.fill.unwrap_or(skin.line), 1.5);
+    if let Some(mult) = row.ticks {
+        let grid =
+            Stroke::new(skin.grid_color.unwrap_or(Color::hex(0xCCCCCC)), 0.75).dashed(3.0, 3.0);
+        let tick_stroke = Stroke::new(skin.header.color, 1.0);
+        for val in analog_tick_values(low, high, mult) {
+            let ty = y_of(val);
+            canvas.line(Layer::Background, (axis.left, ty), (axis.right, ty), grid);
+            canvas.line(
+                Layer::Lifelines,
+                (axis.left - 4.0, ty),
+                (axis.left, ty),
+                tick_stroke,
+            );
+            let lbl = block(
+                &time::format_number(val),
+                skin.header,
+                family,
+                crate::NO_LINE,
+            )?;
+            canvas.text(
+                Layer::Front,
+                &lbl,
+                (axis.left - 6.0, ty - lbl.height / 2.0),
+                Align::Right,
+            );
+        }
+    }
+    let stroke = row_stroke(skin, row);
+    let state_font = skin.row_style(row.kind).apply_font(skin.state);
     if row.states.is_empty() {
         canvas.line(
             Layer::Lifelines,
@@ -678,22 +1064,46 @@ fn paint_analog(
     }
     canvas.polyline(Layer::Lifelines, &points, stroke);
     for state in &row.states {
+        if !matches!(state.mark.kind, StateKind::Normal) {
+            continue;
+        }
         let value = state.mark.name.parse().unwrap_or(low);
         paint_mark(
             canvas,
-            skin,
+            state_font,
             family,
             &state.mark,
             at(axis, state.time) + 4.0,
-            y_of(value) - skin.state.size - 1.0,
+            y_of(value) - state_font.size - 1.0,
             Name::Whole,
         )?;
     }
     Ok(())
 }
 
-/// How a state's name is shown: whole, within a width (cut short with an
-/// ellipsis, left out when not even a letter and the ellipsis fit), or not.
+/// Diagonal hatch strokes inside `(x, y, w, h)` for unknown (`{?}`) or
+/// superimposed waveforms.
+fn paint_hatch(canvas: &mut Canvas, (x, y, w, h): (f32, f32, f32, f32), stroke: Stroke) {
+    if w <= 1.0 || h <= 1.0 {
+        return;
+    }
+    let step = 8.0;
+    let mut d = step;
+    while d < w + h - 0.5 {
+        let dx0 = (d - h).max(0.0);
+        let dx1 = d.min(w);
+        if dx1 > dx0 + 0.5 {
+            canvas.line(
+                Layer::Frames,
+                (x + dx0, y + d - dx0),
+                (x + dx1, y + d - dx1),
+                stroke,
+            );
+        }
+        d += step;
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Name {
     Whole,
@@ -703,7 +1113,7 @@ enum Name {
 
 fn paint_mark(
     canvas: &mut Canvas,
-    skin: &Skin,
+    base_font: Font,
     family: Family,
     mark: &Mark,
     x: f32,
@@ -711,7 +1121,7 @@ fn paint_mark(
     name: Name,
 ) -> Result<(), Declined> {
     let mut y = y;
-    let font = colored(skin.state, mark.color);
+    let font = colored(base_font, mark.color);
     let text = match name {
         Name::None => None,
         Name::Whole => Some(block(&mark.name, font, family, mark.line)?),
@@ -722,16 +1132,14 @@ fn paint_mark(
         y += text.height;
     }
     if let Some(note) = &mark.note {
-        let font = Font::new((skin.state.size - 2.0).max(8.0), skin.state.color).italic();
-        let note = block(note, font, family, mark.line)?;
+        let font = Font::new((base_font.size - 2.0).max(8.0), base_font.color).italic();
+        let note = block(note, font, family, mark.line)?.written_on(mark.line);
         canvas.text(Layer::Front, &note, (x, y), Align::Center);
     }
     Ok(())
 }
 
-/// `name` set to fit `room`: whole, or its first letters and an ellipsis,
-/// or nothing when not even one letter fits.
-fn fitted(
+pub(super) fn fitted(
     name: &str,
     room: f32,
     font: Font,
@@ -746,7 +1154,6 @@ fn fitted(
     for keep in (1..letters.len()).rev() {
         let short: String = letters[..keep].iter().collect();
         let short = format!("{}…", short.trim_end());
-        // Cut inside markup, a name may no longer read; it is left out.
         let Ok(text) = block(&short, font, family, line) else {
             continue;
         };
@@ -757,8 +1164,6 @@ fn fitted(
     Ok(None)
 }
 
-/// The notes on `row`, each in a part of its own by the row's `part`
-/// ([`crate::svg::note_part`]).
 fn paint_notes(
     canvas: &mut Canvas,
     (diagram, part): (&Diagram, &str),
@@ -777,19 +1182,21 @@ fn paint_notes(
             ("bottom", bottom - 1)
         };
         let name = crate::svg::note_part(part, side, nth);
-        let text = block(&note.text, skin.note, family, note.line)?;
+        let text = block(&note.text, skin.note, family, note.line)?.written_on(note.line);
         let y = if note.top {
             lane.body - text.height - 10.0
         } else {
             lane.body + lane.height + 4.0
         };
+        let border =
+            (skin.note_width > 0.0).then(|| Stroke::new(skin.note_border, skin.note_width));
         canvas.part(&name, |canvas| {
             canvas.rect(
                 Layer::Frames,
                 (0.0, y - 3.0, text.width + 12.0, text.height + 6.0),
-                2.0,
+                skin.note_round,
                 Some(skin.note_fill),
-                Some(Stroke::new(skin.note_border, 1.0)),
+                border,
             );
             canvas.text(Layer::Front, &text, (6.0, y), Align::Left);
         });
@@ -806,21 +1213,37 @@ fn paint_axis(
     axis: &Axis<'_>,
 ) -> Result<(), Declined> {
     let y = place.axis_y;
-    let stroke = Stroke::new(skin.header.color, 1.0);
+    let font = skin.timeline_font.unwrap_or(skin.header);
+    let stroke = Stroke::new(
+        skin.timeline_color.unwrap_or(font.color),
+        skin.timeline_width,
+    );
     canvas.line(Layer::Lifelines, (place.axis_x, y), (axis.right, y), stroke);
-    let mut ticks = event_times(diagram);
+    let mut ticks = if diagram.manual_axis {
+        diagram.visited.clone()
+    } else if let Some((step, _)) = diagram.scale {
+        time::scaled_ticks(place.t0, place.t1, step)
+    } else {
+        event_times(diagram)
+    };
     if ticks.is_empty() {
         ticks.push(place.t0);
     }
     ticks.sort_by(|a, b| a.total_cmp(b));
     ticks.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-    // Each time gets its tick; a label that would touch the one before it
-    // is left out.
+    if let Some(grid_color) = skin.grid_color {
+        let grid = Stroke::new(grid_color, 0.75).dashed(2.0, 2.0);
+        for &t in &ticks {
+            let x = at(axis, t);
+            canvas.line(Layer::Background, (x, place.band_top), (x, y), grid);
+        }
+    }
     let mut free = f32::NEG_INFINITY;
-    for time in ticks {
-        let x = at(axis, time);
+    for t in ticks {
+        let x = at(axis, t);
         canvas.line(Layer::Lifelines, (x, y), (x, y + 4.0), stroke);
-        let label = block(&format_time(time), skin.header, family, 0)?;
+        let text = time::format_tick(t, diagram.time_kind, diagram.date_format.as_deref());
+        let label = block(&text, font, family, crate::NO_LINE)?;
         if x - label.width / 2.0 < free {
             continue;
         }
@@ -860,10 +1283,14 @@ fn paint_constraint(
 ) -> Result<(), Declined> {
     let left = at(axis, constraint.start.min(constraint.end));
     let right = at(axis, constraint.start.max(constraint.end));
-    arrow(canvas, skin, (left, y), (right, y));
-    arrow(canvas, skin, (right, y), (left, y));
+    let stroke = skin.constraint_arrow.unwrap_or(skin.arrow);
+    let head = skin.constraint_head.or(skin.arrow_head);
+    let font = skin.constraint_font.unwrap_or(skin.arrow_font);
+    arrow(canvas, skin.strict, stroke, head, (left, y), (right, y));
+    arrow(canvas, skin.strict, stroke, head, (right, y), (left, y));
     if !constraint.label.is_empty() {
-        let label = block(&constraint.label, skin.arrow_font, family, constraint.line)?;
+        let label =
+            block(&constraint.label, font, family, constraint.line)?.written_on(constraint.line);
         canvas.text(
             Layer::Front,
             &label,
@@ -874,7 +1301,14 @@ fn paint_constraint(
     Ok(())
 }
 
-fn arrow(canvas: &mut Canvas, skin: &Skin, from: (f32, f32), to: (f32, f32)) {
+fn arrow(
+    canvas: &mut Canvas,
+    strict: bool,
+    stroke: Stroke,
+    head_color: Option<Color>,
+    from: (f32, f32),
+    to: (f32, f32),
+) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let len = (dx * dx + dy * dy).sqrt();
     if len < 1.0 {
@@ -884,19 +1318,21 @@ fn arrow(canvas: &mut Canvas, skin: &Skin, from: (f32, f32), to: (f32, f32)) {
     let tip = (to.0, to.1);
     let start = (from.0 + ux * HEAD, from.1 + uy * HEAD);
     let back = (tip.0 - ux * HEAD, tip.1 - uy * HEAD);
-    canvas.line(Layer::Front, start, back, skin.arrow);
+    canvas.line(Layer::Front, start, back, stroke);
     let (px, py) = (-uy * 3.5, ux * 3.5);
     let left = (back.0 + px, back.1 + py);
     let right = (back.0 - px, back.1 - py);
-    if skin.strict {
-        canvas.line(Layer::Front, left, tip, skin.arrow);
-        canvas.line(Layer::Front, right, tip, skin.arrow);
+    let head_ink = head_color.unwrap_or(stroke.color);
+    let head_stroke = Stroke::new(head_ink, stroke.width);
+    if strict {
+        canvas.line(Layer::Front, left, tip, head_stroke);
+        canvas.line(Layer::Front, right, tip, head_stroke);
     } else {
         canvas.polygon(
             Layer::Front,
             &[tip, left, right],
-            Some(skin.arrow.color),
-            Some(skin.arrow),
+            Some(head_ink),
+            Some(head_stroke),
         );
     }
 }
@@ -909,17 +1345,6 @@ fn colored(font: Font, color: Option<Color>) -> Font {
     match color {
         Some(color) => Font { color, ..font },
         None => font,
-    }
-}
-
-fn format_time(time: f64) -> String {
-    if (time - time.round()).abs() < 1e-6 && time.abs() < 1e15 {
-        format!("{}", time.round() as i64)
-    } else {
-        format!("{time:.2}")
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_owned()
     }
 }
 
@@ -953,50 +1378,11 @@ fn clock_high(time: f64, clock: super::Clock) -> bool {
     (time - clock.offset).rem_euclid(clock.period) < clock.pulse
 }
 
-fn block(text: &str, font: Font, family: Family, line: usize) -> Result<Block, Declined> {
+pub(super) fn block(
+    text: &str,
+    font: Font,
+    family: Family,
+    line: usize,
+) -> Result<Block, Declined> {
     text::block(text, font, family).map_err(|reason| Declined::at(line, reason))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_box_too_narrow_for_its_name_widens_the_axis_or_shortens_the_name() {
-        let svg = crate::render(
-            "@startuml\nconcise \"Order\" as O\nconcise \"Payment\" as P\n@0\nO is Created\nP is Idle\n@10\nO is \"Waiting for payment\"\nP is Authorizing\n@14\nO is Paid\nP is Captured\n@100\nO is Shipped\nP is Idle\n@enduml\n",
-        )
-        .unwrap();
-        // The axis grew, so these fit whole.
-        for whole in [">Created<", ">Authorizing<", ">Paid<", ">Captured<"] {
-            assert!(svg.contains(whole), "{whole}");
-        }
-        // This one still does not, and is cut short, not left out.
-        assert!(svg.contains(">Waiting for…<"), "{svg}");
-        // A scale set by hand is kept: the names are cut instead.
-        let scaled = crate::render(
-            "@startuml\nscale 100 as 50 pixels\nconcise \"Order\" as O\n@0\nO is Created\n@10\nO is \"Waiting for payment\"\n@14\nO is Paid\n@100\nO is Shipped\n@enduml\n",
-        )
-        .unwrap();
-        assert!(!scaled.contains(">Waiting for payment<"));
-        assert!(!scaled.contains(">Created<"), "five pixels hold no name");
-    }
-
-    #[test]
-    fn a_name_is_cut_to_its_room_or_left_out() {
-        let font = Font::new(12.0, Color::BLACK);
-        let family = Family::Sans;
-        let whole = block("Authorizing", font, family, 0).unwrap();
-        let fits = fitted("Authorizing", whole.width, font, family, 0).unwrap();
-        assert_eq!(fits.unwrap().width, whole.width);
-        let cut = fitted("Authorizing", whole.width / 2.0, font, family, 0)
-            .unwrap()
-            .unwrap();
-        assert!(cut.width <= whole.width / 2.0);
-        assert!(
-            fitted("Authorizing", 3.0, font, family, 0)
-                .unwrap()
-                .is_none()
-        );
-    }
 }

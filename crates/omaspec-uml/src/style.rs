@@ -16,6 +16,11 @@ use crate::Declined;
 use crate::common::{Declared, Skinparam};
 use crate::source::{Line, starts_with_ci};
 
+mod sheet;
+pub use sheet::Sides;
+#[cfg(test)]
+use sheet::StyleSheet;
+
 /// A property of PlantUML's styles, as far as the engine tells them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Prop {
@@ -318,6 +323,17 @@ impl Element {
         if let Some((_, key)) = self.keys.iter().find(|(p, _)| *p == prop) {
             return Some((*key).to_owned());
         }
+        if prop == Prop::FontName {
+            if let Some((_, style_key)) = self.keys.iter().find(|(p, _)| *p == Prop::FontStyle)
+                && let Some(stem) = style_key.strip_suffix("FontStyle")
+            {
+                return Some(format!("{stem}FontName"));
+            }
+            if self.props.contains(&Prop::FontName) || self.props.contains(&Prop::FontStyle) {
+                return Some(format!("{}FontName", self.prefix));
+            }
+            return None;
+        }
         if !self.props.contains(&prop) {
             return None;
         }
@@ -332,6 +348,8 @@ impl Element {
             Prop::FontStyle => "FontStyle",
             Prop::RoundCorner => "RoundCorner",
             Prop::Shadowing => "Shadowing",
+            Prop::Padding => "Padding",
+            Prop::Margin => "Margin",
             // No usual name: each element that aligns or draws them says
             // how.
             Prop::HorizontalAlignment
@@ -339,8 +357,6 @@ impl Element {
             | Prop::MarkerSize
             | Prop::MarkerColor
             | Prop::BarWidth
-            | Prop::Padding
-            | Prop::Margin
             | Prop::HeadColor
             | Prop::Other => return None,
         };
@@ -385,12 +401,22 @@ const DOCUMENT: [Element; 6] = [
             Prop::FontColor,
             Prop::FontSize,
             Prop::FontStyle,
+            Prop::FontName,
         ],
     ),
 ];
 
+/// Fallback legend element for diagrams whose own style table does not list
+/// `legend` explicitly.
+const FALLBACK_LEGEND: Element = Element::new(&["document", "legend"], "Legend", LEGEND);
+
 /// The properties of a text without a box.
-pub const TEXT: &[Prop] = &[Prop::FontColor, Prop::FontSize, Prop::FontStyle];
+pub const TEXT: &[Prop] = &[
+    Prop::FontColor,
+    Prop::FontSize,
+    Prop::FontStyle,
+    Prop::FontName,
+];
 
 /// The properties of a legend.
 pub const LEGEND: &[Prop] = &[
@@ -400,7 +426,10 @@ pub const LEGEND: &[Prop] = &[
     Prop::FontColor,
     Prop::FontSize,
     Prop::FontStyle,
+    Prop::FontName,
     Prop::RoundCorner,
+    Prop::Padding,
+    Prop::Margin,
 ];
 
 /// One property a style sets, for one way through its selectors.
@@ -478,13 +507,19 @@ impl Fonts {
         self.diagram.as_deref().or(self.root.as_deref())
     }
 
+    /// The font name for the document's frame (`title`, `header`, `footer`,
+    /// `caption`, `mainframe`), defaulting to [`crate::FACE`].
+    pub fn root_name(&self) -> &str {
+        self.root.as_deref().unwrap_or(crate::FACE)
+    }
+
     /// Whether the title, header, footer and caption are to be drawn in
-    /// another font than the parts: one font draws all of them here.
+    /// another font than the parts.
     pub fn apart(&self) -> bool {
         match (&self.root, &self.diagram) {
             (_, None) => false,
             (Some(root), Some(diagram)) => !root.eq_ignore_ascii_case(diagram),
-            (None, Some(_)) => true,
+            (None, Some(diagram)) => !diagram.eq_ignore_ascii_case(crate::FACE),
         }
     }
 }
@@ -508,10 +543,18 @@ pub fn skinparams(
         .filter(|n| n.ends_with("Diagram"));
     let first = named.next();
     let diagram = first.filter(|own| named.all(|n| n.eq_ignore_ascii_case(own)));
+    let has_legend = elements
+        .iter()
+        .any(|e| e.names.iter().any(|n| n.eq_ignore_ascii_case("legend")));
     // Whether these are a chart's, whose parts draw markers and widths.
     let charted = elements
         .iter()
         .any(|e| e.keys.iter().any(|(prop, _)| prop.of_charts()));
+    let on_root = |d: &Declaration| {
+        d.only.is_empty()
+            && !d.names.is_empty()
+            && d.names.iter().all(|n| n == "root" || n == "document")
+    };
     let whole = |d: &Declaration| {
         d.only.is_empty()
             && !d.names.is_empty()
@@ -519,12 +562,11 @@ pub fn skinparams(
                 .iter()
                 .all(|n| n == "root" || diagram.is_some_and(|own| n.eq_ignore_ascii_case(own)))
     };
-    let on_root = |d: &Declaration| d.only.is_empty() && d.names.iter().all(|n| n == "root");
     // The names for the whole diagram first, so a part may repeat one that
     // comes after it.
     for d in declarations
         .iter()
-        .filter(|d| d.prop == Prop::FontName && whole(d))
+        .filter(|d| d.prop == Prop::FontName && (on_root(d) || whole(d)))
     {
         let name = d.written.value.trim_matches('"').to_owned();
         match on_root(d) {
@@ -533,11 +575,23 @@ pub fn skinparams(
         }
     }
     for d in declarations {
-        let reached: Vec<&Element> = DOCUMENT
+        let mut reached: Vec<&Element> = DOCUMENT
             .iter()
             .chain(elements)
             .filter(|e| e.reached_by(&d.names))
             .collect();
+        if !has_legend
+            && d.names.iter().any(|n| n == "legend")
+            && d.names.iter().all(|n| {
+                matches!(n.as_str(), "root" | "document" | "legend")
+                    || elements
+                        .iter()
+                        .flat_map(|e| e.names.iter())
+                        .any(|m| m.ends_with("Diagram") && m.eq_ignore_ascii_case(n))
+            })
+        {
+            reached.push(&FALLBACK_LEGEND);
+        }
         if reached.is_empty() {
             continue;
         }
@@ -580,9 +634,9 @@ pub fn skinparams(
                     d.written
                 )));
             }
-            // On `root`, the font of everything, unless the diagram's own
-            // element gives its parts another; on the diagram's element,
-            // that of its parts (the frame says where the title differs).
+            // On `root` or `document`, the font of everything, unless the
+            // diagram's own element gives its parts another; on the
+            // diagram's element, that of its parts.
             Prop::FontName if on_root(d) => {
                 if fonts.diagram.is_none() {
                     out.push(param("defaultFontName", value));
@@ -595,21 +649,24 @@ pub fn skinparams(
             }
             // The same name again on a part of the diagram changes nothing.
             Prop::FontName
-                if fonts
-                    .parts()
-                    .is_some_and(|f| f.eq_ignore_ascii_case(value.trim_matches('"'))) =>
+                if d.only.is_empty()
+                    && fonts
+                        .parts()
+                        .is_some_and(|f| f.eq_ignore_ascii_case(value.trim_matches('"'))) =>
             {
                 continue;
-            }
-            Prop::FontName => {
-                return Err(fail(format!(
-                    "`{}`: a font name is supported for `root` only so far",
-                    d.written
-                )));
             }
             Prop::RoundCorner if root => {
                 out.push(param("roundCorner", value));
                 continue;
+            }
+            Prop::Padding | Prop::Margin
+                if Sides::parse(value).is_none_or(|s| !s.within(0.0, 500.0)) =>
+            {
+                return Err(fail(format!(
+                    "`{}` needs one to four numbers from 0 to 500",
+                    d.written
+                )));
             }
             _ => {}
         }
@@ -675,12 +732,15 @@ struct Rule {
 struct Selector {
     /// As written.
     raw: String,
-    /// The style name in lower case, or why it cannot be followed yet.
-    name: Result<String, String>,
-    /// What it asks of an element besides its name: a stereotype
-    /// (`class=green`) or a depth (`depth=2`), for the diagram types
+    /// The style name in lower case, `None` for a class or depth selector
+    /// alone, or why it cannot be followed at all (`*`).
+    name: Result<Option<String>, String>,
+    /// Why a diagram without [`Element::varied`] declines it.
+    varied_err: Option<String>,
+    /// What it asks of an element besides its name: stereotypes
+    /// (`class=green`) and depths (`depth=2`), for the diagram types
     /// whose elements tell them apart ([`Element::varied`]).
-    only: Option<String>,
+    only: Vec<String>,
 }
 
 /// One style value. `seen` is false when the property had nothing after
@@ -746,11 +806,13 @@ fn flatten(
             if out.len() >= MAX_DECLARATIONS {
                 return Err(Declined::at(p.line, "this `<style>` sets too much"));
             }
-            let unsupported = path.iter().find_map(|s| s.name.as_ref().err()).cloned();
+            let hard_err = path.iter().find_map(|s| s.name.as_ref().err()).cloned();
+            let varied_err = path.iter().find_map(|s| s.varied_err.clone());
+            let unsupported = hard_err.clone().or(varied_err);
             // Only stereotypes and depths stand in the way: a diagram
             // whose elements tell them apart follows them.
-            let only: Vec<String> = if path.iter().all(|s| s.name.is_ok() || s.only.is_some()) {
-                path.iter().filter_map(|s| s.only.clone()).collect()
+            let only: Vec<String> = if hard_err.is_none() {
+                path.iter().flat_map(|s| s.only.iter().cloned()).collect()
             } else {
                 Vec::new()
             };
@@ -758,8 +820,7 @@ fn flatten(
             out.push(Declaration {
                 names: path
                     .iter()
-                    .filter_map(|s| s.name.as_ref().ok())
-                    .cloned()
+                    .filter_map(|s| s.name.as_ref().ok().and_then(Clone::clone))
                     .collect(),
                 unsupported,
                 only,
@@ -828,8 +889,7 @@ impl Parser {
                 }
                 ':' => {
                     // A selector may start with a colon: `:depth(1) {`.
-                    self.bump();
-                    let head = self.identifier();
+                    let head = self.selector_word();
                     self.selector(head)?;
                 }
                 _ => self.statement()?,
@@ -882,7 +942,7 @@ impl Parser {
         while self.peek(0) == ',' {
             self.bump();
             self.skip_blank();
-            raws.push(self.identifier());
+            raws.push(self.selector_word());
             self.skip_blank();
         }
         let star = self.peek(0) == '*';
@@ -953,17 +1013,52 @@ impl Parser {
         Ok(())
     }
 
-    /// A name, or a quoted string. A stereotype's name (`.static lib`) may
-    /// hold spaces.
+    /// Reads a selector word, stripping an optional leading `:` (`:depth(0)`).
+    fn selector_word(&mut self) -> String {
+        if self.peek(0) == ':' {
+            self.bump();
+        }
+        self.identifier()
+    }
+
+    /// Whether the upcoming characters match `prefix` ignoring ASCII case.
+    fn starts_ci(&self, prefix: &str) -> bool {
+        prefix
+            .chars()
+            .enumerate()
+            .all(|(i, c)| self.peek(i).eq_ignore_ascii_case(&c))
+    }
+
+    /// A name, or a quoted string. A stereotype's name (`.static lib`) and
+    /// arguments inside `(...)` (`:depth( 0 )`) may hold spaces; attached
+    /// `:depth(...)` pseudo-selectors stay with the selector.
     fn identifier(&mut self) -> String {
         if self.peek(0) == '"' {
             return self.quoted();
         }
         let stereotype = self.peek(0) == '.';
+        let mut paren_depth = 0usize;
         let mut out = String::new();
         loop {
             let c = self.peek(0);
-            if c == ' ' && stereotype {
+            if c == '(' {
+                paren_depth += 1;
+                out.push(c);
+                self.bump();
+                continue;
+            }
+            if c == ')' && paren_depth > 0 {
+                paren_depth -= 1;
+                out.push(c);
+                self.bump();
+                continue;
+            }
+            if c == ' ' && (stereotype || paren_depth > 0) {
+                out.push(c);
+                self.bump();
+                continue;
+            }
+            if c == ':' && self.starts_ci(":depth(") {
                 out.push(c);
                 self.bump();
                 continue;
@@ -1153,31 +1248,117 @@ impl Parser {
     }
 }
 
+/// Parses `depth(n)` into `n`.
+fn parse_depth(part: &str) -> Option<usize> {
+    let inner = part
+        .strip_prefix("depth(")
+        .or_else(|| {
+            part.get(..6)
+                .filter(|p| p.eq_ignore_ascii_case("depth("))
+                .map(|_| &part[6..])
+        })?
+        .strip_suffix(')')?;
+    inner.trim().parse::<usize>().ok()
+}
+
 /// What PlantUML makes of a selector word.
 fn classify(raw: String) -> Selector {
-    let only = match raw.strip_prefix('.') {
-        Some(class) if !class.is_empty() => Some(format!("class={}", class.to_ascii_lowercase())),
-        _ => raw
-            .strip_prefix("depth(")
-            .and_then(|rest| rest.strip_suffix(')'))
-            .and_then(|depth| depth.trim().parse::<usize>().ok())
-            .map(|depth| format!("depth={depth}")),
+    let mut rest = raw.trim();
+    let mut only = Vec::new();
+    let mut varied_err = None;
+
+    // Extract any attached `:depth(n)` suffix (`node:depth(0)`, `.h1:depth(1)`).
+    if let Some(colon) = rest.to_ascii_lowercase().find(":depth(") {
+        let depth_part = &rest[colon + 1..];
+        rest = &rest[..colon];
+        match parse_depth(depth_part) {
+            Some(depth) => {
+                only.push(format!("depth={depth}"));
+                varied_err.get_or_insert_with(|| {
+                    format!("`{depth_part}` in `<style>` is not supported yet")
+                });
+            }
+            None => {
+                return Selector {
+                    name: Err(format!("`{raw}` in `<style>` is not supported yet")),
+                    raw,
+                    varied_err: None,
+                    only: Vec::new(),
+                };
+            }
+        }
+    }
+
+    // Standalone `depth(n)` (with or without leading `:` stripped earlier).
+    if rest.to_ascii_lowercase().starts_with("depth(") && rest.ends_with(')') {
+        return match parse_depth(rest) {
+            Some(depth) => {
+                let mut all_only = vec![format!("depth={depth}")];
+                all_only.extend(only);
+                Selector {
+                    varied_err: Some(format!("`{rest}` in `<style>` is not supported yet")),
+                    raw,
+                    name: Ok(None),
+                    only: all_only,
+                }
+            }
+            None => Selector {
+                name: Err(format!("`{raw}` in `<style>` is not supported yet")),
+                raw,
+                varied_err: None,
+                only: Vec::new(),
+            },
+        };
+    }
+
+    // Extract `.class` (`node.h1` or `.h1`).
+    let (elem_part, class_part) = match rest.split_once('.') {
+        Some((before, class)) => (before.trim(), Some(class.trim())),
+        None => (rest, None),
     };
-    let name = if raw.starts_with('.') {
-        Err(format!(
-            "styles for stereotypes (`{raw}`) are not supported yet"
-        ))
-    } else if raw.starts_with("depth(") && raw.ends_with(')') {
-        Err(format!("`{raw}` in `<style>` is not supported yet"))
-    } else if let Some(name) = NAMES.iter().find(|n| n.eq_ignore_ascii_case(&raw)) {
-        Ok(name.to_ascii_lowercase())
+    if let Some(class) = class_part {
+        if class.is_empty() {
+            return Selector {
+                name: Err(format!("`{raw}` in `<style>` is not supported yet")),
+                raw,
+                varied_err: None,
+                only: Vec::new(),
+            };
+        }
+        only.insert(0, format!("class={}", class.to_ascii_lowercase()));
+        varied_err = Some(format!(
+            "styles for stereotypes (`.{class}`) are not supported yet"
+        ));
+    }
+
+    if elem_part.is_empty() {
+        return Selector {
+            raw,
+            name: Ok(None),
+            varied_err,
+            only,
+        };
+    }
+
+    if let Some(known) = NAMES.iter().find(|n| n.eq_ignore_ascii_case(elem_part)) {
+        Selector {
+            raw,
+            name: Ok(Some(known.to_ascii_lowercase())),
+            varied_err,
+            only,
+        }
     } else {
-        Err(format!(
-            "`{raw}` is no style name PlantUML knows, so it reads it as a stereotype; \
-             styles for stereotypes are not supported yet"
-        ))
-    };
-    Selector { raw, name, only }
+        only.insert(0, format!("class={}", elem_part.to_ascii_lowercase()));
+        Selector {
+            varied_err: Some(format!(
+                "`{raw}` is no style name PlantUML knows, so it reads it as a stereotype; \
+                 styles for stereotypes are not supported yet"
+            )),
+            raw,
+            name: Ok(None),
+            only,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1439,17 +1620,15 @@ mod tests {
             params("root { FontName Times }\nsequenceDiagram { FontName Courier }").unwrap(),
             own(&[("diagramFontName", "Courier")])
         );
-        // Drawn: the diagram's font for its parts declines beside a title
-        // in another, in either order; a JSON diagram's own element is
-        // `jsonDiagram`; `classDiagram` is no component diagram's.
+        // Drawn: a diagram's font for its parts coexists with a title in the
+        // root font; a part (`participant`, `state`, `class`, `legend`) may
+        // take its own `FontName`; a JSON diagram's own element is
+        // `jsonDiagram`, while `node { FontName }` declines there.
         let draws = |source: &str| crate::render(source).is_ok();
         let style = "<style>\nsequenceDiagram { FontName Courier }\n</style>";
         assert!(draws(&format!("@startuml\n{style}\nA -> B\n@enduml")));
-        assert!(!draws(&format!(
+        assert!(draws(&format!(
             "@startuml\n{style}\ntitle T\nA -> B\n@enduml"
-        )));
-        assert!(!draws(&format!(
-            "@startuml\ntitle T\n{style}\nA -> B\n@enduml"
         )));
         let same =
             "<style>\nroot { FontName Courier }\nsequenceDiagram { FontName Courier }\n</style>";
@@ -1457,37 +1636,150 @@ mod tests {
             "@startuml\n{same}\ntitle T\nA -> B\n@enduml"
         )));
         assert!(draws(
+            "@startuml\n<style>\nparticipant { FontName Courier }\n</style>\nA -> B\n@enduml"
+        ));
+        assert!(draws(
+            "@startuml\n<style>\nclass { FontName Georgia }\n</style>\nclass A\n@enduml"
+        ));
+        assert!(draws(
             "@startjson\n<style>\njsonDiagram { FontName Courier }\n</style>\n{\"a\": 1}\n@endjson"
         ));
         assert!(!draws(
             "@startjson\n<style>\nnode { FontName Courier }\n</style>\n{\"a\": 1}\n@endjson"
         ));
-        assert!(!draws(
-            "@startuml\n<style>\nclassDiagram { FontName Courier }\n</style>\n[A] --> [B]\n@enduml"
-        ));
-        assert!(!draws(
-            "@startuml\n<style>\ncomponentDiagram { FontName Courier }\n</style>\nclass A\n@enduml"
-        ));
-        assert!(!draws(&format!(
-            "@startuml\n{style}\nmainframe M\nA -> B\n@enduml"
-        )));
+        // In `ELEMENTS` above, `Participant` lists no `FontStyle`/`FontName`.
         let err = params("sequenceDiagram { FontName Arial }\nparticipant { FontName Courier }")
             .unwrap_err();
         assert_eq!(err.line, Some(3));
-        assert!(err.reason.contains("for `root` only"), "{}", err.reason);
+        assert!(err.reason.contains("not supported"), "{}", err.reason);
         for (sheet, part) in [
             (
                 "title { BackGroundColor yellow }",
                 "`title { BackGroundColor yellow }` is not supported",
             ),
             ("participant { Padding 4 }", "`participant { Padding 4 }`"),
-            ("participant { FontName Courier }", "for `root` only"),
+            (
+                "participant { FontName Courier }",
+                "`participant { FontName Courier }` is not supported",
+            ),
             ("participant { Shadowing 3 }", "for `root` only"),
             ("participant { .x { FontColor red } }", "stereotypes"),
+            ("legend { Padding banana }", "one to four numbers"),
         ] {
             let err = params(sheet).unwrap_err();
             assert_eq!(err.line, Some(2), "{sheet}");
             assert!(err.reason.contains(part), "{sheet}: {}", err.reason);
         }
+    }
+
+    #[test]
+    fn padding_margin_depth_classes_and_stylesheet_queries() {
+        assert_eq!(Sides::parse("10"), Some(Sides::all(10.0)));
+        assert_eq!(
+            Sides::parse("6 12"),
+            Some(Sides {
+                top: 6.0,
+                right: 12.0,
+                bottom: 6.0,
+                left: 12.0,
+            })
+        );
+        assert_eq!(
+            Sides::parse("4px 8px 12px"),
+            Some(Sides {
+                top: 4.0,
+                right: 8.0,
+                bottom: 12.0,
+                left: 8.0,
+            })
+        );
+        assert_eq!(
+            Sides::parse("1, 2, 3, 4"),
+            Some(Sides {
+                top: 1.0,
+                right: 2.0,
+                bottom: 3.0,
+                left: 4.0,
+            })
+        );
+        assert_eq!(Sides::parse("1 2 3 4 5"), None);
+        assert_eq!(Sides::parse("-3"), None);
+
+        let sheet = StyleSheet::parse(
+            r#"
+            document {
+              FontName "Liberation Sans"
+              legend {
+                Margin 8 16
+                Padding 4 6 8 10
+              }
+            }
+            mindmapDiagram {
+              node {
+                Padding 10
+                FontName "Georgia"
+                :depth(0) {
+                  Padding 18 24
+                  FontName "JetBrains Mono"
+                }
+                depth(1) {
+                  Margin 5 10
+                }
+              }
+              .h1 {
+                BackGroundColor #ffeedd
+                Padding 20
+              }
+              myStyle {
+                FontColor #112233
+              }
+            }
+            "#,
+        )
+        .unwrap();
+
+        let legend_path = &["document", "mindmapDiagram", "legend"];
+        assert_eq!(sheet.margin(legend_path), Some(Sides::xy(16.0, 8.0)));
+        assert_eq!(
+            sheet.padding(legend_path),
+            Some(Sides {
+                top: 4.0,
+                right: 6.0,
+                bottom: 8.0,
+                left: 10.0,
+            })
+        );
+
+        let node_path = &["element", "mindmapDiagram", "node"];
+        assert_eq!(sheet.padding(node_path), Some(Sides::all(10.0)));
+        assert_eq!(
+            sheet.font_family(node_path),
+            Some(crate::text::Family::Serif)
+        );
+        assert_eq!(
+            sheet.at_depth(0).padding(node_path),
+            Some(Sides::xy(24.0, 18.0))
+        );
+        assert_eq!(
+            sheet.at_depth(0).font_family(node_path),
+            Some(crate::text::Family::Mono)
+        );
+        assert_eq!(
+            sheet.at_depth(1).margin(node_path),
+            Some(Sides::xy(10.0, 5.0))
+        );
+        assert_eq!(
+            sheet.with_class("<<h1>>").padding(node_path),
+            Some(Sides::all(20.0))
+        );
+        assert_eq!(
+            sheet.with_class("myStyle").get(node_path, Prop::FontColor),
+            Some("#112233")
+        );
+
+        let mut faces = crate::text::Faces::default();
+        let face = sheet.at_depth(0).font_face(node_path, &mut faces).unwrap();
+        assert_eq!(face.family, crate::text::Family::Mono);
+        assert_eq!(faces.0, ["JetBrains Mono"]);
     }
 }

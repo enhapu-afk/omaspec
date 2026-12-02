@@ -1,7 +1,7 @@
 //! Laying out and painting Salt: each widget measured, then painted in
 //! the room its grid gives it, in thin lines in the ink on the page.
 
-use super::{Diagram, Item, Lines, Row, Rule, Widget};
+use super::{Diagram, Item, Lines, Row, Rule, Scroll, Widget};
 use crate::Declined;
 use crate::annotations::Annotations;
 use crate::color::{self, Color, Paint};
@@ -19,6 +19,8 @@ const PAD: f32 = 4.0;
 const MARK: f32 = 11.0;
 /// How far a tree's level steps in.
 const INDENT: f32 = 14.0;
+/// Thickness of a scrollbar track.
+const SCROLL_BAR: f32 = 10.0;
 
 pub fn draw(d: &Diagram) -> Result<String, Declined> {
     draw_mapped(d).map(|(svg, _)| svg)
@@ -89,11 +91,25 @@ impl Painter<'_> {
         Stroke::new(self.look.ink, 1.0)
     }
 
+    fn paint_rule(&self, canvas: &mut Canvas, rule: Rule, (x0, x1, mid): (f32, f32, f32)) {
+        let line = self.line();
+        match rule {
+            Rule::Line => canvas.line(Layer::Frames, (x0, mid), (x1, mid), line),
+            Rule::Double => {
+                canvas.line(Layer::Frames, (x0, mid - 1.5), (x1, mid - 1.5), line);
+                canvas.line(Layer::Frames, (x0, mid + 1.5), (x1, mid + 1.5), line);
+            }
+            Rule::Dotted => canvas.line(Layer::Frames, (x0, mid), (x1, mid), line.dashed(1.0, 2.0)),
+            Rule::Dashed => canvas.line(Layer::Frames, (x0, mid), (x1, mid), line.dashed(5.0, 3.0)),
+        }
+    }
+
     /// The room `widget` takes.
     fn size(&self, widget: &Widget) -> Result<(f32, f32), Declined> {
         let font = self.look.font;
         Ok(match widget {
             Widget::Empty => (0.0, font.size),
+            Widget::Rule(_) => (24.0, 7.0),
             Widget::Text(text) => {
                 let b = self.words(text, font)?;
                 (b.width, b.height)
@@ -126,23 +142,42 @@ impl Painter<'_> {
                     h + 2.0 * PAD + t.height,
                 )
             }
-            Widget::Tabs(tabs) => {
-                let mut w = 0.0;
-                let mut h: f32 = 0.0;
-                for (tab, _) in tabs {
-                    let b = self.words(tab, font)?;
-                    w += b.width + 12.0;
-                    h = h.max(b.height + 4.0);
-                }
-                (w, h + 2.0)
+            Widget::Scroll { bars, body } => {
+                let (bw, bh) = self.size(body)?;
+                let has_v = matches!(bars, Scroll::Both | Scroll::Vertical);
+                let has_h = matches!(bars, Scroll::Both | Scroll::Horizontal);
+                let extra_w = if has_v { SCROLL_BAR + 2.0 } else { 0.0 };
+                let extra_h = if has_h { SCROLL_BAR + 2.0 } else { 0.0 };
+                (
+                    (bw + 2.0 * PAD + extra_w).max(if has_h { 48.0 } else { 24.0 }),
+                    (bh + 2.0 * PAD + extra_h).max(if has_v { 36.0 } else { 20.0 }),
+                )
             }
-            Widget::Menu(items) => {
-                let mut w = 6.0;
-                let mut h: f32 = 0.0;
-                for (item, _) in items {
-                    let b = self.words(item, font)?;
-                    w += b.width + 12.0;
-                    h = h.max(b.height + 2.0);
+            Widget::Tabs(tabs) => self.tabs_size(tabs)?,
+            Widget::TabPane { tabs, body } => {
+                let (mut w, mut h) = if tabs.is_empty() {
+                    (0.0, 0.0)
+                } else {
+                    self.tabs_size(tabs)?
+                };
+                for sub in body {
+                    let (sw, sh) = self.size(sub)?;
+                    w = w.max(sw);
+                    h += GAP.1 + sh;
+                }
+                (w, h)
+            }
+            Widget::Menu(items) => self.menu_size(items)?,
+            Widget::MenuPane { bar, sub } => {
+                let (mut w, mut h) = if bar.is_empty() {
+                    (0.0, 0.0)
+                } else {
+                    self.menu_size(bar)?
+                };
+                for panel in sub {
+                    let (pw, ph) = self.size(panel)?;
+                    w = w.max(pw);
+                    h += ph;
                 }
                 (w, h)
             }
@@ -169,6 +204,30 @@ impl Painter<'_> {
                 )
             }
         })
+    }
+
+    fn tabs_size(&self, tabs: &[(String, Written)]) -> Result<(f32, f32), Declined> {
+        let font = self.look.font;
+        let mut w = 0.0;
+        let mut h: f32 = 0.0;
+        for (tab, _) in tabs {
+            let b = self.words(tab, font)?;
+            w += b.width + 12.0;
+            h = h.max(b.height + 4.0);
+        }
+        Ok((w, h + 2.0))
+    }
+
+    fn menu_size(&self, items: &[(String, Written)]) -> Result<(f32, f32), Declined> {
+        let font = self.look.font;
+        let mut w = 6.0;
+        let mut h: f32 = 0.0;
+        for (item, _) in items {
+            let b = self.words(item, font)?;
+            w += b.width + 12.0;
+            h = h.max(b.height + 2.0);
+        }
+        Ok((w, h))
     }
 
     /// The widths of a grid's columns and the heights of its rows.
@@ -234,13 +293,29 @@ impl Painter<'_> {
         let mut widths = vec![0.0f32; columns];
         let mut heights = Vec::with_capacity(items.len());
         for item in items {
-            let b = self.words(&item.label, font)?;
-            widths[0] = widths[0].max(INDENT * item.depth as f32 + 2.0 + b.width + pad);
-            let mut tall = b.height;
+            let (first_w, mut tall) = match item.widgets.first().and_then(Option::as_ref) {
+                Some(w) => self.size(w)?,
+                None => {
+                    let b = self.words(&item.label, font)?;
+                    (b.width, b.height)
+                }
+            };
+            let indent = if item.depth == 0 {
+                INDENT
+            } else {
+                INDENT * item.depth as f32 + 2.0
+            };
+            widths[0] = widths[0].max(indent + first_w + pad);
             for (c, cell) in item.cells.iter().enumerate() {
-                let b = self.words(cell, font)?;
-                widths[c + 1] = widths[c + 1].max(b.width + pad);
-                tall = tall.max(b.height);
+                let (cw, ch) = match item.widgets.get(c + 1).and_then(Option::as_ref) {
+                    Some(w) => self.size(w)?,
+                    None => {
+                        let b = self.words(cell, font)?;
+                        (b.width, b.height)
+                    }
+                };
+                widths[c + 1] = widths[c + 1].max(cw + pad);
+                tall = tall.max(ch);
             }
             heights.push(tall + ruled);
         }
@@ -263,9 +338,14 @@ impl Painter<'_> {
         let line = self.line();
         match widget {
             Widget::Empty => {}
+            Widget::Rule(rule) => {
+                self.paint_rule(canvas, *rule, (x, x + w, y + h / 2.0));
+            }
             Widget::Text(text) => {
                 let b = tied(self.words(text, font)?, at);
+                let prev = canvas.across(Some((x, x + w)));
                 canvas.text(Layer::Front, &b, (x, y + (h - b.height) / 2.0), Align::Left);
+                canvas.across(prev);
             }
             Widget::Button(text) => {
                 let (b, (bw, bh)) = self.button(text, font)?;
@@ -395,36 +475,93 @@ impl Painter<'_> {
                     None,
                 )?;
             }
-            Widget::Tabs(tabs) => {
-                let mut left = x;
-                let mut bottom = y;
-                for (i, (tab, written)) in tabs.iter().enumerate() {
-                    let b = tied(self.words(tab, font)?, Some(*written));
-                    let (tw, th) = (b.width + 12.0, b.height + 4.0);
-                    let stroke = if i == 0 {
-                        Stroke::new(look.ink, 1.6)
-                    } else {
-                        line
-                    };
-                    canvas.rect(Layer::Frames, (left, y, tw, th), 0.0, None, Some(stroke));
-                    canvas.text(Layer::Front, &b, (left + 6.0, y + 2.0), Align::Left);
-                    left += tw;
-                    bottom = y + th;
+            Widget::Scroll { bars, body } => {
+                let has_v = matches!(bars, Scroll::Both | Scroll::Vertical);
+                let has_h = matches!(bars, Scroll::Both | Scroll::Horizontal);
+                canvas.rect(Layer::Frames, (x, y, w, h), 0.0, None, Some(line));
+                let inner = self.size(body)?;
+                self.paint(canvas, body, (x + PAD, y + PAD), inner, None)?;
+                if has_v {
+                    let track_h = h - if has_h { SCROLL_BAR } else { 0.0 };
+                    let sx = x + w - SCROLL_BAR;
+                    canvas.rect(
+                        Layer::Frames,
+                        (sx, y, SCROLL_BAR, track_h),
+                        0.0,
+                        Some(look.bar),
+                        Some(line),
+                    );
+                    let cx = sx + SCROLL_BAR / 2.0;
+                    canvas.polygon(
+                        Layer::Frames,
+                        &[(cx, y + 2.5), (cx - 2.5, y + 6.5), (cx + 2.5, y + 6.5)],
+                        Some(look.ink),
+                        None,
+                    );
+                    let by = y + track_h;
+                    canvas.polygon(
+                        Layer::Frames,
+                        &[(cx, by - 2.5), (cx - 2.5, by - 6.5), (cx + 2.5, by - 6.5)],
+                        Some(look.ink),
+                        None,
+                    );
                 }
-                canvas.line(
-                    Layer::Frames,
-                    (x, bottom + 1.5),
-                    (x + w, bottom + 1.5),
-                    line,
-                );
+                if has_h {
+                    let track_w = w - if has_v { SCROLL_BAR } else { 0.0 };
+                    let sy = y + h - SCROLL_BAR;
+                    canvas.rect(
+                        Layer::Frames,
+                        (x, sy, track_w, SCROLL_BAR),
+                        0.0,
+                        Some(look.bar),
+                        Some(line),
+                    );
+                    let cy = sy + SCROLL_BAR / 2.0;
+                    canvas.polygon(
+                        Layer::Frames,
+                        &[(x + 2.5, cy), (x + 6.5, cy - 2.5), (x + 6.5, cy + 2.5)],
+                        Some(look.ink),
+                        None,
+                    );
+                    let rx = x + track_w;
+                    canvas.polygon(
+                        Layer::Frames,
+                        &[(rx - 2.5, cy), (rx - 6.5, cy - 2.5), (rx - 6.5, cy + 2.5)],
+                        Some(look.ink),
+                        None,
+                    );
+                }
+            }
+            Widget::Tabs(tabs) => {
+                self.paint_tabs(canvas, tabs, (x, y), w)?;
+            }
+            Widget::TabPane { tabs, body } => {
+                let mut cy = y;
+                if !tabs.is_empty() {
+                    self.paint_tabs(canvas, tabs, (x, y), w)?;
+                    cy += self.tabs_size(tabs)?.1;
+                }
+                for sub in body {
+                    cy += GAP.1;
+                    let (sw, sh) = self.size(sub)?;
+                    self.paint(canvas, sub, (x, cy), (sw.max(w), sh), None)?;
+                    cy += sh;
+                }
             }
             Widget::Menu(items) => {
-                canvas.rect(Layer::Frames, (x, y, w, h), 0.0, Some(look.bar), Some(line));
-                let mut left = x + 6.0;
-                for (item, written) in items {
-                    let b = tied(self.words(item, font)?, Some(*written));
-                    canvas.text(Layer::Front, &b, (left, y + 1.0), Align::Left);
-                    left += b.width + 12.0;
+                self.paint_menu(canvas, items, (x, y), (w, h))?;
+            }
+            Widget::MenuPane { bar, sub } => {
+                let mut cy = y;
+                if !bar.is_empty() {
+                    let (_, bh) = self.menu_size(bar)?;
+                    self.paint_menu(canvas, bar, (x, y), (w, bh))?;
+                    cy += bh;
+                }
+                for panel in sub {
+                    let (pw, ph) = self.size(panel)?;
+                    self.paint(canvas, panel, (x, cy), (pw, ph), None)?;
+                    cy += ph;
                 }
             }
             Widget::Tree { lines, items } => {
@@ -513,37 +650,7 @@ impl Painter<'_> {
                     match row {
                         Row::Rule(rule) => {
                             let (x0, x1, mid) = (x + inner, x + w - inner, top + rh / 2.0);
-                            match rule {
-                                Rule::Line => {
-                                    canvas.line(Layer::Frames, (x0, mid), (x1, mid), line)
-                                }
-                                Rule::Double => {
-                                    canvas.line(
-                                        Layer::Frames,
-                                        (x0, mid - 1.5),
-                                        (x1, mid - 1.5),
-                                        line,
-                                    );
-                                    canvas.line(
-                                        Layer::Frames,
-                                        (x0, mid + 1.5),
-                                        (x1, mid + 1.5),
-                                        line,
-                                    );
-                                }
-                                Rule::Dotted => canvas.line(
-                                    Layer::Frames,
-                                    (x0, mid),
-                                    (x1, mid),
-                                    line.dashed(1.0, 2.0),
-                                ),
-                                Rule::Dashed => canvas.line(
-                                    Layer::Frames,
-                                    (x0, mid),
-                                    (x1, mid),
-                                    line.dashed(5.0, 3.0),
-                                ),
-                            }
+                            self.paint_rule(canvas, *rule, (x0, x1, mid));
                         }
                         Row::Cells(cells) => {
                             // Beside a block the other cells stand at the
@@ -592,6 +699,60 @@ impl Painter<'_> {
         }
         Ok(())
     }
+
+    fn paint_tabs(
+        &self,
+        canvas: &mut Canvas,
+        tabs: &[(String, Written)],
+        (x, y): (f32, f32),
+        w: f32,
+    ) -> Result<(), Declined> {
+        let look = self.look;
+        let font = look.font;
+        let line = self.line();
+        let mut left = x;
+        let mut bottom = y;
+        for (i, (tab, written)) in tabs.iter().enumerate() {
+            let b = tied(self.words(tab, font)?, Some(*written));
+            let (tw, th) = (b.width + 12.0, b.height + 4.0);
+            let stroke = if i == 0 {
+                Stroke::new(look.ink, 1.6)
+            } else {
+                line
+            };
+            canvas.rect(Layer::Frames, (left, y, tw, th), 0.0, None, Some(stroke));
+            canvas.text(Layer::Front, &b, (left + 6.0, y + 2.0), Align::Left);
+            left += tw;
+            bottom = y + th;
+        }
+        canvas.line(
+            Layer::Frames,
+            (x, bottom + 1.5),
+            (x + w, bottom + 1.5),
+            line,
+        );
+        Ok(())
+    }
+
+    fn paint_menu(
+        &self,
+        canvas: &mut Canvas,
+        items: &[(String, Written)],
+        (x, y): (f32, f32),
+        (w, h): (f32, f32),
+    ) -> Result<(), Declined> {
+        let look = self.look;
+        let font = look.font;
+        let line = self.line();
+        canvas.rect(Layer::Frames, (x, y, w, h), 0.0, Some(look.bar), Some(line));
+        let mut left = x + 6.0;
+        for (item, written) in items {
+            let b = tied(self.words(item, font)?, Some(*written));
+            canvas.text(Layer::Front, &b, (left, y + 1.0), Align::Left);
+            left += b.width + 12.0;
+        }
+        Ok(())
+    }
 }
 
 /// `b`, the words of a cell written at `at`, tied to where they stand.
@@ -606,7 +767,12 @@ fn tied(b: Block, at: Option<Written>) -> Block {
 fn is_block(widget: &Widget) -> bool {
     matches!(
         widget,
-        Widget::Grid { .. } | Widget::Group { .. } | Widget::Tree { .. }
+        Widget::Grid { .. }
+            | Widget::Group { .. }
+            | Widget::Scroll { .. }
+            | Widget::TabPane { .. }
+            | Widget::MenuPane { .. }
+            | Widget::Tree { .. }
     )
 }
 

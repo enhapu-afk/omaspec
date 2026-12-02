@@ -22,6 +22,8 @@ use crate::source::Line;
 const LETTERS: &[u8; 64] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
 /// The most pixels a sprite may have.
 const MAX_PIXELS: usize = 256 * 256;
+/// The most inline sprite hex bytes expanded across one diagram.
+const MAX_INLINED: usize = 8 << 20;
 
 /// A sprite's pixels: how dark each is, 0 (the page) to 15 (the ink).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,11 +49,14 @@ impl Sprite {
         let (size, hex) = text.split_once(':')?;
         let (w, h) = size.split_once('x')?;
         let (width, height): (usize, usize) = (w.parse().ok()?, h.parse().ok()?);
+        if width == 0 || height == 0 || width.checked_mul(height)? != hex.len() {
+            return None;
+        }
         let levels: Vec<u8> = hex
             .chars()
             .map(|c| c.to_digit(16).map(|d| d as u8))
             .collect::<Option<_>>()?;
-        (width * height == levels.len() && width > 0 && height > 0).then_some(Sprite {
+        Some(Sprite {
             width,
             height,
             levels,
@@ -131,9 +136,11 @@ pub(crate) fn take(lines: &[Line]) -> Result<Option<(Vec<Owned>, Sprites)>, Decl
         sprites.insert(name.to_owned(), sprite);
         i += 1;
     }
+    let mut inlined = 0usize;
     for line in &mut out {
         if line.text.contains('$') {
-            line.text = uses(&line.text, &sprites).map_err(|why| Declined::at(line.no, why))?;
+            line.text = uses(&line.text, &sprites, &mut inlined)
+                .map_err(|why| Declined::at(line.no, why))?;
         }
     }
     Ok(Some((out, sprites)))
@@ -161,9 +168,10 @@ fn head(text: &str) -> Option<(&str, &str)> {
     (!name.is_empty() && defines).then_some((name, after))
 }
 
-/// `text` with each `<$name…>` and `<#color$name…>` carrying its sprite;
-/// a stereotype (`<<$name>>`) stays as written.
-pub(crate) fn uses(text: &str, sprites: &Sprites) -> Result<String, String> {
+/// `text` with each `<$name…>`, `<#color$name…>` and sprite stereotype
+/// (`<<$name…>>`, `<<#color$name…>>`) carrying its sprite; a stereotype with
+/// words beside it (`<<$name Service>>`) stays as written.
+pub(crate) fn uses(text: &str, sprites: &Sprites, inlined: &mut usize) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('<') {
@@ -175,8 +183,16 @@ pub(crate) fn uses(text: &str, sprites: &Sprites) -> Result<String, String> {
                 .find(|ch: char| !ch.is_ascii_alphanumeric())
                 .unwrap_or(c.len())
         });
-        // A stereotype's name stays as written.
         if let Some(inner) = after.strip_prefix('<') {
+            if let Some((stereo, tail)) = inner.split_once(">>")
+                && let Some(expanded) = expand_stereo(stereo, sprites, inlined)?
+            {
+                out.push_str("<<");
+                out.push_str(&expanded);
+                out.push_str(">>");
+                rest = tail;
+                continue;
+            }
             out.push_str("<<");
             rest = inner;
             continue;
@@ -207,14 +223,65 @@ pub(crate) fn uses(text: &str, sprites: &Sprites) -> Result<String, String> {
             }
             return Err(format!("`<${name}>`: no sprite of that name is defined"));
         };
+        let encoded = sprite.inline();
+        *inlined = inlined.saturating_add(encoded.len());
+        if *inlined > MAX_INLINED {
+            return Err("sprites expand past 8 MB in this diagram".into());
+        }
         out.push('<');
         out.push_str(&after[..color]);
         out.push_str("$:");
-        out.push_str(&sprite.inline());
+        out.push_str(&encoded);
         rest = &named[end..];
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// Expands the inside of `<<…>>` when it names a sprite alone (with an
+/// optional `#color` before it and `*scale`, `,…` or `{…}` options after
+/// it); returns `Ok(None)` when words follow or it is no sprite.
+fn expand_stereo(
+    stereo: &str,
+    sprites: &Sprites,
+    inlined: &mut usize,
+) -> Result<Option<String>, String> {
+    let trimmed = stereo.trim();
+    let color = trimmed.strip_prefix('#').map_or(0, |c| {
+        1 + c
+            .find(|ch: char| !ch.is_ascii_alphanumeric())
+            .unwrap_or(c.len())
+    });
+    let Some(named) = trimmed[color..].strip_prefix('$') else {
+        return Ok(None);
+    };
+    let end = named
+        .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/')))
+        .unwrap_or(named.len());
+    let name = &named[..end];
+    if name.is_empty() {
+        return Ok(None);
+    }
+    let opts = &named[end..];
+    let only_options = opts.is_empty()
+        || (opts.starts_with('{') && opts.ends_with('}') && !opts[1..opts.len() - 1].contains('{'))
+        || ((opts.starts_with('*') || opts.starts_with(','))
+            && !opts.contains(char::is_whitespace));
+    if !only_options {
+        return Ok(None);
+    }
+    if name.starts_with("archimate/") {
+        return Ok(None);
+    }
+    let Some(sprite) = sprites.get(name) else {
+        return Err(format!("`<<${name}>>`: no sprite of that name is defined"));
+    };
+    let encoded = sprite.inline();
+    *inlined = inlined.saturating_add(encoded.len());
+    if *inlined > MAX_INLINED {
+        return Err("sprites expand past 8 MB in this diagram".into());
+    }
+    Ok(Some(format!("{}$:{encoded}{opts}", &trimmed[..color])))
 }
 
 /// How a sprite's pixels are written.
@@ -238,12 +305,13 @@ impl Form {
             None => (levels.trim(), false),
         };
         let levels: u8 = levels.parse().ok().filter(|l| matches!(l, 4 | 8 | 16))?;
-        (width > 0 && height > 0 && width * height <= MAX_PIXELS).then_some(Form {
-            width,
-            height,
-            levels,
-            compressed,
-        })
+        (width > 0 && height > 0 && width.checked_mul(height).is_some_and(|n| n <= MAX_PIXELS))
+            .then_some(Form {
+                width,
+                height,
+                levels,
+                compressed,
+            })
     }
 
     /// The pixels written as rows between braces.
@@ -396,16 +464,24 @@ mod tests {
     #[test]
     fn a_definition_is_taken_out_and_its_uses_carry_it() {
         let out = lines(&format!(
-            "{DOT16}\nrectangle \"<$dot*2> Power\" as p <<$dot>>\nA -> B : <#red$dot>"
+            "{DOT16}\nrectangle \"<$dot*2> Power\" as p <<$dot>>\nrectangle \"C\" <<$dot Service>>\nA -> B : <#red$dot>"
         ));
         assert!(out.iter().all(|line| !line.text.starts_with("sprite")));
-        let card = &out[out.len() - 2].text;
+        let card = &out[out.len() - 3].text;
         assert!(card.starts_with("rectangle \"<$:16x16:0000"), "{card}");
         assert!(card.contains("*2> Power\""), "{card}");
-        assert!(card.ends_with("<<$dot>>"), "a stereotype stays: {card}");
+        assert!(
+            card.contains("<<$:16x16:0000"),
+            "sprite stereotype expands: {card}"
+        );
+        assert!(
+            out[out.len() - 2].text.ends_with("<<$dot Service>>"),
+            "stereotype with words stays: {}",
+            out[out.len() - 2].text
+        );
         assert!(out.last().unwrap().text.contains("<#red$:16x16:"));
         // Keeps the lines of what follows.
-        assert_eq!(out.last().unwrap().no, 19);
+        assert_eq!(out.last().unwrap().no, 20);
         let raw = [Line {
             no: 0,
             text: "A : <$nothing>",
@@ -426,5 +502,9 @@ mod tests {
         // A participant named `sprite` sends a message.
         assert_eq!(head("sprite -> Engine : draw"), None);
         assert_eq!(head("sprite dot [2x2/16] {"), Some(("dot", "[2x2/16] {")));
+        // Overflowing dimensions never wrap into a 1-pixel sprite or panic.
+        assert_eq!(Sprite::read_inline("274177x67280421310721:F"), None);
+        assert!(Form::read("274177x67280421310721/16").is_none());
+        let _ = crate::render("@startuml\nA -> B : <$:274177x67280421310721:F>\n@enduml");
     }
 }

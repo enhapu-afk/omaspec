@@ -89,7 +89,10 @@ fn structure_hit(i: usize, lead: &str) -> bool {
             .is_match(lead)
                 || paren(&pair)
         }
-        1 => re!(r"(?i)^usecase\s").is_match(lead) || paren(&|c| c != "*" && !pair(c)),
+        1 => {
+            re!(r"(?i)^(?:usecase|actor/?)\s|^:[^:;]+:").is_match(lead)
+                || paren(&|c| c != "*" && !pair(c))
+        }
         2 => {
             re!(r"(?i)^(?:component|port|portin|portout)\s").is_match(lead)
                 || capture_is(re!(r"^\[([^\]]+)\]"), lead, |c| {
@@ -177,6 +180,7 @@ fn plantuml_kind(code: &str, lines: &[&str]) -> DiagramKind {
         Some(UmlType::Sequence) => DiagramKind::new(Kind::Sequence, "Sequence diagram"),
         Some(UmlType::Network) => DiagramKind::new(Kind::Other, "Network diagram"),
         Some(UmlType::Salt) => DiagramKind::new(Kind::Other, "Salt UI"),
+        Some(UmlType::Page) => DiagramKind::new(Kind::Other, "Reference page"),
         _ => DiagramKind {
             kind: Kind::Other,
             name: Cow::Borrowed(""),

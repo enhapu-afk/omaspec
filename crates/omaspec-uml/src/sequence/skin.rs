@@ -98,6 +98,8 @@ pub struct Skin {
     pub participant_underline: bool,
     /// The faces its elements' fonts name (`ParticipantFontName Impact`).
     pub faces: crate::text::Faces,
+    /// `skinparam actorStyle`: `stickman`, `awesome` or `hollow`.
+    pub actor_style: crate::actors::ActorStyle,
 }
 
 const DARK: Color = Color::hex(0x181818);
@@ -181,6 +183,7 @@ impl Default for Skin {
             lifeline_solid: false,
             participant_underline: false,
             faces: Default::default(),
+            actor_style: Default::default(),
         }
     }
 }
@@ -331,6 +334,10 @@ impl Skin {
                 }
                 "participantpadding" => skin.participant_padding = p.number(0.0, 200.0)?,
                 "boxpadding" => skin.box_padding = p.number(0.0, 200.0)?,
+                "actorstyle" => {
+                    skin.actor_style = crate::actors::ActorStyle::parse(&p.value)
+                        .ok_or_else(|| p.unsupported())?;
+                }
                 _ => {
                     let Some((element, property)) = split_element(&key) else {
                         return Err(p.unsupported());

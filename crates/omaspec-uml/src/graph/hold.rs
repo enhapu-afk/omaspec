@@ -195,11 +195,14 @@ pub enum Unheld {
 
 /// The holds in one rank that can be kept, in their order, and why each
 /// other one cannot: by its index in `holds`. `n` boxes, `within` the
-/// frame around each (empty when there are none), `edges` every line
-/// between them.
+/// frame around each (empty when there are none), `cross_frames` the
+/// leading holds from drawn lines that may cross frames (docs/adr/0038),
+/// `edges` every line between them.
 pub(super) fn check(
     n: usize,
     within: &[Option<usize>],
+    tree: Option<&super::nest::Tree>,
+    cross_frames: usize,
     edges: &[Edge],
     holds: &[Same],
 ) -> (Vec<Same>, Vec<(usize, Unheld)>) {
@@ -207,38 +210,103 @@ pub(super) fn check(
     let mut kept = Vec::new();
     let mut unheld = Vec::new();
     let frame = |x: usize| within.get(x).copied().flatten();
+    let joined_sets = |sets: &mut Sets, a: usize, b: usize| {
+        let (ga, gb) = (sets.find(a), sets.find(b));
+        edges.iter().any(|edge| {
+            if edge.from >= n || edge.to >= n {
+                return false;
+            }
+            let (u, v) = (sets.find(edge.from), sets.find(edge.to));
+            (u == ga && v == gb) || (u == gb && v == ga)
+        })
+    };
     for (index, hold) in holds.iter().enumerate() {
         let (a, b) = (hold.node, hold.beside);
+        let across = a < n && b < n && frame(a) != frame(b);
         let why = if a >= n || b >= n {
             Some(Unheld::Missing)
         } else if a == b {
             Some(Unheld::Itself)
-        } else if frame(a) != frame(b) {
+        } else if across && index >= cross_frames {
             Some(Unheld::Apart)
+        } else if across {
+            if joined_sets(&mut sets, a, b) {
+                Some(Unheld::Joined)
+            } else if hold.after.is_none()
+                || goes_round(&kept, hold)
+                || cross_goes_round(&kept, hold, tree)
+            {
+                Some(Unheld::Round)
+            } else {
+                None
+            }
         } else if sets.find(a) == sets.find(b) {
             // Already one rank: an order within it all the same (`A -> B`,
             // `C -> B`, `C -> A` stand as `C A B`), unless it goes round.
             (hold.after.is_none() || goes_round(&kept, hold)).then_some(Unheld::Round)
         } else {
-            let (ga, gb) = (sets.find(a), sets.find(b));
-            let joined = edges.iter().any(|edge| {
-                if edge.from >= n || edge.to >= n {
-                    return false;
-                }
-                let (u, v) = (sets.find(edge.from), sets.find(edge.to));
-                (u == ga && v == gb) || (u == gb && v == ga)
-            });
-            joined.then_some(Unheld::Joined)
+            joined_sets(&mut sets, a, b).then_some(Unheld::Joined)
         };
         match why {
             Some(why) => unheld.push((index, why)),
             None => {
-                sets.join(a, b);
+                if !across {
+                    sets.join(a, b);
+                }
                 kept.push(*hold);
             }
         }
     }
     (kept, unheld)
+}
+
+/// Whether `hold` orders two sibling frames (or a frame and a box) at their
+/// shared container the other way round from what `kept` orders already.
+fn cross_goes_round(kept: &[Same], hold: &Same, tree: Option<&super::nest::Tree>) -> bool {
+    let Some(tree) = tree else {
+        return false;
+    };
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Unit {
+        Frame(usize, usize),
+        Node(usize, usize),
+    }
+    let unit_pair = |h: &Same| -> Option<(Unit, Unit)> {
+        let (left, right) = match h.after? {
+            true => (h.beside, h.node),
+            false => (h.node, h.beside),
+        };
+        let (ca, cb) = (tree.holders.get(left)?, tree.holders.get(right)?);
+        let same = ca.iter().zip(cb).take_while(|(x, y)| x == y).count();
+        let ua = ca
+            .get(same)
+            .copied()
+            .map_or(Unit::Node(same, left), |f| Unit::Frame(same, f));
+        let ub = cb
+            .get(same)
+            .copied()
+            .map_or(Unit::Node(same, right), |f| Unit::Frame(same, f));
+        (ua != ub).then_some((ua, ub))
+    };
+    let Some((left, right)) = unit_pair(hold) else {
+        return false;
+    };
+    let pairs: Vec<(Unit, Unit)> = kept.iter().filter_map(unit_pair).collect();
+    let mut seen = vec![right];
+    let mut at = 0;
+    while at < seen.len() {
+        let from = seen[at];
+        if from == left {
+            return true;
+        }
+        for &(a, b) in &pairs {
+            if a == from && !seen.contains(&b) {
+                seen.push(b);
+            }
+        }
+        at += 1;
+    }
+    false
 }
 
 /// Whether `hold` orders two boxes the other way round from what `kept`

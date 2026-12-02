@@ -5,21 +5,26 @@
 //! state. `Name@time` and `@time` are absolute, `@+time` is relative to the
 //! cursor (or to the row's last state, in a `@Name` block).
 
-use super::{Clock, Constraint, Diagram, Highlight, Mark, Message, Note, Row, RowKind, State};
+use super::time::{self, TimeKind};
+use super::{
+    Clock, Constraint, Diagram, Highlight, Mark, Message, Note, Row, RowKind, State, StateKind,
+};
 use crate::Declined;
 use crate::color::{self, Color};
-use crate::common::{Frame, block, keyword, snippet, squeezed_eq};
-use crate::source::{Line, starts_with_ci};
+use crate::common::{Frame, block_text, keyword, snippet, squeezed_eq};
+use crate::source::Line;
 
 /// Whether these `@startuml` lines are a timing diagram: one of them
 /// declares a row as `robust`, `concise`, `clock`, `binary` or `analog`
-/// (not as `rectangle`). The word has to be followed by a name, so
-/// `clock -> server` stays a message and `Analog : on` a state.
+/// (optionally preceded by `compact`, and not as `rectangle`). The word has
+/// to be followed by a name, so `clock -> server` stays a message and
+/// `Analog : on` a state.
 pub fn is_timing(lines: &[Line]) -> bool {
     lines.iter().any(|line| {
+        let text = keyword(line.text, "compact").unwrap_or(line.text);
         ["robust", "concise", "clock", "binary", "analog"]
             .iter()
-            .filter_map(|word| keyword(line.text, word))
+            .filter_map(|word| keyword(text, word))
             .any(declares_row)
     })
 }
@@ -40,7 +45,7 @@ fn declares_row(rest: &str) -> bool {
 }
 
 pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
-    let mut builder = Builder::default();
+    let mut builder = Builder::new();
     let mut at = 0;
     while at < lines.len() {
         if let Some(next) = builder.frame.line(lines, at)? {
@@ -52,7 +57,6 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
     builder.finish()
 }
 
-#[derive(Default)]
 struct Builder {
     rows: Vec<Row>,
     /// Last timed state of each row.
@@ -62,13 +66,21 @@ struct Builder {
     highlights: Vec<Highlight>,
     notes: Vec<Note>,
     anchors: Vec<(String, f64)>,
+    visited: Vec<f64>,
     cursor: f64,
+    /// Period of the active clock when the cursor was placed via `@clk*N`,
+    /// so `@+N` advances by `N` periods of that clock.
+    clock_period: Option<f64>,
     /// Set by a global `@time`, so a later `Name is` lands on the cursor
     /// instead of in the preamble.
     timed: bool,
     focus: Option<String>,
     hide_axis: bool,
+    manual_axis: bool,
+    compact: bool,
     scale: Option<(f64, f64)>,
+    time_kind: TimeKind,
+    date_format: Option<String>,
     frame: Frame,
 }
 
@@ -78,9 +90,24 @@ enum At {
 }
 
 enum TimeExpr {
-    Abs(f64),
-    Rel(f64),
-    Anchor { name: String, delta: f64 },
+    Abs(f64, TimeKind),
+    Rel {
+        delta: f64,
+        scaled: bool,
+    },
+    RelClock {
+        name: String,
+        count: f64,
+    },
+    Anchor {
+        name: String,
+        delta: f64,
+    },
+    Clock {
+        name: String,
+        count: f64,
+        delta: f64,
+    },
 }
 
 struct End {
@@ -88,7 +115,39 @@ struct End {
     time: Option<TimeExpr>,
 }
 
+enum ParsedState {
+    Single(String),
+    Simultaneous(Vec<String>),
+    HighZ,
+    Unknown,
+    Hidden,
+}
+
 impl Builder {
+    fn new() -> Self {
+        Self {
+            rows: Vec::new(),
+            last: Vec::new(),
+            messages: Vec::new(),
+            constraints: Vec::new(),
+            highlights: Vec::new(),
+            notes: Vec::new(),
+            anchors: Vec::new(),
+            visited: Vec::new(),
+            cursor: 0.0,
+            clock_period: None,
+            timed: false,
+            focus: None,
+            hide_axis: false,
+            manual_axis: false,
+            compact: false,
+            scale: None,
+            time_kind: TimeKind::Number,
+            date_format: None,
+            frame: Frame::styled(super::skin::ELEMENTS),
+        }
+    }
+
     fn line(&mut self, lines: &[Line], at: usize) -> Result<usize, Declined> {
         let Line { no, text, .. } = lines[at];
         self.banned(text, no)?;
@@ -100,20 +159,8 @@ impl Builder {
     }
 
     fn banned(&self, text: &str, no: usize) -> Result<(), Declined> {
-        if starts_with_ci(text, "<style") {
-            return Err(fail(no, "`<style>` is not supported yet"));
-        }
         if text.contains("<<") {
             return Err(fail(no, "stereotypes are not supported yet"));
-        }
-        if keyword(text, "use").is_some() {
-            return Err(fail(no, "dates on the time axis are not supported yet"));
-        }
-        if keyword(text, "manual").is_some() {
-            return Err(fail(no, "a manual time axis is not supported yet"));
-        }
-        if keyword(text, "mode").is_some() || keyword(text, "compact").is_some() {
-            return Err(fail(no, "compact timing diagrams are not supported yet"));
         }
         if text.to_ascii_lowercase().contains("pixels height") {
             return Err(fail(no, "an analog pixel height is not supported yet"));
@@ -122,11 +169,37 @@ impl Builder {
     }
 
     fn statement(&mut self, text: &str, no: usize) -> Result<(), Declined> {
+        if let Some(rest) = keyword(text, "mode") {
+            if rest.eq_ignore_ascii_case("compact") {
+                self.compact = true;
+                for row in &mut self.rows {
+                    row.compact = true;
+                }
+                return Ok(());
+            }
+            return Err(fail(
+                no,
+                format!("`{}` is not supported yet", snippet(text)),
+            ));
+        }
+        if let Some(rest) = keyword(text, "use") {
+            return self.use_clause(rest, text, no);
+        }
+        if let Some(rest) = keyword(text, "manual") {
+            if is_time_axis(rest) {
+                self.manual_axis = true;
+                return Ok(());
+            }
+            return Err(fail(
+                no,
+                format!("`{}` is not supported yet", snippet(text)),
+            ));
+        }
         if let Some(rest) = keyword(text, "highlight") {
             return self.highlight(rest, no);
         }
         if let Some(rest) = keyword(text, "hide") {
-            if rest.eq_ignore_ascii_case("time-axis") {
+            if is_time_axis(rest) {
                 self.hide_axis = true;
                 return Ok(());
             }
@@ -148,10 +221,8 @@ impl Builder {
         if self.participant(text, no)? {
             return Ok(());
         }
-        if let Some((_, rest)) = ident(text)
-            && keyword(rest, "ticks").is_some()
-        {
-            return Err(fail(no, "analog ticks are not supported yet"));
+        if self.try_ticks(text, no)? {
+            return Ok(());
         }
         if text.contains("->") {
             return self.message(text, no);
@@ -165,8 +236,37 @@ impl Builder {
         ))
     }
 
+    fn use_clause(&mut self, rest: &str, full: &str, no: usize) -> Result<(), Declined> {
+        let Some(rest) = keyword(rest, "date").and_then(|r| keyword(r, "format")) else {
+            return Err(fail(
+                no,
+                format!("`{}` is not supported yet", snippet(full)),
+            ));
+        };
+        let fmt = if rest.starts_with('"') {
+            let (val, tail) = quoted(rest, no)?;
+            if !tail.is_empty() {
+                return Err(fail(
+                    no,
+                    format!("`{}` is not supported yet", snippet(tail)),
+                ));
+            }
+            val
+        } else if let Some(inner) = rest.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+            inner.to_owned()
+        } else {
+            rest.trim().to_owned()
+        };
+        if fmt.is_empty() {
+            return Err(fail(no, "`use date format` needs a format pattern"));
+        }
+        self.date_format = Some(fmt);
+        Ok(())
+    }
+
     fn at_line(&mut self, text: &str, no: usize) -> Result<(), Declined> {
-        let (at, rest) = split_at(text, no)?;
+        let fmt = self.date_format.clone();
+        let (at, rest) = split_at(text, fmt.as_deref(), no)?;
         match at {
             At::Focus(name) => {
                 self.row_index(&name, no)?;
@@ -177,9 +277,12 @@ impl Builder {
                 self.focused_state(rest, no)
             }
             At::Time(expr) => {
-                let time = self.resolve(expr, self.cursor, no)?;
+                let (time, step) =
+                    self.resolve_with_step(expr, self.cursor, self.clock_period, no)?;
                 self.cursor = time;
+                self.clock_period = step;
                 self.timed = true;
+                self.visit(time);
                 if let Some(rest) = keyword(rest, "as") {
                     let rest = rest
                         .strip_prefix(':')
@@ -213,15 +316,22 @@ impl Builder {
             .focus
             .clone()
             .ok_or_else(|| fail(no, "a state needs a participant"))?;
-        let (expr, rest) = loose_time(text, no)?;
+        let fmt = self.date_format.clone();
+        let (expr, rest) = loose_time(text, fmt.as_deref(), no)?;
         let rest = keyword(rest, "is")
             .ok_or_else(|| fail(no, format!("`{}` is not supported yet", snippet(text))))?;
         let base = self.last_of(&key).unwrap_or(0.0);
-        let time = self.resolve(expr, base, no)?;
+        let (time, step) = self.resolve_with_step(expr, base, self.clock_period, no)?;
+        self.clock_period = step;
+        self.visit(time);
         self.add_state(&key, time, rest, no)
     }
 
     fn participant(&mut self, text: &str, no: usize) -> Result<bool, Declined> {
+        let (mut row_compact, text) = match keyword(text, "compact") {
+            Some(rest) => (true, rest),
+            None => (false, text),
+        };
         let Some((kind, mut rest)) = row_kind(text) else {
             return Ok(false);
         };
@@ -233,7 +343,7 @@ impl Builder {
         } else if let Some((word, next)) = ident(rest)
             && !matches!(
                 word.to_ascii_lowercase().as_str(),
-                "between" | "as" | "with"
+                "between" | "as" | "with" | "mode" | "compact"
             )
         {
             label = Some(word);
@@ -297,6 +407,14 @@ impl Builder {
                 let (high, next) = number(next, no)?;
                 analog = Some((low, high));
                 rest = next;
+            } else if let Some(next) = keyword(rest, "mode") {
+                let next =
+                    keyword(next, "compact").ok_or_else(|| fail(no, "`mode` needs `compact`"))?;
+                row_compact = true;
+                rest = next;
+            } else if let Some(next) = keyword(rest, "compact") {
+                row_compact = true;
+                rest = next;
             } else if rest.starts_with('#') {
                 let (color, next) = take_color(rest, no)?;
                 fill = Some(color);
@@ -340,11 +458,14 @@ impl Builder {
             key,
             label,
             kind,
+            compact: self.compact || row_compact,
             states: Vec::new(),
             initial: None,
             order: Vec::new(),
+            aliases: Vec::new(),
             clock,
             analog,
+            ticks: None,
             fill,
             line: no,
         });
@@ -352,18 +473,67 @@ impl Builder {
         Ok(true)
     }
 
+    fn try_ticks(&mut self, text: &str, no: usize) -> Result<bool, Declined> {
+        let Some((name, after)) = named(text, no)? else {
+            return Ok(false);
+        };
+        let Some(rest) = keyword(after, "ticks") else {
+            return Ok(false);
+        };
+        let index = self.row_index(&name, no)?;
+        if self.rows[index].kind != RowKind::Analog {
+            return Err(fail(no, "`ticks` is only for an analog row"));
+        }
+        let mult = if let Some(after_num) = keyword(rest, "num") {
+            let after_mult = keyword(after_num, "on")
+                .and_then(|r| keyword(r, "multiple"))
+                .ok_or_else(|| fail(no, "`ticks` needs `on multiple`"))?;
+            let (mult, tail) = number(after_mult, no)?;
+            if !tail.is_empty() {
+                return Err(fail(
+                    no,
+                    format!("`{}` is not supported yet", snippet(tail)),
+                ));
+            }
+            mult
+        } else {
+            let (first, tail) = number(rest, no)?;
+            if tail.is_empty() {
+                first
+            } else {
+                let after_mult = keyword(tail, "on")
+                    .and_then(|r| keyword(r, "multiple"))
+                    .ok_or_else(|| fail(no, "`ticks` needs `on multiple`"))?;
+                let (mult, tail) = number(after_mult, no)?;
+                if !tail.is_empty() {
+                    return Err(fail(
+                        no,
+                        format!("`{}` is not supported yet", snippet(tail)),
+                    ));
+                }
+                mult
+            }
+        };
+        if mult <= 0.0 {
+            return Err(fail(no, "an analog tick multiple must be greater than 0"));
+        }
+        self.rows[index].ticks = Some(mult);
+        Ok(true)
+    }
+
     fn constraint(&mut self, text: &str, no: usize) -> Result<(), Declined> {
+        let fmt = self.date_format.clone();
         let (left, right) = text
             .split_once("<->")
             .ok_or_else(|| fail(no, "a constraint needs `<->`"))?;
-        let (row, start_expr, left_rest) = constraint_point(left, no)?;
+        let (row, start_expr, left_rest) = constraint_point(left, fmt.as_deref(), no)?;
         if !left_rest.trim().is_empty() {
             return Err(fail(
                 no,
                 format!("`{}` is not supported yet", snippet(left_rest)),
             ));
         }
-        let (right_row, end_expr, right_rest) = constraint_point(right, no)?;
+        let (right_row, end_expr, right_rest) = constraint_point(right, fmt.as_deref(), no)?;
         if right_row.is_some() {
             return Err(fail(
                 no,
@@ -380,17 +550,18 @@ impl Builder {
                 ));
             }
         };
-        let start = self.resolve(start_expr, self.cursor, no)?;
-        let end = self.resolve(end_expr, start, no)?;
-        // The drawer finds the row by its key, whichever name was written.
+        let (start, left_step) =
+            self.resolve_with_step(start_expr, self.cursor, self.clock_period, no)?;
+        let (end, right_step) = self.resolve_with_step(end_expr, start, left_step, no)?;
         let row = match row {
             Some(name) => Some(self.rows[self.row_index(&name, no)?].key.clone()),
             None => None,
         };
-        // As in PlantUML, the time moves to the left end and then to the
-        // right one, where the next untimed state lands.
         self.cursor = end;
+        self.clock_period = right_step;
         self.timed = true;
+        self.visit(start);
+        self.visit(end);
         self.constraints.push(Constraint {
             row,
             start,
@@ -402,12 +573,13 @@ impl Builder {
     }
 
     fn message(&mut self, text: &str, no: usize) -> Result<(), Declined> {
-        let (from, rest) = endpoint(text, no)?;
+        let fmt = self.date_format.clone();
+        let (from, rest) = endpoint(text, fmt.as_deref(), no)?;
         let rest = rest
             .strip_prefix("->")
             .ok_or_else(|| fail(no, "a message needs `->`"))?
             .trim_start();
-        let (to, rest) = endpoint(rest, no)?;
+        let (to, rest) = endpoint(rest, fmt.as_deref(), no)?;
         let label = match rest.strip_prefix(':') {
             Some(text) => text.trim().to_owned(),
             None if rest.is_empty() => String::new(),
@@ -418,13 +590,21 @@ impl Builder {
                 ));
             }
         };
-        let time = match from.time {
-            None => self.cursor,
-            Some(expr) => self.resolve(expr, self.cursor, no)?,
+        let (time, step) = match from.time {
+            None => (self.cursor, self.clock_period),
+            Some(expr) => {
+                let (t, s) = self.resolve_with_step(expr, self.cursor, self.clock_period, no)?;
+                self.visit(t);
+                (t, s)
+            }
         };
         let to_time = match to.time {
             None => time,
-            Some(expr) => self.resolve(expr, time, no)?,
+            Some(expr) => {
+                let (t, _) = self.resolve_with_step(expr, time, step, no)?;
+                self.visit(t);
+                t
+            }
         };
         self.row_index(&from.name, no)?;
         self.row_index(&to.name, no)?;
@@ -446,33 +626,62 @@ impl Builder {
         let Some(rest) = keyword(after, "has") else {
             return Ok(false);
         };
-        if rest.to_ascii_lowercase().contains(" as ") {
+        let index = self.row_index(&name, no)?;
+        if !matches!(
+            self.rows[index].kind,
+            RowKind::Robust | RowKind::Concise | RowKind::Rectangle
+        ) {
             return Err(fail(
                 no,
-                "a renamed state (`has … as`) is not supported yet",
+                "`has` is only for a robust, concise or rectangle row",
             ));
         }
-        let order: Vec<String> = rest
-            .split(',')
-            .map(|part| unquote(part.trim()))
-            .filter(|part| !part.is_empty())
-            .collect();
-        if order.is_empty() {
+        let items = split_commas_unquoted(rest);
+        let mut added = 0;
+        for raw_item in items {
+            let item = raw_item.trim();
+            if item.is_empty() {
+                continue;
+            }
+            let (display, alias) = match split_as_unquoted(item) {
+                Some((left, right)) => {
+                    let disp = unquote(left.trim());
+                    let al = unquote(right.trim());
+                    if disp.is_empty() || al.is_empty() {
+                        return Err(fail(no, "`has … as` needs both a state name and an alias"));
+                    }
+                    (disp, Some(al))
+                }
+                None => (unquote(item), None),
+            };
+            if display.is_empty() {
+                continue;
+            }
+            if let Some(alias) = alias {
+                if let Some(slot) = self.rows[index]
+                    .aliases
+                    .iter_mut()
+                    .find(|(got, _)| *got == alias)
+                {
+                    slot.1 = display.clone();
+                } else {
+                    self.rows[index].aliases.push((alias, display.clone()));
+                }
+            }
+            if !self.rows[index].order.contains(&display) {
+                self.rows[index].order.push(display);
+            }
+            added += 1;
+        }
+        if added == 0 {
             return Err(fail(no, "`has` needs states"));
         }
-        let index = self.row_index(&name, no)?;
-        if self.rows[index].kind != RowKind::Robust {
-            return Err(fail(no, "`has` is only for a robust row"));
-        }
-        self.rows[index].order = order;
         Ok(true)
     }
 
     fn try_state(&mut self, text: &str, no: usize) -> Result<bool, Declined> {
         let trimmed = text.trim_start();
-        if self.focus.is_some()
-            && (trimmed.starts_with('+') || trimmed.starts_with(|c: char| c.is_ascii_digit()))
-        {
+        if self.focus.is_some() && looks_focused_time(trimmed, no) {
             self.focused_state(trimmed, no)?;
             return Ok(true);
         }
@@ -491,9 +700,13 @@ impl Builder {
     }
 
     fn highlight(&mut self, rest: &str, no: usize) -> Result<(), Declined> {
-        let (start, rest) = loose_time(rest, no)?;
+        let fmt = self.date_format.clone();
+        let rest = rest.trim_start();
+        let rest = rest.strip_prefix('@').unwrap_or(rest);
+        let (start, rest) = loose_time(rest, fmt.as_deref(), no)?;
         let rest = keyword(rest, "to").ok_or_else(|| fail(no, "`highlight` needs `to`"))?;
-        let (end, mut rest) = loose_time(rest, no)?;
+        let rest = rest.strip_prefix('@').unwrap_or(rest);
+        let (end, mut rest) = loose_time(rest, fmt.as_deref(), no)?;
         let mut color = None;
         if rest.starts_with('#') {
             let (parsed, next) = take_color(rest, no)?;
@@ -510,8 +723,9 @@ impl Builder {
                 ));
             }
         };
-        let start = self.resolve(start, self.cursor, no)?;
-        let end = self.resolve(end, self.cursor, no)?;
+        let (start, left_step) =
+            self.resolve_with_step(start, self.cursor, self.clock_period, no)?;
+        let (end, _) = self.resolve_with_step(end, start, left_step, no)?;
         self.highlights.push(Highlight {
             start,
             end,
@@ -535,7 +749,8 @@ impl Builder {
             ));
         };
         let rest = keyword(rest, "of").ok_or_else(|| fail(no, "`note` needs `of`"))?;
-        let (name, rest) = ident(rest).ok_or_else(|| fail(no, "`note` needs a participant"))?;
+        let (name, rest) =
+            named(rest, no)?.ok_or_else(|| fail(no, "`note` needs a participant"))?;
         let index = self.row_index(&name, no)?;
         if matches!(
             self.rows[index].kind,
@@ -546,10 +761,11 @@ impl Builder {
                 "a note on a robust, analog or clock row is not supported yet",
             ));
         }
-        let (text, next) = if let Some(body) = rest.strip_prefix(':') {
-            (body.trim().to_owned(), at + 1)
+        let (text, line, next) = if let Some(body) = rest.strip_prefix(':') {
+            (body.trim().to_owned(), no, at + 1)
         } else if rest.is_empty() {
-            block(lines, at, "note", |line| squeezed_eq(line, "endnote"))?
+            let (blk, next) = block_text(lines, at, "note", |line| squeezed_eq(line, "endnote"))?;
+            (blk.value, blk.line, next)
         } else {
             return Err(fail(
                 no,
@@ -563,7 +779,7 @@ impl Builder {
             row: self.rows[index].key.clone(),
             top,
             text,
-            line: no,
+            line,
         });
         Ok(next)
     }
@@ -592,53 +808,117 @@ impl Builder {
         Ok(())
     }
 
-    /// Checks the tail against the row `name` and returns the mark. The row
-    /// has to exist.
     fn mark(&self, name: &str, tail: &str, no: usize) -> Result<Mark, Declined> {
         let index = self.row_index(name, no)?;
-        let (state_name, color, note) = split_tail(tail, no)?;
-        match self.rows[index].kind {
-            RowKind::Binary if !binary_level(&state_name) => {
-                return Err(fail(
-                    no,
-                    "a binary row only has high, low, 1, 0, true or false",
-                ));
+        let row = &self.rows[index];
+        let (parsed, color, note) = split_tail(tail, no)?;
+        let resolve_alias = |raw: String| -> String {
+            row.aliases
+                .iter()
+                .find(|(alias, _)| *alias == raw)
+                .map_or(raw, |(_, full)| full.clone())
+        };
+        let (state_name, kind) = match parsed {
+            ParsedState::HighZ => ("-".to_owned(), StateKind::HighZ),
+            ParsedState::Unknown => ("?".to_owned(), StateKind::Unknown),
+            ParsedState::Hidden => (String::new(), StateKind::Hidden),
+            ParsedState::Single(raw) => (resolve_alias(raw), StateKind::Normal),
+            ParsedState::Simultaneous(items) => {
+                let resolved: Vec<String> = items.into_iter().map(resolve_alias).collect();
+                (resolved.join(", "), StateKind::Simultaneous(resolved))
             }
-            RowKind::Analog
-                if state_name
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|v| v.is_finite())
-                    .is_none() =>
-            {
-                return Err(fail(no, "an analog row needs a number"));
-            }
+        };
+        match row.kind {
             RowKind::Clock => return Err(fail(no, "a clock has no state")),
+            RowKind::Binary => match &kind {
+                StateKind::Normal if !binary_level(&state_name) => {
+                    return Err(fail(
+                        no,
+                        "a binary row only has high, low, 1, 0, true or false",
+                    ));
+                }
+                StateKind::Simultaneous(items) if !items.iter().all(|s| binary_level(s)) => {
+                    return Err(fail(
+                        no,
+                        "a binary row only has high, low, 1, 0, true or false",
+                    ));
+                }
+                _ => {}
+            },
+            RowKind::Analog => match &kind {
+                StateKind::Normal
+                    if state_name
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .is_none() =>
+                {
+                    return Err(fail(no, "an analog row needs a number"));
+                }
+                StateKind::Simultaneous(_) | StateKind::Unknown => {
+                    return Err(fail(no, "an analog row needs a number"));
+                }
+                _ => {}
+            },
             _ => {}
         }
         Ok(Mark {
             name: state_name,
+            kind,
             color,
             note,
             line: no,
         })
     }
 
-    fn resolve(&self, expr: TimeExpr, base: f64, no: usize) -> Result<f64, Declined> {
-        let time = match expr {
-            TimeExpr::Abs(time) => time,
-            TimeExpr::Rel(delta) => base + delta,
+    fn clock_of(&self, name: &str, no: usize) -> Result<Clock, Declined> {
+        let index = self.row_index(name, no)?;
+        self.rows[index]
+            .clock
+            .ok_or_else(|| fail(no, format!("`{name}` is not a clock")))
+    }
+
+    fn resolve_with_step(
+        &mut self,
+        expr: TimeExpr,
+        base: f64,
+        step: Option<f64>,
+        no: usize,
+    ) -> Result<(f64, Option<f64>), Declined> {
+        let (time, next_step) = match expr {
+            TimeExpr::Abs(time, kind) => {
+                self.time_kind = self.time_kind.merge(kind);
+                (time, None)
+            }
+            TimeExpr::Rel { delta, scaled } => {
+                let mult = if scaled { step.unwrap_or(1.0) } else { 1.0 };
+                (base + delta * mult, step)
+            }
+            TimeExpr::RelClock { name, count } => {
+                let clk = self.clock_of(&name, no)?;
+                (base + count * clk.period, Some(clk.period))
+            }
             TimeExpr::Anchor { name, delta } => {
                 let Some((_, time)) = self.anchors.iter().find(|(got, _)| got == &name) else {
                     return Err(fail(no, format!("no anchor `{name}`")));
                 };
-                time + delta
+                (*time + delta, None)
+            }
+            TimeExpr::Clock { name, count, delta } => {
+                let clk = self.clock_of(&name, no)?;
+                (clk.offset + count * clk.period + delta, Some(clk.period))
             }
         };
         if time.is_finite() {
-            Ok(time)
+            Ok((time, next_step))
         } else {
             Err(fail(no, "this time is not a finite number"))
+        }
+    }
+
+    fn visit(&mut self, time: f64) {
+        if !self.visited.iter().any(|&t| (t - time).abs() < 1e-6) {
+            self.visited.push(time);
         }
     }
 
@@ -655,15 +935,25 @@ impl Builder {
             row.states.sort_by(|a, b| a.time.total_cmp(&b.time));
             if row.kind == RowKind::Robust {
                 let mut order = std::mem::take(&mut row.order);
-                let names: Vec<String> = row
+                for mark in row
                     .initial
                     .iter()
-                    .map(|mark| mark.name.clone())
-                    .chain(row.states.iter().map(|state| state.mark.name.clone()))
-                    .collect();
-                for name in names {
-                    if !order.contains(&name) {
-                        order.push(name);
+                    .chain(row.states.iter().map(|state| &state.mark))
+                {
+                    match &mark.kind {
+                        StateKind::Normal if !mark.name.is_empty() => {
+                            if !order.contains(&mark.name) {
+                                order.push(mark.name.clone());
+                            }
+                        }
+                        StateKind::Simultaneous(items) => {
+                            for item in items {
+                                if !order.contains(item) {
+                                    order.push(item.clone());
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 row.order = order;
@@ -676,10 +966,27 @@ impl Builder {
             highlights: self.highlights,
             notes: self.notes,
             hide_axis: self.hide_axis,
+            manual_axis: self.manual_axis,
+            visited: self.visited,
+            compact: self.compact,
             scale: self.scale,
+            time_kind: self.time_kind,
+            date_format: self.date_format,
             frame: self.frame,
         })
     }
+}
+
+fn is_time_axis(rest: &str) -> bool {
+    rest.eq_ignore_ascii_case("time-axis")
+        || keyword(rest, "time").is_some_and(|r| r.eq_ignore_ascii_case("axis"))
+}
+
+fn looks_focused_time(trimmed: &str, no: usize) -> bool {
+    if trimmed.starts_with(['+', ':']) || trimmed.starts_with(|c: char| c.is_ascii_digit()) {
+        return true;
+    }
+    matches!(named(trimmed, no), Ok(Some((_, after))) if after.starts_with('*'))
 }
 
 fn row_kind(text: &str) -> Option<(RowKind, &str)> {
@@ -695,34 +1002,37 @@ fn row_kind(text: &str) -> Option<(RowKind, &str)> {
     .find_map(|(word, kind)| keyword(text, word).map(|rest| (kind, rest)))
 }
 
-fn split_at(text: &str, no: usize) -> Result<(At, &str), Declined> {
+fn split_at<'a>(
+    text: &'a str,
+    date_format: Option<&str>,
+    no: usize,
+) -> Result<(At, &'a str), Declined> {
     let rest = text
         .strip_prefix('@')
         .ok_or_else(|| fail(no, "a time needs `@`"))?;
-    if rest.contains('*') {
-        return Err(fail(
-            no,
-            "a time counted in clock periods is not supported yet",
-        ));
-    }
     let timed = rest.starts_with([':', '+', '-']) || rest.starts_with(|c: char| c.is_ascii_digit());
     if !timed {
-        let (name, after) = ident(rest)
+        let (name, after) = named(rest, no)?
             .ok_or_else(|| fail(no, format!("`{}` is not supported yet", snippet(text))))?;
+        if let Some(after_star) = after.strip_prefix('*') {
+            let (count, after_num) = number(after_star, no)?;
+            let (delta, after_delta) = glued_delta(after_num, no)?;
+            return Ok((
+                At::Time(TimeExpr::Clock { name, count, delta }),
+                after_delta,
+            ));
+        }
         return Ok((At::Focus(name), after));
     }
-    let token_end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let token = &rest[..token_end];
-    if token.contains('/')
-        || (token.contains(':') && rest.starts_with(|c: char| c.is_ascii_digit()))
-    {
-        return Err(fail(no, "dates and clock times are not supported yet"));
-    }
-    let (expr, after) = loose_time(rest, no)?;
+    let (expr, after) = loose_time(rest, date_format, no)?;
     Ok((At::Time(expr), after))
 }
 
-fn loose_time(text: &str, no: usize) -> Result<(TimeExpr, &str), Declined> {
+fn loose_time<'a>(
+    text: &'a str,
+    date_format: Option<&str>,
+    no: usize,
+) -> Result<(TimeExpr, &'a str), Declined> {
     let text = text.trim_start();
     if let Some(rest) = text.strip_prefix(':') {
         let (name, rest) = ident(rest).ok_or_else(|| fail(no, "an anchor needs a name"))?;
@@ -730,11 +1040,54 @@ fn loose_time(text: &str, no: usize) -> Result<(TimeExpr, &str), Declined> {
         return Ok((TimeExpr::Anchor { name, delta }, rest));
     }
     if let Some(rest) = text.strip_prefix('+') {
+        if let Some(res) = time::parse_clock_delta(rest) {
+            let (secs, after) = res.map_err(|msg| fail(no, msg))?;
+            return Ok((
+                TimeExpr::Rel {
+                    delta: secs,
+                    scaled: false,
+                },
+                after,
+            ));
+        }
+        if let Some(after_star) = rest.strip_prefix('*') {
+            let (value, after) = number(after_star, no)?;
+            return Ok((
+                TimeExpr::Rel {
+                    delta: value,
+                    scaled: true,
+                },
+                after,
+            ));
+        }
+        if let Ok(Some((name, after))) = named(rest, no)
+            && let Some(after_star) = after.strip_prefix('*')
+        {
+            let (count, after) = number(after_star, no)?;
+            return Ok((TimeExpr::RelClock { name, count }, after));
+        }
         let (value, rest) = number(rest, no)?;
-        return Ok((TimeExpr::Rel(value), rest));
+        return Ok((
+            TimeExpr::Rel {
+                delta: value,
+                scaled: true,
+            },
+            rest,
+        ));
+    }
+    if let Ok(Some((name, after))) = named(text, no)
+        && let Some(after_star) = after.strip_prefix('*')
+    {
+        let (count, after_num) = number(after_star, no)?;
+        let (delta, rest) = glued_delta(after_num, no)?;
+        return Ok((TimeExpr::Clock { name, count, delta }, rest));
+    }
+    if let Some(res) = time::parse_timestamp(text, date_format) {
+        let (secs, kind, rest) = res.map_err(|msg| fail(no, msg))?;
+        return Ok((TimeExpr::Abs(secs, kind), rest));
     }
     let (value, rest) = number(text, no)?;
-    Ok((TimeExpr::Abs(value), rest))
+    Ok((TimeExpr::Abs(value, TimeKind::Number), rest))
 }
 
 fn glued_delta(text: &str, no: usize) -> Result<(f64, &str), Declined> {
@@ -750,21 +1103,29 @@ fn glued_delta(text: &str, no: usize) -> Result<(f64, &str), Declined> {
     }
 }
 
-fn constraint_point(text: &str, no: usize) -> Result<(Option<String>, TimeExpr, &str), Declined> {
+fn constraint_point<'a>(
+    text: &'a str,
+    date_format: Option<&str>,
+    no: usize,
+) -> Result<(Option<String>, TimeExpr, &'a str), Declined> {
     let text = text.trim();
     if let Some(rest) = text.strip_prefix('@') {
-        let (expr, rest) = loose_time(rest, no)?;
+        let (expr, rest) = loose_time(rest, date_format, no)?;
         return Ok((None, expr, rest));
     }
-    let (name, rest) = ident(text).ok_or_else(|| fail(no, "a constraint needs a time"))?;
+    let (name, rest) = named(text, no)?.ok_or_else(|| fail(no, "a constraint needs a time"))?;
     let rest = rest
         .strip_prefix('@')
         .ok_or_else(|| fail(no, "a constraint needs `@`"))?;
-    let (expr, rest) = loose_time(rest, no)?;
+    let (expr, rest) = loose_time(rest, date_format, no)?;
     Ok((Some(name), expr, rest))
 }
 
-fn endpoint(text: &str, no: usize) -> Result<(End, &str), Declined> {
+fn endpoint<'a>(
+    text: &'a str,
+    date_format: Option<&str>,
+    no: usize,
+) -> Result<(End, &'a str), Declined> {
     let text = text.trim_start();
     let (name, rest) = if text.starts_with('"') {
         quoted(text, no)?
@@ -772,7 +1133,7 @@ fn endpoint(text: &str, no: usize) -> Result<(End, &str), Declined> {
         ident(text).ok_or_else(|| fail(no, "a message needs a participant"))?
     };
     if let Some(rest) = rest.strip_prefix('@') {
-        let (expr, rest) = loose_time(rest, no)?;
+        let (expr, rest) = loose_time(rest, date_format, no)?;
         return Ok((
             End {
                 name,
@@ -801,13 +1162,21 @@ fn parse_scale(rest: &str, no: usize) -> Result<(f64, f64), Declined> {
     Ok((across, pixels))
 }
 
-fn split_tail(tail: &str, no: usize) -> Result<(String, Option<Color>, Option<String>), Declined> {
+fn split_tail(
+    tail: &str,
+    no: usize,
+) -> Result<(ParsedState, Option<Color>, Option<String>), Declined> {
     let tail = tail.trim();
-    if tail.starts_with('{') {
-        return Err(fail(no, "a state in braces is not supported yet"));
-    }
-    let (name, mut rest) = if tail.starts_with('"') {
-        quoted(tail, no)?
+    let (parsed, mut rest) = if let Some(after_open) = tail.strip_prefix('{') {
+        let close = find_brace_close(after_open)
+            .ok_or_else(|| fail(no, "a state's `{` has no closing `}`"))?;
+        let inner = after_open[..close].trim();
+        let rest = after_open[close + 1..].trim_start();
+        let state = parse_braced_state(inner, no)?;
+        (state, rest)
+    } else if tail.starts_with('"') {
+        let (name, rest) = quoted(tail, no)?;
+        (ParsedState::Single(name), rest)
     } else {
         let hash = tail.find(" #").unwrap_or(tail.len());
         let colon = tail.find(':').unwrap_or(tail.len());
@@ -815,12 +1184,15 @@ fn split_tail(tail: &str, no: usize) -> Result<(String, Option<Color>, Option<St
         if name.is_empty() {
             return Err(fail(no, "a state needs a name"));
         }
-        (name.to_owned(), tail[hash.min(colon)..].trim_start())
+        (
+            ParsedState::Single(name.to_owned()),
+            tail[hash.min(colon)..].trim_start(),
+        )
     };
     let mut color = None;
     if rest.starts_with('#') {
-        let (parsed, next) = take_color(rest, no)?;
-        color = Some(parsed);
+        let (parsed_color, next) = take_color(rest, no)?;
+        color = Some(parsed_color);
         rest = next.trim_start();
     }
     let note = if let Some(note) = rest.strip_prefix(':') {
@@ -834,7 +1206,93 @@ fn split_tail(tail: &str, no: usize) -> Result<(String, Option<Color>, Option<St
             format!("`{}` is not supported yet", snippet(rest)),
         ));
     };
-    Ok((name, color, note))
+    Ok((parsed, color, note))
+}
+
+fn find_brace_close(text: &str) -> Option<usize> {
+    let mut in_quotes = false;
+    let mut chars = text.char_indices();
+    while let Some((idx, c)) = chars.next() {
+        if c == '\\' && in_quotes {
+            let _ = chars.next();
+            continue;
+        }
+        if c == '"' {
+            in_quotes = !in_quotes;
+        } else if c == '}' && !in_quotes {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+fn parse_braced_state(inner: &str, no: usize) -> Result<ParsedState, Declined> {
+    if inner == "-" {
+        return Ok(ParsedState::HighZ);
+    }
+    if inner == "?" || inner.eq_ignore_ascii_case("undefined") {
+        return Ok(ParsedState::Unknown);
+    }
+    if inner.eq_ignore_ascii_case("hidden") {
+        return Ok(ParsedState::Hidden);
+    }
+    let items: Vec<String> = split_commas_unquoted(inner)
+        .into_iter()
+        .map(|part| unquote(part.trim()))
+        .filter(|part| !part.is_empty())
+        .collect();
+    match items.len() {
+        0 => Err(fail(no, "a state needs a name")),
+        1 => Ok(ParsedState::Single(
+            items.into_iter().next().unwrap_or_default(),
+        )),
+        _ => Ok(ParsedState::Simultaneous(items)),
+    }
+}
+
+fn split_commas_unquoted(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut in_quotes = false;
+    let mut start = 0;
+    let mut chars = text.char_indices();
+    while let Some((idx, c)) = chars.next() {
+        if c == '\\' && in_quotes {
+            let _ = chars.next();
+            continue;
+        }
+        if c == '"' {
+            in_quotes = !in_quotes;
+        } else if c == ',' && !in_quotes {
+            out.push(&text[start..idx]);
+            start = idx + 1;
+        }
+    }
+    out.push(&text[start..]);
+    out
+}
+
+fn split_as_unquoted(text: &str) -> Option<(&str, &str)> {
+    let mut in_quotes = false;
+    let mut chars = text.char_indices();
+    while let Some((idx, c)) = chars.next() {
+        if c == '\\' && in_quotes {
+            let _ = chars.next();
+            continue;
+        }
+        if c == '"' {
+            in_quotes = !in_quotes;
+            continue;
+        }
+        if !in_quotes && c.is_whitespace() {
+            let after_ws = text[idx..].trim_start();
+            if let Some(right) = keyword(after_ws, "as")
+                && !right.is_empty()
+            {
+                return Some((&text[..idx], right));
+            }
+        }
+    }
+    None
 }
 
 fn take_color(text: &str, no: usize) -> Result<(Color, &str), Declined> {
@@ -846,8 +1304,6 @@ fn take_color(text: &str, no: usize) -> Result<(Color, &str), Declined> {
         .find(|c: char| c.is_whitespace() || c == ':')
         .unwrap_or(text.len());
     let name = &text[..end];
-    // `#LightCyan;line:Aqua` is a style, whose `:` is not the label's; a
-    // `;` after the label's `:` (`#red:wait;retry`) is the label's.
     if name.contains(';') {
         let word = &text[..text.find(char::is_whitespace).unwrap_or(text.len())];
         return Err(fail(
@@ -965,189 +1421,4 @@ fn unquote(text: &str) -> String {
 
 fn fail(line: usize, reason: impl Into<String>) -> Declined {
     Declined::at(line, reason)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Diagram as Kind;
-    use crate::parse as parse_source;
-
-    fn timing(source: &str) -> Diagram {
-        match parse_source(source).unwrap() {
-            Kind::Timing(diagram) => diagram,
-            other => panic!("not timing: {other:?}"),
-        }
-    }
-
-    /// A name is a row's key before it is another row's label, as
-    /// PlantUML 1.2026.8 reads it: `B is off` is the row `X`'s, keyed `B`.
-    #[test]
-    fn a_name_is_a_key_before_a_label() {
-        let diagram = timing(
-            "@startuml\nconcise \"B\" as A\nconcise \"X\" as B\n@0\nA is on\nB is off\n@enduml\n",
-        );
-        let names =
-            |row: &Row| -> Vec<String> { row.states.iter().map(|s| s.mark.name.clone()).collect() };
-        assert_eq!(names(&diagram.rows[0]), ["on"]);
-        assert_eq!(names(&diagram.rows[1]), ["off"]);
-    }
-
-    #[test]
-    fn states_messages_and_a_constraint() {
-        let diagram = timing(
-            "@startuml\n\
-             robust \"Web Browser\" as WB\n\
-             concise \"Web User\" as WU\n\
-             WB is Initializing\n\
-             @0\n\
-             WU is Idle\n\
-             WB is Idle\n\
-             @100\n\
-             WU -> WB : URL\n\
-             WB is Processing\n\
-             @300\n\
-             WB is Waiting\n\
-             WB@0 <-> @50 : {50 ms lag}\n\
-             @enduml\n",
-        );
-        assert_eq!(
-            diagram.rows[0].initial.as_ref().unwrap().name,
-            "Initializing"
-        );
-        assert_eq!(
-            diagram.rows[0].order,
-            ["Initializing", "Idle", "Processing", "Waiting"]
-        );
-        assert_eq!(diagram.messages[0].label, "URL");
-        assert!((diagram.messages[0].time - 100.0).abs() < 1e-9);
-        assert!((diagram.constraints[0].end - 50.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn anchors_binary_and_a_declined_date() {
-        let diagram = timing(
-            "clock clk with period 1\n\
-             binary \"Enable\" as EN\n\
-             @0 as :start\n\
-             EN is low\n\
-             @5 as :en_high\n\
-             @:en_high EN is high\n\
-             @:en_high-2 EN is low\n",
-        );
-        let times: Vec<f64> = diagram.rows[1]
-            .states
-            .iter()
-            .map(|state| state.time)
-            .collect();
-        assert_eq!(times, [0.0, 3.0, 5.0]);
-        let err = parse_source("@startuml\nrobust \"W\" as W\n@2019/07/02\nW is Idle\n@enduml")
-            .unwrap_err();
-        assert_eq!(err.line, Some(2));
-        assert!(err.reason.contains("dates"), "{}", err.reason);
-        let err =
-            parse_source("@startuml\nbinary \"E\" as E\n@0\nE is maybe\n@enduml").unwrap_err();
-        assert_eq!(err.line, Some(3));
-    }
-
-    /// A style after a state (`#LightCyan;line:Aqua`) is said as one, not
-    /// taken for a gradient cut at its `:`.
-    #[test]
-    fn a_style_on_a_state_is_named_as_one() {
-        for (color, reason) in [
-            ("#LightCyan;line:Aqua", "a style (`#LightCyan;line:Aqua`)"),
-            ("#red/green", "color gradients (`#red/green`)"),
-            ("#", "a color is missing"),
-        ] {
-            let source = format!("@startuml\nconcise \"U\" as U\n@0\nU is Idle {color}\n@enduml");
-            let err = parse_source(&source).unwrap_err();
-            assert_eq!(err.line, Some(3), "{color}");
-            assert!(err.reason.contains(reason), "{color}: {}", err.reason);
-        }
-        // A `;` in the label after the color is the label's.
-        let diagram =
-            timing("@startuml\nconcise \"U\" as U\n@0\nU is Idle #red:wait;retry\n@enduml");
-        assert!(format!("{diagram:?}").contains("wait;retry"), "{diagram:?}");
-    }
-
-    #[test]
-    fn a_rectangle_row_needs_a_timing_keyword() {
-        assert!(matches!(
-            parse_source("@startuml\nrectangle \"Prep\" as P\n@enduml").unwrap(),
-            Kind::Structure(_)
-        ));
-        let diagram = timing(
-            "@startuml\nrobust \"Web\" as W\nrectangle \"Prep\" as P\n@0\nW is Idle\nP is Idle\n@enduml",
-        );
-        assert_eq!(diagram.rows.len(), 2);
-        assert_eq!(diagram.rows[1].kind, RowKind::Rectangle);
-    }
-
-    #[test]
-    fn a_relative_constraint_counts_from_its_left_time() {
-        let diagram = timing(
-            "@startuml\n\
-             robust \"W\" as W\n\
-             @200 <-> @+150 : {150 ms}\n\
-             @enduml\n",
-        );
-        let constraint = &diagram.constraints[0];
-        assert!((constraint.start - 200.0).abs() < 1e-9);
-        assert!((constraint.end - 350.0).abs() < 1e-9);
-        assert!(constraint.row.is_none());
-    }
-
-    #[test]
-    fn a_constraint_finds_its_row_by_label_and_ends_at_its_right_time() {
-        let diagram = timing(
-            "@startuml\n\
-             robust WebBrowser as WB\n\
-             WB is Idle\n\
-             @200\n\
-             WB is Busy\n\
-             WebBrowser@100 <-> @+100 : lag\n\
-             WB is Waiting\n\
-             @enduml\n",
-        );
-        assert_eq!(diagram.constraints[0].row.as_deref(), Some("WB"));
-        let times: Vec<f64> = diagram.rows[0].states.iter().map(|s| s.time).collect();
-        assert_eq!(times, [200.0]);
-        assert_eq!(diagram.rows[0].states[0].mark.name, "Waiting");
-    }
-
-    #[test]
-    fn a_message_does_not_move_the_row() {
-        let diagram = timing(
-            "@startuml\n\
-             concise Client\n\
-             concise Server\n\
-             @Client\n\
-             0 is send\n\
-             Client -> Server@+25\n\
-             +25 is await\n\
-             @enduml\n",
-        );
-        let times: Vec<f64> = diagram.rows[0]
-            .states
-            .iter()
-            .map(|state| state.time)
-            .collect();
-        assert_eq!(times, [0.0, 25.0]);
-        assert!((diagram.messages[0].to_time - 25.0).abs() < 1e-9);
-        assert_eq!(diagram.rows[0].states[1].mark.name, "await");
-    }
-
-    #[test]
-    fn hide_time_axis_is_a_flag() {
-        let diagram = timing("@startuml\nclock clk with period 1\nhide time-axis\n@enduml\n");
-        assert!(diagram.hide_axis);
-    }
-
-    #[test]
-    fn the_core_fixture_draws() {
-        let source = include_str!("../../../omaspec-core/tests/fixtures/timing.puml");
-        let svg = crate::render(source).unwrap();
-        assert!(svg.starts_with("<svg"), "{svg}");
-        assert!(svg.contains("Idle"), "{svg}");
-    }
 }

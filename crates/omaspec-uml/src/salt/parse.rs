@@ -2,9 +2,9 @@
 //! close with `}`, on lines of their own, around a row, or in a row's
 //! last cell, and rows of cells apart by `|`.
 
-use super::{Diagram, Item, Lines, Row, Rule, Widget};
+use super::{Diagram, Item, Lines, Row, Rule, Scroll, Widget};
 use crate::Declined;
-use crate::common::{Frame, squeezed_eq};
+use crate::common::{Frame, keyword, squeezed_eq};
 use crate::source::{Line, offset_in};
 use crate::text::Written;
 
@@ -15,9 +15,11 @@ const SLOT: &str = "\u{1}";
 
 /// Whether `lines` are Salt in an `@startuml`: the first says `salt`.
 pub fn is_salt(lines: &[Line]) -> bool {
-    lines
-        .first()
-        .is_some_and(|line| squeezed_eq(line.text, "salt"))
+    lines.first().is_some_and(|line| {
+        squeezed_eq(line.text, "salt")
+            || keyword(line.text, "salt")
+                .is_some_and(|rest| rest.starts_with('{') || squeezed_eq(rest, "listopeniconic"))
+    })
 }
 
 /// A piece of the body: a block opened, one closed, or a row's text.
@@ -113,6 +115,7 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
     let mut units = Vec::new();
     let mut at = 0;
     let mut started = false;
+    let mut standalone_icons = false;
     while at < lines.len() {
         let Line {
             no, text, at: col, ..
@@ -122,15 +125,46 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
             continue;
         }
         // The frame's lines stand outside the window.
-        if (!started || units_closed(&units))
+        if (!started || standalone_icons || units_closed(&units))
             && let Some(next) = frame.line(lines, at)?
         {
             at = next;
             continue;
         }
+        if !started {
+            if squeezed_eq(text, "listopeniconic") {
+                standalone_icons = true;
+                started = true;
+                at += 1;
+                continue;
+            }
+            if let Some(rest) = keyword(text, "salt") {
+                if squeezed_eq(rest, "listopeniconic") {
+                    standalone_icons = true;
+                    started = true;
+                    at += 1;
+                    continue;
+                }
+                if rest.starts_with('{') {
+                    started = true;
+                    cut(rest, no, col + offset_in(text, rest), &mut units)?;
+                    at += 1;
+                    continue;
+                }
+            }
+        }
+        if standalone_icons {
+            return Err(Declined::at(no, "a Salt diagram has one window"));
+        }
         started = true;
         cut(text, no, col, &mut units)?;
         at += 1;
+    }
+    if standalone_icons {
+        return Ok(Diagram {
+            root: open_iconic_grid(),
+            frame,
+        });
     }
     let mut cursor = 0;
     let root = match units.first() {
@@ -180,38 +214,56 @@ fn units_closed(units: &[Unit]) -> bool {
 fn cut(text: &str, no: usize, col: usize, units: &mut Vec<Unit>) -> Result<(), Declined> {
     let whole = text;
     let mut rest = text.trim();
-    // The block in a row closes, and the row goes on.
-    if let Some(after) = rest.strip_prefix('}')
-        && after.trim_start().starts_with('|')
-    {
-        units.push(Unit::Closes(no));
-        return row_text(after.trim(), (whole, no, col), units, true);
+    // One or more blocks in a row close, and the row goes on.
+    if rest.starts_with('}') {
+        let mut probe = rest;
+        let mut count = 0usize;
+        while let Some(after) = probe.strip_prefix('}') {
+            count += 1;
+            probe = after.trim_start();
+        }
+        if probe.starts_with('|') {
+            for _ in 0..count {
+                units.push(Unit::Closes(no));
+            }
+            return row_text(probe, (whole, no, col), units, true);
+        }
     }
     // A block written whole at the start of a row, more cells after it
     // (`{ [4] | [5] } | [OK]`), is that row's cell, not a block that opens.
     let celled = rest.starts_with('{')
         && whole_block(rest).is_some_and(|end| rest[end..].trim_start().starts_with('|'));
     if !celled && let Some(after) = rest.strip_prefix('{') {
-        rest = opener(after, no, units)?;
+        rest = opener(after, no, units)?.trim();
+        while rest.starts_with('{') && whole_block(rest).is_none() {
+            rest = opener(&rest[1..], no, units)?.trim();
+        }
     }
     let rest = rest.trim();
     if rest.is_empty() {
         return Ok(());
     }
-    match closing(rest) {
-        Some(before) => {
-            if !before.trim().is_empty() {
-                units.push(Unit::Row(piece(whole, col, no, before.trim())));
+    match closing_many(rest) {
+        Some((before, count)) => {
+            let trimmed = before.trim();
+            if !trimmed.is_empty() {
+                for sub in slash_rows(trimmed) {
+                    if !sub.is_empty() {
+                        units.push(Unit::Row(piece(whole, col, no, sub)));
+                    }
+                }
             }
-            units.push(Unit::Closes(no));
+            for _ in 0..count {
+                units.push(Unit::Closes(no));
+            }
             Ok(())
         }
         None => row_text(rest, (whole, no, col), units, false),
     }
 }
 
-/// The block that opens after a `{`: its kind, a tree's lines and a
-/// group's title; the text after them.
+/// The block that opens after a `{`: its kind, a tree's lines or scroll
+/// mode and a group's title; the text after them.
 fn opener<'a>(after: &'a str, no: usize, units: &mut Vec<Unit>) -> Result<&'a str, Declined> {
     let kind = after
         .chars()
@@ -232,6 +284,19 @@ fn opener<'a>(after: &'a str, no: usize, units: &mut Vec<Unit>) -> Result<&'a st
     {
         lines = c;
         rest = &rest[c.len_utf8()..];
+    } else if kind == 'S' {
+        if rest.starts_with('I')
+            && rest[1..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_ascii_alphabetic())
+        {
+            lines = 'I';
+            rest = &rest[1..];
+        } else if let Some(after_dash) = rest.strip_prefix('-') {
+            lines = '-';
+            rest = after_dash;
+        }
     }
     let mut title = None;
     if kind == '^' {
@@ -264,7 +329,7 @@ fn row_text(
     let all = cells(text);
     let opens = all
         .last()
-        .filter(|last| all.len() > 1 && last.trim_start().starts_with('{') && !last.contains('}'))
+        .filter(|last| all.len() > 1 && last.trim_start().starts_with('{') && balance(last) > 0)
         .copied();
     let mut written = piece(whole, col, no, text);
     if let Some(last) = opens {
@@ -276,21 +341,60 @@ fn row_text(
         Unit::Row(written)
     });
     if let Some(last) = opens {
-        let rest = opener(&last.trim_start()[1..], no, units)?;
-        if !rest.trim().is_empty() {
-            units.push(Unit::Row(piece(whole, col, no, rest.trim())));
+        let rest = opener(&last.trim_start()[1..], no, units)?.trim();
+        if !rest.is_empty() {
+            row_text(rest, (whole, no, col), units, false)?;
         }
     }
     Ok(())
 }
 
-/// The text before a `}` that ends `text`, outside quotes, where it
-/// closes the block around the line: not one a cell writes whole (`A | {
+/// The text before one or more `}` that end `text`, outside quotes, where
+/// they close blocks around the line: not one a cell writes whole (`A | {
 /// [7] | [8] }`).
-fn closing(text: &str) -> Option<&str> {
-    let before = text.strip_suffix('}')?;
-    let quotes = before.matches('"').count();
-    (quotes % 2 == 0 && balance(text) < 0).then_some(before)
+fn closing_many(text: &str) -> Option<(&str, usize)> {
+    let mut cur = text;
+    let mut count = 0usize;
+    while balance(cur) < 0 {
+        let before = cur.trim_end().strip_suffix('}')?;
+        if before.matches('"').count() % 2 != 0 {
+            break;
+        }
+        cur = before;
+        count += 1;
+    }
+    (count > 0).then_some((cur, count))
+}
+
+/// Splits inline row separators (` / `) outside quotes, brackets, tags and
+/// nested blocks (`{ [Top] / [Bottom] }`).
+fn slash_rows(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut quoted, mut square, mut angle, mut brace) = (false, 0usize, 0usize, 0usize);
+    let bytes = text.as_bytes();
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '[' if !quoted => square += 1,
+            ']' if !quoted => square = square.saturating_sub(1),
+            '<' if !quoted => angle += 1,
+            '>' if !quoted => angle = angle.saturating_sub(1),
+            '{' if !quoted => brace += 1,
+            '}' if !quoted => brace = brace.saturating_sub(1),
+            '/' if !quoted && square == 0 && angle == 0 && brace == 0 => {
+                let space_before = i > start && bytes[i - 1].is_ascii_whitespace();
+                let space_after = i + 1 < bytes.len() && bytes[i + 1].is_ascii_whitespace();
+                if space_before && space_after {
+                    out.push(text[start..i].trim());
+                    start = i + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    out.push(text[start..].trim());
+    out
 }
 
 /// How many more `{` than `}` `text` writes outside quotes.
@@ -398,27 +502,24 @@ fn block(units: &[Unit], at: &mut usize, depth: usize) -> Result<Widget, Decline
             }
         }
     }
-    if !slotted.is_empty() && matches!(kind, '/' | '*' | 'T') {
-        return Err(Declined::at(
-            no,
-            "a block inside tabs, a menu or a tree is not supported yet",
-        ));
-    }
     match kind {
-        '/' => Ok(Widget::Tabs(
-            rows.iter().flat_map(RowText::placed).collect(),
-        )),
-        '*' => Ok(Widget::Menu(
-            rows.first().map(RowText::placed).unwrap_or_default(),
-        )),
-        'T' => Ok(Widget::Tree {
-            lines: lines_of(lines),
-            items: rows.iter().map(item).collect(),
-        }),
-        'S' => Err(Declined::at(
-            no,
-            "a scroll pane (`{S`) is not supported yet",
-        )),
+        '/' => tab_block(&rows, slotted, depth),
+        '*' => menu_block(&rows, slotted, depth),
+        'T' => {
+            let mut items = Vec::with_capacity(rows.len());
+            let mut slotted = slotted.into_iter().peekable();
+            for (i, written) in rows.iter().enumerate() {
+                let mut blocks = Vec::new();
+                while let Some((_, widget)) = slotted.next_if(|(at, _)| *at == i) {
+                    blocks.push(widget);
+                }
+                items.push(tree_item(written, blocks, depth)?);
+            }
+            Ok(Widget::Tree {
+                lines: lines_of(lines),
+                items,
+            })
+        }
         _ => {
             let mut grid = Vec::with_capacity(rows.len());
             let mut slotted = slotted.into_iter().peekable();
@@ -430,18 +531,131 @@ fn block(units: &[Unit], at: &mut usize, depth: usize) -> Result<Widget, Decline
                 grid.push(row(&written.text, written.line, blocks, depth)?);
             }
             let body = Widget::Grid {
-                lines: lines_of(kind),
+                lines: if kind == 'S' {
+                    Lines::None
+                } else {
+                    lines_of(kind)
+                },
                 rows: grid,
                 written: rows.iter().map(RowText::spots).collect(),
             };
-            Ok(match (kind, title) {
-                ('^', title) => Widget::Group {
+            Ok(match kind {
+                '^' => Widget::Group {
                     title: title.unwrap_or_default(),
+                    body: Box::new(body),
+                },
+                'S' => Widget::Scroll {
+                    bars: match lines {
+                        'I' => Scroll::Vertical,
+                        '-' => Scroll::Horizontal,
+                        _ => Scroll::Both,
+                    },
                     body: Box::new(body),
                 },
                 _ => body,
             })
         }
+    }
+}
+
+/// Tabs (`{/ … }`), with optional nested sub-blocks.
+fn tab_block(
+    rows: &[RowText],
+    slotted: Vec<(usize, Widget)>,
+    depth: usize,
+) -> Result<Widget, Declined> {
+    let mut tabs = Vec::new();
+    let mut body = Vec::new();
+    let mut slotted = slotted.into_iter().peekable();
+    for (i, row_text) in rows.iter().enumerate() {
+        let mut blocks = Vec::new();
+        while let Some((_, w)) = slotted.next_if(|(at, _)| *at == i) {
+            blocks.push(w);
+        }
+        let mut blocks = blocks.into_iter();
+        for (cell, spot) in row_text.placed() {
+            if cell == SLOT {
+                if let Some(w) = blocks.next() {
+                    body.push(w);
+                }
+            } else if cell.starts_with('{') {
+                body.push(widget(&cell, row_text.line, depth)?);
+            } else if !cell.is_empty() {
+                tabs.push((cell, spot));
+            }
+        }
+    }
+    if body.is_empty() {
+        Ok(Widget::Tabs(tabs))
+    } else {
+        Ok(Widget::TabPane { tabs, body })
+    }
+}
+
+/// Menu (`{* … }`), with optional nested sub-blocks or pulldown submenu rows.
+fn menu_block(
+    rows: &[RowText],
+    slotted: Vec<(usize, Widget)>,
+    depth: usize,
+) -> Result<Widget, Declined> {
+    let mut bar = Vec::new();
+    let mut sub = Vec::new();
+    let mut slotted = slotted.into_iter().peekable();
+    for (i, row_text) in rows.iter().enumerate() {
+        let mut blocks = Vec::new();
+        while let Some((_, w)) = slotted.next_if(|(at, _)| *at == i) {
+            blocks.push(w);
+        }
+        let mut blocks = blocks.into_iter();
+        if i == 0 {
+            for (cell, spot) in row_text.placed() {
+                if cell == SLOT {
+                    if let Some(w) = blocks.next() {
+                        sub.push(w);
+                    }
+                } else if cell.starts_with('{') {
+                    sub.push(widget(&cell, row_text.line, depth)?);
+                } else if !cell.is_empty() {
+                    bar.push((cell, spot));
+                }
+            }
+        } else if row_text.text.trim() == SLOT {
+            if let Some(w) = blocks.next() {
+                sub.push(w);
+            }
+        } else if row_text.text.trim().starts_with('{') {
+            sub.push(widget(row_text.text.trim(), row_text.line, depth)?);
+        } else {
+            // Pulldown submenu row: `MenuName | Item1 | - | Item2`.
+            let entries = row_text.placed();
+            let start = usize::from(entries.len() > 1);
+            let mut popup_rows = Vec::new();
+            for (entry, _) in entries.into_iter().skip(start) {
+                if entry == "-" {
+                    popup_rows.push(Row::Rule(Rule::Line));
+                } else if let Some(rule) = rule_of(&entry) {
+                    popup_rows.push(Row::Rule(rule));
+                } else if entry == SLOT {
+                    if let Some(w) = blocks.next() {
+                        popup_rows.push(Row::Cells(vec![w]));
+                    }
+                } else {
+                    popup_rows.push(Row::Cells(vec![widget(&entry, row_text.line, depth)?]));
+                }
+            }
+            if !popup_rows.is_empty() {
+                sub.push(Widget::Grid {
+                    lines: Lines::Frame,
+                    rows: popup_rows,
+                    written: Vec::new(),
+                });
+            }
+        }
+    }
+    if sub.is_empty() {
+        Ok(Widget::Menu(bar))
+    } else {
+        Ok(Widget::MenuPane { bar, sub })
     }
 }
 
@@ -457,38 +671,109 @@ fn lines_of(kind: char) -> Lines {
 }
 
 /// A tree's item: `++ Europe | 744` stands at 2, with a cell beside it;
-/// its label written after its `+`s.
-fn item(row: &RowText) -> Item {
-    let mut all = cells(&row.text).into_iter();
-    let first = all.next().unwrap_or_default();
+/// its label written after its `+`s. Cells or standalone rows may hold
+/// nested sub-blocks.
+fn tree_item(row: &RowText, blocks: Vec<Widget>, depth: usize) -> Result<Item, Declined> {
+    let mut blocks = blocks.into_iter();
+    if row.text.trim() == SLOT {
+        let w = blocks
+            .next()
+            .ok_or_else(|| Declined::at(row.line, "this row's block has no `}`"))?;
+        return Ok(Item {
+            depth: 0,
+            label: String::new(),
+            cells: Vec::new(),
+            at: Vec::new(),
+            widgets: vec![Some(w)],
+        });
+    }
+    let all = cells(&row.text);
+    let first = all.first().copied().unwrap_or_default();
     let mut at = row.spots();
+    let marked = first.trim_start();
+    let item_depth = marked.chars().take_while(|c| *c == '+').count().max(1);
+    let after_plus = marked.trim_start_matches('+');
     if let Some(label) = at.first_mut() {
-        let marked = first.trim_start();
-        let skip = marked.len() - marked.trim_start_matches('+').trim_start().len();
+        let skip = marked.len() - after_plus.trim_start().len();
         label.col = label.col.map(|col| col + skip);
     }
-    Item {
-        depth: first.chars().take_while(|c| *c == '+').count().max(1),
-        label: first.trim_start_matches('+').trim().to_owned(),
-        cells: all.map(|cell| cell.trim().to_owned()).collect(),
+    let raw_label = after_plus.trim();
+    let mut widgets: Vec<Option<Widget>> = Vec::with_capacity(all.len());
+    let mut has_widget = false;
+    let label = if raw_label == SLOT {
+        has_widget = true;
+        widgets.push(Some(blocks.next().ok_or_else(|| {
+            Declined::at(row.line, "this row's block has no `}`")
+        })?));
+        String::new()
+    } else if raw_label.starts_with('{') {
+        has_widget = true;
+        widgets.push(Some(widget(raw_label, row.line, depth)?));
+        String::new()
+    } else {
+        widgets.push(None);
+        raw_label.to_owned()
+    };
+    let mut extra_cells = Vec::with_capacity(all.len().saturating_sub(1));
+    for cell in all.into_iter().skip(1) {
+        let trimmed = cell.trim();
+        if trimmed == SLOT {
+            has_widget = true;
+            widgets.push(Some(blocks.next().ok_or_else(|| {
+                Declined::at(row.line, "this row's block has no `}`")
+            })?));
+            extra_cells.push(String::new());
+        } else if trimmed.starts_with('{') {
+            has_widget = true;
+            widgets.push(Some(widget(trimmed, row.line, depth)?));
+            extra_cells.push(String::new());
+        } else {
+            widgets.push(None);
+            extra_cells.push(trimmed.to_owned());
+        }
+    }
+    if !has_widget {
+        widgets.clear();
+    }
+    Ok(Item {
+        depth: item_depth,
+        label,
+        cells: extra_cells,
         at,
+        widgets,
+    })
+}
+
+/// Whether `text` is a divider rule (`--`, `==`, `..`, `~~`, two or more
+/// of the same mark).
+fn rule_of(text: &str) -> Option<Rule> {
+    let t = text.trim();
+    if t.len() < 2 {
+        return None;
+    }
+    let first = *t.as_bytes().first()?;
+    if !t.bytes().all(|b| b == first) {
+        return None;
+    }
+    match first {
+        b'-' => Some(Rule::Line),
+        b'=' => Some(Rule::Double),
+        b'.' => Some(Rule::Dotted),
+        b'~' => Some(Rule::Dashed),
+        _ => None,
     }
 }
 
 /// One row: a rule, or its cells; `blocks` stand in its slots.
 fn row(text: &str, no: usize, blocks: Vec<Widget>, depth: usize) -> Result<Row, Declined> {
-    let rule = match text.trim() {
-        "--" => Some(Rule::Line),
-        "==" => Some(Rule::Double),
-        ".." => Some(Rule::Dotted),
-        "~~" => Some(Rule::Dashed),
-        _ => None,
-    };
-    if let Some(rule) = rule {
+    let split = cells(text);
+    if split.len() == 1
+        && let Some(rule) = rule_of(text)
+    {
         return Ok(Row::Rule(rule));
     }
     let mut blocks = blocks.into_iter();
-    cells(text)
+    split
         .into_iter()
         .map(|cell| {
             if cell.trim() == SLOT {
@@ -509,6 +794,12 @@ fn widget(text: &str, no: usize, depth: usize) -> Result<Widget, Declined> {
     let text = text.trim();
     if text.is_empty() || text == "." || text == "*" {
         return Ok(Widget::Empty);
+    }
+    if squeezed_eq(text, "listopeniconic") {
+        return Ok(open_iconic_grid());
+    }
+    if let Some(rule) = rule_of(text) {
+        return Ok(Widget::Rule(rule));
     }
     let lower = text.to_ascii_lowercase();
     for (mark, on) in [("[x]", true), ("[]", false), ("[ ]", false)] {
@@ -557,6 +848,28 @@ fn widget(text: &str, no: usize, depth: usize) -> Result<Widget, Declined> {
         return Ok(inner);
     }
     Ok(Widget::Text(text.to_owned()))
+}
+
+/// Table of every icon in Open Iconic with its `<&name>` tag (`listopeniconic`).
+fn open_iconic_grid() -> Widget {
+    const COLS: usize = 5;
+    let names: Vec<&'static str> = crate::icons::open_iconic_names().collect();
+    let mut rows = Vec::with_capacity(names.len().div_ceil(COLS));
+    for chunk in names.chunks(COLS) {
+        let mut row_cells: Vec<Widget> = chunk
+            .iter()
+            .map(|name| Widget::Text(format!("<&{name}> ~<&{name}>")))
+            .collect();
+        while row_cells.len() < COLS {
+            row_cells.push(Widget::Empty);
+        }
+        rows.push(Row::Cells(row_cells));
+    }
+    Widget::Grid {
+        lines: Lines::All,
+        rows,
+        written: Vec::new(),
+    }
 }
 
 /// The cells of a row, apart by `|` outside quotes, brackets, tags and
@@ -715,6 +1028,7 @@ mod tests {
             label: label.into(),
             cells: cells.iter().map(|c| (*c).into()).collect(),
             at: cols.iter().map(|&col| at(line, col)).collect(),
+            widgets: Vec::new(),
         }
     }
 
@@ -814,8 +1128,6 @@ Notes | 12 KB
     fn what_it_does_not_read_names_its_line() {
         for (text, line, part) in [
             ("{\nA | B\n", 0, "no `}`"),
-            ("{S\nA\n}", 0, "scroll"),
-            ("{T\n+ a\n{\nB\n}\n}", 0, "inside tabs, a menu or a tree"),
             ("A | B", 0, "starts with"),
             ("{\nA\n}\n{\nB\n}", 3, "one window"),
         ] {

@@ -2,7 +2,7 @@
 //! with their crow's feet, their labels and their loops.
 
 use super::lay::{Laid, Measured, Rect, lay};
-use super::route::{outward, route, shorten, shorten_first};
+use super::route::{outward, route_rows, shorten, shorten_first};
 use super::{Axis, Card, Diagram, Entity, LOOP_STEP, MARGIN, PAD, ROUND, Relation};
 use crate::Declined;
 use crate::color::{Color, Paint};
@@ -142,6 +142,18 @@ pub(super) fn paint_relation(
         stroke.dash = Some((4.0, 3.0));
     }
     let label = relation_label(diagram, relation, canvas.family())?;
+    let from_row = attr_row_y(
+        &diagram.entities[relation.from],
+        &laid.measured[relation.from],
+        from,
+        relation.from_attr.as_deref(),
+    );
+    let to_row = attr_row_y(
+        &diagram.entities[relation.to],
+        &laid.measured[relation.to],
+        to,
+        relation.to_attr.as_deref(),
+    );
     if relation.from == relation.to {
         let slot = diagram.relations[..index]
             .iter()
@@ -155,12 +167,15 @@ pub(super) fn paint_relation(
             stroke,
             slot,
             label.as_ref(),
+            (from_row, to_row),
         );
         return Ok(());
     }
     let (from_slot, from_slots) = side_slot(diagram, laid, relation.from, relation.to, index);
     let (to_slot, to_slots) = side_slot(diagram, laid, relation.to, relation.from, index);
-    let mut points = route(from, to, from_slot, from_slots, to_slot, to_slots);
+    let mut points = route_rows(
+        from, to, from_slot, from_slots, to_slot, to_slots, from_row, to_row,
+    );
     let start = points[0];
     let end = *points.last().unwrap_or(&start);
     shorten(&mut points, foot_len(relation.to_card));
@@ -362,6 +377,31 @@ pub(super) fn diagram_hole(_canvas: &Canvas) -> Paint {
     None
 }
 
+/// Vertical midpoint of `attr`'s row on `entity`, when `entity` has one.
+pub(super) fn attr_row_y(
+    entity: &Entity,
+    measured: &Measured,
+    rect: Rect,
+    attr: Option<&str>,
+) -> Option<f32> {
+    let wanted = attr?;
+    let target = entity.attributes.iter().position(|a| a.name == wanted)?;
+    let line_y = rect.y + PAD + measured.title.height + 4.0;
+    let mut y = line_y + 6.0;
+    for (i, row) in measured.rows.iter().enumerate() {
+        if i == target {
+            return Some(y + row.name.height / 2.0);
+        }
+        y += row.name.height;
+        if let Some(comment) = &row.comment {
+            y += 2.0 + comment.height;
+        }
+        y += 4.0;
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn paint_loop(
     canvas: &mut Canvas,
     diagram: &Diagram,
@@ -370,10 +410,21 @@ pub(super) fn paint_loop(
     stroke: Stroke,
     slot: usize,
     label: Option<&Block>,
+    rows: (Option<f32>, Option<f32>),
 ) {
-    let away = loop_outward(diagram.axis, diagram.flip);
     let out = LOOP_OUT + slot as f32 * LOOP_STEP;
-    let (start_port, end_port) = loop_ports(rect, away, slot);
+    let (away, (start_port, end_port)) = match rows {
+        (Some(fy), Some(ty)) if (fy - ty).abs() >= 1.0 => {
+            let left = diagram.axis == Axis::Right && diagram.flip;
+            let away = if left { (-1.0, 0.0) } else { (1.0, 0.0) };
+            let x = if left { rect.x } else { rect.right() };
+            (away, ((x, fy), (x, ty)))
+        }
+        _ => {
+            let away = loop_outward(diagram.axis, diagram.flip);
+            (away, loop_ports(rect, away, slot))
+        }
+    };
     let outer_start = (start_port.0 + away.0 * out, start_port.1 + away.1 * out);
     let outer_end = (end_port.0 + away.0 * out, end_port.1 + away.1 * out);
     canvas.line(Layer::Lifelines, outer_start, outer_end, stroke);

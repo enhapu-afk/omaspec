@@ -424,6 +424,7 @@ impl Reader {
                 direction: self.direction,
                 ..Group::default()
             },
+            more_pages: Vec::new(),
             frame: Frame {
                 title,
                 ..Frame::default()

@@ -41,6 +41,8 @@ pub enum Kind {
     Latex,
     /// `@startmath`.
     Math,
+    /// `@startcreole`: standalone Creole markup page.
+    Creole,
 }
 
 /// The word after `@start` of each type the engine draws.
@@ -62,6 +64,7 @@ const KINDS: &[(&str, Kind)] = &[
     ("ditaa", Kind::Ditaa),
     ("latex", Kind::Latex),
     ("math", Kind::Math),
+    ("creole", Kind::Creole),
 ];
 
 /// The words after `@start` the engine draws (`uml`, `chart`, …), in

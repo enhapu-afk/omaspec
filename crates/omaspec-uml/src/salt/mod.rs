@@ -42,7 +42,18 @@ pub enum Lines {
     Rows,
 }
 
-/// A rule across a grid.
+/// Which scrollbars a `{S` scroll pane draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scroll {
+    /// `{S`: both vertical and horizontal scrollbars.
+    Both,
+    /// `{SI`: vertical scrollbar along the right.
+    Vertical,
+    /// `{S-`: horizontal scrollbar along the bottom.
+    Horizontal,
+}
+
+/// A rule across a grid or cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
     /// `--`
@@ -70,15 +81,32 @@ pub enum Widget {
         title: String,
         body: Box<Widget>,
     },
+    /// `{S … }`, `{SI … }`, `{S- … }`: a framed scroll pane.
+    Scroll {
+        bars: Scroll,
+        body: Box<Widget>,
+    },
     /// `{/ a | b }`: the first is the one shown; each where it is written.
     Tabs(Vec<(String, Written)>),
+    /// `{/ a | b … { … } }`: tabs with nested sub-block content.
+    TabPane {
+        tabs: Vec<(String, Written)>,
+        body: Vec<Widget>,
+    },
     /// `{* File | Edit }`, each where it is written.
     Menu(Vec<(String, Written)>),
+    /// `{* File | Edit … }`: menu bar with nested sub-blocks or pulldown rows.
+    MenuPane {
+        bar: Vec<(String, Written)>,
+        sub: Vec<Widget>,
+    },
     /// `{T + a | x ++ b | y }`: its items, and the lines of a grid.
     Tree {
         lines: Lines,
         items: Vec<Item>,
     },
+    /// A divider line inside a cell (`--`, `==`, `..`, `~~`).
+    Rule(Rule),
     Text(String),
     /// `[OK]`, its words as written between the brackets: a space at
     /// either end widens it ([`draw`]).
@@ -96,8 +124,8 @@ pub enum Widget {
     Empty,
 }
 
-/// An item of a tree: how deep it stands, from 1, its words, and the
-/// cells of the tree's other columns.
+/// An item of a tree: how deep it stands, from 1 (0 for a standalone
+/// sub-block row), its words, and the cells of the tree's other columns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub depth: usize,
@@ -105,6 +133,9 @@ pub struct Item {
     pub cells: Vec<String>,
     /// Where its label and each of its cells are written.
     pub at: Vec<Written>,
+    /// Nested widgets in the item's columns (0 for the first column, `1 + c`
+    /// for `cells[c]`), empty when every column is plain text.
+    pub widgets: Vec<Option<Widget>>,
 }
 
 /// A row of a grid: its cells, or a rule across it.

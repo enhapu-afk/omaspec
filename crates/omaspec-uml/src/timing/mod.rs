@@ -2,15 +2,18 @@
 //! this module does not use [`crate::graph`].
 //!
 //! Time is proportional: a constraint from `@0` to `@50` is as wide as the
-//! gap says. The picture is the everyday subset of the language. Anything
-//! else declines and names the line.
+//! gap says. Anything the engine does not know declines and names the line.
 
 mod draw;
 mod parse;
 mod skin;
+#[cfg(test)]
+mod tests;
+mod time;
 
-pub use draw::draw;
+pub use draw::{draw, draw_mapped};
 pub use parse::{is_timing, parse};
+pub use time::TimeKind;
 
 use crate::color::Color;
 use crate::common::Frame;
@@ -24,8 +27,19 @@ pub struct Diagram {
     pub highlights: Vec<Highlight>,
     pub notes: Vec<Note>,
     pub hide_axis: bool,
-    /// `scale X as Y pixels`, so one time unit is `Y/X` pixels.
+    /// `manual time-axis`: only explicitly visited `@t` instants receive ticks.
+    pub manual_axis: bool,
+    /// Explicitly visited `@t` instants, in order.
+    pub visited: Vec<f64>,
+    /// `mode compact` across the whole diagram.
+    pub compact: bool,
+    /// `scale X as Y pixels`, so one time unit is `Y/X` pixels and major ticks
+    /// stand `X` units apart.
     pub scale: Option<(f64, f64)>,
+    /// Whether timestamps are plain numbers, clock times or calendar dates.
+    pub time_kind: TimeKind,
+    /// `use date format "…"` pattern for tick labels.
+    pub date_format: Option<String>,
     pub frame: Frame,
 }
 
@@ -35,15 +49,21 @@ pub struct Row {
     pub key: String,
     pub label: String,
     pub kind: RowKind,
+    /// `compact concise …` or global `mode compact`.
+    pub compact: bool,
     /// Timed states, earliest first.
     pub states: Vec<State>,
     /// A state written before any `@`, drawn in a column before the axis.
     pub initial: Option<Mark>,
     /// Robust levels, top to bottom. From `has`, then first use.
     pub order: Vec<String>,
+    /// `(alias, display)` pairs from `has "Display" as alias`.
+    pub aliases: Vec<(String, String)>,
     pub clock: Option<Clock>,
     /// `between A and B` for an analog row. Absent means 0 to the largest value.
     pub analog: Option<(f64, f64)>,
+    /// `ticks <num> on multiple <mult>` step for an analog row.
+    pub ticks: Option<f64>,
     /// `#color` on the participant line.
     pub fill: Option<Color>,
     pub line: usize,
@@ -66,10 +86,27 @@ pub struct Clock {
     pub offset: f64,
 }
 
+/// How a state's value is written.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum StateKind {
+    /// A single named state (`Idle` or `{Idle}`).
+    #[default]
+    Normal,
+    /// `{A,B}`: two or more simultaneous / superimposed states.
+    Simultaneous(Vec<String>),
+    /// `{-}`: high-impedance / middle line.
+    HighZ,
+    /// `{?}`: unknown / undefined hatched state.
+    Unknown,
+    /// `{hidden}`: omitted waveform segment.
+    Hidden,
+}
+
 /// Text of one state, without its time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mark {
     pub name: String,
+    pub kind: StateKind,
     pub color: Option<Color>,
     pub note: Option<String>,
     pub line: usize,

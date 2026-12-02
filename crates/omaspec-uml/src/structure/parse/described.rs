@@ -71,10 +71,6 @@ impl Parser {
                 (head, &text[open + 1..], '"')
             }
         };
-        // As on a box declared on its line alone.
-        if head.contains("<<$") {
-            return Err(later("a sprite as a stereotype (`<<$name>>`)"));
-        }
         // A plain code for a name (`node n1`), a stereotype before a
         // color, as PlantUML starts such a box: it errors on the others
         // (`node n-1 [`, `actor :User: as "`, `node n #pink <<s>> [`).
@@ -235,10 +231,12 @@ mod tests {
         for key in ["A", "B"] {
             assert_eq!(element(&d, key).shape, super::super::Shape::Class, "{key}");
         }
-        // Left to PlantUML: a sprite before the bracket, a name of more
-        // than a code, a color before the stereotype, as PlantUML errors.
+        // A sprite stereotype before the bracket is read too.
+        let sprited = read("component c <<$s>> [\nwords\n]").unwrap();
+        assert_eq!(element(&sprited, "c").stereotypes[0].value, "$s");
+        // Left to PlantUML: a name of more than a code, a color before the
+        // stereotype, as PlantUML errors.
         for source in [
-            "component c <<$s>> [\nwords\n]",
             "[A]\nnode n-1 [\nwords\n]",
             "[A]\nactor :User: as \"\nwords\n\"",
             "[A]\nnode n #pink <<s>> [\nwords\n]",

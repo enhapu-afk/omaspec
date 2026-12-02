@@ -209,7 +209,9 @@ impl Parser {
         // written; the second right of it, the first then left; and so on,
         // side by side.
         if item.toward.is_none() || item.toward == Some(BESIDE) {
-            let beside = class.len() == point.len() && class.starts_with(&home);
+            let beside = !class.starts_with(&point)
+                && !point.starts_with(&class)
+                && !home.starts_with(&class);
             let right = if pair_first { ACROSS } else { "left" };
             let left = if pair_first { "left" } else { ACROSS };
             item.toward = match (along, beside) {

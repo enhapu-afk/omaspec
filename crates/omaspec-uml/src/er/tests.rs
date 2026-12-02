@@ -207,3 +207,40 @@ fn a_bad_cardinality_a_style_and_an_open_entity_are_named() {
     assert!(from_mermaid("sequenceDiagram\nA->>B: hi\n").is_none());
     assert_eq!(mermaid_refusal("sequenceDiagram\nA->>B: hi\n"), None);
 }
+
+#[test]
+fn lines_between_columns_meet_their_attribute_rows() {
+    let source = "\
+erDiagram
+  ORDER {
+    int id PK
+    int customer_id FK
+  }
+  CUSTOMER {
+    int id PK
+    string email UK
+  }
+  ORDER::customer_id }o--|| CUSTOMER::id : places
+";
+    let d = diagram(source);
+    assert_eq!(d.entities.len(), 2);
+    assert_eq!(d.relations.len(), 1);
+    assert_eq!(d.relations[0].from_attr.as_deref(), Some("customer_id"));
+    assert_eq!(d.relations[0].to_attr.as_deref(), Some("id"));
+    assert_eq!(d.relations[0].label.as_deref(), Some("places"));
+    let svg = draw(&d).unwrap();
+    assert!(
+        !svg.contains("CUSTOMER::id") && svg.contains(">places<"),
+        "{svg}"
+    );
+    // Also stacked vertically (`direction TB`) and on a column self-loop.
+    let stacked = diagram(&format!(
+        "erDiagram\n  direction TB\n{}",
+        &source["erDiagram\n".len()..]
+    ));
+    assert!(draw(&stacked).unwrap().contains(">places<"));
+    let self_fk = diagram(
+        "erDiagram\n  EMPLOYEE {\n    int id PK\n    int manager_id FK\n  }\n  EMPLOYEE::manager_id }o--|| EMPLOYEE::id : reports_to\n",
+    );
+    assert!(draw(&self_fk).unwrap().contains(">reports_to<"));
+}

@@ -22,7 +22,7 @@ use super::{
     Crossing, Dash, Diagram, Direction, Element, Group, Head, Link, Member, Note, Shape, Side, Slot,
 };
 use crate::common::{Frame, text_at};
-use crate::graph::across::meeting;
+use crate::graph::across::holding;
 
 /// The class diagram `source` describes, or `None` when it is not a
 /// `classDiagram` or it uses a construct this reader refuses.
@@ -192,9 +192,12 @@ pub(super) struct PaintStyle {
     pub(super) dash: Option<(f32, f32)>,
 }
 
+type MemberEnd = Option<(bool, String)>;
+
 struct Rel {
     from: Vec<usize>,
     to: Vec<usize>,
+    members: [MemberEnd; 2],
     from_card: Option<String>,
     to_card: Option<String>,
     label: Option<String>,
@@ -206,6 +209,7 @@ struct Rel {
 
 struct ClassNote {
     name: String,
+    member: MemberEnd,
     context: Vec<String>,
     body: String,
     line: usize,
@@ -278,11 +282,17 @@ impl Parser {
         let notes = std::mem::take(&mut self.class_notes);
         for note in notes {
             let path = self.resolve(&note.name, &note.context, note.line, false)?;
+            let member = note.member.as_ref().and_then(|(quoted, wanted)| {
+                self.node_mut(&path)
+                    .members
+                    .iter()
+                    .position(|m| super::parse::member_is(m, *quoted, wanted))
+            });
             let index = *path.last().expect("a class has a path");
             let home = path[..path.len() - 1].to_vec();
             self.group_mut(&home).notes.push(Note {
                 target: index,
-                member: None,
+                member,
                 side: Side::Right,
                 text: text_at(&note.body, note.line),
                 line: note.line,
@@ -305,6 +315,7 @@ impl Parser {
         paint_direction(&mut self.root, direction);
         Ok(Diagram {
             root: self.root,
+            more_pages: Vec::new(),
             frame: Frame {
                 title: self.title,
                 ..Frame::default()
@@ -522,12 +533,12 @@ impl Parser {
             line,
             what: "an unknown line",
         })?;
-        let (from_name, from_card) = split_left(text[..at].trim()).ok_or(Reason {
+        let (from_name, from_member, from_card) = split_left(text[..at].trim()).ok_or(Reason {
             line,
             what: "an unknown line",
         })?;
-        let (to_name, to_card, label) =
-            split_right(text[at + token.len()..].trim()).ok_or(Reason {
+        let (to_name, to_member, to_card, label) = split_right(text[at + token.len()..].trim())
+            .ok_or(Reason {
                 line,
                 what: "an unknown line",
             })?;
@@ -537,6 +548,7 @@ impl Parser {
         self.rels.push(Rel {
             from,
             to,
+            members: [from_member, to_member],
             from_card,
             to_card,
             label,
@@ -550,11 +562,15 @@ impl Parser {
 
     fn note(&mut self, line: usize, rest: &str) -> Result<(), Reason> {
         let (target, rest) = if let Some(rest) = word(rest, "for") {
-            let (name, after) = take_ref(rest).ok_or(Reason {
+            let (raw, after) = take_note_ref(rest).ok_or(Reason {
                 line,
                 what: "an unknown line",
             })?;
-            (Some(name), after)
+            let (name, member) = split_member(raw).ok_or(Reason {
+                line,
+                what: "an unknown line",
+            })?;
+            (Some((name, member)), after)
         } else {
             (None, rest)
         };
@@ -568,9 +584,10 @@ impl Parser {
                 what: "an unknown line",
             });
         }
-        if let Some(name) = target {
+        if let Some((name, member)) = target {
             self.class_notes.push(ClassNote {
                 name,
+                member,
                 context: self.innermost_ns(),
                 body,
                 line,
@@ -996,6 +1013,17 @@ impl Parser {
     }
 
     fn place(&mut self, rel: &Rel) -> Result<(), Reason> {
+        let find_member = |s: &mut Self, path: &[usize], end: &MemberEnd| {
+            let (quoted, wanted) = end.as_ref()?;
+            s.node_mut(path)
+                .members
+                .iter()
+                .position(|m| super::parse::member_is(m, *quoted, wanted))
+        };
+        let members = [
+            find_member(self, &rel.from, &rel.members[0]),
+            find_member(self, &rel.to, &rel.members[1]),
+        ];
         let link = |from: usize, to: usize| Link {
             from,
             to,
@@ -1012,7 +1040,7 @@ impl Parser {
             line: rel.line,
             label_before: None,
             note: None,
-            members: [None, None],
+            members,
             style: Default::default(),
             qualifiers: [None, None],
         };
@@ -1038,7 +1066,7 @@ impl Parser {
             self.group_mut(&from[..home]).edges.push(link(from_i, to_i));
             return Ok(());
         }
-        let Some((depth, a, b)) = meeting(from, to) else {
+        let Some((depth, a, b)) = holding(from, to) else {
             return Err(Reason {
                 line: rel.line,
                 what: "a line between a box and something inside it",
@@ -1529,18 +1557,21 @@ fn one_head(text: &str) -> Option<Head> {
     })
 }
 
-fn split_left(text: &str) -> Option<(String, Option<String>)> {
+fn split_left(text: &str) -> Option<(String, MemberEnd, Option<String>)> {
     let text = text.trim();
     if text.is_empty() {
         return None;
     }
     if let Some((name, card)) = trailing_card(text) {
-        return Some((bare_name(&token(name)?), Some(card)));
+        let (class, member) = split_member(name)?;
+        return Some((class, member, Some(card)));
     }
-    Some((bare_name(&token(text)?), None))
+    let (class, member) = split_member(text)?;
+    Some((class, member, None))
 }
 
-fn split_right(text: &str) -> Option<(String, Option<String>, Option<String>)> {
+#[allow(clippy::type_complexity)]
+fn split_right(text: &str) -> Option<(String, MemberEnd, Option<String>, Option<String>)> {
     let text = text.trim();
     let (card, rest) = if let Some((card, rest)) = leading_card(text) {
         (Some(card), rest)
@@ -1548,12 +1579,98 @@ fn split_right(text: &str) -> Option<(String, Option<String>, Option<String>)> {
         (None, text)
     };
     let (name, label) = split_colon_label(rest);
-    let name = bare_name(&token(name)?);
+    let (class, member) = split_member(name)?;
     let label = label
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map(str::to_owned);
-    Some((name, card, label))
+    Some((class, member, card, label))
+}
+
+/// Splits `Order::customer_id` or `Order::"start(int ms)"` into its class
+/// and member (`::` outside backticks and quotes, not `:::`).
+fn split_member(text: &str) -> Option<(String, MemberEnd)> {
+    let text = text.trim();
+    let mut tick = false;
+    let mut quote = None;
+    let bytes = text.as_bytes();
+    let mut split_at = None;
+    for (i, ch) in text.char_indices() {
+        if tick {
+            if ch == '`' {
+                tick = false;
+            }
+            continue;
+        }
+        if let Some(mark) = quote {
+            if ch == mark {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '`' => tick = true,
+            '"' | '\'' => quote = Some(ch),
+            ':' if bytes.get(i + 1) == Some(&b':')
+                && bytes.get(i + 2) != Some(&b':')
+                && (i == 0 || bytes[i - 1] != b':') =>
+            {
+                split_at = Some(i);
+            }
+            _ => {}
+        }
+    }
+    let Some(at) = split_at else {
+        return Some((bare_name(&token(text)?), None));
+    };
+    let class = bare_name(&token(text[..at].trim())?);
+    let raw_member = text[at + 2..].trim();
+    if raw_member.is_empty() {
+        return None;
+    }
+    let member = if let Some(inner) = raw_member
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    {
+        if inner.is_empty() || inner.contains('"') {
+            return None;
+        }
+        (true, inner.to_owned())
+    } else {
+        (false, token(raw_member)?)
+    };
+    Some((class, Some(member)))
+}
+
+/// Takes a `note for` target (`Order`, `` `Order` ``, `Order::customer_id`
+/// or `Order::"start(int ms)"`), leaving the quoted note text after it.
+fn take_note_ref(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim();
+    let mut tick = false;
+    let mut quote = None;
+    for (i, ch) in text.char_indices() {
+        if tick {
+            if ch == '`' {
+                tick = false;
+            }
+            continue;
+        }
+        if let Some(mark) = quote {
+            if ch == mark {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '`' => tick = true,
+            '"' | '\'' if i >= 2 && &text[i - 2..i] == "::" => quote = Some(ch),
+            c if c.is_whitespace() || c == '"' || c == '\'' => {
+                return (i > 0).then(|| (&text[..i], text[i..].trim_start()));
+            }
+            _ => {}
+        }
+    }
+    (!text.is_empty()).then_some((text, ""))
 }
 
 fn trailing_card(text: &str) -> Option<(&str, String)> {
@@ -1703,6 +1820,7 @@ fn generic_len(text: &str) -> Option<usize> {
 fn split_colon_label(text: &str) -> (&str, Option<&str>) {
     let mut quote = None;
     let mut tick = false;
+    let bytes = text.as_bytes();
     for (index, ch) in text.char_indices() {
         if tick {
             if ch == '`' {
@@ -1719,7 +1837,11 @@ fn split_colon_label(text: &str) -> (&str, Option<&str>) {
         match ch {
             '`' => tick = true,
             '"' | '\'' => quote = Some(ch),
-            ':' => return (text[..index].trim(), Some(text[index + 1..].trim())),
+            ':' if bytes.get(index + 1) != Some(&b':')
+                && (index == 0 || bytes[index - 1] != b':') =>
+            {
+                return (text[..index].trim(), Some(text[index + 1..].trim()));
+            }
             _ => {}
         }
     }
@@ -2158,5 +2280,37 @@ note for Duck \"can fly<br>can swim\"
                 ..
             } if text.value == "+count()"
         ));
+    }
+
+    /// REQ-151: `Order::customer_id --> Customer::id` connects the member
+    /// rows of `Order` and `Customer` rather than making a third class.
+    #[test]
+    fn lines_between_attributes_meet_their_members_rows() {
+        let d = diagram(
+            "classDiagram\n\
+             class Order {\n\
+               +int id\n\
+               +int customer_id\n\
+             }\n\
+             class Customer {\n\
+               +int id\n\
+             }\n\
+             Order::customer_id \"*\" --> \"1\" Customer::id : places\n\
+             note for Order::customer_id \"foreign key\"\n",
+        );
+        assert_eq!(d.root.nodes.len(), 2);
+        assert_eq!(d.root.edges.len(), 1);
+        assert_eq!(d.root.edges[0].members, [Some(1), Some(0)]);
+        assert_eq!(
+            d.root.edges[0].label.as_ref().map(|t| t.value.as_str()),
+            Some("places")
+        );
+        assert_eq!(d.root.notes.len(), 1);
+        assert_eq!(d.root.notes[0].member, Some(1));
+        let svg = draw(&d).unwrap();
+        assert!(
+            !svg.contains("Order::customer_id") && svg.contains(">places<"),
+            "{svg}"
+        );
     }
 }

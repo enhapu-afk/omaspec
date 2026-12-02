@@ -238,7 +238,7 @@ impl Chart {
     }
 
     pub(super) fn relation(&mut self, text: &str, line: usize) -> Result<(), Reason> {
-        let (body, label) = match text.split_once(':') {
+        let (body, label) = match split_relation_label(text) {
             Some((body, label)) => {
                 let label = unquote(label.trim());
                 (body.trim(), (!label.is_empty()).then_some(label))
@@ -257,11 +257,19 @@ impl Chart {
         };
         let left = body[..at].trim();
         let right = body[at + 2..].trim();
-        let (left_name, from_card) = split_card_left(left).ok_or(Reason {
+        let (left_raw, from_card) = split_card_left(left).ok_or(Reason {
             line,
             what: "a relationship",
         })?;
-        let (to_card, right_name) = split_card_right(right).ok_or(Reason {
+        let (to_card, right_raw) = split_card_right(right).ok_or(Reason {
+            line,
+            what: "a relationship",
+        })?;
+        let (left_name, from_attr) = split_attr_end(left_raw).ok_or(Reason {
+            line,
+            what: "a relationship",
+        })?;
+        let (right_name, to_attr) = split_attr_end(right_raw).ok_or(Reason {
             line,
             what: "a relationship",
         })?;
@@ -278,6 +286,8 @@ impl Chart {
         self.relations.push(Relation {
             from,
             to,
+            from_attr,
+            to_attr,
             label,
             from_card,
             to_card,
@@ -641,6 +651,54 @@ pub(super) fn dash_of(value: &str) -> Option<(f32, f32)> {
         return None;
     }
     Some((on, off))
+}
+
+pub(super) fn split_relation_label(text: &str) -> Option<(&str, &str)> {
+    let mut quote = false;
+    let bytes = text.as_bytes();
+    for (i, ch) in text.char_indices() {
+        if ch == '"' {
+            quote = !quote;
+            continue;
+        }
+        if !quote
+            && ch == ':'
+            && bytes.get(i + 1) != Some(&b':')
+            && (i == 0 || bytes[i - 1] != b':')
+        {
+            return Some((&text[..i], &text[i + 1..]));
+        }
+    }
+    None
+}
+
+/// Splits `ORDER::customer_id` into `("ORDER", Some("customer_id"))`
+/// outside quotes (REQ-151).
+pub(super) fn split_attr_end(text: &str) -> Option<(&str, Option<String>)> {
+    let text = text.trim();
+    let mut quote = false;
+    let bytes = text.as_bytes();
+    let mut split_at = None;
+    for (i, ch) in text.char_indices() {
+        if ch == '"' {
+            quote = !quote;
+            continue;
+        }
+        if !quote
+            && ch == ':'
+            && bytes.get(i + 1) == Some(&b':')
+            && bytes.get(i + 2) != Some(&b':')
+            && (i == 0 || bytes[i - 1] != b':')
+        {
+            split_at = Some(i);
+        }
+    }
+    let Some(at) = split_at else {
+        return Some((text, None));
+    };
+    let entity = text[..at].trim();
+    let attr = quoted_or_word(text[at + 2..].trim())?;
+    Some((entity, Some(attr)))
 }
 
 pub(super) fn unquote(text: &str) -> String {

@@ -13,6 +13,7 @@
 //! (see `docs/adr/0004-native-plantuml.md`).
 
 pub mod activity;
+pub mod actors;
 mod annotations;
 pub mod architecture;
 pub mod block;
@@ -43,6 +44,7 @@ pub mod marble;
 mod metrics;
 pub mod network;
 mod own_skin;
+pub mod pages;
 pub mod pie;
 pub mod plot;
 mod preprocess;
@@ -136,6 +138,9 @@ pub enum Diagram {
     /// EBNF and regular expressions.
     Railroad(railroad::Diagram),
     Ditaa(ditaa::Diagram),
+    /// Standalone reference pages (`colors`, `skinparameters`, `listopeniconic`,
+    /// `listsprite`, `stdlib`, `version`) and `@startcreole`.
+    Page(pages::Diagram),
 }
 
 pub use preprocess::{Included, Includes, library_missing};
@@ -191,7 +196,7 @@ pub fn parse_with(source: &str, includes: Option<&dyn Includes>) -> Result<Diagr
         } else if archimate {
             Diagram::Structure(structure::archimate::parse(&lines)?)
         } else {
-            uml(&lines)?
+            uml(&lines, sprites)?
         } {
             Diagram::State(mut d) => {
                 d.frame.by_hand = hand::numbered(source);
@@ -227,6 +232,7 @@ pub fn parse_with(source: &str, includes: Option<&dyn Includes>) -> Result<Diagr
         source::Kind::Yaml => Diagram::Json(yaml::parse(&lines)?),
         source::Kind::Latex => Diagram::Formula(formula::parse(&lines, formula::Notation::Latex)?),
         source::Kind::Math => Diagram::Formula(formula::parse(&lines, formula::Notation::Ascii)?),
+        source::Kind::Creole => Diagram::Page(pages::parse_creole(&lines)?),
     })
 }
 
@@ -241,6 +247,8 @@ pub enum UmlType {
     Network,
     /// `salt` and a window: a wireframe.
     Salt,
+    /// Standalone command (`colors`, `skinparameters`, `listopeniconic`, `listsprite`, `stdlib`).
+    Page,
     /// What no other type claims, as in PlantUML.
     Sequence,
     /// Nothing but what goes around every diagram: a title, a legend,
@@ -337,6 +345,8 @@ fn decide(lines: &[source::Line]) -> UmlType {
         UmlType::State
     } else if structure::is_structure(&deciding) {
         UmlType::Structure
+    } else if pages::is_page(&deciding) {
+        UmlType::Page
     } else if only_frame(lines) {
         UmlType::Empty
     } else {
@@ -359,7 +369,10 @@ fn only_frame(lines: &[source::Line]) -> bool {
 }
 
 /// Parses an `@startuml` diagram as the type its deciding lines name.
-fn uml(lines: &[source::Line]) -> Result<Diagram, Declined> {
+fn uml(
+    lines: &[source::Line],
+    sprites: Option<&std::collections::HashMap<String, icons::sprite::Sprite>>,
+) -> Result<Diagram, Declined> {
     Ok(match decide(lines) {
         UmlType::Timing => Diagram::Timing(timing::parse(lines)?),
         // The old syntax (`(*) --> "Action"`) is a graph, which the state
@@ -372,6 +385,7 @@ fn uml(lines: &[source::Line]) -> Result<Diagram, Declined> {
         UmlType::Structure => Diagram::Structure(structure::parse(lines)?),
         UmlType::Network => Diagram::Network(network::parse(lines)?),
         UmlType::Salt => Diagram::Salt(salt::parse(lines)?),
+        UmlType::Page => Diagram::Page(pages::parse(lines, sprites)?),
         UmlType::Sequence | UmlType::Empty => Diagram::Sequence(sequence::parse(lines)?),
     })
 }
@@ -484,6 +498,7 @@ fn skin_of(diagram: &Diagram) -> Vec<String> {
         Diagram::Salt(d) => &d.frame,
         Diagram::Railroad(d) => &d.frame,
         Diagram::Ditaa(d) => &d.frame,
+        Diagram::Page(d) => &d.frame,
         Diagram::Formula(_) => return Vec::new(),
     };
     embedded::skin_of(frame)
@@ -539,6 +554,7 @@ fn draw_mapped(diagram: Diagram, source: &str) -> Result<(String, map::Map), Dec
         Diagram::Salt(d) => salt::draw_mapped(&d),
         Diagram::Railroad(d) => unmapped(railroad::draw(&d)),
         Diagram::Ditaa(d) => unmapped(ditaa::draw(&d)),
+        Diagram::Page(d) => pages::draw_mapped(&d),
     }
 }
 
@@ -733,8 +749,19 @@ mod tests {
         }
         // The same `@startuml` twice opens no second diagram.
         assert!(render("@startuml\n@startuml\nA -> B\n@enduml\n").is_ok());
-        let err = render("@startuml\ncolors\n@enduml\n").unwrap_err();
-        assert!(err.reason.contains("named colors"), "{}", err.reason);
+        // Standalone reference pages and `@startcreole` render natively.
+        for page in [
+            "@startuml\ncolors\n@enduml\n",
+            "@startuml\ncolors Chocolate\n@enduml\n",
+            "@startuml\nskinparameters\n@enduml\n",
+            "@startuml\nlistopeniconic\n@enduml\n",
+            "@startuml\nstdlib\n@enduml\n",
+            "@startuml\nversion\n@enduml\n",
+            "@startcreole\n= Creole\n* **Bold** and //italic//\n----\n| A | B |\n@endcreole\n",
+        ] {
+            let svg = render(page).unwrap_or_else(|e| panic!("{page}: {e:?}"));
+            assert!(svg.contains("<svg"), "{page}");
+        }
     }
 
     #[test]

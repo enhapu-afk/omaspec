@@ -80,15 +80,36 @@ fn starts_action(text: &str) -> bool {
     }
     let after = text[end + 2..].trim_start();
     let after = after.strip_prefix('/').map_or(after, str::trim_start);
-    if after.is_empty() || starts_with_ci(after, "as ") || after.eq_ignore_ascii_case("as") {
+    if after.is_empty()
+        || starts_with_ci(after, "as ")
+        || after.eq_ignore_ascii_case("as")
+        || after.starts_with("<<")
+        || after.starts_with('#')
+        || after.starts_with("[[")
+    {
         return false;
     }
+    // Skip an optional cardinality (`"1"`, `1`) before a relation arrow.
+    let arrow_part = if let Some(rest) = after.strip_prefix('"') {
+        rest.find('"').map_or(after, |q| rest[q + 1..].trim_start())
+    } else {
+        match after.find(char::is_whitespace) {
+            Some(sp)
+                if after[..sp]
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || "*.,n".contains(c)) =>
+            {
+                after[sp..].trim_start()
+            }
+            _ => after,
+        }
+    };
     // A use case line never ends like an action.
-    text.ends_with(';') || !arrow_ahead(after)
+    text.ends_with(';') || !arrow_ahead(arrow_part)
 }
 
 /// Whether `text` starts with a line between two elements: at most two
-/// head marks (`<|`, `*`, `o`, `x`, …) and then `-` or `.`.
+/// head marks (`<|`, `*`, `o`, `x`, …) and then `-`, `.`, `~` or `=`.
 fn arrow_ahead(text: &str) -> bool {
     let body = text
         .char_indices()
@@ -96,11 +117,11 @@ fn arrow_ahead(text: &str) -> bool {
         .find(|&(_, c)| {
             !matches!(
                 c,
-                '<' | '|' | '*' | 'o' | 'O' | 'x' | 'X' | '#' | '+' | '^' | '}' | '{'
+                '<' | '|' | '*' | 'o' | 'O' | 'x' | 'X' | '#' | '+' | '^' | '}' | '{' | '0' | ')'
             )
         })
         .map_or("", |(at, _)| &text[at..]);
-    body.starts_with(['-', '.'])
+    body.starts_with(['-', '.', '~', '='])
 }
 
 fn marks_activity(text: &str) -> bool {

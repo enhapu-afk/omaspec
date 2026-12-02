@@ -623,6 +623,9 @@ impl Chart {
                         marks: task.marks,
                         link_from: None,
                         link,
+                        resources: Vec::new(),
+                        same_row_as: None,
+                        note: None,
                     }));
                 }
             }
@@ -635,6 +638,16 @@ impl Chart {
             scale: super::Scale::Daily,
             axis: self.axis,
             verts,
+            calendar: false,
+            show_footbox: false,
+            language: super::Language::default(),
+            print_between: None,
+            week_numbering: None,
+            label_column: super::LabelColumn::default(),
+            label_align: crate::svg::Align::Left,
+            hide_resource_names: false,
+            hide_resource_footbox: false,
+            resource_off: Vec::new(),
             frame: Frame {
                 title: self.title,
                 ..Frame::default()

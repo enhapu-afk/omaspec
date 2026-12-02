@@ -42,6 +42,8 @@ pub fn described(source: &str) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagram {
     pub root: Group,
+    /// Additional pages split by `newpage`, drawn below `root`.
+    pub more_pages: Vec<Group>,
     pub frame: Frame,
     /// Mermaid wrote it: its names are drawn as Mermaid draws them.
     pub mermaid: bool,
@@ -71,6 +73,9 @@ impl Diagram {
     /// (docs/adr/0024); the lines into them end on its border.
     pub fn fold(&mut self, names: &[String]) {
         crate::fold::fold(&mut self.root, &mut self.frame, names);
+        for page in &mut self.more_pages {
+            crate::fold::fold(page, &mut self.frame, names);
+        }
     }
 }
 
@@ -184,6 +189,9 @@ impl crate::fold::Folds for Group {
             }
         }
         for c in direct {
+            if c.from[0] == c.to[0] {
+                continue;
+            }
             let edge = Link {
                 from: c.from[0],
                 to: c.to[0],
@@ -559,6 +567,14 @@ pub enum Head {
     Ball,
     /// `(0` or `0)`, that circle in an arc: an interface plugged in.
     Socket,
+    /// `|o` or `o|`, zero or one (Information Engineering).
+    ZeroOrOne,
+    /// `||`, exactly one (Information Engineering).
+    ExactlyOne,
+    /// `}o` or `o{`, zero or many (Information Engineering).
+    ZeroOrMany,
+    /// `}|` or `|{`, one or many (Information Engineering).
+    OneOrMany,
 }
 
 /// `A "1" --> "*" B : label`.
@@ -598,12 +614,47 @@ pub struct Link {
     pub qualifiers: [Option<Text>; 2],
 }
 
-/// A line's width (`-[thickness=4]->`) and its words' color (`A --> B
-/// #line:red;text:red`), as written.
+/// A circle at the middle of a line (`-0-`, `-(0)-`, `-(0-`, `-0)-`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MidCircle {
+    /// `-0-`: an empty circle alone.
+    Ball,
+    /// `-(0-`: socket arc on the `from` side.
+    SocketFrom,
+    /// `-0)-`: socket arc on the `to` side.
+    SocketTo,
+    /// `-(0)-`: socket arcs on both sides.
+    Both,
+}
+
+impl MidCircle {
+    pub fn reversed(self) -> Self {
+        match self {
+            Self::SocketFrom => Self::SocketTo,
+            Self::SocketTo => Self::SocketFrom,
+            other => other,
+        }
+    }
+}
+
+/// A line's width (`-[thickness=4]->`), its words' color (`A --> B
+/// #line:red;text:red`), extra parallel colors (`-[#blue;#yellow;#green]->`),
+/// and a middle circle (`-0-`, `-(0)-`), as written.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LineStyle {
     pub thickness: Option<f32>,
     pub text: Option<String>,
+    pub colors: Vec<String>,
+    pub middle: Option<MidCircle>,
+}
+
+impl LineStyle {
+    pub fn reversed(&self) -> Self {
+        Self {
+            middle: self.middle.map(MidCircle::reversed),
+            ..self.clone()
+        }
+    }
 }
 
 /// A note on a line (`note on link`, `note right on link #pink`), as

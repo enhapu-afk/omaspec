@@ -34,6 +34,7 @@ pub struct Look {
     pub gradient: Option<crate::color::Gradient>,
     pub border: Color,
     pub thickness: f32,
+    pub round: Option<f32>,
     pub font: Font,
     pub member: Font,
     pub stereo: Font,
@@ -78,6 +79,8 @@ pub struct Skin {
     /// another than its tab (`rectangle`, `folder`, `frame`, `node`,
     /// `cloud`, `database`).
     pub package_style: Option<Shape>,
+    /// `skinparam actorStyle`: `stickman`, `awesome` or `hollow`.
+    pub actor_style: crate::actors::ActorStyle,
     pub class_box: Look,
     pub interface_box: Look,
     /// An interface's circle beside components: the interface's look,
@@ -157,6 +160,7 @@ pub enum Change {
     Fill(Paint, Option<crate::color::Gradient>),
     Border(Color),
     Thickness(f32),
+    Round(f32),
     FontColor(Color),
     FontSize(f32),
     FontStyle { bold: bool, italic: bool },
@@ -303,7 +307,8 @@ impl Skin {
         let names: Vec<&str> = stereotypes.collect();
         for name in names.iter().rev() {
             for rule in &self.rules {
-                if rule.kind != kind || !name.trim().eq_ignore_ascii_case(&rule.class) {
+                let matches_kind = (rule.kind == "*" && kind != "diamond") || rule.kind == kind;
+                if !matches_kind || !name.trim().eq_ignore_ascii_case(&rule.class) {
                     continue;
                 }
                 match rule.change {
@@ -313,6 +318,7 @@ impl Skin {
                     }
                     Change::Border(color) => look.border = color,
                     Change::Thickness(width) => look.thickness = width,
+                    Change::Round(round) => look.round = Some(round),
                     Change::FontColor(color) => {
                         look.font.color = color;
                         if words {
@@ -394,6 +400,7 @@ impl Default for Skin {
             gradient: None,
             border: dark,
             thickness: 0.5,
+            round: None,
             font: Font::new(14.0, black),
             member: Font::new(14.0, black),
             stereo: Font::new(12.0, black).italic(),
@@ -419,6 +426,7 @@ impl Default for Skin {
             group_inheritance: 0,
             component_style: ComponentStyle::Uml2,
             package_style: None,
+            actor_style: Default::default(),
             class_box: class,
             interface_box: class,
             lollipop: described,
@@ -458,6 +466,7 @@ impl Default for Skin {
                 gradient: None,
                 border: dark,
                 thickness: 0.5,
+                round: None,
                 font: Font::new(13.0, black),
                 member: Font::new(13.0, black),
                 stereo: Font::new(12.0, black).italic(),
@@ -502,6 +511,7 @@ const BOX: &[Prop] = &[
     Prop::BackGroundColor,
     Prop::LineColor,
     Prop::LineThickness,
+    Prop::RoundCorner,
     Prop::FontColor,
     Prop::FontSize,
     Prop::FontStyle,
@@ -739,7 +749,11 @@ impl Skin {
         // What a style set on data among the boxes.
         let mut data_owned = Owned::default();
         for p in params {
-            let key = normalize_key(&p.key);
+            let raw_key = normalize_key(&p.key);
+            let key = match raw_key.strip_prefix("usecaseactor") {
+                Some(rest) if !rest.is_empty() => format!("actor{rest}"),
+                _ => raw_key,
+            };
             let value = p.value.trim();
 
             if OTHER_TYPES.iter().any(|t| key.starts_with(t)) || NO_EFFECT.contains(&key.as_str()) {
@@ -771,10 +785,27 @@ impl Skin {
                 .map(|(only, name)| (only.as_str(), *name))
                 .or_else(|| p.key.split_once('|'));
             if let Some((only, name)) = split {
-                let key = normalize_key(name);
+                let raw = normalize_key(name);
+                let key = match raw.strip_prefix("usecaseactor") {
+                    Some(rest) if !rest.is_empty() => format!("actor{rest}"),
+                    _ => raw,
+                };
                 let class = only.strip_prefix("class=").filter(|c| !c.contains('&'));
                 let found = split_key(&key)
-                    .and_then(|(element, property)| Some((kind_named(element)?, property)));
+                    .and_then(|(element, property)| Some((kind_named(element)?, property)))
+                    .or_else(|| {
+                        matches!(
+                            key.as_str(),
+                            "backgroundcolor"
+                                | "bordercolor"
+                                | "borderthickness"
+                                | "roundcorner"
+                                | "fontcolor"
+                                | "fontsize"
+                                | "fontstyle"
+                        )
+                        .then_some(("*", key.as_str()))
+                    });
                 let (Some(class), Some((kind, property))) = (class, found) else {
                     return Err(p.unsupported());
                 };
@@ -790,6 +821,7 @@ impl Skin {
                     }
                     "bordercolor" => Change::Border(p.solid()?),
                     "borderthickness" => Change::Thickness(p.number(0.0, 20.0)?),
+                    "roundcorner" => Change::Round(p.corner()?),
                     "fontcolor" => Change::FontColor(p.solid()?),
                     "fontsize" => Change::FontSize(p.number(4.0, 100.0)?),
                     "fontstyle" => {
@@ -873,6 +905,10 @@ impl Skin {
                         "database" => Some(Shape::Database),
                         _ => return Err(p.unsupported()),
                     };
+                }
+                "actorstyle" => {
+                    skin.actor_style =
+                        crate::actors::ActorStyle::parse(value).ok_or_else(|| p.unsupported())?;
                 }
                 // At 0 the members' signs are written, as PlantUML
                 // writes them.
@@ -1035,6 +1071,9 @@ fn apply(
         "borderthickness" => {
             look_mut(skin, element).ok_or_else(no_box)?.thickness = p.number(0.0, 20.0)?;
             skin.set.thickness.push(set_kind(element));
+        }
+        "roundcorner" => {
+            look_mut(skin, element).ok_or_else(no_box)?.round = Some(p.corner()?);
         }
         "fontsize" => {
             let size = p.number(4.0, 100.0)?;
@@ -1853,13 +1892,9 @@ mod tests {
         let c = skin.look(Shape::Component, false, ["Hot"].into_iter());
         assert_eq!(c.fill, Some(Color::hex(0xff0000)));
         // What a box does not take, and a depth, decline on their line.
-        for (sheet, line) in [
-            ("class { RoundCorner 9 }", 2),
-            (":depth(1) { BackgroundColor red }", 2),
-        ] {
-            let source = format!("@startuml\n<style>\n{sheet}\n</style>\nclass A\n@enduml\n");
-            let err = crate::render(&source).unwrap_err();
-            assert_eq!(err.line, Some(line), "{sheet}: {err:?}");
-        }
+        let sheet = ":depth(1) { BackgroundColor red }";
+        let source = format!("@startuml\n<style>\n{sheet}\n</style>\nclass A\n@enduml\n");
+        let err = crate::render(&source).unwrap_err();
+        assert_eq!(err.line, Some(2), "{sheet}: {err:?}");
     }
 }

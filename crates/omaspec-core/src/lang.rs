@@ -89,6 +89,7 @@ pub(crate) const PLANTUML_BLOCKS: &[(&str, &str)] = &[
     ("nwdiag", "Network diagram"),
     ("ebnf", "EBNF"),
     ("regex", "Regex"),
+    ("creole", "Creole"),
 ];
 
 /// The words of [`PLANTUML_BLOCKS`] as one alternation of a pattern.
@@ -119,7 +120,7 @@ pub(crate) fn mermaid_head() -> &'static Regex {
 /// to the line, so `block = parse(x)` is no diagram.
 pub(crate) fn mermaid_bare() -> &'static Regex {
     re!(
-        r"^(sankey|xychart|block|packet|architecture|radar|treemap|marble)(?:-beta)?(?:\s+[A-Za-z]+)?\s*$"
+        r"^(?:(sankey|xychart|block|packet|architecture|radar|treemap|marble)(?:-beta)?|(?i:sysml(?:-v2|v2|-beta|Diagram(?:-v2)?)?|bdd(?:-beta)?|ibd(?:-beta)?|blockDefinitionDiagram|blockDefDiagram|internalBlockDiagram))(?:\s+[A-Za-z]+)?\s*$"
     )
 }
 

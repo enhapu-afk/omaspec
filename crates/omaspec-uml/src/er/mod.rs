@@ -95,6 +95,8 @@ impl Key {
 pub struct Relation {
     pub from: usize,
     pub to: usize,
+    pub from_attr: Option<String>,
+    pub to_attr: Option<String>,
     pub label: Option<String>,
     pub from_card: Option<Card>,
     pub to_card: Option<Card>,

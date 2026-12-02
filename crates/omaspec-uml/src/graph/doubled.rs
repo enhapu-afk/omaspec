@@ -303,8 +303,21 @@ pub(super) fn order_ranks(
         slots[slot].preds = preds;
         slots[slot].succs = succs;
     }
-    // A held box stands beside its neighbor (docs/adr/0021).
-    hold::order(&mut boxes, holds);
+    // A held box stands beside its neighbor (docs/adr/0021, docs/adr/0038).
+    let pinned = match framing {
+        Some((frames, count)) => {
+            let (same_holds, cross_holds): (Vec<Same>, Vec<Same>) = holds
+                .iter()
+                .copied()
+                .partition(|h| frames.get(h.node) == frames.get(h.beside));
+            hold::order(&mut boxes, &same_holds);
+            nest::order_cross_holds(&mut boxes, slots, &cross_holds, frames, count)
+        }
+        None => {
+            hold::order(&mut boxes, holds);
+            Vec::new()
+        }
+    };
     for (rank, row) in boxes.into_iter().enumerate() {
         rows[2 * rank] = row;
     }
@@ -312,7 +325,7 @@ pub(super) fn order_ranks(
     let keys = framing.map(|(frames, count)| {
         let pos = nest::positions(rows, slots);
         let even: Vec<Vec<usize>> = rows.iter().step_by(2).cloned().collect();
-        nest::held_keys(&even, &pos, frames, count)
+        nest::held_keys_with(&even, &pos, frames, count, &pinned)
     });
     for rank in (1..rows.len()).step_by(2) {
         for by_preds in [true, false] {

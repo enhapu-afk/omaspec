@@ -23,15 +23,20 @@ use crate::text::{self, Block, Family, Font, Style};
 
 mod link_note;
 mod mark;
+mod marks;
 mod member_line;
 mod names;
 mod open;
+mod ports;
 mod qualifier;
 mod shapes;
 mod spot;
 
 use names::Names;
 use open::layout_group;
+#[cfg(test)]
+use ports::every_wire;
+use ports::{port_name, ports};
 
 const MARGIN: f32 = 10.0;
 const PAD_X: f32 = 12.0;
@@ -64,8 +69,6 @@ const CAP: f32 = 9.0;
 /// of it is at most.
 const CLOUD_DIP: f32 = 6.0;
 const CLOUD_BUMP: f32 = 26.0;
-const ACTOR_H: f32 = 50.0;
-const ACTOR_W: f32 = 40.0;
 /// How wide a lollipop's circle is, and the gap under it to its name.
 const LOLLIPOP: f32 = 16.0;
 /// The side of a port's square.
@@ -121,58 +124,83 @@ fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declin
         ],
         family,
     )?;
-    let mut scene = layout_group(&diagram.root, &skin, family, true)?;
-    circles_beside(&diagram.root, &scene)?;
-    link_crossings(&diagram.root, &mut scene, &skin, family)?;
-    member_line::link(&diagram.root, &mut scene);
-    ports(&diagram.root, &mut scene)?;
     let hands = &diagram.frame.by_hand;
-    let mut arrows = if mapped || !hands.is_empty() {
-        arrows(&diagram.root)
-    } else {
-        Vec::new()
-    };
-    member_line::lead(&diagram.root, &scene, &mut arrows);
-    let misses = if hands.is_empty() {
-        Vec::new()
-    } else {
-        by_hand::lay(&placements(&scene.nodes), &arrows, &mut scene, hands)
-    };
-    qualifier::fit(&mut scene);
-    // Room above for notes over the top box, so none reaches the title.
-    scene.offset(0.0, annotations.top() + scene.rise());
-    // Every part by its name from the source (docs/adr/0037).
-    let names = Names::of(&diagram.root);
-    paint(&mut canvas, &skin, &scene, &names);
+    let mut given = crate::svg::Given::default();
+    let mut all_places = Vec::new();
+    let mut all_wires = Vec::new();
+    let mut all_misses = Vec::new();
+    let mut all_inside = Vec::new();
+    let mut cursor_y = annotations.top();
+    const PAGE_GAP: f32 = 32.0;
+
+    for (page_idx, page) in std::iter::once(&diagram.root)
+        .chain(&diagram.more_pages)
+        .enumerate()
+    {
+        let mut scene = layout_group(page, &skin, family, true)?;
+        circles_beside(page, &scene)?;
+        link_crossings(page, &mut scene, &skin, family)?;
+        member_line::link(page, &mut scene);
+        ports(page, &mut scene)?;
+        let mut arrows = if mapped || (!hands.is_empty() && page_idx == 0) {
+            arrows(page)
+        } else {
+            Vec::new()
+        };
+        member_line::lead(page, &scene, &mut arrows);
+        let misses = if hands.is_empty() || page_idx > 0 {
+            Vec::new()
+        } else {
+            by_hand::lay(&placements(&scene.nodes), &arrows, &mut scene, hands)
+        };
+        qualifier::fit(&mut scene);
+        if page_idx > 0 {
+            cursor_y += PAGE_GAP;
+        }
+        let page_top = cursor_y + scene.rise();
+        let page_h = scene.height.max(
+            scene
+                .nodes
+                .iter()
+                .map(|n| n.rect.y + n.rect.h)
+                .fold(0.0, f32::max),
+        );
+        scene.offset(0.0, page_top);
+        let names = Names::of_with(page, &mut given);
+        paint(&mut canvas, &skin, &scene, &names);
+        cursor_y = page_top + page_h;
+        if mapped {
+            let top = placements(&scene.nodes);
+            let page_hands = if page_idx == 0 { hands.as_slice() } else { &[] };
+            all_places.extend(places(page, &top, &diagram.frame.held, &names));
+            all_wires.extend(by_hand::wires(
+                &top,
+                &arrows,
+                &scene,
+                page_hands,
+                |points| crate::curve::flatten(points, skin.curve),
+                |path, slot, drawn| dress(&scene, (path, slot), drawn, &skin, &names),
+            ));
+            if page_idx == 0 {
+                all_misses.extend(misses);
+                all_misses.extend(crate::hand::said(
+                    &diagram.frame.held,
+                    &diagram.frame.unplaced,
+                    &scene.all_unheld(),
+                ));
+            }
+            notes_inside(&scene, &names, &mut all_inside);
+        }
+    }
     annotations.draw(&mut canvas);
     let map = if mapped {
-        let top = placements(&scene.nodes);
+        all_misses.sort();
         canvas.place(
             Map {
-                places: places(&diagram.root, &top, &diagram.frame.held, &names),
-                wires: by_hand::wires(
-                    &top,
-                    &arrows,
-                    &scene,
-                    hands,
-                    |points| crate::curve::flatten(points, skin.curve),
-                    |path, slot, drawn| dress(&scene, (path, slot), drawn, &skin, &names),
-                ),
-                misses: {
-                    let mut misses = misses;
-                    misses.extend(crate::hand::said(
-                        &diagram.frame.held,
-                        &diagram.frame.unplaced,
-                        &scene.all_unheld(),
-                    ));
-                    misses.sort();
-                    misses
-                },
-                inside: {
-                    let mut inside = Vec::new();
-                    notes_inside(&scene, &names, &mut inside);
-                    inside
-                },
+                places: all_places,
+                wires: all_wires,
+                misses: all_misses,
+                inside: all_inside,
                 ..Map::default()
             },
             MARGIN,
@@ -403,6 +431,10 @@ struct Item {
     /// A port's name stands right of its square, the line from outside
     /// coming from the left ([`ports`]).
     name_right: bool,
+    actor_style: crate::actors::ActorStyle,
+    round: Option<f32>,
+    aside: f32,
+    inward_min_w: f32,
 }
 
 /// What a line keeps for painting, besides its label.
@@ -412,6 +444,8 @@ struct Look {
     from_head: Head,
     to_head: Head,
     stroke: Stroke,
+    colors: Vec<Color>,
+    middle: Option<super::MidCircle>,
     /// `-[#red]->`: a color of its own, which its heads keep.
     own_color: bool,
     /// `-[hidden]-`: laid out, not painted.
@@ -440,6 +474,12 @@ impl Look {
             from_head: head(arrow.from_head),
             to_head: head(arrow.to_head),
             stroke,
+            colors: Vec::new(),
+            middle: if arrow.hidden {
+                None
+            } else {
+                arrow.style.middle
+            },
             own_color: arrow.color.is_some(),
             hidden: arrow.hidden,
             note: None,
@@ -531,7 +571,7 @@ fn child_origin(rect: Rect, item: &Measured) -> (f32, f32) {
         Shape::Process => (rect.x + shapes::NOTCH, rect.w - 2.0 * shapes::NOTCH),
         _ => (rect.x, rect.w),
     };
-    let ox = x + (w - item.children.width) / 2.0;
+    let ox = x + (w - item.item.aside - item.children.width) / 2.0;
     let oy = rect.y + item.item.banner + item.item.gap;
     (ox, oy)
 }
@@ -685,9 +725,10 @@ fn measure_element(
     };
     // A figure's band between its stereotypes and its name, as PlantUML
     // 1.2026 draws an actor's and a boundary's.
+    let (_, actor_h) = skin.actor_style.structure_size();
     let band = match shape {
         Shape::Robust(_) => Some(shapes::FIGURE),
-        Shape::Actor if !el.composite => Some(ACTOR_H),
+        Shape::Actor if !el.composite => Some(actor_h),
         _ => None,
     };
     let figure = match band {
@@ -854,7 +895,8 @@ fn measure_element(
         match shape {
             // Its figure is a row of its own ([`Item::figure`]).
             Shape::Actor => {
-                let width = all_w.max(ACTOR_W).max(min_w);
+                let (actor_w, _) = skin.actor_style.structure_size();
+                let width = all_w.max(actor_w).max(min_w);
                 (width, all_h + 2.0, 0.0, 0.0)
             }
             // Its stereotypes over its figure, its name under it: the
@@ -865,9 +907,15 @@ fn measure_element(
             // A port's square, with room for its name beside it, but for
             // what the room beside the box takes ([`port_name`]).
             Shape::PortIn | Shape::PortOut => {
-                let name =
-                    (all_w + PORT / 2.0 + PORT_GAP - PORT_NAME_ROOM).clamp(0.0, PORT_NAME_CAP);
-                (PORT + 2.0 * name, PORT, 0.0, 0.0)
+                if direction == Direction::Right {
+                    let name =
+                        (all_h + PORT / 2.0 + PORT_GAP - PORT_NAME_ROOM).clamp(0.0, PORT_NAME_CAP);
+                    (PORT, PORT + 2.0 * name, 0.0, 0.0)
+                } else {
+                    let name =
+                        (all_w + PORT / 2.0 + PORT_GAP - PORT_NAME_ROOM).clamp(0.0, PORT_NAME_CAP);
+                    (PORT + 2.0 * name, PORT, 0.0, 0.0)
+                }
             }
             // A point on a line, no box: the lines meet there.
             Shape::Point => (0.0, 0.0, 0.0, 0.0),
@@ -995,6 +1043,10 @@ fn measure_element(
             band_read,
             name_dx: 0.0,
             name_right: false,
+            actor_style: skin.actor_style,
+            round: look.round,
+            aside: 0.0,
+            inward_min_w: 0.0,
         },
     })
 }
@@ -1097,8 +1149,8 @@ fn frame_of(item: &Item, skin: &Skin) -> graph::Frame {
         top,
         bottom,
         left,
-        right,
-        min_width,
+        right: right + item.aside,
+        min_width: min_width.max(item.inward_min_w),
         name,
     }
 }
@@ -1144,7 +1196,15 @@ fn rows_of(
     // a heading, the words of a note. The name, which lines mention
     // again and again, is not.
     for stereotype in &el.stereotypes {
-        let shown = format!("«{}»", stereotype.value);
+        let val = stereotype.value.as_str();
+        let is_sprite_tag = val.starts_with("$:")
+            || val.starts_with("$archimate/")
+            || (val.starts_with('#') && val.contains("$:"));
+        let shown = if is_sprite_tag {
+            format!("<{val}>")
+        } else {
+            format!("«{val}»")
+        };
         let block = text::block(&shown, look.stereo, family)
             .map_err(|err| Declined::at(stereotype.line, err))?;
         rows.push(head(block.written_on(stereotype.line)));
@@ -1493,19 +1553,25 @@ fn link_blocks(link: &Link, skin: &Skin, family: Family) -> Result<Labeled, Decl
     })
 }
 
-fn arrow_stroke(skin: &Skin, edge: &Link) -> Result<Stroke, Declined> {
+fn arrow_stroke_and_colors(skin: &Skin, edge: &Link) -> Result<(Stroke, Vec<Color>), Declined> {
+    let parse_one = |value: &str| -> Result<Color, Declined> {
+        let parsed = color::parse(value).map_err(|err| Declined::at(edge.line, err))?;
+        let Some(c) = parsed else {
+            return Err(Declined::at(
+                edge.line,
+                "an arrow color must not be transparent",
+            ));
+        };
+        Ok(if skin.monochrome { c.gray() } else { c })
+    };
     let color = match &edge.color {
-        Some(value) => match color::parse(value).map_err(|err| Declined::at(edge.line, err))? {
-            Some(color) => color,
-            None => {
-                return Err(Declined::at(
-                    edge.line,
-                    "an arrow color must not be transparent",
-                ));
-            }
-        },
+        Some(value) => parse_one(value)?,
         None => skin.arrow.color,
     };
+    let mut extra = Vec::with_capacity(edge.style.colors.len());
+    for value in &edge.style.colors {
+        extra.push(parse_one(value)?);
+    }
     // Bold two pixels wide, before a width of its own and the skin's;
     // `[thickness=4]` that wide, as PlantUML draws them.
     let width = match edge.style.thickness {
@@ -1519,7 +1585,7 @@ fn arrow_stroke(skin: &Skin, edge: &Link) -> Result<Stroke, Declined> {
         Dash::Dotted => Some((1.0, 3.0)),
         Dash::Solid => skin.arrow.dash,
     };
-    Ok(stroke)
+    Ok((stroke, extra))
 }
 
 struct Draft {
@@ -1784,12 +1850,108 @@ fn link_crossings(
     let mut drawn = Drawn::default();
     drawn_in(scene, &mut drawn);
     let routed = across::link(&top, &links, &drawn);
+    let mut used_labels = drawn.labels.clone();
+    let mut used_lines: Vec<((f32, f32), (f32, f32))> = drawn
+        .lines
+        .iter()
+        .flat_map(|pts| pts.windows(2).map(|w| (w[0], w[1])))
+        .collect();
     for (((path, slot, crossing), blocks), linked) in found.into_iter().zip(labels).zip(routed) {
-        let Some(linked) = linked else {
-            return Err(Declined::at(
-                crossing.arrow.line,
-                "no way was found for this line between the elements",
-            ));
+        let from_full = [path.as_slice(), crossing.from.as_slice()].concat();
+        let to_full = [path.as_slice(), crossing.to.as_slice()].concat();
+        let into_inner = to_full.len() > from_full.len() && to_full.starts_with(&from_full);
+        let from_inner = from_full.len() > to_full.len() && from_full.starts_with(&to_full);
+        let (points, label_at) = if into_inner || from_inner {
+            let (outer_path, inner_path) = if into_inner {
+                (&from_full, &to_full)
+            } else {
+                (&to_full, &from_full)
+            };
+            let Some(frame) = scene.placed_at(outer_path) else {
+                return Err(Declined::at(
+                    crossing.arrow.line,
+                    "no way was found for this line between the elements",
+                ));
+            };
+            let Some(node) = scene.placed_at(inner_path) else {
+                return Err(Declined::at(
+                    crossing.arrow.line,
+                    "no way was found for this line between the elements",
+                ));
+            };
+            let frame_rect = frame.rect;
+            let node_rect = node.rect;
+            let title = (frame.item.composite && frame.item.banner > 0.0).then(|| name_band(frame));
+            let aside = frame.item.aside;
+            let mut others = Vec::new();
+            rects_in_excluding(
+                &frame.children,
+                &inner_path[outer_path.len()..],
+                &mut others,
+            );
+            let own = title.and_then(|title| {
+                across::from_title(title, node_rect, &others).or_else(|| {
+                    (aside > 0.0).then(|| {
+                        across::down_the_side(frame_rect, title, node_rect, &others, COMP_PAD)
+                    })?
+                })
+            });
+            let (mut points, preset_label) = match (own, linked) {
+                (Some(mut pts), _) => {
+                    if !into_inner {
+                        pts.reverse();
+                    }
+                    (pts, None)
+                }
+                (None, Some(linked)) => (linked.points, Some(linked.label_at)),
+                (None, None) => {
+                    let mut pts = inward_fallback(frame_rect, node_rect, title);
+                    if !into_inner {
+                        pts.reverse();
+                    }
+                    (pts, None)
+                }
+            };
+            if let Some(inner_placed) = scene.placed_at(inner_path) {
+                open::clip_end(inner_placed, &mut points, !into_inner);
+            }
+            let label_at = match preset_label {
+                Some(at) => at,
+                None => place_inward_label(
+                    &points,
+                    (blocks.label.width, blocks.label.height),
+                    frame_rect,
+                    title,
+                    node_rect,
+                    &others,
+                    &used_labels,
+                    &used_lines,
+                ),
+            };
+            if blocks.label.width > 0.0 && blocks.label.height > 0.0 {
+                used_labels.push(Rect {
+                    x: label_at.0,
+                    y: label_at.1,
+                    w: blocks.label.width,
+                    h: blocks.label.height,
+                });
+            }
+            used_lines.extend(points.windows(2).map(|w| (w[0], w[1])));
+            (points, label_at)
+        } else {
+            let Some(mut linked) = linked else {
+                return Err(Declined::at(
+                    crossing.arrow.line,
+                    "no way was found for this line between the elements",
+                ));
+            };
+            if let Some(from_placed) = scene.placed_at(&from_full) {
+                open::clip_end(from_placed, &mut linked.points, true);
+            }
+            if let Some(to_placed) = scene.placed_at(&to_full) {
+                open::clip_end(to_placed, &mut linked.points, false);
+            }
+            (linked.points, linked.label_at)
         };
         let Some(host) = scene.scene_at(&path) else {
             return Err(Declined::at(
@@ -1800,23 +1962,89 @@ fn link_crossings(
         let Some(edge) = host.edges.get_mut(slot) else {
             continue;
         };
+        let (stroke, colors) = arrow_stroke_and_colors(skin, &crossing.arrow)?;
         *edge = PlacedEdge {
-            points: linked.points,
+            points,
             label: blocks.label,
-            label_at: linked.label_at,
+            label_at,
             look: Look {
                 note: blocks.note,
                 qualifiers: blocks.qualifiers,
-                ..Look::of(
-                    &crossing.arrow,
-                    blocks.from_card,
-                    blocks.to_card,
-                    arrow_stroke(skin, &crossing.arrow)?,
-                )
+                colors,
+                ..Look::of(&crossing.arrow, blocks.from_card, blocks.to_card, stroke)
             },
         };
     }
     Ok(())
+}
+
+fn rects_in_excluding(scene: &Scene, target_rel: &[usize], out: &mut Vec<Rect>) {
+    for (idx, node) in scene.nodes.iter().enumerate() {
+        if target_rel.first() == Some(&idx) {
+            if target_rel.len() > 1 {
+                if node.item.composite && node.item.banner > 0.0 {
+                    out.push(name_band(node));
+                }
+                rects_in_excluding(&node.children, &target_rel[1..], out);
+            }
+            continue;
+        }
+        out.push(node.rect);
+    }
+}
+
+fn inward_fallback(frame: Rect, node: Rect, title: Option<Rect>) -> Vec<(f32, f32)> {
+    let (cx, cy) = (node.x + node.w / 2.0, node.y + node.h / 2.0);
+    let top_y = title.map_or(frame.y, |t| t.y + t.h);
+    if node.y >= top_y {
+        vec![(cx, top_y), (cx, node.y)]
+    } else if cx - frame.x <= (frame.x + frame.w) - cx {
+        vec![(frame.x, cy), (node.x, cy)]
+    } else {
+        vec![(frame.x + frame.w, cy), (node.x + node.w, cy)]
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+type LineSegment = ((f32, f32), (f32, f32));
+
+#[allow(clippy::too_many_arguments)]
+fn place_inward_label(
+    points: &[(f32, f32)],
+    (w, h): (f32, f32),
+    frame: Rect,
+    title: Option<Rect>,
+    node: Rect,
+    others: &[Rect],
+    used_labels: &[Rect],
+    used_lines: &[LineSegment],
+) -> (f32, f32) {
+    if w <= 0.0 || h <= 0.0 || points.is_empty() {
+        return points.first().copied().unwrap_or((0.0, 0.0));
+    }
+    let mut solids = Vec::with_capacity(others.len() + used_labels.len() + 2);
+    solids.push(node);
+    solids.extend(title);
+    solids.extend_from_slice(others);
+    solids.extend_from_slice(used_labels);
+    let frames = [frame];
+    let room = crate::graph::route::LabelRoom {
+        solids: &solids,
+        frames: &frames,
+        lines: used_lines,
+        origin: (frame.x, frame.y),
+        on_line: false,
+    };
+    if let Some((cx, cy)) = crate::graph::route::label_spot(points, (w, h), &room, None) {
+        return (cx - w / 2.0, cy - h / 2.0);
+    }
+    let a = points[0];
+    let b = points[points.len() - 1];
+    if (a.0 - b.0).abs() < 0.5 {
+        (a.0 + 6.0, (a.1 + b.1 - h) / 2.0)
+    } else {
+        ((a.0 + b.0 - w) / 2.0, a.1 - h - 4.0)
+    }
 }
 
 /// Every crossing, with the path to its group and its place among the
@@ -1935,7 +2163,7 @@ fn drawn_in(scene: &Scene, drawn: &mut Drawn) {
 
 fn paint(canvas: &mut Canvas, skin: &Skin, scene: &Scene, names: &Names) {
     paint_shapes(canvas, skin, scene, (&mut Vec::new(), names));
-    paint_edges(canvas, scene, skin.curve, (&mut Vec::new(), names));
+    paint_edges(canvas, skin, scene, (&mut Vec::new(), names));
     let ways = Ways::of(scene);
     paint_notes(canvas, skin, scene, (&mut Vec::new(), names), &ways);
     paint_labels(canvas, scene, &containers(scene), (&mut Vec::new(), names));
@@ -1979,7 +2207,13 @@ fn paint_shape(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
 /// An element's shape and its words.
 fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
     let rect = node.rect;
-    let round = skin.round.min(rect.w / 2.0).min(rect.h / 2.0).max(0.0);
+    let round = node
+        .item
+        .round
+        .unwrap_or(skin.round)
+        .min(rect.w / 2.0)
+        .min(rect.h / 2.0)
+        .max(0.0);
     let stroke = Some(node.item.border);
     // The gradient fills the shape alone, over its box as a whole, so a
     // shape of several parts (a node's faces) is filled as one; its
@@ -2003,10 +2237,18 @@ fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
                 }
             }
             Shape::Actor => {
-                let figure = actor_figure(node);
-                paint_actor(canvas, figure, node.item.fill, node.item.border);
+                let top = figure_top(node);
+                let cx = rect.x + rect.w / 2.0;
+                node.item.actor_style.paint(
+                    canvas,
+                    Layer::Frames,
+                    cx,
+                    top,
+                    node.item.fill,
+                    node.item.border,
+                );
                 if node.item.business {
-                    let (head, r) = actor_head(figure);
+                    let (head, r) = node.item.actor_style.head(cx, top);
                     shapes::head_stroke(canvas, head, r, node.item.border);
                 }
             }
@@ -2279,14 +2521,6 @@ fn rule_span(shape: Shape, area: Rect) -> (f32, f32) {
 
 /// The height of an actor's stick figure above its words.
 pub(crate) const ACTOR_FIGURE: f32 = 46.0;
-/// How far an actor's arms reach across, the widest of its figure.
-const ACTOR_ARMS: f32 = 22.0;
-
-/// An actor's head in `rect`: its middle and its radius.
-fn actor_head(rect: Rect) -> ((f32, f32), f32) {
-    let r = 7.0;
-    ((rect.x + rect.w / 2.0, rect.y + r + 1.0), r)
-}
 
 /// Where a figure's band starts in `node`: under its stereotypes, as its
 /// rows are drawn ([`paint_rows`]); at its top where it has none.
@@ -2304,36 +2538,15 @@ fn figure_top(node: &Placed) -> f32 {
     top + rows[..at].iter().map(Row::height).sum::<f32>()
 }
 
-/// An actor's figure in `node`: its band, between its stereotypes and
-/// its name.
-fn actor_figure(node: &Placed) -> Rect {
-    Rect {
-        y: figure_top(node),
-        h: ACTOR_H.min(node.rect.h),
-        ..node.rect
-    }
-}
-
 fn paint_actor(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) {
-    let ((cx, head_y), head_r) = actor_head(rect);
-    canvas.ellipse(
+    crate::actors::ActorStyle::Stickman.paint(
+        canvas,
         Layer::Frames,
-        (cx, head_y),
-        (head_r, head_r),
+        rect.x + rect.w / 2.0,
+        rect.y,
         fill,
-        Some(stroke),
-    );
-    let neck = head_y + head_r;
-    let hip = neck + 16.0;
-    canvas.line(Layer::Frames, (cx, neck), (cx, hip), stroke);
-    canvas.line(
-        Layer::Frames,
-        (cx - ACTOR_ARMS / 2.0, neck + 6.0),
-        (cx + ACTOR_ARMS / 2.0, neck + 6.0),
         stroke,
     );
-    canvas.line(Layer::Frames, (cx, hip), (cx - 10.0, hip + 14.0), stroke);
-    canvas.line(Layer::Frames, (cx, hip), (cx + 10.0, hip + 14.0), stroke);
 }
 
 /// The corners of a diamond in `rect`, from its top round.
@@ -2357,497 +2570,6 @@ fn paint_lollipop(canvas: &mut Canvas, rect: Rect, fill: Paint, stroke: Stroke) 
         fill,
         Some(stroke),
     );
-}
-
-/// Where a port's name stands: over its square on the top border, under
-/// it on the bottom one, left of the square, so the line that meets the
-/// square and its head pass it.
-fn port_name(node: &Placed) -> Rect {
-    let rect = node.rect;
-    let w = header_width(node);
-    let h: f32 = node.item.rows.iter().map(Row::height).sum();
-    Rect {
-        x: match node.item.name_right {
-            true => rect.x + rect.w + PORT_GAP,
-            false => rect.x - PORT_GAP - w,
-        },
-        y: match node.item.shape {
-            Shape::PortOut => rect.y + rect.h + PORT_GAP,
-            _ => rect.y - PORT_GAP - h,
-        },
-        w,
-        h,
-    }
-}
-
-/// Sets each port on the border of the box that holds it, the top one or
-/// the bottom one, as PlantUML draws it: the layout laid it as a small
-/// box inside, in the box's first rank or its last; the ends of its lines
-/// run on to its square. One outside a box, or in a diagram left to
-/// right, is left to PlantUML.
-fn ports(group: &Group, scene: &mut Scene) -> Result<(), Declined> {
-    let mut moved = Vec::new();
-    if let Some(node) = group
-        .nodes
-        .iter()
-        .find(|node| matches!(node.shape, Shape::PortIn | Shape::PortOut))
-    {
-        return Err(Declined::at(
-            node.line,
-            "a port outside a component is not supported yet",
-        ));
-    }
-    set_ports(group, scene, &mut moved)?;
-    if moved.is_empty() {
-        return Ok(());
-    }
-    if group.direction == super::Direction::Right {
-        return Err(Declined::at(
-            moved[0].line,
-            "a port in a diagram left to right is not supported yet",
-        ));
-    }
-    if let Some(line) = note_on_port(group) {
-        return Err(Declined::at(line, "a note on a port is not supported yet"));
-    }
-    if let Some(line) = loop_on_port(group) {
-        return Err(Declined::at(
-            line,
-            "a line from a port to itself is not supported yet",
-        ));
-    }
-    let mut wrong = None;
-    every_wire(scene, &mut |points| {
-        for port in &moved {
-            for at_start in [true, false] {
-                if let Err(why) = onto_port(points, port, at_start) {
-                    wrong.get_or_insert((port.line, why));
-                }
-            }
-        }
-    });
-    if let Some((line, why)) = wrong {
-        return Err(Declined::at(line, format!("{why} is not supported yet")));
-    }
-    // The names of the ports on the side their lines from outside do not
-    // come from; those of the boxes with ports on their top off the lines
-    // that cross their bands.
-    let mut wires = Vec::new();
-    every_wire(scene, &mut |points| wires.push(points.clone()));
-    let mut taken = Vec::new();
-    obstacles(scene, &mut taken);
-    let squares: Vec<Rect> = moved.iter().map(|port| port.square).collect();
-    port_sides(
-        &mut scene.nodes,
-        &wires,
-        (&taken, &mut Vec::new()),
-        &squares,
-    );
-    names_off_lines(&mut scene.nodes, &wires, &squares);
-    Ok(())
-}
-
-/// What a port's name keeps off: every line's words, every box but a
-/// port and one that holds others, and the names of those.
-fn obstacles(scene: &Scene, out: &mut Vec<Rect>) {
-    for edge in &scene.edges {
-        if edge.label.width > 0.0 && edge.label.height > 0.0 {
-            out.push(Rect {
-                x: edge.label_at.0,
-                y: edge.label_at.1,
-                w: edge.label.width,
-                h: edge.label.height,
-            });
-        }
-    }
-    for node in &scene.nodes {
-        match node.item.shape {
-            Shape::PortIn | Shape::PortOut => {}
-            _ if node.item.composite => out.push(name_band(node)),
-            _ => out.push(node.rect),
-        }
-        obstacles(&node.children, out);
-    }
-}
-
-/// Puts each port's name on the side of its square where it overlaps no
-/// other port's name, fewer of the things `taken` (a box, a line's
-/// words) and fewer lines cross it; of two as free, the side with more
-/// room to the next square on its border, then the side the line meeting
-/// its outer side (the top of one on the top border) does not come from.
-/// Each name set is kept in `names`.
-fn port_sides(
-    nodes: &mut [Placed],
-    wires: &[Vec<crate::graph::route::Point>],
-    (taken, names): (&[Rect], &mut Vec<Rect>),
-    squares: &[Rect],
-) {
-    for node in nodes {
-        port_sides(&mut node.children.nodes, wires, (taken, names), squares);
-        let edge = match node.item.shape {
-            Shape::PortIn => node.rect.y,
-            Shape::PortOut => node.rect.y + node.rect.h,
-            _ => continue,
-        };
-        let cx = node.rect.x + node.rect.w / 2.0;
-        let mut from_left = false;
-        for points in wires {
-            for line in [points.clone(), points.iter().rev().copied().collect()] {
-                let Some(&(x, y)) = line.last() else {
-                    continue;
-                };
-                if (x - cx).abs() > 0.5 || (y - edge).abs() > 0.5 {
-                    continue;
-                }
-                if let Some(&(from, _)) = line.iter().rev().find(|p| (p.0 - cx).abs() > 0.5) {
-                    from_left = from < cx;
-                }
-            }
-        }
-        let mut crossings = |right: bool| {
-            node.item.name_right = right;
-            let r = port_name(node);
-            let lines = wires
-                .iter()
-                .flat_map(|points| points.windows(2))
-                .filter(|pair| {
-                    let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
-                    x0.max(x1) > r.x
-                        && x0.min(x1) < r.x + r.w
-                        && y0.max(y1) > r.y
-                        && y0.min(y1) < r.y + r.h
-                })
-                .count();
-            let meets = |t: &&Rect| {
-                t.x < r.x + r.w && r.x < t.x + t.w && t.y < r.y + r.h && r.y < t.y + t.h
-            };
-            let over = taken.iter().filter(meets).count();
-            let named = names.iter().filter(meets).count();
-            lines + 3 * over + 100 * named
-        };
-        let (left, right) = (crossings(false), crossings(true));
-        // The room to the next square on the same border, either side.
-        let square = node.rect;
-        let room = |right: bool| {
-            squares
-                .iter()
-                .filter(|other| {
-                    (other.y - square.y).abs() < 0.5 && (other.x - square.x).abs() > 0.5
-                })
-                .filter_map(|other| match right {
-                    true => (other.x > square.x).then_some(other.x - (square.x + square.w)),
-                    false => (other.x < square.x).then_some(square.x - (other.x + other.w)),
-                })
-                .fold(f32::INFINITY, f32::min)
-        };
-        node.item.name_right = match left.cmp(&right) {
-            std::cmp::Ordering::Less => false,
-            std::cmp::Ordering::Greater => true,
-            std::cmp::Ordering::Equal => match room(true).total_cmp(&room(false)) {
-                std::cmp::Ordering::Greater => true,
-                std::cmp::Ordering::Less => false,
-                std::cmp::Ordering::Equal => from_left,
-            },
-        };
-        names.push(port_name(node));
-    }
-}
-
-/// Moves the name of each box that holds a port on its top border to the
-/// free place in its band nearest the middle, where a line from a port,
-/// or one passing, would cross it; left where none is free.
-fn names_off_lines(
-    nodes: &mut [Placed],
-    wires: &[Vec<crate::graph::route::Point>],
-    squares: &[Rect],
-) {
-    for node in nodes {
-        names_off_lines(&mut node.children.nodes, wires, squares);
-        if !node.item.composite || matches!(node.item.shape, Shape::Package | Shape::Folder) {
-            continue;
-        }
-        let rect = node.rect;
-        let ported = squares.iter().any(|sq| {
-            (sq.y + sq.h / 2.0 - rect.y).abs() < 0.5
-                && sq.x >= rect.x - 1.0
-                && sq.x <= rect.x + rect.w
-        });
-        if !ported {
-            continue;
-        }
-        let band = name_band(node);
-        // What crosses the band: lines running down through it, and the
-        // squares on the border over it.
-        let mut taken: Vec<(f32, f32)> = squares
-            .iter()
-            .filter(|sq| (sq.y + sq.h / 2.0 - rect.y).abs() < 0.5)
-            .map(|sq| (sq.x - PORT_GAP, sq.x + sq.w + PORT_GAP))
-            .collect();
-        for points in wires {
-            for pair in points.windows(2) {
-                let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
-                if (x0 - x1).abs() < 0.5
-                    && y0.min(y1) < band.y + band.h
-                    && y0.max(y1) > band.y
-                    && x0 > rect.x
-                    && x0 < rect.x + rect.w
-                {
-                    taken.push((x0 - PORT_GAP, x0 + PORT_GAP));
-                }
-            }
-        }
-        // The name's words, a little room around them, in the middle of
-        // the band.
-        let w = header_width(node) + 2.0 * PORT_GAP;
-        let at = band.x + (band.w - w) / 2.0;
-        let free = |x: f32| taken.iter().all(|&(lo, hi)| x + w <= lo || x >= hi);
-        if free(at) {
-            continue;
-        }
-        // Beside each thing taken, inside the box and off its corner's
-        // mark.
-        let mark = if node.item.shape == Shape::Component {
-            COMPONENT_MARK
-        } else {
-            0.0
-        };
-        let (low, high) = (rect.x + PORT_GAP, rect.x + rect.w - PORT_GAP - mark - w);
-        let best = taken
-            .iter()
-            .flat_map(|&(lo, hi)| [hi, lo - w])
-            .filter(|&x| x >= low && x <= high && free(x))
-            .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()));
-        if let Some(x) = best {
-            node.item.name_dx = x - at;
-        }
-    }
-}
-
-/// A port set on the border of the box that holds it.
-struct Port {
-    /// Where the layout laid it, its square now, and its line.
-    old: Rect,
-    square: Rect,
-    line: usize,
-    /// The box that holds it.
-    border: Rect,
-    /// On the bottom border.
-    out: bool,
-}
-
-/// The line of a note on a port in `group` or what it holds.
-fn note_on_port(group: &Group) -> Option<usize> {
-    group
-        .notes
-        .iter()
-        .find(|note| {
-            group
-                .nodes
-                .get(note.target)
-                .is_some_and(|node| matches!(node.shape, Shape::PortIn | Shape::PortOut))
-        })
-        .map(|note| note.line)
-        .or_else(|| {
-            group
-                .nodes
-                .iter()
-                .find_map(|node| note_on_port(&node.children))
-        })
-}
-
-/// The line of a line from a port to itself in `group` or what it holds.
-fn loop_on_port(group: &Group) -> Option<usize> {
-    group
-        .edges
-        .iter()
-        .find(|edge| {
-            edge.from == edge.to
-                && !edge.hidden
-                && group
-                    .nodes
-                    .get(edge.from)
-                    .is_some_and(|node| matches!(node.shape, Shape::PortIn | Shape::PortOut))
-        })
-        .map(|edge| edge.line)
-        .or_else(|| {
-            group
-                .nodes
-                .iter()
-                .find_map(|node| loop_on_port(&node.children))
-        })
-}
-
-/// The ports in the boxes of `scene`, set on their borders.
-fn set_ports(group: &Group, scene: &mut Scene, moved: &mut Vec<Port>) -> Result<(), Declined> {
-    for (node, placed) in group.nodes.iter().zip(scene.nodes.iter_mut()) {
-        let border = placed.rect;
-        // Beside a package's or a folder's tab its top is the body's.
-        let tab = matches!(node.shape, Shape::Package | Shape::Folder).then(|| drawn_tab(placed));
-        for (inner, port) in node
-            .children
-            .nodes
-            .iter()
-            .zip(placed.children.nodes.iter_mut())
-        {
-            let out = match inner.shape {
-                Shape::PortIn => false,
-                Shape::PortOut => true,
-                _ => continue,
-            };
-            let old = port.rect;
-            let cx = old.x + old.w / 2.0;
-            let y = match (out, tab) {
-                (true, _) => border.y + border.h,
-                (false, Some(tab)) if cx > tab.x + tab.w => border.y + tab.h,
-                (false, _) => border.y,
-            };
-            port.rect = Rect {
-                x: cx - PORT / 2.0,
-                y: y - PORT / 2.0,
-                w: PORT,
-                h: PORT,
-            };
-            moved.push(Port {
-                old,
-                square: port.rect,
-                line: inner.line,
-                border,
-                out,
-            });
-        }
-        set_ports(&node.children, &mut placed.children, moved)?;
-    }
-    Ok(())
-}
-
-/// Every line of `scene` and of what its boxes hold that is drawn.
-fn every_wire(scene: &mut Scene, each: &mut impl FnMut(&mut Vec<crate::graph::route::Point>)) {
-    for edge in scene.edges.iter_mut().filter(|edge| !edge.look.hidden) {
-        each(&mut edge.points);
-    }
-    for node in &mut scene.nodes {
-        every_wire(&mut node.children, each);
-    }
-}
-
-/// A line's end where a port was laid, run on to its square: down from
-/// above or up from below where the square lies past the end, cut back
-/// where it lies before it, a step over the square, so the line meets it
-/// straight.
-fn onto_port(
-    points: &mut Vec<crate::graph::route::Point>,
-    port: &Port,
-    at_start: bool,
-) -> Result<(), &'static str> {
-    if points.len() < 2 {
-        return Ok(());
-    }
-    if at_start {
-        points.reverse();
-    }
-    let done = run_onto(points, port);
-    if at_start {
-        points.reverse();
-    }
-    done
-}
-
-/// [`onto_port`] for the line's last end; what it cannot draw, said.
-fn run_onto(points: &mut Vec<crate::graph::route::Point>, port: &Port) -> Result<(), &'static str> {
-    let Port {
-        old,
-        square,
-        border,
-        out,
-        ..
-    } = *port;
-    let within = |(x, y): (f32, f32), r: Rect, by: f32| {
-        x >= r.x - by && x <= r.x + r.w + by && y >= r.y - by && y <= r.y + r.h + by
-    };
-    let n = points.len();
-    let (x, y) = points[n - 1];
-    if !within((x, y), old, 0.5) {
-        return Ok(());
-    }
-    let near = points[n - 2];
-    if (near.1 - y).abs() < 0.5 {
-        return Err("a line within a rank to a port");
-    }
-    if within(points[0], old, 0.5) {
-        return Err("a line from a port to itself");
-    }
-    if (near.0 - x).abs() >= 0.5 {
-        return Ok(());
-    }
-    // A line from inside the box meets the square from inside, one from
-    // outside from outside: the layout laid the port where they do.
-    let from_above = near.1 < y;
-    let far_inside = within(points[0], border, -1.0);
-    if (far_inside == from_above) != out {
-        return Err("a line that meets a port from the other side of its border");
-    }
-    let cx = square.x + square.w / 2.0;
-    let target = if from_above {
-        square.y
-    } else {
-        square.y + square.h
-    };
-    // The square lies past the end: the line runs on to it.
-    let past = if from_above { target >= y } else { target <= y };
-    if past {
-        points[n - 1].1 = target;
-        return Ok(());
-    }
-    // Before the end: cut back to where the line is outside, past the
-    // port's name, then a step to the square there.
-    let beyond = |p: &(f32, f32)| match from_above {
-        true => p.1 > target - PORT_STEP_OFF,
-        false => p.1 < target + PORT_STEP_OFF,
-    };
-    while points.len() > 1 && points.last().is_some_and(beyond) {
-        points.pop();
-    }
-    // A run across at the end, outside the name: on to over the square,
-    // or gone where the turn before it is over the square already (it led
-    // beside a box's name).
-    let n = points.len();
-    if n >= 2 && (points[n - 1].1 - points[n - 2].1).abs() < 0.5 {
-        if (points[n - 2].0 - cx).abs() < 0.5 && n >= 3 {
-            points.pop();
-        } else {
-            points[n - 1].0 = cx;
-        }
-    }
-    // A short run down only a little beside the square, or the line's
-    // first, moves onto it.
-    let n = points.len();
-    if n >= 2
-        && (points[n - 1].0 - cx).abs() < PORT
-        && (points[n - 2].0 - points[n - 1].0).abs() < 0.5
-        && (n == 2 || (points[n - 2].1 - points[n - 1].1).abs() <= 2.0 * PORT_STEP_OFF)
-    {
-        points[n - 1].0 = cx;
-        points[n - 2].0 = cx;
-    }
-    let q = *points.last().expect("a point");
-    if (q.0 - cx).abs() < 0.5 {
-        points.push((cx, target));
-    } else {
-        // Past the port's name, where there is room before the line's last
-        // turn; else halfway.
-        let past_name = match from_above {
-            true => target - PORT_STEP_OFF,
-            false => target + PORT_STEP_OFF,
-        };
-        let room = (q.1 - past_name).abs() >= PORT_GAP && (q.1 < past_name) == from_above;
-        let bend = if room {
-            past_name
-        } else {
-            (q.1 + target) / 2.0
-        };
-        points.extend([(q.0, bend), (cx, bend), (cx, target)]);
-    }
-    Ok(())
 }
 
 /// Where a circle's words stand, all of them: over it and under it
@@ -3401,12 +3123,15 @@ fn note_target(scene: &Scene, note: &PlacedNote) -> Option<Rect> {
                 },
             }
         }
-        Shape::Actor => Rect {
-            x: node.rect.x + (node.rect.w - ACTOR_ARMS) / 2.0,
-            y: figure_top(node),
-            w: ACTOR_ARMS,
-            h: ACTOR_FIGURE.min(node.rect.h),
-        },
+        Shape::Actor => {
+            let (arms, fig_h) = node.item.actor_style.figure_span();
+            Rect {
+                x: node.rect.x + (node.rect.w - arms) / 2.0,
+                y: figure_top(node),
+                w: arms,
+                h: fig_h.min(node.rect.h),
+            }
+        }
         // The circle itself: its words stand over it and under it.
         Shape::Lollipop => node.rect,
         _ => node.rect,
@@ -3751,21 +3476,22 @@ fn text_area(node: &Placed) -> (Rect, Place) {
 /// are drawn in too; `path` is where `scene` is in the tree.
 fn paint_edges(
     canvas: &mut Canvas,
+    skin: &Skin,
     scene: &Scene,
-    curve: f32,
     (path, names): (&mut Vec<usize>, &Names),
 ) {
+    let curve = skin.curve;
     for (slot, edge) in scene.edges.iter().enumerate() {
         if edge.points.len() < 2 || edge.look.hidden {
             continue;
         }
         canvas.part(&names.edge(path, slot), |canvas| {
-            canvas.curve(
-                Layer::Lines,
-                &shortened(&edge.points, (edge.look.from_head, edge.look.to_head)),
-                curve,
-                edge.look.stroke,
-            );
+            let line = shortened(&edge.points, (edge.look.from_head, edge.look.to_head));
+            canvas.curve(Layer::Lines, &line, curve, edge.look.stroke);
+            marks::paint_extra_colors(canvas, &line, curve, edge.look.stroke, &edge.look.colors);
+            if let Some(middle) = edge.look.middle {
+                marks::paint_middle(canvas, skin, &edge.points, middle, edge.look.stroke);
+            }
             for (placed, block) in edge.look.qualified.iter().zip(&edge.look.qualifiers) {
                 if let Some(placed) = placed {
                     qualifier::paint(canvas, placed, block);
@@ -3775,7 +3501,7 @@ fn paint_edges(
     }
     for (index, node) in scene.nodes.iter().enumerate() {
         path.push(index);
-        paint_edges(canvas, &node.children, curve, (path, names));
+        paint_edges(canvas, skin, &node.children, (path, names));
         path.pop();
     }
 }
@@ -4035,8 +3761,8 @@ fn head_span(head: Head) -> f32 {
         // Half a square that stands on the border; a cross and a crow's
         // foot as far as their middle; a circle and a caret whole.
         Head::Square => 5.0,
-        Head::Cross | Head::Crowfoot => 8.0,
-        Head::CirclePlus => 16.0,
+        Head::Cross | Head::Crowfoot | Head::ExactlyOne | Head::OneOrMany => 8.0,
+        Head::CirclePlus | Head::ZeroOrOne | Head::ZeroOrMany => 16.0,
         Head::Caret => 18.0,
         Head::Wedge => 8.0,
         // A circle against the box, and its arc around it.
@@ -4246,6 +3972,9 @@ fn mark_shape(
                 parts.push(open(arc));
             }
             parts
+        }
+        Head::ExactlyOne | Head::OneOrMany | Head::ZeroOrOne | Head::ZeroOrMany => {
+            return marks::ie_mark(tip, (ux, uy), head, fit);
         }
         _ => return None,
     })
@@ -5009,19 +4738,27 @@ mod tests {
             "{name:?} by {p1:?}"
         );
         assert!(name.y + name.h <= p1.y, "{name:?} over {p1:?}");
-        for (source, why) in [
-            (
-                "@startuml\nport p\n[A] --> p\n@enduml\n",
-                "outside a component",
-            ),
-            (
-                "@startuml\nleft to right direction\ncomponent C {\n  portin p\n}\n[A] --> p\n@enduml\n",
-                "left to right",
-            ),
-        ] {
-            let err = crate::render(source).unwrap_err();
-            assert!(err.reason.contains(why), "{source}: {err:?}");
-        }
+        let err = crate::render("@startuml\nport p\n[A] --> p\n@enduml\n").unwrap_err();
+        assert!(err.reason.contains("outside a component"), "{err:?}");
+        // Left-to-right ports sit on the left (`portin`) and right (`portout`) borders.
+        let ltr = ported_scene(
+            "@startuml\nleft to right direction\n[A] --> p1\ncomponent C {\n  portin p1\n  portout p2\n  component i\n  p1 --> i\n  i --> p2\n}\np2 --> [B]\n@enduml\n",
+        );
+        let c_frame = ltr.nodes.iter().find(|n| n.item.name == "C").unwrap();
+        let lp1 = c_frame
+            .children
+            .nodes
+            .iter()
+            .find(|n| n.item.name == "p1")
+            .unwrap();
+        let lp2 = c_frame
+            .children
+            .nodes
+            .iter()
+            .find(|n| n.item.name == "p2")
+            .unwrap();
+        assert!((lp1.rect.x + lp1.rect.w / 2.0 - c_frame.rect.x).abs() < 0.5);
+        assert!((lp2.rect.x + lp2.rect.w / 2.0 - (c_frame.rect.x + c_frame.rect.w)).abs() < 0.5);
         // A stereotype of a port is not drawn.
         let svg =
             crate::render("@startuml\ncomponent C {\n  portin p <<st>>\n}\n[A] --> p\n@enduml\n")
@@ -6221,5 +5958,115 @@ mod tests {
             svg.matches(r#"<g class="link-A-B-uses">"#).count() >= 2,
             "{svg}"
         );
+    }
+
+    #[test]
+    fn use_case_component_and_ie_constructs_draw_cleanly() {
+        // `:Actor:` on first line, `actorStyle awesome`/`hollow`, `usecaseActorBorderColor`,
+        // declared rectangle referenced as `(checkout)`, and `newpage`.
+        let uc = crate::render(
+            "@startuml\n:First Actor:\nskinparam actorStyle awesome\nskinparam usecaseActorBorderColor #CC0000\nrectangle checkout\n:First Actor: --> (checkout)\nnewpage\nskinparam actorStyle hollow\n:Second Actor: --> (Use case 2)\n@enduml\n",
+        )
+        .unwrap();
+        assert!(
+            uc.contains("First Actor") && uc.contains("Second Actor"),
+            "{uc}"
+        );
+        assert!(uc.to_ascii_lowercase().contains("#cc0000"), "{uc}");
+
+        // Sprite stereotype `<<$s>>`, `roundCorner` per stereotype, multi-color line,
+        // middle circle/socket `-0-` and `-(0)-`, unquoted cardinalities, and IE heads.
+        let comp = crate::render(
+            "@startuml\nsprite $dot [4x4/16] {\nFFFF\nFFFF\nFFFF\nFFFF\n}\nskinparam rectangle {\n  roundCorner<<rounded>> 20\n}\nrectangle \"Box A\" as A <<$dot>> <<rounded>>\nrectangle \"Box B\" as B\nA 1 -[#blue;#yellow;#green]-> 0..* B\n[C] -0- [D]\n[E] -(0)- [F]\nentity T1\nentity T2\nT1 }|..|| T2\nT1 }o--o| T2\n@enduml\n",
+        )
+        .unwrap();
+        assert!(
+            !comp.contains("«$"),
+            "sprite stereotype has no guillemets: {comp}"
+        );
+        assert!(
+            comp.contains("rx=\"10\""),
+            "per-stereotype roundCorner applied: {comp}"
+        );
+        assert!(
+            comp.to_ascii_lowercase().contains("#0000ff")
+                && comp.to_ascii_lowercase().contains("#ffff00")
+                && comp.to_ascii_lowercase().contains("#008000"),
+            "all three colors painted: {comp}"
+        );
+    }
+
+    #[test]
+    fn req_055_cross_container_level_and_inward_lines_draw_in_rank_and_inside() {
+        // Part 1: `-right->` across packages places P left of Q and A level with B,
+        // with the label centered in the gap between the two frames.
+        let (_, map) = crate::render_mapped(
+            "@startuml\npackage P {\n  [X] --> [A]\n}\npackage Q {\n  [B] --> [Y]\n}\n[A] -right-> [B] : calls\n@enduml\n",
+            None,
+        )
+        .unwrap();
+        let rect_of = |name: &str| {
+            map.places
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap_or_else(|| panic!("missing {name}: {:?}", map.places))
+                .rect
+        };
+        let (a, b, p, q) = (rect_of("A"), rect_of("B"), rect_of("P"), rect_of("Q"));
+        assert!(
+            (a.cy() - b.cy()).abs() < 1.0,
+            "A and B share a rank: {a:?} vs {b:?}"
+        );
+        assert!(p.right() < q.x, "P stands left of Q: {p:?} vs {q:?}");
+
+        // Association class outside the package of its pair stands beside its point.
+        let (_, assoc_map) = crate::render_mapped(
+            "@startuml\npackage School {\n  class Student\n  class Course\n  Student -- Course\n}\nclass Enrollment\n(Student, Course) .. Enrollment\n@enduml\n",
+            None,
+        )
+        .unwrap();
+        let school = assoc_map
+            .places
+            .iter()
+            .find(|p| p.name == "School")
+            .unwrap()
+            .rect;
+        let student = assoc_map
+            .places
+            .iter()
+            .find(|p| p.name == "Student")
+            .unwrap()
+            .rect;
+        let course = assoc_map
+            .places
+            .iter()
+            .find(|p| p.name == "Course")
+            .unwrap()
+            .rect;
+        let enroll = assoc_map
+            .places
+            .iter()
+            .find(|p| p.name == "Enrollment")
+            .unwrap()
+            .rect;
+        assert!(
+            enroll.x > school.right(),
+            "Enrollment outside School: {enroll:?} vs {school:?}"
+        );
+        assert!(
+            enroll.cy() > student.bottom() && enroll.cy() < course.y,
+            "Enrollment beside midpoint of Student--Course: {enroll:?} ({student:?}, {course:?})"
+        );
+
+        // Part 2: inward lines between a container and a member (`foo1.foo2 +-- foo1.foo2.foo3`,
+        // `Server --> [App]`, `rectangle checkout { (checkout) .> (payment) }`).
+        for src in [
+            "@startuml\nfoo1.foo2 +-- foo1.foo2.foo3\n@enduml\n",
+            "@startuml\nnode Server {\n  [App]\n}\nServer --> [App] : runs\n@enduml\n",
+            "@startuml\nrectangle checkout {\n  (checkout) .> (payment) : includes\n}\n@enduml\n",
+        ] {
+            let (svg, m) = crate::render_mapped(src, None).unwrap();
+            assert!(!m.wires.is_empty(), "inward wire routed for {src}: {svg}");
+        }
     }
 }

@@ -14,7 +14,7 @@ use crate::color::{Inline, InlineDash};
 use crate::common::{
     Frame, block_text, brace_delta, keyword, snippet, squeezed_eq, take_link, text_at,
 };
-use crate::graph::across::meeting;
+use crate::graph::across::holding;
 use crate::source::{Line, offset_in, starts_with_ci};
 use std::collections::HashSet;
 
@@ -108,6 +108,7 @@ fn marks_structure(text: &str) -> bool {
             || keyword(rest, "as").is_some()
             || rest.starts_with("<<")
             || rest.starts_with('#')
+            || rest.starts_with("[[")
         {
             return true;
         }
@@ -363,25 +364,80 @@ fn pages(text: &str) -> Option<bool> {
 
 /// Parses a structure diagram from the lines [`crate::source::body`] gives.
 pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
-    let mut parser = Parser::default();
-    parser.frame.boxes_by_stereotype = true;
-    // A description diagram's (components, use cases, deployment) names
-    // stay whole, and its `title : x` is its title, as PlantUML reads it.
     let deciding = crate::common::deciding(lines);
-    if described(&deciding) {
-        parser.classes = false;
-        parser.frame.colons = crate::common::Colons::Both;
-    }
-    parser.class_only =
+    let is_described = described(&deciding);
+    let has_class_only =
         deciding.iter().any(|line| class_only(line.text.trim())) || mixing(&deciding);
+
+    let make_parser = |prev: Option<&Parser>| {
+        let mut p = Parser::default();
+        p.frame.boxes_by_stereotype = true;
+        if is_described {
+            p.classes = false;
+            p.frame.colons = crate::common::Colons::Both;
+        }
+        p.class_only = has_class_only;
+        if let Some(prev) = prev {
+            p.frame.skinparams.clone_from(&prev.frame.skinparams);
+            p.frame.scale = prev.frame.scale;
+            p.frame.flat_packages = prev.frame.flat_packages;
+            p.direction = prev.direction;
+            p.separator.clone_from(&prev.separator);
+        }
+        p
+    };
+
+    let mut parser = make_parser(None);
+    let mut first: Option<Diagram> = None;
+    let mut more_pages: Vec<Group> = Vec::new();
     let mut at = 0;
     while at < lines.len() {
+        let trimmed = lines[at].text.trim();
+        if keyword(trimmed, "newpage").is_some_and(|r| r.trim().is_empty())
+            && !names_an_end(trimmed, "newpage")
+        {
+            if parser.members.is_some() || !parser.open.is_empty() || !parser.together.is_empty() {
+                return Err(Declined::at(
+                    lines[at].no,
+                    "a new page inside an open block is not supported",
+                ));
+            }
+            let next_parser = make_parser(Some(&parser));
+            let finished = parser.finish()?;
+            match &mut first {
+                None => first = Some(finished),
+                Some(d) => {
+                    d.frame.skinparams = finished.frame.skinparams;
+                    more_pages.push(finished.root);
+                }
+            }
+            parser = next_parser;
+            at += 1;
+            continue;
+        }
         at = match parser.frame.line(lines, at)? {
             Some(next) => next,
             None => parser.line(lines, at)?,
         };
     }
-    parser.finish()
+    let last = parser.finish()?;
+    let mut diagram = match first {
+        None => last,
+        Some(mut d) => {
+            d.frame.skinparams = last.frame.skinparams;
+            if d.frame.footer.is_none() {
+                d.frame.footer = last.frame.footer;
+            }
+            more_pages.push(last.root);
+            d.more_pages = more_pages;
+            d.frame.pages = 1 + d.more_pages.len();
+            d
+        }
+    };
+    if diagram.more_pages.is_empty() {
+        diagram.frame.pages = diagram.frame.pages.max(1);
+    }
+    Ok(diagram)
 }
 
 const MAX_DEPTH: usize = 100;
@@ -1105,6 +1161,7 @@ impl Parser {
         });
         Ok(Diagram {
             root: self.root,
+            more_pages: Vec::new(),
             frame: self.frame,
             mermaid: false,
         })
@@ -1275,12 +1332,6 @@ impl Parser {
             };
             return Err(Declined::at(no, why));
         }
-        if text.contains("<<$") {
-            return Err(Declined::at(
-                no,
-                "a sprite as a stereotype (`<<$name>>`) is not supported yet",
-            ));
-        }
         if is_note_header(text) {
             return self.note(lines, at);
         }
@@ -1295,13 +1346,21 @@ impl Parser {
                 };
                 let head = &text[..text.len() - rest.len() + named];
                 // PlantUML refuses an alias of a name of `$` unquoted, and
-                // a tag after a color.
+                // a tag after a color (outside `<<…>>`).
                 let after = rest[named..].trim_start();
                 let aliased = named > 0 && keyword(after, "as").is_some();
                 let mut colored = false;
+                let mut stereo_depth = 0usize;
                 let tag_after_color = after.split_whitespace().any(|word| {
+                    let opens = word.matches("<<").count();
+                    let closes = word.matches(">>").count();
+                    let in_stereo = stereo_depth > 0 || opens > 0;
+                    stereo_depth = (stereo_depth + opens).saturating_sub(closes);
+                    if in_stereo {
+                        return false;
+                    }
                     colored |= word.starts_with('#');
-                    colored && word.starts_with('$')
+                    colored && word.starts_with('$') && !word.starts_with("$:")
                 });
                 if aliased || tag_after_color {
                     return Err(Declined::refused(
@@ -2293,6 +2352,7 @@ impl Parser {
         let Some(shape) = raw.shape else {
             return Ok(());
         };
+        let classes = self.classes;
         let node = self.node_mut(path);
         // An interface and its circle are one ([`lollipops`]).
         let circle = |s| matches!(s, Shape::Interface | Shape::Lollipop);
@@ -2303,6 +2363,9 @@ impl Parser {
             return Ok(());
         }
         if node.explicit {
+            if !classes {
+                return Ok(());
+            }
             return Err(Declined::at(
                 line,
                 format!("`{}` is already a {}", raw.key, shape_word(node.shape)),
@@ -2590,17 +2653,19 @@ impl Parser {
         let forward = item
             .toward
             .is_none_or(|word| matches!(word, "down" | "right" | ACROSS | BESIDE));
-        let turned = |from: usize, to: usize| Link {
-            from_head: item.to_head,
-            to_head: item.from_head,
-            from_card: item.to_card.clone(),
-            to_card: item.from_card.clone(),
-            members: [members[1], members[0]],
-            qualifiers: {
-                let [a, b] = link(to, from).qualifiers;
-                [b, a]
-            },
-            ..link(to, from)
+        let turned = |from: usize, to: usize| {
+            let base = link(to, from);
+            let [a, b] = base.qualifiers;
+            Link {
+                from_head: item.to_head,
+                to_head: item.from_head,
+                from_card: item.to_card.clone(),
+                to_card: item.from_card.clone(),
+                members: [members[1], members[0]],
+                qualifiers: [b, a],
+                style: base.style.reversed(),
+                ..base
+            }
         };
         let home = &from[..from.len() - 1];
         if to.len() == from.len() && to.starts_with(home) {
@@ -2623,18 +2688,12 @@ impl Parser {
             }
             return Ok(());
         }
-        if !along && item.toward != Some(BESIDE) {
+        if !along && item.toward != Some(BESIDE) && item.hidden && item.toward == Some(ACROSS) {
             // `together` holds the boxes of one package alone; across
             // packages they stand where the layout puts them.
-            if item.hidden && item.toward == Some(ACROSS) {
-                return Ok(());
-            }
-            return Err(Declined::at(
-                item.line,
-                "a line with a direction across the flow between boxes of different packages is not supported yet",
-            ));
+            return Ok(());
         }
-        let Some((depth, a, b)) = meeting(&from, &to) else {
+        let Some((depth, a, b)) = holding(&from, &to) else {
             return Err(Declined::at(
                 item.line,
                 "a line between a box and something inside it is not supported yet",
@@ -2646,7 +2705,22 @@ impl Parser {
                 "a qualifier on a line between packages is not supported yet",
             ));
         }
-        let crossing = if forward {
+        let crossing = if a == b {
+            Crossing {
+                from: from[depth..].to_vec(),
+                to: to[depth..].to_vec(),
+                arrow: link(a, b),
+            }
+        } else if !along && item.toward != Some(BESIDE) {
+            Crossing {
+                from: from[depth..].to_vec(),
+                to: to[depth..].to_vec(),
+                arrow: Link {
+                    level: Some(forward),
+                    ..link(a, b)
+                },
+            }
+        } else if forward {
             Crossing {
                 from: from[depth..].to_vec(),
                 to: to[depth..].to_vec(),
@@ -3150,7 +3224,7 @@ impl RawName {
 
 /// Whether `member` is the one a note names: by its quoted words, or by
 /// its [`member_name`].
-fn member_is(member: &Member, quoted: bool, wanted: &str) -> bool {
+pub(super) fn member_is(member: &Member, quoted: bool, wanted: &str) -> bool {
     match member {
         Member::Text { text, .. } if quoted => text.value.contains(wanted),
         Member::Text { text, .. } => member_name(&text.value) == wanted,
@@ -3163,7 +3237,8 @@ fn member_is(member: &Member, quoted: bool, wanted: &str) -> bool {
 /// or after its own type (`int counter`, `std::string name`), its value
 /// (`= 0`) and its visibility left out.
 fn member_name(text: &str) -> &str {
-    let head = text.split('(').next().unwrap_or(text);
+    let head = text.split("<<").next().unwrap_or(text);
+    let head = head.split('(').next().unwrap_or(head);
     let head = head.split('=').next().unwrap_or(head);
     let single = head
         .match_indices(':')
@@ -3176,7 +3251,7 @@ fn member_name(text: &str) -> &str {
     head.split_whitespace()
         .last()
         .unwrap_or("")
-        .trim_start_matches(['+', '-', '#', '~'])
+        .trim_start_matches(['+', '-', '#', '~', '*'])
 }
 
 /// What follows a class's visibility before its kind (`-class C`, `#
@@ -4484,16 +4559,23 @@ fn relation(text: &str, line: usize, at: usize, classes: bool) -> Result<RawRel,
     // where they were written.
     let card = |value: String, side: &str, last: bool| {
         let quoted = format!("\"{value}\"");
-        let found = if last {
+        let found_quoted = if last {
             side.rfind(&quoted)
         } else {
             side.find(&quoted)
         };
-        Text {
-            col: found.map(|found| at + offset_in(text, side) + found + 1),
-            value,
-            line,
-        }
+        let col = match found_quoted {
+            Some(found) => Some(at + offset_in(text, side) + found + 1),
+            None => {
+                let bare = if last {
+                    side.rfind(&value)
+                } else {
+                    side.find(&value)
+                };
+                bare.map(|found| at + offset_in(text, side) + found)
+            }
+        };
+        Text { col, value, line }
     };
     Ok(RawRel {
         from,
@@ -4670,22 +4752,21 @@ fn cardinality(token: &str, line: usize) -> Result<String, Declined> {
     {
         return Ok(quoted.to_owned());
     }
-    // A multiplicity written bare (`1`, `*`, `0..1`) wants its quotes;
+    // An unquoted multiplicity (`1`, `*`, `0..1`, `1..*`) is drawn as well;
     // anything else beside an end is a part of the line not drawn yet.
     let multiplicity = !token.is_empty()
         && token
             .chars()
             .all(|c| c.is_ascii_digit() || "*.,n".contains(c));
+    if multiplicity {
+        return Ok(token.to_owned());
+    }
     Err(Declined::at(
         line,
-        if multiplicity {
-            "a cardinality needs quotes".to_owned()
-        } else {
-            format!(
-                "`{}` beside a line's end is not supported yet",
-                snippet(token)
-            )
-        },
+        format!(
+            "`{}` beside a line's end is not supported yet",
+            snippet(token)
+        ),
     ))
 }
 
@@ -4934,8 +5015,16 @@ fn arrow_at(chars: &[(usize, char)], i: usize) -> bool {
         }
         // A letter right after a name is the name's (`Dino-->`, `Box-->`),
         // as PlantUML reads it; a mark of another sign is a head there.
-        'o' | 'O' | 'x' | 'X' => {
-            matches!(next, Some('-' | '.'))
+        'o' | 'O' => {
+            let body = match next {
+                Some('|' | '{') => chars.get(i + 2).map(|(_, ch)| *ch),
+                other => other,
+            };
+            matches!(body, Some('-' | '.' | '~' | '='))
+                && (i == 0 || chars[i - 1].1.is_whitespace() || chars[i - 1].1 == ']')
+        }
+        'x' | 'X' => {
+            matches!(next, Some('-' | '.' | '~' | '='))
                 && (i == 0 || chars[i - 1].1.is_whitespace() || chars[i - 1].1 == ']')
         }
         // A circle at a line's start (`0--`, `0)--`), not a name's digit.
@@ -4947,7 +5036,21 @@ fn arrow_at(chars: &[(usize, char)], i: usize) -> bool {
             matches!(body, Some('-' | '.' | '~' | '='))
                 && (i == 0 || chars[i - 1].1.is_whitespace() || chars[i - 1].1 == ']')
         }
-        '*' | '#' | '}' | '+' | '^' => matches!(next, Some('-' | '.')),
+        '}' => {
+            let body = match next {
+                Some('o' | 'O' | '|') => chars.get(i + 2).map(|(_, ch)| *ch),
+                other => other,
+            };
+            matches!(body, Some('-' | '.' | '~' | '='))
+        }
+        '|' => {
+            let body = match next {
+                Some('|' | 'o' | 'O' | '{') => chars.get(i + 2).map(|(_, ch)| *ch),
+                _ => None,
+            };
+            matches!(body, Some('-' | '.' | '~' | '='))
+        }
+        '*' | '#' | '+' | '^' => matches!(next, Some('-' | '.' | '~' | '=')),
         _ => false,
     }
 }
@@ -4973,7 +5076,10 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
                 chars.get(after).is_some_and(|(_, next)| {
                     matches!(next, '-' | '.' | '~' | '=' | '>')
                         || (!bracketed
-                            && matches!(next, '|' | 'o' | 'O' | '*' | '+' | '#' | '^' | 'x' | 'X'))
+                            && matches!(
+                                next,
+                                '|' | 'o' | 'O' | '*' | '+' | '#' | '^' | 'x' | 'X' | '{'
+                            ))
                 }) || direction_chars(chars, after).is_some()
             });
             if !more {
@@ -5007,7 +5113,12 @@ fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -> usize {
                     && (at(i + 2) != Some(')')
                         || at(i + 3).is_some_and(|n| matches!(n, '-' | '.' | '~' | '=')))
             }
-            ')' => i > 0 && chars[i - 1].1 == '0',
+            ')' => {
+                i > 0
+                    && chars[i - 1].1 == '0'
+                    && (i == start + 1
+                        || at(i + 1).is_some_and(|n| matches!(n, '-' | '.' | '~' | '=')))
+            }
             _ => false,
         };
         if arc {
@@ -5092,6 +5203,7 @@ fn parse_arrow(token: &str, line: usize) -> Result<ArrowBits, Declined> {
     let mut bold = body.contains('=') && dash == Dash::Solid;
     let mut hidden = false;
     let mut color = None;
+    let mut colors = Vec::new();
     let mut thickness = None;
     while let Some(start) = rest.find('[') {
         let Some(end) = rest.find(']') else {
@@ -5104,11 +5216,27 @@ fn parse_arrow(token: &str, line: usize) -> Result<ArrowBits, Declined> {
             apply_bracket(
                 &inside,
                 (&mut dash, &mut bold, &mut thickness),
-                &mut color,
+                (&mut color, &mut colors),
                 line,
             )?;
         }
         rest.replace_range(start..end + 1, "");
+    }
+    let mut middle = None;
+    for (pat, kind) in [
+        ("(0)", super::MidCircle::Both),
+        ("(0", super::MidCircle::SocketFrom),
+        ("0)", super::MidCircle::SocketTo),
+        ("0", super::MidCircle::Ball),
+    ] {
+        if let Some(pos) = rest.find(pat)
+            && pos > 0
+            && pos + pat.len() < rest.len()
+        {
+            middle = Some(kind);
+            rest.replace_range(pos..pos + pat.len(), "");
+            break;
+        }
     }
     if rest.chars().any(|c| !matches!(c, '-' | '.' | '~' | '='))
         || (rest.is_empty() && from_head == Head::None && to_head == Head::None)
@@ -5119,7 +5247,7 @@ fn parse_arrow(token: &str, line: usize) -> Result<ArrowBits, Declined> {
         ));
     }
     // One dash or dot and no word: the two side by side ([`BESIDE`]).
-    let toward = toward.or((rest.chars().count() == 1).then_some(BESIDE));
+    let toward = toward.or((rest.chars().count() == 1 && middle.is_none()).then_some(BESIDE));
     Ok(ArrowBits {
         from_head,
         to_head,
@@ -5131,6 +5259,8 @@ fn parse_arrow(token: &str, line: usize) -> Result<ArrowBits, Declined> {
         style: super::LineStyle {
             thickness,
             text: None,
+            colors,
+            middle,
         },
         own: None,
         qualifiers: [None, None],
@@ -5286,9 +5416,24 @@ fn direction_word(arrow: &str) -> Option<(&'static str, std::ops::Range<usize>)>
 }
 
 fn take_prefix(rest: &mut String, line: usize) -> Result<Head, Declined> {
-    // A circle against the box, in an arc or alone, and a narrow filled
-    // triangle.
-    for (mark, head) in [("0)", Head::Socket), ("0", Head::Ball), ("<<", Head::Wedge)] {
+    // A circle against the box, in an arc or alone, Information Engineering
+    // cardinality marks, and a narrow filled triangle.
+    for (mark, head) in [
+        ("0)", Head::Socket),
+        ("0", Head::Ball),
+        ("<<", Head::Wedge),
+        ("}o", Head::ZeroOrMany),
+        ("}O", Head::ZeroOrMany),
+        ("o{", Head::ZeroOrMany),
+        ("O{", Head::ZeroOrMany),
+        ("}|", Head::OneOrMany),
+        ("|{", Head::OneOrMany),
+        ("|o", Head::ZeroOrOne),
+        ("|O", Head::ZeroOrOne),
+        ("o|", Head::ZeroOrOne),
+        ("O|", Head::ZeroOrOne),
+        ("||", Head::ExactlyOne),
+    ] {
         if let Some(tail) = rest.strip_prefix(mark) {
             *rest = tail.to_owned();
             return Ok(head);
@@ -5326,9 +5471,24 @@ fn take_prefix(rest: &mut String, line: usize) -> Result<Head, Declined> {
 }
 
 fn take_suffix(rest: &mut String, line: usize) -> Result<Head, Declined> {
-    // A circle against the box, in an arc or alone, and a narrow filled
-    // triangle.
-    for (mark, head) in [("(0", Head::Socket), ("0", Head::Ball), (">>", Head::Wedge)] {
+    // A circle against the box, in an arc or alone, Information Engineering
+    // cardinality marks, and a narrow filled triangle.
+    for (mark, head) in [
+        ("(0", Head::Socket),
+        ("0", Head::Ball),
+        (">>", Head::Wedge),
+        ("o{", Head::ZeroOrMany),
+        ("O{", Head::ZeroOrMany),
+        ("}o", Head::ZeroOrMany),
+        ("}O", Head::ZeroOrMany),
+        ("|{", Head::OneOrMany),
+        ("}|", Head::OneOrMany),
+        ("o|", Head::ZeroOrOne),
+        ("O|", Head::ZeroOrOne),
+        ("|o", Head::ZeroOrOne),
+        ("|O", Head::ZeroOrOne),
+        ("||", Head::ExactlyOne),
+    ] {
         if let Some(tail) = rest.strip_suffix(mark) {
             *rest = tail.to_owned();
             return Ok(head);
@@ -5374,7 +5534,7 @@ fn take_suffix(rest: &mut String, line: usize) -> Result<Head, Declined> {
 fn apply_bracket(
     inside: &str,
     (dash, bold, thickness): (&mut Dash, &mut bool, &mut Option<f32>),
-    color: &mut Option<String>,
+    (color, colors): (&mut Option<String>, &mut Vec<String>),
     line: usize,
 ) -> Result<(), Declined> {
     if inside.trim().is_empty() {
@@ -5426,7 +5586,24 @@ fn apply_bracket(
                     "`hidden` beside another word in an arrow's bracket is not supported yet",
                 ));
             }
-            _ if crate::color::parse(part).is_ok() => *color = Some(part.to_owned()),
+            _ if part.contains(';') => {
+                let list: Vec<&str> = part.split(';').map(str::trim).collect();
+                if list
+                    .iter()
+                    .any(|c| c.is_empty() || !crate::color::parse(c).is_ok_and(|p| p.is_some()))
+                {
+                    return Err(Declined::at(
+                        line,
+                        format!("`[{part}]` on an arrow is not supported yet"),
+                    ));
+                }
+                *color = Some(list[0].to_owned());
+                *colors = list[1..].iter().map(|&c| c.to_owned()).collect();
+            }
+            _ if crate::color::parse(part).is_ok() => {
+                *color = Some(part.to_owned());
+                colors.clear();
+            }
             _ => {
                 return Err(Declined::at(
                     line,
@@ -5860,8 +6037,9 @@ mod tests {
             ]
         );
         assert!(drawn.root.held.is_empty());
-        let err = declined("package p {\n  rectangle a\n}\nrectangle b\na -right-> b\n");
-        assert!(err.reason.contains("different packages"), "{}", err.reason);
+        let across_pkg = diagram("package p {\n  rectangle a\n}\nrectangle b\na -right-> b\n");
+        assert_eq!(across_pkg.root.crossings.len(), 1);
+        assert_eq!(across_pkg.root.crossings[0].arrow.level, Some(true));
         // Along the flow it is a line like any other, out of a package too.
         let out =
             diagram("package p {\n  rectangle a\n}\nrectangle c\na -down-> c\nc <-up- a : back\n");
@@ -7857,8 +8035,24 @@ mod tests {
         assert_eq!(heads("M"), (Head::Ball, Head::Arrow));
         assert_eq!(heads("a0"), (Head::None, Head::Arrow));
         assert!(d.root.nodes.iter().any(|n| n.key == "b0"));
-        // A circle in the middle of a line is not drawn yet.
-        declined("@startuml\nnode A\nA -0- B\n@enduml\n");
+        // A circle in the middle of a line (`-0-`, `-(0)-`, `-(0-`, `-0)-`).
+        let mid = diagram("@startuml\nnode A\nA -0- B\nC -(0)- D\nE -(0- F\nG -0)- H\n@enduml\n");
+        assert_eq!(
+            mid.root.edges[0].style.middle,
+            Some(crate::structure::MidCircle::Ball)
+        );
+        assert_eq!(
+            mid.root.edges[1].style.middle,
+            Some(crate::structure::MidCircle::Both)
+        );
+        assert_eq!(
+            mid.root.edges[2].style.middle,
+            Some(crate::structure::MidCircle::SocketFrom)
+        );
+        assert_eq!(
+            mid.root.edges[3].style.middle,
+            Some(crate::structure::MidCircle::SocketTo)
+        );
     }
 
     /// Found in review (2026-12-01): a tilde in a title made a class
@@ -7925,8 +8119,18 @@ mod tests {
         assert!(err.reason.contains("sprite"), "{}", err.reason);
         let err = declined("@startuml\nmap Data {\n}\n@enduml\n");
         assert!(err.reason.contains("a `map`"), "{}", err.reason);
-        // What stands beside a name and is no cardinality says what it is.
-        let err = declined("@startuml\nA }|..|| B\n@enduml\n");
+        // Information Engineering heads (`}|`, `||`, `}o`, `|o`) are parsed;
+        // an unknown mark still names itself.
+        let ie = diagram("@startuml\nA }|..|| B\nC }o--o| D\n@enduml\n");
+        assert_eq!(
+            (ie.root.edges[0].from_head, ie.root.edges[0].to_head),
+            (Head::OneOrMany, Head::ExactlyOne)
+        );
+        assert_eq!(
+            (ie.root.edges[1].from_head, ie.root.edges[1].to_head),
+            (Head::ZeroOrMany, Head::ZeroOrOne)
+        );
+        let err = declined("@startuml\nA }|.. ** B\n@enduml\n");
         assert!(err.reason.contains("line end"), "{}", err.reason);
         let err = declined("@startuml\nactor foo\nfoo #line:red --> (bar)\n@enduml\n");
         assert!(err.reason.contains("own style"), "{}", err.reason);

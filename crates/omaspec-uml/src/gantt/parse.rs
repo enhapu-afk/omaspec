@@ -310,6 +310,9 @@ impl Builder {
                         marks: Marks::default(),
                         link_from: task.link_from.clone(),
                         link: task.link.clone(),
+                        resources: Vec::new(),
+                        same_row_as: None,
+                        note: None,
                     }));
                 }
             }
@@ -322,6 +325,16 @@ impl Builder {
             scale,
             axis: super::Axis::default(),
             verts: Vec::new(),
+            calendar: false,
+            show_footbox: false,
+            language: super::Language::default(),
+            print_between: None,
+            week_numbering: None,
+            label_column: super::LabelColumn::default(),
+            label_align: crate::svg::Align::Left,
+            hide_resource_names: false,
+            hide_resource_footbox: false,
+            resource_off: Vec::new(),
             frame: self.frame,
         })
     }
