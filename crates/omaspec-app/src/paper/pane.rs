@@ -7,7 +7,7 @@ use omaspec_theme::Palette;
 
 use super::frames::{Motion, Timed};
 use super::passage::PassageLayer;
-use super::{Message, Paper, Status, bar, canvas, focus, fold, hand, held, play};
+use super::{Message, Paper, PlayBar, Status, bar, canvas, focus, fold, hand, held, play, scroll};
 use crate::ui;
 
 impl Paper {
@@ -290,6 +290,25 @@ impl Paper {
             ),
             _ => None,
         };
+        let scroller = match (&self.diagram, &self.overview.shown) {
+            (Some(diagram), Some(_))
+                if self.play_bar == PlayBar::Shown
+                    && scroll::ScrollLayer::needed(diagram.size, self.view, self.viewport) =>
+            {
+                Some(
+                    Canvas::new(scroll::ScrollLayer {
+                        diagram: diagram.size,
+                        map: &diagram.drawn.map,
+                        view: self.view,
+                        palette: p.clone(),
+                    })
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into(),
+                )
+            }
+            _ => None,
+        };
         let (Some(play), Some(diagram), Some(overview)) =
             (&self.play, &self.diagram, self.overview.shown.as_ref())
         else {
@@ -309,6 +328,7 @@ impl Paper {
                     grab,
                     passage,
                     edge,
+                    scroller,
                 ]
                 .into_iter()
                 .flatten(),

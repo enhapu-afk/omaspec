@@ -61,13 +61,24 @@ pub fn run(path: PathBuf, forced: Option<Language>, trace: Option<PathBuf>) -> i
     .run()
 }
 
+#[derive(Clone)]
+pub struct IndexedProject(std::sync::Arc<std::sync::Mutex<Option<Index>>>);
+
+impl std::fmt::Debug for IndexedProject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("IndexedProject")
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
     Worker(worker::Event),
     Paper(paper::Message),
     ScaleFactor(f32),
+    SystemTheme(iced::theme::Mode),
     Key(keyboard::Event),
     Copied(Result<&'static str, String>),
+    ProjectIndexed(Option<(IndexedProject, crate::index::Snapshot)>),
 }
 
 struct Preview {
@@ -93,6 +104,7 @@ struct Preview {
     /// The index of the project whose map is shown: a change in it draws
     /// the map again, and only the files that changed are read.
     index: Option<Index>,
+    project_dirs: std::sync::Arc<Vec<PathBuf>>,
     /// The trace followed while it is written (`--follow`), until Esc.
     trace: Option<PathBuf>,
 }
@@ -123,12 +135,19 @@ impl Preview {
             folder: String::new(),
             back: Vec::new(),
             index: None,
+            project_dirs: std::sync::Arc::default(),
             trace,
         };
         let scale = window::latest()
             .and_then(window::scale_factor)
             .map(Message::ScaleFactor);
-        (preview, scale)
+        let sys_theme =
+            if cfg!(not(test)) && omaspec_theme::current_dir().is_none_or(|d| !d.is_dir()) {
+                iced_runtime::system::theme().map(Message::SystemTheme)
+            } else {
+                Task::none()
+            };
+        (preview, Task::batch([scale, sys_theme]))
     }
 
     fn title(&self) -> String {
@@ -141,7 +160,13 @@ impl Preview {
 
     fn subscription(&self) -> Subscription<Message> {
         let theme_dir = omaspec_theme::current_dir().filter(|d| d.is_dir());
+        let sys_changes = if theme_dir.is_none() {
+            iced_runtime::system::theme_changes().map(Message::SystemTheme)
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
+            sys_changes,
             worker::service(worker::Watched {
                 theme_dir,
                 font_dir: ui::fontconfig_dir(),
@@ -153,8 +178,13 @@ impl Preview {
                     .collect(),
             )
             .map(Message::Worker),
-            worker::watch_projects(self.index.as_ref().map(Index::dirs).unwrap_or_default())
-                .map(Message::Worker),
+            worker::watch_projects(
+                self.index
+                    .as_ref()
+                    .map(Index::dirs)
+                    .unwrap_or_else(|| std::sync::Arc::clone(&self.project_dirs)),
+            )
+            .map(Message::Worker),
             keyboard::listen().map(Message::Key),
             window::events().filter_map(|(_, event)| match event {
                 window::Event::Rescaled(factor) => Some(Message::ScaleFactor(factor)),
@@ -188,11 +218,25 @@ impl Preview {
                 let task = self.paper.update(message).map(Message::Paper);
                 // A container folded or unfolded: drawn again.
                 if self.paper.take_refold() {
-                    self.request_render();
+                    return Task::batch([task, self.request_render()]);
                 }
                 task
             }
             Message::ScaleFactor(factor) => self.paper.set_scale_factor(factor).map(Message::Paper),
+            Message::SystemTheme(mode) => {
+                if omaspec_theme::current_dir().is_none_or(|d| !d.is_dir()) {
+                    let wanted = match mode {
+                        iced::theme::Mode::Light => omaspec_theme::Mode::Light,
+                        _ => omaspec_theme::Mode::Dark,
+                    };
+                    let omarchy = Omarchy::for_system(wanted);
+                    let palette = omarchy.palette.legible();
+                    self.theme_name = omarchy.name.unwrap_or_else(|| "built-in".into());
+                    self.theme = ui::iced_theme(&self.theme_name, &palette);
+                    self.palette = palette;
+                }
+                Task::none()
+            }
             Message::Key(event) => self.key(event),
             Message::Copied(result) => {
                 self.notice = Some(match result {
@@ -207,6 +251,28 @@ impl Preview {
                 });
                 Task::none()
             }
+            Message::ProjectIndexed(done) => {
+                if let Some((holder, snap)) = done {
+                    self.index = holder
+                        .0
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take();
+                    self.project_dirs = snap.dirs;
+                    if self.name == omaspec_core::project::FILE
+                        && let Some(worker) = self.worker.clone()
+                    {
+                        self.paper.request_map(
+                            &worker,
+                            0,
+                            crate::look::MAP_SKIN.into(),
+                            snap.atlas,
+                            self.folder.clone(),
+                        );
+                    }
+                }
+                Task::none()
+            }
         }
     }
 
@@ -214,7 +280,7 @@ impl Preview {
         match event {
             worker::Event::Connected(worker) => {
                 self.worker = Some(worker);
-                self.request_render();
+                return self.request_render();
             }
             // What the trace followed says since moves the play.
             worker::Event::FileChanged(path)
@@ -228,7 +294,7 @@ impl Preview {
             worker::Event::ThemeChanged => self.after(Alarm::Theme, THEME_SETTLE),
             worker::Event::FontChanged => self.after(Alarm::Font, THEME_SETTLE),
             worker::Event::Due(Alarm::Font) => self.font = ui::current_mono_font(),
-            worker::Event::Due(Alarm::File) => self.request_render(),
+            worker::Event::Due(Alarm::File) => return self.request_render(),
             worker::Event::Due(Alarm::Theme) => {
                 let omarchy = Omarchy::load_current();
                 let palette = omarchy.palette.legible();
@@ -264,51 +330,63 @@ impl Preview {
     }
 
     /// Reads the file and asks the worker to render it.
-    fn request_render(&mut self) {
+    fn request_render(&mut self) -> Task<Message> {
         let Some(worker) = self.worker.clone() else {
-            return;
+            return Task::none();
         };
-        match std::fs::read_to_string(&self.path) {
+        match crate::files::read_input(Some(&self.path)).map(|input| input.text) {
             // A Markdown document: all its diagrams, one under another.
             Ok(source) if omaspec_core::markdown::is_markdown(&self.name) => {
                 let place = Place::of(&self.path, None);
                 self.paper
                     .request_document(&worker, 0, source.into(), place);
+                Task::none()
             }
             // A project's file: the project's map, in the files' colors.
-            Ok(_) if self.name == omaspec_core::project::FILE => {
-                if let Some(atlas) = self.project() {
-                    let folder = self.folder.clone();
-                    self.paper
-                        .request_map(&worker, 0, crate::look::MAP_SKIN.into(), atlas, folder);
-                }
-            }
+            Ok(_) if self.name == omaspec_core::project::FILE => self.refresh_project(),
             Ok(source) => {
                 self.index = None;
+                self.project_dirs = std::sync::Arc::default();
                 let hint = Language::from_file_name(&self.name);
                 let language = self.forced.unwrap_or_else(|| detect(&source, hint));
                 let place = Place::of(&self.path, None);
                 self.paper
                     .request_linked(&worker, 0, source.into(), language, place, None);
+                Task::none()
             }
             // Mid-save the file can be briefly missing; the next event retries.
-            Err(err) => self.paper.status = Status::Unreadable(err.to_string()),
+            Err(err) => {
+                self.paper.status = Status::Unreadable(format!("{err:#}"));
+                Task::none()
+            }
         }
     }
 
-    /// The diagrams of the project whose file this window follows,
-    /// brought up to date: its map is made from them (docs/adr/0026).
-    fn project(&mut self) -> Option<std::sync::Arc<omaspec_render::Atlas>> {
-        let root = std::path::absolute(&self.path)
-            .ok()?
-            .parent()?
-            .to_path_buf();
-        let index = match &mut self.index {
-            Some(index) if index.root() == root => index,
-            _ => self.index.insert(Index::new(&root)),
+    /// Refreshes the project's index on the background worker pool so
+    /// scanning thousands of files never stalls the preview window.
+    fn refresh_project(&mut self) -> Task<Message> {
+        let Some(root) = std::path::absolute(&self.path)
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+        else {
+            return Task::none();
         };
-        index.refresh();
-        Some(index.atlas())
+        let index = self.index.take();
+        Task::perform(
+            worker::blocking(move || {
+                let mut idx = match index {
+                    Some(idx) if idx.root() == root => idx,
+                    _ => Index::new(&root),
+                };
+                let _ = idx.refresh();
+                let snap = idx.snapshot();
+                (
+                    IndexedProject(std::sync::Arc::new(std::sync::Mutex::new(Some(idx)))),
+                    snap,
+                )
+            }),
+            Message::ProjectIndexed,
+        )
     }
 
     /// A click on a tile of a map or a state with a diagram of its own:
@@ -324,8 +402,7 @@ impl Preview {
         if let Some(folder) = link.folder {
             let was = std::mem::replace(&mut self.folder, folder);
             self.back.push((self.path.clone(), was));
-            self.show_path();
-            return Task::none();
+            return self.show_path();
         }
         match link.files.as_slice() {
             [file] => {
@@ -333,8 +410,7 @@ impl Preview {
                 let from = std::mem::replace(&mut self.path, to);
                 let folder = std::mem::take(&mut self.folder);
                 self.back.push((from, folder));
-                self.show_path();
-                Task::none()
+                self.show_path()
             }
             files => {
                 self.notice = Some(format!(
@@ -358,7 +434,7 @@ impl Preview {
         }
     }
 
-    fn show_path(&mut self) {
+    fn show_path(&mut self) -> Task<Message> {
         // The trace is followed on the machine it was asked for, not on
         // the diagrams a link leads to.
         self.notice = self
@@ -370,7 +446,7 @@ impl Preview {
             |n| n.to_string_lossy().into_owned(),
         );
         self.paper.view = paper::View::default();
-        self.request_render();
+        self.request_render()
     }
 
     fn key(&mut self, event: keyboard::Event) -> Task<Message> {
@@ -383,7 +459,7 @@ impl Preview {
             if let Some((path, folder)) = self.back.pop() {
                 self.path = path;
                 self.folder = folder;
-                self.show_path();
+                return self.show_path();
             }
             return Task::none();
         }
@@ -405,8 +481,7 @@ impl Preview {
                     // A play shows the whole machine.
                     paper.take_refold();
                     self.notice = Some("every container unfolded: press F5 again to play".into());
-                    self.request_render();
-                    Task::none()
+                    return self.request_render();
                 } else {
                     self.notice = paper.start_play().err();
                     Task::none()
@@ -415,7 +490,7 @@ impl Preview {
             Key::Character("u") if !playing => {
                 if paper.unfold_all() {
                     paper.take_refold();
-                    self.request_render();
+                    return self.request_render();
                 }
                 Task::none()
             }
@@ -466,8 +541,7 @@ impl Preview {
                     .map(Message::Copied);
             }
             Key::Character("r") => {
-                self.request_render();
-                return Task::none();
+                return self.request_render();
             }
             Key::Character("q") => return iced::exit(),
             _ => return Task::none(),

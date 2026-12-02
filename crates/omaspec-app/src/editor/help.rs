@@ -73,12 +73,9 @@ pub fn write_pages(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `$XDG_DATA_HOME`, or `~/.local/share`.
+/// `$XDG_DATA_HOME`, `%LOCALAPPDATA%` on Windows, or `~/.local/share`.
 fn data_dir() -> Option<PathBuf> {
-    match std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        Some(dir) => Some(PathBuf::from(dir)),
-        None => Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")),
-    }
+    crate::files::user_data_dir()
 }
 
 /// Help Omaspec in the sidebar, in place of the project folder.

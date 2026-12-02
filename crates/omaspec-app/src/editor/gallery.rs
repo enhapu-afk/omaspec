@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -603,7 +603,7 @@ impl App {
             Some(help) => help.back.clone(),
             None => self.folder.clone(),
         }
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .or_else(crate::files::user_home)
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
         let taken: Vec<&Path> = self.docs.iter().filter_map(|d| d.path.as_deref()).collect();

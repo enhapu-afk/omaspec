@@ -81,7 +81,7 @@ pub fn play_bar<'a>(
     let words = move |s: String, color: iced::Color| {
         text(s)
             .font(font)
-            .size(13)
+            .size(ui::TYPE_BODY)
             .color(color)
             .wrapping(text::Wrapping::None)
     };
@@ -261,7 +261,13 @@ pub fn play_bar<'a>(
         .padding([3, 8])
         .style(move |_: &Theme, status| quiet(status, accent_rgb));
     if tools && !matches!(offer, Offer::Trace { beside: true, .. }) {
-        pressed.push(close.into());
+        pressed.push(ui::hint(
+            close,
+            "Stop play · Esc",
+            p,
+            font,
+            iced::widget::tooltip::Position::Top,
+        ));
     }
     let fill = ui::color(p.dark_background);
     let wrong = note
@@ -488,17 +494,33 @@ fn tool<'a>(label: &str, ask: Option<Ask>, p: &Palette, font: Font) -> Element<'
         }
     };
     let accent = p.accent;
-    button(
+    let btn = button(
         text(label.to_owned())
             .font(font)
-            .size(13)
+            .size(ui::TYPE_BODY)
             .color(color)
             .wrapping(text::Wrapping::None),
     )
     .on_press_maybe(ask.map(Message::Play))
     .padding([3, 8])
-    .style(move |_: &Theme, status| quiet(status, accent))
-    .into()
+    .style(move |_: &Theme, status| quiet(status, accent));
+    match ask {
+        Some(Ask::Back) => ui::hint(
+            btn,
+            "Step back · Backspace",
+            p,
+            font,
+            iced::widget::tooltip::Position::Top,
+        ),
+        Some(Ask::Restart) => ui::hint(
+            btn,
+            "Restart · Home",
+            p,
+            font,
+            iced::widget::tooltip::Position::Top,
+        ),
+        _ => btn.into(),
+    }
 }
 
 /// A button that shows only when the pointer is on it.

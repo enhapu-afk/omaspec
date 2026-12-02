@@ -35,6 +35,7 @@ mod beside;
 mod building;
 pub(crate) mod compare;
 mod dialogs;
+mod dispatch;
 mod doc;
 mod files;
 pub(crate) mod films;
@@ -63,11 +64,14 @@ mod reveal;
 mod screen;
 mod search;
 mod session;
+mod settings;
 pub(crate) mod site;
 mod sweep;
 mod syntax;
 pub mod table;
+mod tabs;
 mod takes;
+mod theme;
 mod tidy;
 mod timelapse;
 mod tools;
@@ -80,29 +84,29 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use iced::animation::Easing;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::time::Instant;
 use iced::widget::pane_grid;
 use iced::{Animation, Font, Size, Subscription, Task, Theme, window};
 use omaspec_core::Language;
-use omaspec_core::skin::{self, Pack};
+use omaspec_core::skin::Pack;
 use omaspec_model::Specs;
 use omaspec_render::export::Format;
 use omaspec_theme::{Palette, Theme as Omarchy};
 
 use crate::icons::Icons;
-use crate::look::{Hex, LineShift};
 use crate::paper;
 use crate::ui;
 use crate::worker::{self, Alarm, Worker};
 use compare::{Compare, Target};
+use dispatch::Pending;
 use doc::{Doc, Look};
 use help::Help;
 use picker::{Choice, Item, Kind, Picker};
 use prompt::{Asking, ExportLook, Prompt};
 use reveal::Reveal;
 use session::Store;
+use theme::icons_for;
 
 /// Lint this long after the last keystroke.
 const LINT_PAUSE: Duration = Duration::from_millis(150);
@@ -327,6 +331,12 @@ pub enum Message {
     GalleryHover(usize, bool),
     /// An example's picture for its tile, drawn for the look named.
     Thumb(u64, usize, Result<gallery::Thumb, String>),
+    /// Desktop light/dark preference changed when no Omarchy theme is active.
+    SystemTheme(iced::theme::Mode),
+    /// User chose a bundled theme (or `None` for Auto) in Settings.
+    ChooseTheme(Option<String>),
+    /// Absorbs clicks inside a modal card so the backdrop does not close it.
+    Noop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -512,6 +522,8 @@ pub enum Command {
     ToggleMenuBar,
     /// The toolbar over the diagram shows or hides; the session keeps it.
     ToggleToolbar,
+    /// Opens or closes the settings dialog (`Ctrl+,`).
+    Settings,
     /// This menu of the bar opens (F10: File).
     OpenMenu(table::Menu),
 }
@@ -524,6 +536,8 @@ pub enum Mode {
     Picker,
     /// The gallery of examples: the arrows move between its tiles.
     Gallery,
+    /// The settings card over the main window.
+    Settings,
     /// A play runs in the focused diagram: digits take its options.
     Playing,
     /// A diagram is presented: the keys of a presentation, in both
@@ -543,6 +557,7 @@ fn shortcut(key: &Key, mods: Modifiers, mode: Mode) -> Option<Command> {
         // An open menu takes every key.
         Mode::Menu => return menu::key(key),
         Mode::Gallery => gallery::key(key, mods),
+        Mode::Settings => settings::key(key, mods),
         Mode::Playing => play::key(key, mods),
         Mode::Presenting => present::key(key, mods),
         Mode::Prompt => prompt::key(key, mods),
@@ -603,6 +618,7 @@ fn window_key(key: &Key, mods: Modifiers, mode: Mode) -> Option<Command> {
             "e" if mods.shift() => Some(Command::Gallery),
             "i" if mods.shift() => Some(Command::Format),
             "." => Some(Command::Fix),
+            "," if !mods.shift() => Some(Command::Settings),
             "c" if mods.shift() => Some(Command::CopyPng),
             "s" => Some(Command::Save),
             "o" if mods.shift() => Some(Command::OpenFolder),
@@ -715,6 +731,8 @@ struct App {
     project_name: Option<String>,
 
     theme_name: String,
+    chosen_theme: Option<String>,
+    system_mode: omaspec_theme::Mode,
     palette: Palette,
     theme: Theme,
     look: Look,
@@ -742,6 +760,8 @@ struct App {
     command_window: Option<window::Id>,
     /// The gallery of examples over the editor window, while it is open.
     gallery: Option<gallery::Gallery>,
+    /// Whether the settings dialog (`Ctrl+,`) is open over the main window.
+    settings_open: bool,
     /// The pictures of its tiles, kept for the next time.
     thumbs: gallery::Thumbs,
     /// The editor window's size, which sets how many tiles fit in a row,
@@ -824,12 +844,20 @@ impl App {
 
     /// The window in the colors of `omarchy`.
     fn themed(start: Start, store: Option<Store>, omarchy: Omarchy) -> (Self, Task<Message>) {
+        let session = store.as_ref().and_then(Store::load).unwrap_or_default();
+        let chosen_theme = session.theme.clone();
+        let omarchy = match (&chosen_theme, &omarchy.source) {
+            (Some(name), omaspec_theme::Source::Fallback { .. }) => {
+                Omarchy::bundled(name).unwrap_or(omarchy)
+            }
+            _ => omarchy,
+        };
         let palette = omarchy.palette.legible();
+        let system_mode = palette.mode;
         let theme_name = omarchy.name.unwrap_or_else(|| "built-in".into());
         let font = ui::mono_font();
         let look = Look::new(&palette, &omarchy.tweaks, font);
         let icons = icons_for(&palette, 1.0);
-        let session = store.as_ref().and_then(Store::load).unwrap_or_default();
         let (main, open) = window::open(window::Settings {
             icon: crate::logo::icon(),
             platform_specific: ui::app_id("omaspec"),
@@ -864,6 +892,8 @@ impl App {
             project_name: None,
             theme: ui::iced_theme(&theme_name, &palette),
             theme_name,
+            chosen_theme,
+            system_mode,
             palette,
             look: Look {
                 motion: session.motion,
@@ -890,6 +920,7 @@ impl App {
             picker_on: None,
             command_window: None,
             gallery: None,
+            settings_open: false,
             thumbs: gallery::Thumbs::default(),
             main_size: window::Settings::default().size,
             detached_size: window::Settings::default().size,
@@ -973,10 +1004,19 @@ impl App {
 
         let mut focus = Some(app.focus_editor());
         let mut reveal = Some(app.reveal_tab());
+        let query_sys = cfg!(not(test))
+            && app.chosen_theme.is_none()
+            && omaspec_theme::current_dir().is_none_or(|d| !d.is_dir());
         let shown = open.then(move |id| {
             let scale = window::scale_factor(id).map(move |f| Message::ScaleFactor(id, f));
+            let sys = if query_sys {
+                iced_runtime::system::theme().map(Message::SystemTheme)
+            } else {
+                Task::none()
+            };
             Task::batch([
                 scale,
+                sys,
                 focus.take().unwrap_or_else(Task::none),
                 reveal.take().unwrap_or_else(Task::none),
             ])
@@ -1011,6 +1051,8 @@ impl App {
     fn mode(&self, window: window::Id) -> Mode {
         if self.gallery.is_some() && window == self.main {
             Mode::Gallery
+        } else if self.settings_open && window == self.main {
+            Mode::Settings
         } else if self.menu.as_ref().is_some_and(|m| m.on == window) {
             Mode::Menu
         } else if self.picker.is_some() && self.picker_on == Some(window) {
@@ -1072,6 +1114,11 @@ impl App {
 
     fn subscription(&self) -> Subscription<Message> {
         let theme_dir = omaspec_theme::current_dir().filter(|d| d.is_dir());
+        let sys_theme = if theme_dir.is_none() {
+            iced_runtime::system::theme_changes().map(Message::SystemTheme)
+        } else {
+            Subscription::none()
+        };
         let mut files: Vec<PathBuf> = self.docs.iter().filter_map(|d| d.path.clone()).collect();
         // A look the project pins is read again when its file changes.
         files.extend(
@@ -1086,6 +1133,7 @@ impl App {
         files.dedup();
         let doc = self.doc();
         Subscription::batch([
+            sys_theme,
             worker::service(worker::Watched {
                 theme_dir,
                 font_dir: ui::fontconfig_dir(),
@@ -1281,6 +1329,9 @@ impl App {
                 self.thumb_came(look, index, thumb);
                 Task::none()
             }
+            Message::SystemTheme(mode) => self.set_system_theme(mode),
+            Message::ChooseTheme(name) => self.choose_theme(name),
+            Message::Noop => Task::none(),
             Message::JumpTo(line) => self.jump_to(line),
             Message::Open(path) => self.open(&path),
             Message::ToggleDir(dir) => {
@@ -1634,219 +1685,6 @@ impl App {
         }
     }
 
-    /// Sends the document's text to the renderer if it changed since it was
-    /// last sent, or anyway with `again`.
-    fn render(&mut self, key: u64, again: bool) -> Task<Message> {
-        if self.worker.is_none() {
-            return Task::none();
-        }
-        let Some(doc) = self.find(key) else {
-            return Task::none();
-        };
-        let source = if again {
-            Some(doc.source_anyway())
-        } else {
-            doc.source_if_new()
-        };
-        let Some(source) = source else {
-            return Task::none();
-        };
-        let language = doc.language;
-        doc.paper.document = doc.is_document();
-        // The maps of its project show it as this tab does.
-        let maps = self.retile(key);
-        self.dispatch(key, &source, language);
-        maps
-    }
-
-    /// Sends `text` for document `doc` (or the compare diagram). When the
-    /// diagram follows the Omarchy theme, the renderer sees those colors
-    /// and the answer is mapped back onto `text`.
-    fn dispatch(&mut self, doc: u64, text: &str, language: Language) {
-        let Some(worker) = self.worker.clone() else {
-            return;
-        };
-        // A project's file: its map, which is made from the project.
-        if doc != compare::KEY && self.docs.iter().any(|d| d.key == doc && d.is_project()) {
-            return self.dispatch_map(doc, &worker);
-        }
-        let beside = App::is_beside(doc);
-        let place = if beside {
-            self.beside_place(doc)
-        } else {
-            self.place_of(doc)
-        };
-        let (source, pending) =
-            self.diagram_source_in(place.as_ref().map(|p| p.root.as_path()), text, language);
-        let linked = if doc == compare::KEY || beside {
-            None
-        } else {
-            self.linked_of(doc)
-        };
-        let id = {
-            let paper = if beside {
-                let Some(pane) = self.beside_pane(doc) else {
-                    return;
-                };
-                &mut pane.paper
-            } else if doc == compare::KEY {
-                let Some(compare) = &mut self.compare else {
-                    return;
-                };
-                &mut compare.paper
-            } else {
-                let Some(found) = self.find(doc) else {
-                    return;
-                };
-                &mut found.paper
-            };
-            paper.request_linked(&worker, doc, source, language, place, linked);
-            paper.requested()
-        };
-        if beside {
-            self.beside_tickets = self.beside_tickets.max(id);
-        }
-        if let Some(pending) = pending {
-            self.pending.insert((doc, id), pending);
-        }
-    }
-
-    /// Asks for the map beside the project's file in document `doc`: of
-    /// the folder that document shows, from the project's diagrams as
-    /// their tabs hold them, in the pane's colors (docs/adr/0026). Before
-    /// the project is read nothing is asked; it is drawn when it is.
-    fn dispatch_map(&mut self, doc: u64, worker: &Worker) {
-        let Some((atlas, _)) = self.linked_of(doc) else {
-            return;
-        };
-        let root = self.place_of(doc).map(|p| p.root);
-        let (skin, _) =
-            self.diagram_source_in(root.as_deref(), crate::look::MAP_SKIN, Language::PlantUml);
-        if let Some(found) = self.find(doc) {
-            let folder = found.folder.clone();
-            found.paper.request_map(worker, doc, skin, atlas, folder);
-        }
-    }
-
-    /// Where the file of document `doc` lives, inside the sidebar's folder
-    /// when it is there; the compare diagram lives with its tab. An unsaved
-    /// diagram lives nowhere, so its `!include`s decline.
-    fn place_of(&self, doc: u64) -> Option<omaspec_render::Place> {
-        let doc = match &self.compare {
-            Some(compare) if doc == compare::KEY => compare.a,
-            _ => doc,
-        };
-        let path = self.docs.iter().find(|d| d.key == doc)?.path.as_deref()?;
-        omaspec_render::Place::of(path, self.folder.as_deref())
-    }
-
-    /// The text the renderer should see, and how to read its lines back
-    /// when the Omarchy colors were laid over the file.
-    fn diagram_source(&self, text: &str, language: Language) -> (Arc<str>, Option<Pending>) {
-        self.diagram_source_in(None, text, language)
-    }
-
-    /// [`Self::diagram_source`] for a diagram of the project at `root`,
-    /// in the look it pins ([`Self::pane_skin`]).
-    fn diagram_source_in(
-        &self,
-        root: Option<&Path>,
-        text: &str,
-        language: Language,
-    ) -> (Arc<str>, Option<Pending>) {
-        let Some(skin) = self.pane_skin(root) else {
-            return (Arc::from(text), None);
-        };
-        match crate::look::apply(text, language, &skin) {
-            (shown, Some(shift)) => (
-                Arc::from(shown),
-                Some(Pending {
-                    original: Arc::from(text),
-                    shift,
-                }),
-            ),
-            (_, None) => (Arc::from(text), None),
-        }
-    }
-
-    /// What the pane draws a diagram of the project at `root` in: the
-    /// look the project pins (`auto` as light or dark as the theme is),
-    /// else the Omarchy colors when the diagram follows them, else nothing,
-    /// the file's own colors.
-    fn pane_skin(&self, root: Option<&Path>) -> Option<crate::look::Skin> {
-        if let Some(over) = &self.look_over {
-            return over.clone();
-        }
-        if let Some(pinned) = self.pinned_look(root) {
-            let dark = self
-                .palette
-                .background
-                .contrast(omaspec_theme::Rgb::new(255, 255, 255))
-                > self
-                    .palette
-                    .background
-                    .contrast(omaspec_theme::Rgb::new(0, 0, 0));
-            return Some(pinned.on(dark));
-        }
-        self.follow_theme
-            .then(|| crate::look::Skin::colors(self.hex_colors()))
-    }
-
-    /// The look the project at `root` pins, if its file reads; read again
-    /// only when the file changed.
-    fn pinned_look(&self, root: Option<&Path>) -> Option<crate::look::Skin> {
-        self.looks.of(root)
-    }
-
-    /// Puts a render answer back on the file it was drawn from.
-    fn untangle(&mut self, answer: &mut worker::Answer) {
-        let key = (answer.ticket.doc, answer.ticket.id);
-        let Some(pending) = self.pending.remove(&key) else {
-            return;
-        };
-        self.pending
-            .retain(|&(doc, id), _| doc != key.0 || id > key.1);
-        match &mut answer.result {
-            Ok(drawn) => drawn.map = Arc::new(pending.shift.map(&drawn.map)),
-            Err(err) => pending.shift.remap(err),
-        }
-        answer.source = pending.original;
-    }
-
-    /// Draws the shown diagram again, and the one beside it. The other
-    /// tabs draw again when they are shown.
-    fn rerender_all(&mut self) {
-        self.forget_themed_atlases();
-        let active = self.doc().key;
-        for doc in &mut self.docs {
-            if doc.key != active {
-                doc.redraw_later();
-            }
-        }
-        let _ = self.render(active, true);
-        let compare = self
-            .compare
-            .as_ref()
-            .map(|compare| (compare.text.clone(), compare.language));
-        if let Some((text, language)) = compare {
-            self.dispatch(compare::KEY, &text, language);
-        }
-        // The machines beside a scenario, in the new colors too.
-        let beside: Vec<(u64, String, Language)> = self
-            .beside
-            .as_ref()
-            .map(|b| {
-                b.panes
-                    .iter()
-                    .map(|p| (p.key, p.text(), p.language()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        for (key, text, language) in beside {
-            self.dispatch(key, &text, language);
-        }
-    }
-
     fn run(&mut self, command: Command) -> Task<Message> {
         if self.prompt.is_some() && blocks_while_asking(command) {
             return Task::none();
@@ -2039,6 +1877,10 @@ impl App {
                 self.toggle_toolbar();
                 Task::none()
             }
+            Command::Settings => {
+                self.toggle_settings();
+                Task::none()
+            }
             Command::OpenMenu(menu) => {
                 self.open_bar_menu(menu);
                 Task::none()
@@ -2047,6 +1889,7 @@ impl App {
                 self.prompt = None;
                 self.renaming = None;
                 self.gallery = None;
+                self.settings_open = false;
                 self.close_picker();
                 self.focus_editor()
             }
@@ -2098,325 +1941,6 @@ impl App {
         }
     }
 
-    /// After a change made by a command: marks, lint and render later.
-    fn edited(&mut self, key: u64) {
-        if let Some(doc) = self.find(key) {
-            let _ = doc.editor.take_dirty();
-            doc.edited();
-        }
-        self.after(Alarm::Lint(key), LINT_PAUSE);
-        self.after(Alarm::Render(key), RENDER_PAUSE);
-        self.keep_session();
-    }
-
-    fn set_language(&mut self, forced: Option<Language>) -> Task<Message> {
-        let doc = self.doc_mut();
-        let changed = doc.set_forced(forced);
-        let (key, name) = (doc.key, doc.language.name());
-        self.notice = Some(match forced {
-            Some(_) => format!("language set to {name}"),
-            None => format!("language detected: {name}"),
-        });
-        self.keep_session();
-        if changed {
-            self.render(key, false)
-        } else {
-            Task::none()
-        }
-    }
-
-    fn select(&mut self, index: usize) -> Task<Message> {
-        if index >= self.docs.len() {
-            return Task::none();
-        }
-        if index != self.active {
-            // A diagram still on the trail keeps its picture: the way back
-            // out of a link zooms over it. Dropping it here is the black
-            // frame, then the picture popping in.
-            let keep = self.docs[self.active]
-                .path
-                .as_ref()
-                .is_some_and(|path| self.trail.iter().any(|step| &step.path == path));
-            if !keep {
-                self.docs[self.active].paper.release();
-            }
-            self.left_tab = Some(self.docs[self.active].key);
-            self.tab_fade = Animation::new(false)
-                .duration(TAB_FADE)
-                .easing(Easing::EaseOut)
-                .go(true, crate::clock::now());
-            self.active = index;
-            self.prompt = None;
-            self.keep_session();
-        }
-        let key = self.doc().key;
-        let (size, factor) = (self.paper_size, self.paper_scale());
-        let paper = &mut self.doc_mut().paper;
-        let shown = Task::batch([
-            paper.set_scale_factor(factor),
-            paper.update(paper::Message::Viewport(size)),
-        ])
-        .map(move |m| Message::Paper(key, m));
-        Task::batch([
-            shown,
-            self.render(key, false),
-            self.focus_editor(),
-            self.reveal_tab(),
-        ])
-    }
-
-    /// Drops the pictures of diagrams that fell off the trail. The one on
-    /// screen stays, and so does each step still on it.
-    fn release_off_trail(&mut self) {
-        let active = self.active;
-        let drop: Vec<usize> = self
-            .docs
-            .iter()
-            .enumerate()
-            .filter(|(index, doc)| {
-                *index != active
-                    && !doc
-                        .path
-                        .as_ref()
-                        .is_some_and(|path| self.trail.iter().any(|step| &step.path == path))
-            })
-            .map(|(index, _)| index)
-            .collect();
-        for index in drop {
-            self.docs[index].paper.release();
-        }
-    }
-
-    /// Brings the active tab into the bar, scrolling only as far as it
-    /// takes. A tab that is already whole in the bar leaves it where it is.
-    fn reveal_tab(&self) -> Task<Message> {
-        let Some(doc) = self.docs.get(self.active) else {
-            return Task::none();
-        };
-        iced::advanced::widget::operate(Reveal::new(TABS.into(), tab_id(doc.key), false))
-    }
-
-    /// Ctrl+click in the diagram: to the word that draws what is there.
-    fn pick_in_diagram(&mut self, key: u64, at: iced::Point) -> Task<Message> {
-        if key != self.doc().key {
-            return Task::none();
-        }
-        // A map is made and has no source: its tile opens as by a click.
-        if self.doc().is_project() {
-            return self.follow_link(key, at);
-        }
-        match self.land_on(at) {
-            Ok(task) => {
-                self.notice = None;
-                task
-            }
-            Err(why) => {
-                self.notice = Some(why);
-                Task::none()
-            }
-        }
-    }
-
-    /// The caret lands on what is at `at` of the active tab's diagram, or
-    /// `Err` says why it cannot.
-    pub(super) fn land_on(&mut self, at: iced::Point) -> Result<Task<Message>, String> {
-        // A cell of a table: the transition it says.
-        if let Some(line) = self.doc().paper.cell_at(at) {
-            return Ok(self.jump_to(line));
-        }
-        // Right on a line: the line that draws it.
-        if let Some(line) = self.doc().paper.wire_at(at).and_then(|w| w.line) {
-            return Ok(self.jump_to(line));
-        }
-        // Words: where they are written. Words drawn over a shape, a
-        // note on a bar, are found before the shape.
-        if let Some((label, source)) = self.doc().paper.label_at(at) {
-            let written = self.doc().paper.written_at(&source, &label.text, label.nth);
-            return match written {
-                Some((line, column)) => Ok(self.jump_to_at(line, column)),
-                None => Err(format!("“{}” is not in the source", label.text)),
-            };
-        }
-        // A shape without words, a bar on a lifeline: the line that opens
-        // it, at the `++` of a message that does.
-        if let Some(line) = self.doc().paper.shape_at(at) {
-            let column = omaspec_core::recolor::bar_sign(&self.doc().text(), line)
-                .map_or(0, |sign| sign.start);
-            return Ok(self.jump_to_at(line, column));
-        }
-        Err("no label there to find in the source".into())
-    }
-
-    fn jump_to(&mut self, line: usize) -> Task<Message> {
-        self.jump_to_at(line, 0)
-    }
-
-    /// `column` is a byte on `line`. Zero stays at the indentation, which is
-    /// where a tile or a wire lands; a label lands on its own first letter.
-    fn jump_to_at(&mut self, line: usize, column: usize) -> Task<Message> {
-        let key = {
-            let doc = self.doc_mut();
-            doc.jump_to_line_at(line, column);
-            doc.key
-        };
-        self.after(Alarm::Flash(key), FLASH);
-        self.follow_caret(key);
-        let front = match self.detached {
-            Some(_) => window::gain_focus(self.main),
-            None => Task::none(),
-        };
-        Task::batch([self.focus_editor(), front])
-    }
-
-    /// Folds or unfolds the block at the caret. A caret outside every block
-    /// leaves the text as it is and says so.
-    /// The active tab written in the other language, in a new tab; what
-    /// was left out, or why nothing was written, in the notice.
-    fn convert(&mut self) -> Task<Message> {
-        let (from, text) = (self.doc().current_language(), self.doc().text());
-        let to = crate::commands::other(from);
-        let converted = match omaspec_model::convert(&text, from, to) {
-            Ok(converted) => converted,
-            Err(refused) => {
-                let at = refused
-                    .line
-                    .map(|l| format!("line {}: ", l + 1))
-                    .unwrap_or_default();
-                self.notice = Some(format!(
-                    "not written in {}: {at}{}",
-                    to.name(),
-                    refused.reason
-                ));
-                return Task::none();
-            }
-        };
-        let key = self.take_key();
-        self.docs
-            .push(Doc::unsaved(key, &converted.code, &self.look));
-        let task = self.select(self.docs.len() - 1);
-        self.notice = Some(match converted.notices.as_slice() {
-            [] => format!("written in {} in a new tab", to.name()),
-            [only] => format!("written in {} in a new tab; {}", to.name(), only.message),
-            [first, rest @ ..] => format!(
-                "written in {} in a new tab; {} (and {} more)",
-                to.name(),
-                first.message,
-                rest.len()
-            ),
-        });
-        task
-    }
-
-    fn fold_at_caret(&mut self, unfold: bool) -> Task<Message> {
-        let before = self.doc().editor.document().fold_map().display_row_count();
-        self.doc_mut().editor.collapse_at_caret(unfold);
-        let after = self.doc().editor.document().fold_map().display_row_count();
-        if before == after {
-            self.notice = Some(if unfold {
-                "nothing to expand here".into()
-            } else {
-                "nothing to collapse here".into()
-            });
-        }
-        Task::none()
-    }
-
-    /// The skin the menu points at, shown in the pane before it is chosen:
-    /// the diagram at hand drawn with that pack, as the choice would have
-    /// it. Pointing elsewhere brings the diagram's own picture back.
-    pub(super) fn preview_pointed(&mut self) {
-        let pointed = self.menu.as_ref().and_then(menu::Open::chosen);
-        let Some(Command::Skin(pack)) = pointed else {
-            self.end_preview();
-            return;
-        };
-        if self.doc().is_project() || self.doc().is_document() {
-            return;
-        }
-        let hex = self.hex_colors();
-        let colors = hex.colors();
-        let doc = self.doc();
-        let (key, language) = (doc.key, doc.language);
-        let mut text = doc.text();
-        let Some((range, new)) = skin::edit(&text, language, pack, &colors) else {
-            // The pack is in already: the picture on screen is the preview.
-            self.end_preview();
-            return;
-        };
-        text.replace_range(range, &new);
-        self.previewing = Some(key);
-        self.dispatch(key, &text, language);
-    }
-
-    /// The pane shows its diagram's own picture again, if a skin was
-    /// previewed in it.
-    pub(super) fn end_preview(&mut self) {
-        let Some(key) = self.previewing.take() else {
-            return;
-        };
-        let Some(doc) = self.find(key) else {
-            return;
-        };
-        let (text, language) = (doc.text(), doc.language);
-        self.dispatch(key, &text, language);
-    }
-
-    /// Puts `pack` into the source (one undo step), replacing a pack
-    /// there, or takes it out.
-    fn skin(&mut self, pack: Option<Pack>) -> Task<Message> {
-        let hex = self.hex_colors();
-        let colors = hex.colors();
-        let doc = self.doc();
-        let key = doc.key;
-        let Some(edit) = skin::edit(&doc.text(), doc.language, pack, &colors) else {
-            self.notice = Some(match pack {
-                Some(p) => format!("the {} skin is in already", p.name()),
-                None => "no skin to remove".into(),
-            });
-            return Task::none();
-        };
-        self.doc_mut().replace(vec![edit]);
-        self.edited(key);
-        self.notice = Some(match pack {
-            Some(p) => format!("skin: {} (Ctrl+Z undoes it)", p.name()),
-            None => "skin removed".into(),
-        });
-        self.render(key, false)
-    }
-
-    fn reload_theme(&mut self) {
-        let omarchy = Omarchy::load_current();
-        let palette = omarchy.palette.legible();
-        self.theme_name = omarchy.name.unwrap_or_else(|| "built-in".into());
-        self.theme = ui::iced_theme(&self.theme_name, &palette);
-        self.look = Look {
-            motion: self.look.motion,
-            views: self.look.views,
-            ..Look::new(&palette, &omarchy.tweaks, self.font)
-        };
-        self.icons = icons_for(&palette, self.main_scale);
-        self.palette = palette;
-        for doc in &mut self.docs {
-            doc.set_look(&self.look);
-        }
-        if self.follow_theme {
-            self.rerender_all();
-        }
-    }
-
-    /// Writes in `font` from now on (`omarchy font set` changed
-    /// `monospace`).
-    fn set_font(&mut self, font: Font) {
-        if font == self.font {
-            return;
-        }
-        self.font = font;
-        self.look.font = font;
-        for doc in &mut self.docs {
-            doc.set_font(font);
-        }
-    }
-
     /// Whether something on screen still moves at `now`, so the window
     /// draws frames. The diagram's fade asks for its own. The light on
     /// the caret's name is here, so a frame keeps coming while it glides.
@@ -2442,17 +1966,6 @@ impl App {
         self.docs[index].paper.follow_source(&text, row, col);
         self.focus_follows(index, &text, row as usize, col as usize);
     }
-
-    /// Omarchy colors as `#rrggbb`, for a skin block.
-    fn hex_colors(&self) -> Hex {
-        Hex::of(&self.palette)
-    }
-}
-
-/// A render whose source had the Omarchy colors laid over the file.
-struct Pending {
-    original: Arc<str>,
-    shift: LineShift,
 }
 
 /// Drops the keyboard focus, so typing does not change the source while
@@ -2465,11 +1978,6 @@ fn blur() -> Task<Message> {
 /// below the source when `stacked`. Without the diagram (in its own
 /// window) the other areas take the whole width. Without the sidebar,
 /// source and diagram share it.
-/// The icons in the colors the window draws them in, at its `scale`.
-fn icons_for(p: &Palette, scale: f32) -> Icons {
-    Icons::new(&[p.accent, p.magenta, ui::quiet(p), p.foreground], scale)
-}
-
 fn layout(sidebar: bool, diagram: bool, stacked: bool) -> pane_grid::State<Pane> {
     use pane_grid::Configuration;
     let source = Configuration::Pane(Pane::Source);
@@ -2512,7 +2020,7 @@ fn stacked(size: Size) -> bool {
 /// the root (a start from a menu), which hold far more than diagrams.
 fn working_folder() -> Option<PathBuf> {
     let dir = std::env::current_dir().ok()?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::files::user_home();
     (dir.parent().is_some() && Some(&dir) != home.as_ref()).then_some(dir)
 }
 
@@ -2533,9 +2041,9 @@ fn free_name(dir: &Path, stem: &str, extension: &str, taken: &[&Path]) -> PathBu
 
 /// `path` with the home folder as `~`.
 fn home_relative(path: &Path) -> String {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::files::user_home();
     match home.and_then(|h| path.strip_prefix(h).ok().map(Path::to_owned)) {
-        Some(rest) => format!("~/{}", rest.display()),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
         None => path.display().to_string(),
     }
 }

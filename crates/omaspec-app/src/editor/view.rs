@@ -110,7 +110,7 @@ pub(super) fn focus_color(p: &Palette, quiet: Rgb) -> Rgb {
 }
 
 /// The size of the sidebar's heading.
-const HEADING: f32 = 10.5;
+const HEADING: f32 = ui::TYPE_CAPTION;
 
 /// `words` as they fit `width` set in the window's monospace face at
 /// `size` (a character is 0.6 of the size wide): whole, or cut with an
@@ -228,11 +228,11 @@ impl App {
             let p = &self.palette;
             let line = row![
                 self.label(caption.left.clone(), p.foreground)
-                    .size(15)
+                    .size(ui::TYPE_SUBHEAD)
                     .wrapping(text::Wrapping::None),
                 iced::widget::Space::new().width(Length::Fill),
                 self.label(caption.right.clone(), p.muted)
-                    .size(14)
+                    .size(ui::TYPE_BODY)
                     .wrapping(text::Wrapping::None),
             ]
             .spacing(16)
@@ -263,6 +263,10 @@ impl App {
     pub(super) fn main_view(&self) -> Element<'_, Message> {
         // The focused area's frame fades in as the one before fades out.
         let lit = self.focus_fade.interpolate(0.0, 1.0, crate::clock::now());
+        let p = &self.palette;
+        let split_hover = ui::alpha(p.accent, 0.55);
+        let split_picked = ui::color(p.accent);
+        let region_fill = ui::alpha(p.accent, 0.08);
         let grid = pane_grid::PaneGrid::new(&self.panes, |_, pane, _maximized| {
             let (body, quiet, fill) = match pane {
                 Pane::Files => (
@@ -296,11 +300,37 @@ impl App {
         })
         .on_click(Message::Focus)
         .on_resize(8, Message::Resized)
-        .spacing(2);
-        // The gap between the panes shows as a line.
+        .spacing(4)
+        .style(move |_: &Theme| pane_grid::Style {
+            hovered_region: pane_grid::Highlight {
+                background: region_fill.into(),
+                border: iced::Border {
+                    color: split_hover,
+                    width: 1.0,
+                    radius: AREA_RADIUS.into(),
+                },
+            },
+            picked_split: pane_grid::Line {
+                color: split_picked,
+                width: 2.0,
+            },
+            hovered_split: pane_grid::Line {
+                color: split_hover,
+                width: 2.0,
+            },
+        });
+        // The gap between the panes shows as a line with a centered grip.
         let line = ui::color(self.palette.dark_background);
-        let grid =
-            container(grid).style(move |_: &Theme| container::Style::default().background(line));
+        let grips = iced::widget::Canvas::new(SplitGrips {
+            panes: &self.panes,
+            color: ui::alpha(ui::quiet(p), 0.5),
+        })
+        .width(Length::Fill)
+        .height(Length::Fill);
+        let grid = container(stack![grid, grips])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_: &Theme| container::Style::default().background(line));
         let bottom = match &self.prompt {
             Some(prompt) => self.prompt_bar(prompt),
             None => self.status_bar(),
@@ -316,9 +346,10 @@ impl App {
         let window = self.with_picker(Some(window_id), body.into());
         let window = self.with_menu(window_id, window);
         // A stack either way, as for the picker.
-        let window = match self.gallery {
-            Some(_) => stack![window, self.gallery_view()],
-            None => stack![window],
+        let window = match (self.gallery.is_some(), self.settings_open) {
+            (true, _) => stack![window, self.gallery_view()],
+            (false, true) => stack![window, self.settings_view()],
+            (false, false) => stack![window],
         };
         keys::Guard::new(window, move |key, mods| {
             on_diagram
@@ -465,7 +496,13 @@ impl App {
             toggle(c.show_behavior, "behavior", Command::CompareBehavior),
             Space::new().width(8),
             toggle(c.sync, "zoom together", Command::CompareSync),
-            toggle(false, "×", Command::StopCompare),
+            ui::hint(
+                toggle(false, "×", Command::StopCompare),
+                "Stop comparing",
+                p,
+                self.font,
+                iced::widget::tooltip::Position::Bottom,
+            ),
         ]
         .spacing(4)
         .align_y(Alignment::Center);
@@ -582,7 +619,7 @@ impl App {
     pub(super) fn label(&self, s: impl Into<String>, color: Rgb) -> text::Text<'_> {
         text(s.into())
             .font(self.font)
-            .size(13)
+            .size(ui::TYPE_BODY)
             .color(ui::color(color))
             .wrapping(text::Wrapping::None)
     }
@@ -667,7 +704,7 @@ impl App {
     pub(super) fn small(&self, s: impl Into<String>, color: Rgb) -> text::Text<'_> {
         text(s.into())
             .font(self.font)
-            .size(12)
+            .size(ui::TYPE_SMALL)
             .color(ui::color(color))
             .wrapping(text::Wrapping::None)
     }
@@ -678,7 +715,7 @@ impl App {
         ui::pill(
             text(s.into())
                 .font(self.font)
-                .size(10.5)
+                .size(ui::TYPE_CAPTION)
                 .color(ui::color(ui::quiet(p)))
                 .wrapping(text::Wrapping::None),
             Some(ui::color(p.background)),
@@ -994,15 +1031,20 @@ impl App {
                 (e, _) => parts.push(ui::badge(e.to_string(), p.red, p.background, self.font)),
             }
             let end: Element<'_, Message> = if hovered || (active && !doc.modified) {
-                mouse_area(
-                    container(self.small("×", p.foreground))
-                        .width(14)
-                        .align_x(Alignment::Center),
+                ui::hint(
+                    mouse_area(
+                        container(self.small("×", p.foreground))
+                            .width(14)
+                            .align_x(Alignment::Center),
+                    )
+                    .on_press(Message::Close(i))
+                    .on_middle_press(Message::Close(i))
+                    .interaction(iced::mouse::Interaction::Pointer),
+                    "Close tab · Ctrl+W",
+                    p,
+                    self.font,
+                    iced::widget::tooltip::Position::Bottom,
                 )
-                .on_press(Message::Close(i))
-                .on_middle_press(Message::Close(i))
-                .interaction(iced::mouse::Interaction::Pointer)
-                .into()
             } else if doc.modified {
                 container(ui::pill(
                     Space::new().width(7).height(7),
@@ -1970,6 +2012,88 @@ fn detached_key(
         Key::Character("f") if plain => Some(Command::Fit),
         Key::Named(Named::Escape) => Some(Command::Detach),
         _ => shortcut(key, mods, Mode::Editing),
+    }
+}
+
+/// Centered grip pills drawn in the 4 px divider gaps between panes without
+/// capturing mouse input, so resizing and clicking pass straight through to
+/// the `PaneGrid` underneath.
+struct SplitGrips<'a> {
+    panes: &'a pane_grid::State<Pane>,
+    color: iced::Color,
+}
+
+impl iced::widget::canvas::Program<Message> for SplitGrips<'_> {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path};
+        let size = bounds.size();
+        let mut frame = Frame::new(renderer, size);
+        let regions: Vec<iced::Rectangle> = self
+            .panes
+            .layout()
+            .pane_regions(4.0, 0.0, size)
+            .into_values()
+            .collect();
+        for (i, a) in regions.iter().enumerate() {
+            for b in &regions[i + 1..] {
+                // Vertical divider between left/right panes separated by the 4 px gap.
+                let gap_ab = b.x - (a.x + a.width);
+                let gap_ba = a.x - (b.x + b.width);
+                if (gap_ab - 4.0).abs() < 1.5 || (gap_ba - 4.0).abs() < 1.5 {
+                    let mid_x = if (gap_ab - 4.0).abs() < 1.5 {
+                        a.x + a.width + 2.0
+                    } else {
+                        b.x + b.width + 2.0
+                    };
+                    let top = a.y.max(b.y);
+                    let bot = (a.y + a.height).min(b.y + b.height);
+                    if bot - top > 32.0 {
+                        let mid_y = (top + bot) * 0.5;
+                        frame.fill(
+                            &Path::rounded_rectangle(
+                                iced::Point::new(mid_x - 1.0, mid_y - 11.0),
+                                iced::Size::new(2.0, 22.0),
+                                1.0.into(),
+                            ),
+                            self.color,
+                        );
+                    }
+                }
+                // Horizontal divider between top/bottom panes separated by the 4 px gap.
+                let vgap_ab = b.y - (a.y + a.height);
+                let vgap_ba = a.y - (b.y + b.height);
+                if (vgap_ab - 4.0).abs() < 1.5 || (vgap_ba - 4.0).abs() < 1.5 {
+                    let mid_y = if (vgap_ab - 4.0).abs() < 1.5 {
+                        a.y + a.height + 2.0
+                    } else {
+                        b.y + b.height + 2.0
+                    };
+                    let left = a.x.max(b.x);
+                    let right = (a.x + a.width).min(b.x + b.width);
+                    if right - left > 32.0 {
+                        let mid_x = (left + right) * 0.5;
+                        frame.fill(
+                            &Path::rounded_rectangle(
+                                iced::Point::new(mid_x - 11.0, mid_y - 1.0),
+                                iced::Size::new(22.0, 2.0),
+                                1.0.into(),
+                            ),
+                            self.color,
+                        );
+                    }
+                }
+            }
+        }
+        vec![frame.into_geometry()]
     }
 }
 

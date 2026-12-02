@@ -93,7 +93,7 @@ impl Created {
 pub fn create(dir: &Path, language: Language, git: bool) -> Result<Created> {
     let root =
         std::path::absolute(dir).with_context(|| format!("no folder `{}`", dir.display()))?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::files::user_home();
     if root.parent().is_none() || home.as_deref() == Some(root.as_path()) {
         bail!(
             "`{}` is no place for a project; give it a folder of its own",

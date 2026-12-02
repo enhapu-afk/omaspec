@@ -154,7 +154,7 @@ fn stay(count: usize) -> f32 {
 /// or a theme's name, looked for among Omarchy's and the writer's own;
 /// every bundled theme where none is named.
 fn theme_files(names: &[String]) -> Result<Vec<String>> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::files::user_home();
     let dirs: Vec<PathBuf> = [Some(PathBuf::from(BUNDLED)), home.map(|h| h.join(OWN))]
         .into_iter()
         .flatten()
@@ -166,21 +166,37 @@ fn theme_files(names: &[String]) -> Result<Vec<String>> {
         .filter(|name| !name.is_empty())
         .collect();
     if names.is_empty() {
-        // By their names, as Omarchy lists them.
-        let mut found: Vec<(String, String)> = std::fs::read_dir(BUNDLED)
-            .with_context(|| format!("no bundled themes in {BUNDLED}: name the themes, as --themes a/colors.toml,b/colors.toml"))?
-            .flatten()
-            .map(|entry| (entry.file_name().to_string_lossy().into_owned(), entry.path().join("colors.toml")))
-            .filter(|(_, file)| file.is_file())
-            .map(|(name, file)| (name, file.to_string_lossy().into_owned()))
-            .collect();
-        found.sort();
-        return Ok(found.into_iter().map(|(_, file)| file).collect());
+        // By their names, as Omarchy lists them; or the built-in palettes
+        // when Omarchy's folder is absent (Windows, other desktops).
+        if let Ok(entries) = std::fs::read_dir(BUNDLED) {
+            let mut found: Vec<(String, String)> = entries
+                .flatten()
+                .map(|entry| {
+                    (
+                        entry.file_name().to_string_lossy().into_owned(),
+                        entry.path().join("colors.toml"),
+                    )
+                })
+                .filter(|(_, file)| file.is_file())
+                .map(|(name, file)| (name, file.to_string_lossy().into_owned()))
+                .collect();
+            if !found.is_empty() {
+                found.sort();
+                return Ok(found.into_iter().map(|(_, file)| file).collect());
+            }
+        }
+        return Ok(omaspec_theme::BUNDLED_THEMES
+            .iter()
+            .map(|b| b.name.to_owned())
+            .collect());
     }
     names
         .iter()
         .map(|&name| {
-            if name == "built-in" || Path::new(name).is_file() {
+            if name == "built-in"
+                || omaspec_theme::Theme::bundled(name).is_some()
+                || Path::new(name).is_file()
+            {
                 return Ok(name.to_owned());
             }
             dirs.iter()

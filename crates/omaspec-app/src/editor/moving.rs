@@ -134,6 +134,8 @@ pub struct Moving {
     pub quality: super::gifs::Quality,
 }
 
+const MAX_PLAY_STEPS: usize = 10_000;
+
 impl Moving {
     /// The width the film is laid out at where one is asked for:
     /// `--width`, or the widest up to `--size`'s at which `high`, the
@@ -169,9 +171,9 @@ impl Moving {
     /// which end the play, so none of them is left out without a word.
     fn machine_steps(&self) -> usize {
         match self.steps {
-            Some(steps) => steps,
+            Some(steps) => steps.min(MAX_PLAY_STEPS),
             None if self.events.is_empty() => MACHINE_STEPS,
-            None => usize::MAX,
+            None => MAX_PLAY_STEPS,
         }
     }
 
@@ -179,8 +181,7 @@ impl Moving {
     pub(super) fn read(&self) -> Result<String> {
         match &self.text {
             Some(text) => Ok(text.clone()),
-            None => std::fs::read_to_string(&self.file)
-                .with_context(|| format!("cannot read {}", self.file.display())),
+            None => crate::files::read_input(Some(&self.file)).map(|input| input.text),
         }
     }
 
@@ -285,6 +286,14 @@ pub fn play(args: &Moving) -> Result<String> {
             args.output.display()
         )
     })?;
+    anyhow::ensure!(
+        args.steps.is_none_or(|s| s <= MAX_PLAY_STEPS),
+        "--steps takes at most {MAX_PLAY_STEPS}"
+    );
+    anyhow::ensure!(
+        args.events.len() <= MAX_PLAY_STEPS,
+        "--events takes at most {MAX_PLAY_STEPS} events"
+    );
     let fps = args.fps.unwrap_or(film.usual_fps());
     let timing = args.timing;
     anyhow::ensure!(
@@ -1536,6 +1545,9 @@ pub(super) fn theme(named: Option<&str>) -> Result<Omarchy> {
     match named {
         None => Ok(Omarchy::load_current()),
         Some("built-in") => Ok(built_in("built-in")),
+        Some(name) if Omarchy::bundled(name).is_some() => {
+            Ok(Omarchy::bundled(name).expect("checked"))
+        }
         Some(file) => {
             let colors_file = PathBuf::from(file);
             let palette = omaspec_theme::Palette::load(&colors_file)

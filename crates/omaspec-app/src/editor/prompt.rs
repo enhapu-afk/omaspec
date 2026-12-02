@@ -130,9 +130,17 @@ impl App {
                     folder.join(name).display().to_string()
                 }
             },
-            Asking::Open | Asking::FollowTrace(_) => format!("{}/", folder.display()),
+            Asking::Open | Asking::FollowTrace(_) => {
+                format!("{}{}", folder.display(), std::path::MAIN_SEPARATOR)
+            }
             // Beside the project the sidebar is in, not inside it.
-            Asking::NewProject { .. } => format!("{}/", self.project_base().display()),
+            Asking::NewProject { .. } => {
+                format!(
+                    "{}{}",
+                    self.project_base().display(),
+                    std::path::MAIN_SEPARATOR
+                )
+            }
             Asking::Export(format) => suggested_export(doc, &folder, format),
             Asking::Animation => self.suggested_animation().display().to_string(),
             Asking::ExportProject => self
@@ -612,8 +620,11 @@ pub(super) fn expand(input: &str) -> Option<PathBuf> {
     if input.is_empty() {
         return None;
     }
-    let path = match input.strip_prefix("~/") {
-        Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
+    let path = match input
+        .strip_prefix("~/")
+        .or_else(|| input.strip_prefix("~\\"))
+    {
+        Some(rest) => crate::files::user_home()?.join(rest),
         None => PathBuf::from(input),
     };
     std::path::absolute(path).ok()

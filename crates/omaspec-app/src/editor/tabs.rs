@@ -1,0 +1,219 @@
+//! Switching tabs, jumping from the diagram to its line in the source,
+//! folding source blocks and converting a tab to the other language.
+
+use iced::animation::Easing;
+use iced::{Animation, Task, window};
+use omaspec_core::Language;
+
+use super::doc::Doc;
+use super::reveal::Reveal;
+use super::{App, FLASH, LINT_PAUSE, Message, RENDER_PAUSE, TAB_FADE, TABS, tab_id};
+use crate::paper;
+use crate::worker::Alarm;
+
+impl App {
+    /// After a change made by a command: marks, lint and render later.
+    pub(super) fn edited(&mut self, key: u64) {
+        if let Some(doc) = self.find(key) {
+            let _ = doc.editor.take_dirty();
+            doc.edited();
+        }
+        self.after(Alarm::Lint(key), LINT_PAUSE);
+        self.after(Alarm::Render(key), RENDER_PAUSE);
+        self.keep_session();
+    }
+
+    pub(super) fn set_language(&mut self, forced: Option<Language>) -> Task<Message> {
+        let doc = self.doc_mut();
+        let changed = doc.set_forced(forced);
+        let (key, name) = (doc.key, doc.language.name());
+        self.notice = Some(match forced {
+            Some(_) => format!("language set to {name}"),
+            None => format!("language detected: {name}"),
+        });
+        self.keep_session();
+        if changed {
+            self.render(key, false)
+        } else {
+            Task::none()
+        }
+    }
+
+    pub(super) fn select(&mut self, index: usize) -> Task<Message> {
+        if index >= self.docs.len() {
+            return Task::none();
+        }
+        if index != self.active {
+            let keep = self.docs[self.active]
+                .path
+                .as_ref()
+                .is_some_and(|path| self.trail.iter().any(|step| &step.path == path));
+            if !keep {
+                self.docs[self.active].paper.release();
+            }
+            self.left_tab = Some(self.docs[self.active].key);
+            self.tab_fade = Animation::new(false)
+                .duration(TAB_FADE)
+                .easing(Easing::EaseOut)
+                .go(true, crate::clock::now());
+            self.active = index;
+            self.prompt = None;
+            self.keep_session();
+        }
+        let key = self.doc().key;
+        let (size, factor) = (self.paper_size, self.paper_scale());
+        let paper = &mut self.doc_mut().paper;
+        let shown = Task::batch([
+            paper.set_scale_factor(factor),
+            paper.update(paper::Message::Viewport(size)),
+        ])
+        .map(move |m| Message::Paper(key, m));
+        Task::batch([
+            shown,
+            self.render(key, false),
+            self.focus_editor(),
+            self.reveal_tab(),
+        ])
+    }
+
+    /// Drops the pictures of diagrams that fell off the trail.
+    pub(super) fn release_off_trail(&mut self) {
+        let active = self.active;
+        let drop: Vec<usize> = self
+            .docs
+            .iter()
+            .enumerate()
+            .filter(|(index, doc)| {
+                *index != active
+                    && !doc
+                        .path
+                        .as_ref()
+                        .is_some_and(|path| self.trail.iter().any(|step| &step.path == path))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for index in drop {
+            self.docs[index].paper.release();
+        }
+    }
+
+    /// Brings the active tab into the bar, scrolling only as far as it takes.
+    pub(super) fn reveal_tab(&self) -> Task<Message> {
+        let Some(doc) = self.docs.get(self.active) else {
+            return Task::none();
+        };
+        iced::advanced::widget::operate(Reveal::new(TABS.into(), tab_id(doc.key), false))
+    }
+
+    /// Ctrl+click in the diagram: to the word that draws what is there.
+    pub(super) fn pick_in_diagram(&mut self, key: u64, at: iced::Point) -> Task<Message> {
+        if key != self.doc().key {
+            return Task::none();
+        }
+        if self.doc().is_project() {
+            return self.follow_link(key, at);
+        }
+        match self.land_on(at) {
+            Ok(task) => {
+                self.notice = None;
+                task
+            }
+            Err(why) => {
+                self.notice = Some(why);
+                Task::none()
+            }
+        }
+    }
+
+    /// The caret lands on what is at `at` of the active tab's diagram.
+    pub(super) fn land_on(&mut self, at: iced::Point) -> Result<Task<Message>, String> {
+        if let Some(line) = self.doc().paper.cell_at(at) {
+            return Ok(self.jump_to(line));
+        }
+        if let Some(line) = self.doc().paper.wire_at(at).and_then(|w| w.line) {
+            return Ok(self.jump_to(line));
+        }
+        if let Some((label, source)) = self.doc().paper.label_at(at) {
+            let written = self.doc().paper.written_at(&source, &label.text, label.nth);
+            return match written {
+                Some((line, column)) => Ok(self.jump_to_at(line, column)),
+                None => Err(format!("“{}” is not in the source", label.text)),
+            };
+        }
+        if let Some(line) = self.doc().paper.shape_at(at) {
+            let column = omaspec_core::recolor::bar_sign(&self.doc().text(), line)
+                .map_or(0, |sign| sign.start);
+            return Ok(self.jump_to_at(line, column));
+        }
+        Err("no label there to find in the source".into())
+    }
+
+    pub(super) fn jump_to(&mut self, line: usize) -> Task<Message> {
+        self.jump_to_at(line, 0)
+    }
+
+    pub(super) fn jump_to_at(&mut self, line: usize, column: usize) -> Task<Message> {
+        let key = {
+            let doc = self.doc_mut();
+            doc.jump_to_line_at(line, column);
+            doc.key
+        };
+        self.after(Alarm::Flash(key), FLASH);
+        self.follow_caret(key);
+        let front = match self.detached {
+            Some(_) => window::gain_focus(self.main),
+            None => Task::none(),
+        };
+        Task::batch([self.focus_editor(), front])
+    }
+
+    /// The active tab written in the other language, in a new tab.
+    pub(super) fn convert(&mut self) -> Task<Message> {
+        let (from, text) = (self.doc().current_language(), self.doc().text());
+        let to = crate::commands::other(from);
+        let converted = match omaspec_model::convert(&text, from, to) {
+            Ok(converted) => converted,
+            Err(refused) => {
+                let at = refused
+                    .line
+                    .map(|l| format!("line {}: ", l + 1))
+                    .unwrap_or_default();
+                self.notice = Some(format!(
+                    "not written in {}: {at}{}",
+                    to.name(),
+                    refused.reason
+                ));
+                return Task::none();
+            }
+        };
+        let key = self.take_key();
+        self.docs
+            .push(Doc::unsaved(key, &converted.code, &self.look));
+        let task = self.select(self.docs.len() - 1);
+        self.notice = Some(match converted.notices.as_slice() {
+            [] => format!("written in {} in a new tab", to.name()),
+            [only] => format!("written in {} in a new tab; {}", to.name(), only.message),
+            [first, rest @ ..] => format!(
+                "written in {} in a new tab; {} (and {} more)",
+                to.name(),
+                first.message,
+                rest.len()
+            ),
+        });
+        task
+    }
+
+    pub(super) fn fold_at_caret(&mut self, unfold: bool) -> Task<Message> {
+        let before = self.doc().editor.document().fold_map().display_row_count();
+        self.doc_mut().editor.collapse_at_caret(unfold);
+        let after = self.doc().editor.document().fold_map().display_row_count();
+        if before == after {
+            self.notice = Some(if unfold {
+                "nothing to expand here".into()
+            } else {
+                "nothing to collapse here".into()
+            });
+        }
+        Task::none()
+    }
+}

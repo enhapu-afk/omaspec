@@ -3,10 +3,18 @@
 
 use std::sync::LazyLock;
 
-use iced::widget::container;
+use iced::widget::{container, text, tooltip};
 use iced::window;
 use iced::{Color, Element, Font, Length, Theme};
 use omaspec_theme::{Palette, Rgb};
+
+/// Ordered type scale shared across bars, sidebars, menus and dialogs:
+/// captions & badges -> small controls -> body labels -> subheads -> titles.
+pub const TYPE_CAPTION: f32 = 10.5;
+pub const TYPE_SMALL: f32 = 12.0;
+pub const TYPE_BODY: f32 = 13.0;
+pub const TYPE_SUBHEAD: f32 = 15.0;
+pub const TYPE_TITLE: f32 = 18.0;
 
 pub fn color(c: Rgb) -> Color {
     Color::from_rgb8(c.r, c.g, c.b)
@@ -51,18 +59,54 @@ pub fn pill<'a, M: 'a>(
 /// A number or a sign on a color, as the play bar numbers its options.
 pub fn badge<'a, M: 'a>(s: impl Into<String>, fill: Rgb, ink: Rgb, font: Font) -> Element<'a, M> {
     pill(
-        iced::widget::text(s.into())
+        text(s.into())
             .font(Font {
                 weight: iced::font::Weight::Bold,
                 ..font
             })
-            .size(10.5)
+            .size(TYPE_CAPTION)
             .color(color(ink))
-            .wrapping(iced::widget::text::Wrapping::None),
+            .wrapping(text::Wrapping::None),
         Some(color(fill)),
         None,
     )
     .padding([0, 6])
+    .into()
+}
+
+/// Wraps an icon or compact button in a single-box tooltip styled to the
+/// active palette.
+pub fn hint<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    tip: impl Into<String>,
+    p: &Palette,
+    font: Font,
+    position: tooltip::Position,
+) -> Element<'a, M> {
+    let (fill, edge, ink) = (
+        color(p.dark_background),
+        alpha(p.accent, 0.45),
+        color(p.foreground),
+    );
+    let label = text(tip.into())
+        .font(font)
+        .size(TYPE_SMALL)
+        .color(ink)
+        .wrapping(text::Wrapping::None);
+    tooltip(
+        content,
+        container(label).padding([3, 8]).style(move |_: &Theme| {
+            container::Style::default()
+                .background(fill)
+                .border(iced::Border {
+                    color: edge,
+                    width: 1.0,
+                    radius: 6.0.into(),
+                })
+        }),
+        position,
+    )
+    .gap(4)
     .into()
 }
 
@@ -102,8 +146,9 @@ pub fn current_mono_font() -> Font {
     }
 }
 
-/// The name of the family fontconfig resolves `monospace` to now; none
-/// without fontconfig.
+/// The name of the family fontconfig resolves `monospace` to now; on
+/// Windows, Cascadia Mono if installed, else Consolas.
+#[cfg(not(windows))]
 pub fn mono_family() -> Option<String> {
     std::process::Command::new("fc-match")
         .args(["-f", "%{family[0]}", "monospace"])
@@ -113,6 +158,27 @@ pub fn mono_family() -> Option<String> {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .map(|f| f.trim().to_owned())
         .filter(|f| !f.is_empty())
+}
+
+#[cfg(windows)]
+pub fn mono_family() -> Option<String> {
+    let win_fonts = std::env::var_os("WINDIR")
+        .or_else(|| std::env::var_os("SYSTEMROOT"))
+        .map(|d| std::path::PathBuf::from(d).join("Fonts"));
+    let user_fonts = std::env::var_os("LOCALAPPDATA").map(|d| {
+        std::path::PathBuf::from(d)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Fonts")
+    });
+    let has_cascadia = [win_fonts, user_fonts].into_iter().flatten().any(|dir| {
+        dir.join("CascadiaMono.ttf").is_file() || dir.join("CascadiaCode.ttf").is_file()
+    });
+    Some(if has_cascadia {
+        "Cascadia Mono".to_owned()
+    } else {
+        "Consolas".to_owned()
+    })
 }
 
 /// Fonts are looked up by a `'static` name: each family is kept once.
@@ -131,12 +197,19 @@ fn static_name(family: String) -> &'static str {
 
 /// Where `omarchy font set` writes the user's fontconfig
 /// (`$XDG_CONFIG_HOME/fontconfig`, by default `~/.config/fontconfig`).
+/// Windows has no fontconfig directory.
+#[cfg(not(windows))]
 pub fn fontconfig_dir() -> Option<std::path::PathBuf> {
     let config = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         Some(dir) => std::path::PathBuf::from(dir),
         None => std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config"),
     };
     Some(config.join("fontconfig"))
+}
+
+#[cfg(windows)]
+pub fn fontconfig_dir() -> Option<std::path::PathBuf> {
+    None
 }
 
 /// The first line of `s`, cut to 140 characters.
@@ -181,7 +254,8 @@ pub fn snapshot<M>(
 
 /// A desktop notification: Omarchy's own when there is one (it looks like
 /// the rest of the desktop), else `notify-send`. Best effort, in the
-/// background; nothing in tests.
+/// background; nothing in tests or on desktops without Linux notifications.
+#[cfg(target_os = "linux")]
 pub fn notify(headline: &str, body: &str) {
     if cfg!(test) {
         return;
@@ -198,6 +272,9 @@ pub fn notify(headline: &str, body: &str) {
         }
     });
 }
+
+#[cfg(not(target_os = "linux"))]
+pub fn notify(_headline: &str, _body: &str) {}
 
 /// The window settings that name the window to the desktop: on Linux its
 /// app id (`omaspec`, `omaspec-preview`), which Hyprland's rules match.

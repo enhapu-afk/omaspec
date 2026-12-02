@@ -112,6 +112,7 @@ impl Command {
             | Command::StateTable
             | Command::StateOrbit
             | Command::Outline
+            | Command::Settings
             | Command::Suggest
             | Command::Fix
             | Command::FixAll

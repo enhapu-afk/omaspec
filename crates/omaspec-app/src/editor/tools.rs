@@ -94,24 +94,7 @@ impl App {
             } else {
                 format!("{} · {}", entry.label, entry.keys)
             };
-            let (fill, edge) = (ui::color(p.dark_background), ui::alpha(p.accent, 0.45));
-            tooltip(
-                tool,
-                container(self.small(tip, p.foreground))
-                    .padding([3, 8])
-                    .style(move |_: &iced::Theme| {
-                        container::Style::default()
-                            .background(fill)
-                            .border(iced::Border {
-                                color: edge,
-                                width: 1.0,
-                                radius: 6.0.into(),
-                            })
-                    }),
-                tooltip::Position::Bottom,
-            )
-            .gap(4)
-            .into()
+            ui::hint(tool, tip, p, self.font, tooltip::Position::Bottom)
         });
         let bg = ui::color(p.dark_background);
         container(row(tools).spacing(2).align_y(Alignment::Center))

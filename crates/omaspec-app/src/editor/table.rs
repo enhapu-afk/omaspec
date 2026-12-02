@@ -642,6 +642,10 @@ pub const TABLE: &[Entry] = &[
         .menu(Help)
         .gap()
         .short("Every command…"),
+    cmd("Open the settings dialog", "Ctrl+,", Command::Settings)
+        .menu(File)
+        .gap()
+        .short("Settings…"),
     cmd("Quit", "Ctrl+Q", Command::Quit).menu(File).gap(),
 ];
 

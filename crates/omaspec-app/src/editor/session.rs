@@ -65,6 +65,10 @@ pub struct Session {
     /// The outline stands beside the source.
     #[serde(default)]
     pub outline: bool,
+    /// A bundled theme chosen in Settings when no Omarchy theme is active;
+    /// `None` follows Omarchy or the desktop's light/dark preference.
+    #[serde(default)]
+    pub theme: Option<String>,
     #[serde(default)]
     pub docs: Vec<SavedDoc>,
     /// The files opened last, the newest first.
@@ -88,6 +92,7 @@ impl Default for Session {
             table: false,
             orbit: false,
             outline: false,
+            theme: None,
             docs: Vec::new(),
             recent: Vec::new(),
         }
@@ -168,13 +173,9 @@ impl Store {
     }
 }
 
-/// `$XDG_STATE_HOME/omaspec`, by default `~/.local/state/omaspec`.
+/// `$XDG_STATE_HOME/omaspec` (`%LOCALAPPDATA%\omaspec` on Windows), by default `~/.local/state/omaspec`.
 fn state_dir() -> Option<PathBuf> {
-    let state = match std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(std::env::var_os("HOME")?).join(".local/state"),
-    };
-    Some(state.join("omaspec"))
+    Some(crate::files::user_state_dir()?.join("omaspec"))
 }
 
 impl App {
@@ -260,6 +261,7 @@ impl App {
             table: self.look.views.table,
             orbit: self.look.views.orbit,
             outline: self.outline_shown,
+            theme: self.chosen_theme.clone(),
             recent: self.recent_files.clone(),
             docs: self
                 .docs
@@ -339,6 +341,7 @@ mod tests {
             table: false,
             orbit: false,
             outline: false,
+            theme: Some("catppuccin-mocha".into()),
             docs: vec![SavedDoc {
                 path: None,
                 text: Some("@startuml\n@enduml\n".into()),

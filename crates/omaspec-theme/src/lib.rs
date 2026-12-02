@@ -24,6 +24,154 @@ pub mod tokens;
 /// Palette used when no Omarchy theme can be read: Omarchy's Tokyo Night.
 const FALLBACK_COLORS: &str = include_str!("fallback-colors.toml");
 
+/// Light built-in palette (Tokyo Night Day) for light desktops without Omarchy.
+const FALLBACK_LIGHT_COLORS: &str = r##"
+mode = "light"
+accent = "#2e7de9"
+selection = "#b7c1e3"
+selection_foreground = "#1f2335"
+muted = "#848cb5"
+background = "#e1e2e7"
+dark_background = "#d0d5e3"
+darker_background = "#c4c8da"
+lighter_background = "#ebecf0"
+foreground = "#3760bf"
+dark_foreground = "#6172b0"
+light_foreground = "#2e4c9e"
+bright_foreground = "#1f2335"
+red = "#f52a65"
+yellow = "#8c6c3e"
+orange = "#b15c00"
+green = "#587539"
+cyan = "#007197"
+blue = "#2e7de9"
+magenta = "#9854f1"
+brown = "#6b4f35"
+bright_red = "#ff477e"
+bright_yellow = "#a27e48"
+bright_green = "#668a41"
+bright_cyan = "#0087b3"
+bright_blue = "#458ef7"
+bright_magenta = "#ad6ef7"
+"##;
+
+/// A named palette shipped inside the binary for desktops without Omarchy.
+#[derive(Debug, Clone, Copy)]
+pub struct BundledTheme {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub colors: &'static str,
+}
+
+pub const BUNDLED_THEMES: &[BundledTheme] = &[
+    BundledTheme {
+        name: "tokyo-night",
+        title: "Tokyo Night",
+        colors: FALLBACK_COLORS,
+    },
+    BundledTheme {
+        name: "tokyo-night-day",
+        title: "Tokyo Night Day",
+        colors: FALLBACK_LIGHT_COLORS,
+    },
+    BundledTheme {
+        name: "catppuccin-mocha",
+        title: "Catppuccin Mocha",
+        colors: r##"
+mode = "dark"
+accent = "#89b4fa"
+selection = "#45475a"
+muted = "#6c7086"
+background = "#1e1e2e"
+dark_background = "#181825"
+darker_background = "#11111b"
+lighter_background = "#313244"
+foreground = "#cdd6f4"
+dark_foreground = "#a6adc8"
+bright_foreground = "#ffffff"
+red = "#f38ba8"
+yellow = "#f9e2af"
+orange = "#fab387"
+green = "#a6e3a1"
+cyan = "#94e2d5"
+blue = "#89b4fa"
+magenta = "#cba6f7"
+"##,
+    },
+    BundledTheme {
+        name: "catppuccin-latte",
+        title: "Catppuccin Latte",
+        colors: r##"
+mode = "light"
+accent = "#1e66f5"
+selection = "#ccd0da"
+muted = "#8c8fa1"
+background = "#eff1f5"
+dark_background = "#e6e9ef"
+darker_background = "#dce0e8"
+lighter_background = "#ffffff"
+foreground = "#4c4f69"
+dark_foreground = "#6c6f85"
+bright_foreground = "#1e2030"
+red = "#d20f39"
+yellow = "#df8e1d"
+orange = "#fe640b"
+green = "#40a02b"
+cyan = "#179299"
+blue = "#1e66f5"
+magenta = "#8839ef"
+"##,
+    },
+    BundledTheme {
+        name: "gruvbox-dark",
+        title: "Gruvbox Dark",
+        colors: r##"
+mode = "dark"
+accent = "#83a598"
+selection = "#504945"
+muted = "#928374"
+background = "#282828"
+dark_background = "#1d2021"
+darker_background = "#141617"
+lighter_background = "#3c3836"
+foreground = "#ebdbb2"
+dark_foreground = "#bdae93"
+bright_foreground = "#fbf1c7"
+red = "#fb4934"
+yellow = "#fabd2f"
+orange = "#fe8019"
+green = "#b8bb26"
+cyan = "#8ec07c"
+blue = "#83a598"
+magenta = "#d3869b"
+"##,
+    },
+    BundledTheme {
+        name: "nord",
+        title: "Nord",
+        colors: r##"
+mode = "dark"
+accent = "#88c0d0"
+selection = "#434c5e"
+muted = "#616e88"
+background = "#2e3440"
+dark_background = "#242933"
+darker_background = "#1d212a"
+lighter_background = "#3b4252"
+foreground = "#eceff4"
+dark_foreground = "#d8dee9"
+bright_foreground = "#ffffff"
+red = "#bf616a"
+yellow = "#ebcb8b"
+orange = "#d08770"
+green = "#a3be8c"
+cyan = "#88c0d0"
+blue = "#81a1c1"
+magenta = "#b48ead"
+"##,
+    },
+];
+
 /// An sRGB color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Rgb {
@@ -205,6 +353,20 @@ impl Palette {
     pub fn fallback() -> Self {
         Self::parse(FALLBACK_COLORS, false).expect("the bundled fallback palette is complete")
     }
+
+    /// The built-in light palette (Tokyo Night Day).
+    pub fn fallback_light() -> Self {
+        Self::parse(FALLBACK_LIGHT_COLORS, true)
+            .expect("the bundled light fallback palette is complete")
+    }
+
+    /// The built-in palette matching `mode`.
+    pub fn fallback_for(mode: Mode) -> Self {
+        match mode {
+            Mode::Dark => Self::fallback(),
+            Mode::Light => Self::fallback_light(),
+        }
+    }
 }
 
 /// Where the palette of a [`Theme`] came from.
@@ -291,6 +453,39 @@ impl Theme {
             tweaks: Tweaks::default(),
         }
     }
+
+    /// Loads one of [`BUNDLED_THEMES`] by `name` (case-insensitive).
+    pub fn bundled(name: &str) -> Option<Self> {
+        let found = BUNDLED_THEMES
+            .iter()
+            .find(|b| b.name.eq_ignore_ascii_case(name))?;
+        let palette = Palette::parse(found.colors, false).ok()?;
+        Some(Self {
+            name: Some(found.name.to_owned()),
+            palette,
+            source: Source::Fallback {
+                reason: format!("bundled theme {}", found.name),
+            },
+            tweaks: Tweaks::default(),
+        })
+    }
+
+    /// Built-in theme matching the desktop's light or dark preference when no
+    /// Omarchy theme directory is active.
+    pub fn for_system(mode: Mode) -> Self {
+        let name = match mode {
+            Mode::Dark => "tokyo-night",
+            Mode::Light => "tokyo-night-day",
+        };
+        Self {
+            name: Some(name.to_owned()),
+            palette: Palette::fallback_for(mode),
+            source: Source::Fallback {
+                reason: format!("system {mode:?} preference"),
+            },
+            tweaks: Tweaks::default(),
+        }
+    }
 }
 
 /// `$XDG_STATE_HOME/omarchy/current`, by default `~/.local/state/omarchy/current`.
@@ -325,12 +520,13 @@ fn parse_pairs(text: &str) -> HashMap<String, String> {
         if key.is_empty() || key.starts_with('#') {
             continue;
         }
-        let value = match value.find(['"', '\'']) {
-            Some(open) => {
-                let rest = &value[open + 1..];
-                &rest[..rest.find(['"', '\'']).unwrap_or(rest.len())]
+        let trimmed = value.trim_start();
+        let value = match trimmed.chars().next().filter(|&c| c == '"' || c == '\'') {
+            Some(quote) => {
+                let rest = &trimmed[quote.len_utf8()..];
+                &rest[..rest.find(quote).unwrap_or(rest.len())]
             }
-            None => value.trim(),
+            None => trimmed.split('#').next().unwrap_or_default().trim(),
         };
         pairs.insert(key, value.to_owned());
     }
@@ -343,8 +539,8 @@ fn parse_sections(text: &str) -> HashMap<String, HashMap<String, String>> {
     let mut sections: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut current: Option<String> = None;
     for line in text.lines() {
-        let trimmed = line.trim();
-        if let Some(name) = trimmed.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+        let header = line.split('#').next().unwrap_or_default().trim();
+        if let Some(name) = header.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
             current = Some(name.trim().to_owned());
             continue;
         }
@@ -503,7 +699,11 @@ impl Cascade {
     /// `mode`, then legacy `theme_type`, then the `light.mode` marker, then
     /// the background's brightness.
     fn mode(&self, light_marker: bool, background: Rgb) -> Mode {
-        let declared = self.raw.get("mode").or_else(|| self.raw.get("theme_type"));
+        let declared = self
+            .raw
+            .get("mode")
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.raw.get("theme_type").filter(|s| !s.is_empty()));
         match declared.map(String::as_str) {
             Some("light") => Mode::Light,
             Some("dark") => Mode::Dark,
@@ -655,6 +855,29 @@ mod tests {
     }
 
     #[test]
+    fn unquoted_values_with_comment_quotes_and_section_comments_parse() {
+        let palette = Palette::parse(
+            "mode = light # don't override\nbackground = \"#111111\"\nforeground = \"#eeeeee\"\n",
+            false,
+        )
+        .unwrap();
+        assert_eq!(palette.mode, Mode::Light);
+
+        let fallback_mode = Palette::parse(
+            "mode = \"\"\ntheme_type = \"light\"\nbackground = \"#111111\"\nforeground = \"#eeeeee\"\n",
+            false,
+        )
+        .unwrap();
+        assert_eq!(fallback_mode.mode, Mode::Light);
+
+        let sections = parse_sections("[palette] # tweaks\naccent = \"#ff0000\" # vivid\n");
+        assert_eq!(
+            sections.get("palette").and_then(|s| s.get("accent")),
+            Some(&"#ff0000".to_owned())
+        );
+    }
+
+    #[test]
     fn falls_back_without_theme() {
         let theme = Theme::load_from(Path::new("/nonexistent/omarchy/current"));
         assert!(matches!(theme.source, Source::Fallback { .. }));
@@ -718,6 +941,29 @@ mod tests {
                 "{}",
                 colors.display()
             );
+        }
+    }
+
+    #[test]
+    fn built_in_bundled_themes_read_well() {
+        assert_eq!(Palette::fallback_light().mode, Mode::Light);
+        assert_eq!(Palette::fallback().mode, Mode::Dark);
+        for bundled in BUNDLED_THEMES {
+            let theme = Theme::bundled(bundled.name).expect(bundled.name);
+            let p = theme.palette.legible();
+            assert!(
+                p.foreground.contrast(p.background) >= 4.5,
+                "{} text contrast",
+                bundled.name
+            );
+            for (rule, color) in tokens::token_colors(&p) {
+                let ratio = color.contrast(p.background);
+                assert!(
+                    ratio >= tokens::MIN_CONTRAST,
+                    "{} {rule}: {ratio:.2}",
+                    bundled.name
+                );
+            }
         }
     }
 }

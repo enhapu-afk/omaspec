@@ -40,6 +40,7 @@ mod pane;
 mod passage;
 mod play;
 mod raster;
+mod scroll;
 mod sheet;
 mod sprite;
 mod tied;
