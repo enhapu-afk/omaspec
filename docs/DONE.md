@@ -3756,6 +3756,12 @@ is open and the reasoning around it.
 
 ## From the tester's run of 2026-11-30
 
+- [x] Onion layout for hexagonal, clean and onion architectures (REQ-147,
+      [0039](adr/0039-an-onion-layout.md), 2026-12-02): opt-in with
+      `layout: onion` or automatic on concentric ring subgraphs with inbound
+      and outbound adapters across ring boundaries, placing driving adapters
+      on the left, the core in the center and driven adapters on the right
+      with the shared orthogonal router.
 - [x] SysML v2 block diagrams named for what they are (REQ-148,
       2026-12-02): a Mermaid diagram opened with `sysml`, `sysml-v2`,
       `sysml-beta`, `bdd`, `bdd-beta`, `ibd`, `ibd-beta`,
@@ -5957,6 +5963,16 @@ theme, the roadmap waits (what is open is at the top of ROADMAP.md).
       recording's clock (`docs/images/film.sh`, `editor/tests/film.rs`); the guide is a
       PDF of 47 pages whose examples the release build draws (`docs/guide/pdf/build.py`),
       to download from the page
+- [x] Release 1.4.0 (2026-12-02): source-derived ids for every box, line and icon
+      ([0037](adr/0037-an-id-for-every-box-and-line.md)), PlantUML 1.2026 structure
+      diagrams, lines across and into containers
+      ([0038](adr/0038-lines-across-and-into-containers.md)), concentric onion
+      layout ([0039](adr/0039-an-onion-layout.md), REQ-147), native PlantUML
+      timing/Salt/`<style>`/monochrome/reference pages, Mermaid attribute/column
+      links (REQ-151) and SysML v2 recognition (REQ-148), subsetted Inter WOFF
+      fonts and 9-slice HTML fold animations, bundled themes, settings dialog,
+      minimap scrollbars, Windows builds and sanitizer/model hardening; the guide
+      drawn by 1.4.0
 - [x] Release 1.3.0 (2026-11-26): PlantUML's charts, Mermaid's marble diagrams and
       association classes drawn natively, gradients in the structure diagrams, every
       film in the look and the size asked for, the bar as large as the words or none,

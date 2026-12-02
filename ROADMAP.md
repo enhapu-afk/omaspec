@@ -348,7 +348,12 @@ findings with their fix; 1.2.1 with what running that review on Omaspec's
 own pull requests found. 1.3.0 followed on 2026-11-26 with PlantUML's charts,
 Mermaid's marble diagrams and association classes drawn natively, every
 film in the look and the size asked for, and what a tester's round and a
-research run found.
+research run found. 1.4.0 followed on 2026-12-02 with source-derived ids
+for every box, line and icon (ADR 0037), PlantUML 1.2026 structure diagrams,
+lines across and into containers (ADR 0038), the onion layout (ADR 0039),
+native PlantUML timing, Salt, `<style>` and reference pages, bundled themes,
+the settings dialog, minimap scrollbars, subsetted SVG fonts and Windows
+releases.
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.3.0 with their checksums and
@@ -400,12 +405,6 @@ the order they are taken:
 - [ ] REQ-148: SysML v2 block diagrams (BDD, IBD) in Mermaid's way of
       writing, once mermaid-js settles on a syntax (mermaid-js issue 6317);
       until then lint and render say what it is (docs/DONE.md).
-- [ ] REQ-147: an onion layout for hexagonal, clean and onion
-      architectures: nested subgraphs as rings around the core, adapters
-      whose arrows lead into the core on one side, those whose arrows
-      lead out on the other (mermaid-js issue 8929; neither dagre nor ELK
-      lays it). Today the subgraphs of such a flowchart lie one above the
-      other.
 - [ ] A C4 diagram narrower: the relations' labels stay off the boxes,
       but in the internet banking example the picture grows very wide.
 
