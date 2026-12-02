@@ -315,6 +315,14 @@ impl Machine<'_> {
                     at = end + 1;
                     continue;
                 }
+                "foreach" => {
+                    let (flow, next) = self.foreach(body, at, rest, frame, out)?;
+                    if let Flow::Return(value) = flow {
+                        return Ok(Flow::Return(value));
+                    }
+                    at = next;
+                    continue;
+                }
                 "function" | "procedure" | "unquoted" | "final" => {
                     at = self.define_callable(body, at)?;
                     continue;
@@ -336,7 +344,17 @@ impl Machine<'_> {
                 "undef" => {
                     self.defines.remove(rest);
                 }
-                "global" | "local" => self.assign(rest, line.no, frame, Some(word == "global"))?,
+                "global" | "local" => {
+                    at = self.assign_balanced(
+                        body,
+                        at,
+                        rest,
+                        line.no,
+                        frame,
+                        Some(word == "global"),
+                    )?;
+                    continue;
+                }
                 "assert" => self.assert(rest, line.no, frame)?,
                 "include" | "include_many" | "include_once" => {
                     self.include(&word, rest, line, frame, out)?;
@@ -391,11 +409,14 @@ impl Machine<'_> {
                 }
                 // Debug output, and the markers `!includesub` looks for.
                 "log" | "dump_memory" | "startsub" | "endsub" => {}
-                "elseif" | "else" | "endif" | "endwhile" | "endfunction" | "endprocedure"
-                | "enddefinelong" => {
+                "elseif" | "else" | "endif" | "endwhile" | "endfor" | "endfunction"
+                | "endprocedure" | "enddefinelong" => {
                     return Err(fail(line.no, format!("`!{word}` has no start")));
                 }
-                _ if is_assignment(directive) => self.assign(directive, line.no, frame, None)?,
+                _ if is_assignment(directive) => {
+                    at = self.assign_balanced(body, at, directive, line.no, frame, None)?;
+                    continue;
+                }
                 _ => {
                     let shown = if word.is_empty() {
                         directive.chars().take(20).collect()
@@ -411,6 +432,52 @@ impl Machine<'_> {
             at += 1;
         }
         Ok(Flow::Next)
+    }
+
+    #[inline(never)]
+    fn foreach(
+        &mut self,
+        body: &[Line],
+        at: usize,
+        rest: &str,
+        frame: &mut Frame,
+        out: &mut Out,
+    ) -> Result<(Flow, usize), Declined> {
+        let no = body[at].no;
+        let end = block_end(body, at, "foreach", "endfor")?;
+        let (var, collection) = parse_foreach(rest, no)?;
+        let items = match self.eval_text(collection, no, frame)? {
+            Value::Array(items) => items,
+            Value::Object(entries) => entries.into_iter().map(|(_, v)| v).collect(),
+            Value::Str(s) if s.is_empty() => Vec::new(),
+            other => vec![other],
+        };
+        self.enter(no)?;
+        for item in items {
+            self.step(no)?;
+            self.store(var, item, frame, None);
+            if let Flow::Return(value) = self.exec(&body[at + 1..end], frame, out)? {
+                self.depth -= 1;
+                return Ok((Flow::Return(value), end + 1));
+            }
+        }
+        self.depth -= 1;
+        Ok((Flow::Next, end + 1))
+    }
+
+    #[inline(never)]
+    fn assign_balanced(
+        &mut self,
+        body: &[Line],
+        at: usize,
+        first: &str,
+        no: usize,
+        frame: &mut Frame,
+        global: Option<bool>,
+    ) -> Result<usize, Declined> {
+        let (combined, next) = collect_balanced(body, at, first);
+        self.assign(&combined, no, frame, global)?;
+        Ok(next)
     }
 
     fn step(&mut self, no: usize) -> Result<(), Declined> {
@@ -754,27 +821,80 @@ impl Machine<'_> {
                 "a function writes no lines; a procedure does",
             ));
         }
-        if let Some((name, raw)) = whole_call(line.text)
-            && let Some(callable) = self.callables.get(name).filter(|c| c.procedure).cloned()
-        {
-            out.blanks += line.blank_before;
-            let args = args_of(raw, callable.unquoted, line.no)?;
-            let locals = self.bind(&callable, name, &args, line.no, frame)?;
-            let mut inner = Frame {
-                locals: Some(locals),
-                function: false,
-                call: Some(frame.call.unwrap_or(line.no)),
-            };
-            self.enter(line.no)?;
-            if let Body::Lines(lines) = &callable.body {
-                let lines: Vec<Line> = lines.iter().map(Owned::line).collect();
-                self.exec(&lines, &mut inner, out)?;
+        if let Some((name, raw)) = whole_call(line.text) {
+            if name == "%invoke_procedure" {
+                return self.invoke_procedure(line, raw, frame, out);
             }
-            self.depth -= 1;
-            return Ok(());
+            if let Some(callable) = self.callables.get(name).filter(|c| c.procedure).cloned() {
+                out.blanks += line.blank_before;
+                let args = args_of(raw, callable.unquoted, line.no)?;
+                let locals = self.bind(&callable, name, &args, line.no, frame)?;
+                let mut inner = Frame {
+                    locals: Some(locals),
+                    function: false,
+                    call: Some(frame.call.unwrap_or(line.no)),
+                };
+                self.enter(line.no)?;
+                if let Body::Lines(lines) = &callable.body {
+                    let lines: Vec<Line> = lines.iter().map(Owned::line).collect();
+                    self.exec(&lines, &mut inner, out)?;
+                }
+                self.depth -= 1;
+                return Ok(());
+            }
         }
         let text = self.expand(line.text, line.no, frame, 0)?;
         out.write(line, frame.call, &text)
+    }
+
+    #[inline(never)]
+    fn invoke_procedure(
+        &mut self,
+        line: Line,
+        raw: &str,
+        frame: &mut Frame,
+        out: &mut Out,
+    ) -> Result<(), Declined> {
+        out.blanks += line.blank_before;
+        let parsed = args_of(raw, false, line.no)?;
+        if parsed.is_empty() {
+            return Err(fail(line.no, "`%invoke_procedure` needs a procedure name"));
+        }
+        let target_name = self.eval(&parsed[0].expr, line.no, frame)?.to_string();
+        let Some(callable) = self
+            .callables
+            .get(&target_name)
+            .filter(|c| c.procedure)
+            .cloned()
+        else {
+            return Err(fail(
+                line.no,
+                format!("there is no procedure `{target_name}`"),
+            ));
+        };
+        let rest_args: Vec<Arg> = parsed
+            .iter()
+            .skip(1)
+            .map(|a| {
+                Ok(Arg {
+                    name: a.name.clone(),
+                    expr: Expr::Lit(self.eval(&a.expr, line.no, frame)?),
+                })
+            })
+            .collect::<Result<_, Declined>>()?;
+        let locals = self.bind(&callable, &target_name, &rest_args, line.no, frame)?;
+        let mut inner = Frame {
+            locals: Some(locals),
+            function: false,
+            call: Some(frame.call.unwrap_or(line.no)),
+        };
+        self.enter(line.no)?;
+        if let Body::Lines(lines) = &callable.body {
+            let lines: Vec<Line> = lines.iter().map(Owned::line).collect();
+            self.exec(&lines, &mut inner, out)?;
+        }
+        self.depth -= 1;
+        Ok(())
     }
 
     /// `text` with its variables, `!define`s and calls replaced.
@@ -816,8 +936,40 @@ impl Machine<'_> {
                 out.push_str(&value);
                 at = close + 1;
             } else {
-                if let Some(value) = self.lookup(name, frame) {
+                if let Some(mut value) = self.lookup(name, frame) {
+                    let mut cur = end;
+                    while matches!(value, Value::Object(_) | Value::Array(_)) {
+                        if let Some(after_dot) = text[cur..].strip_prefix('.') {
+                            let flen = after_dot
+                                .find(|n: char| !(n.is_alphanumeric() || n == '_'))
+                                .unwrap_or(after_dot.len());
+                            if flen > 0
+                                && let Ok(next_val) = value.field(&after_dot[..flen])
+                            {
+                                value = next_val;
+                                cur += 1 + flen;
+                                continue;
+                            }
+                        } else if let Some(after_br) = text[cur..].strip_prefix('[')
+                            && let Some(close) = after_br.find(']')
+                        {
+                            let idx_text = &after_br[..close];
+                            if let Ok(idx_val) = self.eval_text(idx_text, no, frame)
+                                && let Ok(next_val) = value.index(&idx_val)
+                            {
+                                value = next_val;
+                                cur += 1 + close + 1;
+                                continue;
+                            }
+                        }
+                        break;
+                    }
                     out.push_str(&value.to_string());
+                    at = cur;
+                    if out.len() > MAX_TEXT {
+                        return Err(fail(no, "a line grows too long in the preprocessor"));
+                    }
+                    continue;
                 } else if let Some(define) = self.defines.get(name).filter(|d| d.params.is_none()) {
                     out.push_str(&define.body);
                     again = true;
@@ -901,6 +1053,17 @@ impl Machine<'_> {
                 })
                 .ok_or_else(|| fail(no, format!("`{name}` is not defined")))?,
             Expr::Call(name, args) => self.call(name, args, no, frame)?,
+            Expr::Array(items) => self.eval_array(items, no, frame)?,
+            Expr::Object(entries) => self.eval_object(entries, no, frame)?,
+            Expr::Field(target, key) => {
+                let obj = self.eval(target, no, frame)?;
+                obj.field(key).map_err(|reason| fail(no, reason))?
+            }
+            Expr::Index(target, idx) => {
+                let col = self.eval(target, no, frame)?;
+                let key = self.eval(idx, no, frame)?;
+                col.index(&key).map_err(|reason| fail(no, reason))?
+            }
             Expr::Neg(inner) => {
                 let value = self.eval(inner, no, frame)?;
                 let n = value
@@ -912,6 +1075,34 @@ impl Machine<'_> {
             Expr::Not(inner) => Value::from_bool(!self.eval(inner, no, frame)?.truthy()),
             Expr::Bin(..) => self.chain(expr, no, frame)?,
         })
+    }
+
+    #[inline(never)]
+    fn eval_array(
+        &mut self,
+        items: &[Expr],
+        no: usize,
+        frame: &mut Frame,
+    ) -> Result<Value, Declined> {
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            out.push(self.eval(item, no, frame)?);
+        }
+        Ok(Value::Array(out))
+    }
+
+    #[inline(never)]
+    fn eval_object(
+        &mut self,
+        entries: &[(String, Expr)],
+        no: usize,
+        frame: &mut Frame,
+    ) -> Result<Value, Declined> {
+        let mut out = Vec::with_capacity(entries.len());
+        for (k, v) in entries {
+            out.push((k.clone(), self.eval(v, no, frame)?));
+        }
+        Ok(Value::Object(out))
     }
 
     /// Operators from left to right, without going down the left side of
@@ -1076,6 +1267,67 @@ impl Machine<'_> {
             _ => builtin::call(name, &values).map_err(|reason| fail(no, reason))?,
         })
     }
+}
+
+/// Parses `$var in <expr>` from `!foreach $var in <expr>`.
+fn parse_foreach(rest: &str, no: usize) -> Result<(&str, &str), Declined> {
+    let rest = rest.trim();
+    let var_end = rest
+        .find(|c: char| c.is_whitespace())
+        .ok_or_else(|| fail(no, "`!foreach` needs `$var in <list>`"))?;
+    let var = &rest[..var_end];
+    if !var.starts_with('$') || var.len() < 2 {
+        return Err(fail(no, "`!foreach` needs a `$variable` name"));
+    }
+    let after = rest[var_end..].trim_start();
+    let Some(expr) = after
+        .strip_prefix("in")
+        .or_else(|| after.strip_prefix("IN"))
+        .filter(|s| s.starts_with(char::is_whitespace))
+    else {
+        return Err(fail(no, "`!foreach` needs `in` before its list"));
+    };
+    Ok((var, expr.trim()))
+}
+
+/// Collects continuation lines when a JSON `{…}` or `[…]` assignment spans
+/// multiple lines; returns the joined assignment text and the next index.
+fn collect_balanced(body: &[Line], at: usize, first: &str) -> (String, usize) {
+    let mut text = first.to_owned();
+    let mut next = at + 1;
+    while delimiter_balance(&text) > 0 && next < body.len() {
+        text.push(' ');
+        text.push_str(body[next].text);
+        next += 1;
+    }
+    (text, next)
+}
+
+fn delimiter_balance(text: &str) -> i32 {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut esc = false;
+    for c in text.chars() {
+        if esc {
+            esc = false;
+            continue;
+        }
+        if let Some(q) = quote {
+            if c == '\\' {
+                esc = true;
+            } else if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '{' | '[' => depth += 1,
+            '}' | ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth
 }
 
 /// The directive's word in lowercase, and what follows it, trimmed.
@@ -1283,7 +1535,7 @@ fn macro_text(name: &str, define: &Define, raw: &str, no: usize) -> Result<Strin
 fn whole_call(text: &str) -> Option<(&str, &str)> {
     let open = text.find('(')?;
     let name = &text[..open];
-    let bare = name.strip_prefix('$').unwrap_or(name);
+    let bare = name.strip_prefix(['$', '%']).unwrap_or(name);
     if bare.is_empty() || !bare.chars().all(|c| c.is_alphanumeric() || c == '_') {
         return None;
     }
@@ -1783,7 +2035,6 @@ mod tests {
             ("!pragma teoz perhaps", 0, "!pragma"),
             ("!pragma useIntermediatePackages maybe", 0, "on or off"),
             ("!pragma useVerticalIf on please", 0, "on or off"),
-            ("!foreach $x in [1]", 0, "!foreach"),
             ("title %date()", 0, "%date"),
             ("!if $nope\n!endif", 0, "`$nope` is not defined"),
             ("!if 1\nA -> B", 0, "`!endif`"),
@@ -1817,7 +2068,6 @@ mod tests {
                 "alone on its line",
             ),
             ("!assert 1 == 2 : \"wrong\"", 0, "wrong"),
-            ("!$x = {\"a\": 1}", 0, "JSON"),
         ] {
             let err = declined(&format!("@startuml\n{source}\n@enduml"));
             assert_eq!(err.line, Some(line + 1), "{source}: {err:?}");
@@ -1868,5 +2118,65 @@ mod tests {
             "@startuml\n!define M(x) {body}\nM({arg})\n@enduml"
         ));
         assert!(err.reason.contains("grows too long"), "{}", err.reason);
+    }
+
+    #[test]
+    fn foreach_json_splitstr_and_invoke_procedure_work() {
+        // Multi-line JSON object + !foreach + property access + %json_key_exists + %size
+        let src = concat!(
+            "@startuml\n",
+            "!$data = {\n",
+            "  \"title\": \"Flow\",\n",
+            "  \"steps\": [\n",
+            "    {\"from\": \"Alice\", \"to\": \"Bob\", \"msg\": \"hi\"},\n",
+            "    {\"from\": \"Bob\", \"to\": \"Carol\", \"msg\": \"yo\"}\n",
+            "  ]\n",
+            "}\n",
+            "!assert %json_key_exists($data, \"steps\")\n",
+            "!assert %size($data.steps) == 2\n",
+            "title $data.title\n",
+            "!foreach $s in $data.steps\n",
+            "$s.from -> $s.to : $s.msg\n",
+            "!endfor\n",
+            "@enduml\n",
+        );
+        let svg = crate::render(src).unwrap();
+        assert!(svg.contains("Flow"), "{svg}");
+        assert!(svg.contains("Alice"), "{svg}");
+        assert!(svg.contains("Carol"), "{svg}");
+
+        // %splitstr, %splitstr_regex, %get_all_theme, %get_all_stdlib, %invoke_procedure
+        let src = concat!(
+            "@startuml\n",
+            "!procedure $send($a, $b, $m)\n",
+            "$a -> $b : $m\n",
+            "!endprocedure\n",
+            "!$parts = %splitstr(\"A,B,C\", \",\")\n",
+            "!assert %size($parts) == 3\n",
+            "!$words = %splitstr_regex(\"one  two;three\", \"[\\s;]+\")\n",
+            "!assert %size($words) == 3\n",
+            "!assert %size(%get_all_theme()) >= 1\n",
+            "!assert %size(%get_all_stdlib()) >= 2\n",
+            "!$proc = \"$send\"\n",
+            "%invoke_procedure($proc, $parts[0], $parts[1], $words[2])\n",
+            "@enduml\n",
+        );
+        let svg = crate::render(src).unwrap();
+        assert!(svg.contains("three"), "{svg}");
+
+        // SVG sprite and sizeless hex sprite end-to-end rendering
+        let src = concat!(
+            "@startuml\n",
+            "sprite $badge <svg viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\" fill=\"#E68E0D\"/></svg>\n",
+            "sprite $dot {\n",
+            "0FF0\n",
+            "F00F\n",
+            "}\n",
+            "Alice -> Bob : <$badge> and <$dot>\n",
+            "@enduml\n",
+        );
+        let svg = crate::render(src).unwrap();
+        assert!(svg.contains("<circle cx=\"8\" cy=\"8\" r=\"6\""), "{svg}");
+        assert!(svg.contains("<rect "), "{svg}");
     }
 }

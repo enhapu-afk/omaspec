@@ -25,17 +25,37 @@ const MAX_PIXELS: usize = 256 * 256;
 /// The most inline sprite hex bytes expanded across one diagram.
 const MAX_INLINED: usize = 8 << 20;
 
-/// A sprite's pixels: how dark each is, 0 (the page) to 15 (the ink).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A sprite's pixels: how dark each is, 0 (the page) to 15 (the ink),
+/// or an inline SVG sprite (`svg` carries its viewBox and sanitized body).
+#[derive(Debug, Clone, PartialEq)]
 pub struct Sprite {
     pub width: usize,
     pub height: usize,
     pub levels: Vec<u8>,
+    pub svg: Option<SvgSprite>,
+}
+
+/// An SVG sprite (`sprite $name <svg ...>...</svg>`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SvgSprite {
+    pub view: (f32, f32),
+    pub body: String,
 }
 
 impl Sprite {
-    /// How a use carries it in the text: `16x16:` and a hex digit a pixel.
+    /// How a use carries it in the text: `16x16:` and a hex digit a pixel,
+    /// or `svg:WxH:VWxVH:<hex-utf8-body>` for an SVG sprite.
     fn inline(&self) -> String {
+        if let Some(svg) = &self.svg {
+            let mut hex = String::with_capacity(svg.body.len() * 2);
+            for b in svg.body.as_bytes() {
+                use std::fmt::Write as _;
+                let _ = write!(hex, "{b:02x}");
+            }
+            let vw = (svg.view.0.round() as usize).max(1);
+            let vh = (svg.view.1.round() as usize).max(1);
+            return format!("svg:{}x{}:{vw}x{vh}:{hex}", self.width, self.height);
+        }
         let hex: String = self
             .levels
             .iter()
@@ -44,8 +64,36 @@ impl Sprite {
         format!("{}x{}:{hex}", self.width, self.height)
     }
 
-    /// The sprite a use carries (`16x16:00F…`), as [`Self::inline`] wrote it.
+    /// The sprite a use carries (`16x16:00F…` or `svg:…`), as [`Self::inline`] wrote it.
     pub fn read_inline(text: &str) -> Option<Sprite> {
+        if let Some(rest) = text.strip_prefix("svg:") {
+            let mut parts = rest.splitn(3, ':');
+            let (size, view, hex) = (parts.next()?, parts.next()?, parts.next()?);
+            let (w, h) = size.split_once('x')?;
+            let (vw, vh) = view.split_once('x')?;
+            let (width, height): (usize, usize) = (w.parse().ok()?, h.parse().ok()?);
+            let (vw, vh): (usize, usize) = (vw.parse().ok()?, vh.parse().ok()?);
+            if width == 0 || height == 0 || vw == 0 || vh == 0 || !hex.len().is_multiple_of(2) {
+                return None;
+            }
+            let mut bytes = Vec::with_capacity(hex.len() / 2);
+            let raw = hex.as_bytes();
+            for pair in raw.chunks_exact(2) {
+                let hi = (pair[0] as char).to_digit(16)? as u8;
+                let lo = (pair[1] as char).to_digit(16)? as u8;
+                bytes.push((hi << 4) | lo);
+            }
+            let body = String::from_utf8(bytes).ok()?;
+            return Some(Sprite {
+                width,
+                height,
+                levels: Vec::new(),
+                svg: Some(SvgSprite {
+                    view: (vw as f32, vh as f32),
+                    body,
+                }),
+            });
+        }
         let (size, hex) = text.split_once(':')?;
         let (w, h) = size.split_once('x')?;
         let (width, height): (usize, usize) = (w.parse().ok()?, h.parse().ok()?);
@@ -60,6 +108,7 @@ impl Sprite {
             width,
             height,
             levels,
+            svg: None,
         })
     }
 }
@@ -89,7 +138,61 @@ pub(crate) fn take(lines: &[Line]) -> Result<Option<(Vec<Owned>, Sprites)>, Decl
         };
         let at = |reason: String| Declined::at(line.no, reason);
         if rest.starts_with('<') {
-            return Err(at(format!("the SVG sprite `${name}` is not supported yet")));
+            let mut raw = rest.to_owned();
+            while !svg_closed(&raw) {
+                i += 1;
+                let Some(next) = lines.get(i) else {
+                    return Err(at(format!("SVG sprite `${name}` has no closing `</svg>`")));
+                };
+                raw.push('\n');
+                raw.push_str(next.text);
+            }
+            let sprite =
+                parse_svg_sprite(&raw).map_err(|why| at(format!("SVG sprite `${name}`: {why}")))?;
+            sprites.insert(name.to_owned(), sprite);
+            i += 1;
+            continue;
+        }
+        // Hex sprite without explicit `[WxH/16]`: infer size from its rows.
+        if let Some(first) = rest.strip_prefix('{') {
+            let mut rows: Vec<String> = Vec::new();
+            let push = |text: &str, rows: &mut Vec<String>| {
+                let text = text.trim();
+                let (row, closed) = match text.strip_suffix('}') {
+                    Some(before) => (before.trim(), true),
+                    None => (text, false),
+                };
+                if !row.is_empty() {
+                    rows.push(row.to_owned());
+                }
+                closed
+            };
+            let mut closed = push(first, &mut rows);
+            while !closed {
+                i += 1;
+                let Some(next) = lines.get(i) else {
+                    return Err(at(format!("sprite `${name}` has no closing `}}`")));
+                };
+                closed = push(next.text, &mut rows);
+            }
+            let width = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0);
+            let height = rows.len();
+            if width == 0 || height == 0 || width.checked_mul(height).is_none_or(|n| n > MAX_PIXELS)
+            {
+                return Err(at(format!("sprite `${name}` has no pixels")));
+            }
+            let form = Form {
+                width,
+                height,
+                levels: 16,
+                compressed: false,
+            };
+            let sprite = form
+                .rows(&rows)
+                .map_err(|why| at(format!("sprite `${name}`: {why}")))?;
+            sprites.insert(name.to_owned(), sprite);
+            i += 1;
+            continue;
         }
         let Some((form, data)) = rest
             .strip_prefix('[')
@@ -164,7 +267,8 @@ fn head(text: &str) -> Option<(&str, &str)> {
         .unwrap_or(rest.len());
     let (name, after) = rest.split_at(end);
     let after = after.trim_start();
-    let defines = dollar || after.starts_with('[') || after.starts_with("<svg");
+    let defines =
+        dollar || after.starts_with('[') || after.starts_with("<svg") || after.starts_with('{');
     (!name.is_empty() && defines).then_some((name, after))
 }
 
@@ -349,6 +453,7 @@ impl Form {
             width: self.width,
             height: self.height,
             levels,
+            svg: None,
         })
     }
 
@@ -384,6 +489,7 @@ impl Form {
             width: self.width,
             height: self.height,
             levels,
+            svg: None,
         })
     }
 
@@ -392,6 +498,113 @@ impl Form {
         let top = self.levels - 1;
         ((u32::from(v.min(top)) * 15 + u32::from(top) / 2) / u32::from(top)) as u8
     }
+}
+
+/// Whether `raw` already closes its `<svg ...>` element (self-closing or `</svg>`).
+fn svg_closed(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("</svg>") {
+        return true;
+    }
+    if let Some(gt) = raw.find('>') {
+        return raw[..gt].trim_end().ends_with('/');
+    }
+    false
+}
+
+/// Parses a PlantUML SVG sprite (`<svg ...>...</svg>`), checking basic safety
+/// so untrusted scripts or external references are rejected at parse time.
+fn parse_svg_sprite(raw: &str) -> Result<Sprite, String> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("<svg") {
+        return Err("must start with `<svg`".into());
+    }
+    for bad in [
+        "<script",
+        "<foreignobject",
+        "<image",
+        "javascript:",
+        "href=",
+        "url(",
+    ] {
+        if lower.contains(bad) {
+            return Err(format!("`{bad}` is not allowed in an SVG sprite"));
+        }
+    }
+    let open_end = trimmed.find('>').ok_or("`<svg` tag is not closed")?;
+    let tag = &trimmed[4..open_end];
+    let self_closing = tag.trim_end().ends_with('/');
+    let body = if self_closing {
+        String::new()
+    } else {
+        let close = lower
+            .rfind("</svg>")
+            .ok_or("missing closing `</svg>` tag")?;
+        trimmed[open_end + 1..close].trim().to_owned()
+    };
+    let (mut vw, mut vh) = (16.0_f32, 16.0_f32);
+    if let Some(vb) = attr_value(tag, "viewbox") {
+        let nums: Vec<f32> = vb
+            .split(|c: char| c.is_ascii_whitespace() || c == ',')
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| s.parse::<f32>().ok())
+            .collect();
+        if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
+            vw = nums[2];
+            vh = nums[3];
+        }
+    }
+    let w = attr_value(tag, "width")
+        .and_then(parse_px)
+        .filter(|&v| v > 0.0)
+        .unwrap_or(vw);
+    let h = attr_value(tag, "height")
+        .and_then(parse_px)
+        .filter(|&v| v > 0.0)
+        .unwrap_or(vh);
+    Ok(Sprite {
+        width: (w.round() as usize).clamp(1, 256),
+        height: (h.round() as usize).clamp(1, 256),
+        levels: Vec::new(),
+        svg: Some(SvgSprite {
+            view: (vw, vh),
+            body,
+        }),
+    })
+}
+
+fn parse_px(value: &str) -> Option<f32> {
+    value
+        .trim()
+        .trim_end_matches("px")
+        .trim()
+        .parse::<f32>()
+        .ok()
+}
+
+fn attr_value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let lower = tag.to_ascii_lowercase();
+    let mut at = 0;
+    while let Some(pos) = lower[at..].find(name) {
+        let start = at + pos;
+        let before_ok = start == 0 || lower.as_bytes()[start - 1].is_ascii_whitespace();
+        let after = start + name.len();
+        if before_ok {
+            let rest = tag[after..].trim_start();
+            if let Some(rest) = rest.strip_prefix('=') {
+                let rest = rest.trim_start();
+                if let Some(q) = rest.chars().next().filter(|&c| c == '"' || c == '\'') {
+                    let inner = &rest[1..];
+                    if let Some(end) = inner.find(q) {
+                        return Some(&inner[..end]);
+                    }
+                }
+            }
+        }
+        at = after;
+    }
+    None
 }
 
 fn letter(c: char) -> Option<u32> {
@@ -491,14 +704,42 @@ mod tests {
         }];
         let err = take(&raw).unwrap_err();
         assert!(err.reason.contains("no sprite"), "{}", err.reason);
-        let svg = [Line {
+        let svg_ok = [
+            Line {
+                no: 0,
+                text: "sprite $s <svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"10\"/></svg>",
+                at: 0,
+                indent: 0,
+                blank_before: 0,
+            },
+            Line {
+                no: 1,
+                text: "A -> B : <$s>",
+                at: 0,
+                indent: 0,
+                blank_before: 0,
+            },
+        ];
+        let (out, map) = take(&svg_ok).unwrap().unwrap();
+        assert!(map["s"].svg.is_some());
+        assert!(
+            out[0].text.contains("<$:svg:24x24:24x24:"),
+            "{}",
+            out[0].text
+        );
+        let svg_bad = [Line {
             no: 0,
-            text: "sprite $s <svg viewBox=\"0 0 1 1\"/>",
+            text: "sprite $s <svg><script>alert(1)</script></svg>",
             at: 0,
             indent: 0,
             blank_before: 0,
         }];
-        assert!(take(&svg).unwrap_err().reason.contains("SVG sprite"));
+        assert!(take(&svg_bad).unwrap_err().reason.contains("not allowed"));
+        // Hex sprite without explicit `[WxH/16]`.
+        let nosize = sprite_of("sprite $dot {\n0FF0\nF00F\n}");
+        assert_eq!((nosize.width, nosize.height), (4, 2));
+        assert_eq!(nosize.levels[1], 15);
+        assert_eq!(nosize.levels[4], 15);
         // A participant named `sprite` sends a message.
         assert_eq!(head("sprite -> Engine : draw"), None);
         assert_eq!(head("sprite dot [2x2/16] {"), Some(("dot", "[2x2/16] {")));

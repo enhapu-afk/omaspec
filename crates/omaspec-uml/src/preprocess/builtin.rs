@@ -5,9 +5,29 @@
 use super::expr::Value;
 
 /// The pure built-ins, by name.
-const NAMES: [&str; 17] = [
-    "%strlen", "%substr", "%strpos", "%upper", "%lower", "%intval", "%string", "%boolval", "%not",
-    "%true", "%false", "%chr", "%ord", "%dec2hex", "%hex2dec", "%newline", "%size",
+const NAMES: [&str; 22] = [
+    "%strlen",
+    "%substr",
+    "%strpos",
+    "%upper",
+    "%lower",
+    "%intval",
+    "%string",
+    "%boolval",
+    "%not",
+    "%true",
+    "%false",
+    "%chr",
+    "%ord",
+    "%dec2hex",
+    "%hex2dec",
+    "%newline",
+    "%size",
+    "%splitstr",
+    "%splitstr_regex",
+    "%get_all_theme",
+    "%get_all_stdlib",
+    "%json_key_exists",
 ];
 
 /// Whether `name` is a pure built-in.
@@ -35,9 +55,19 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
             .ok_or_else(|| format!("`{name}` needs a number, not `{value}`"))
     };
     Ok(match name {
-        "%strlen" | "%size" => {
+        "%strlen" => {
             arity(&[1])?;
             Value::Int(count(&args[0].to_string()))
+        }
+        "%size" => {
+            arity(&[1])?;
+            match &args[0] {
+                Value::Array(items) => Value::Int(i64::try_from(items.len()).unwrap_or(i64::MAX)),
+                Value::Object(entries) => {
+                    Value::Int(i64::try_from(entries.len()).unwrap_or(i64::MAX))
+                }
+                other => Value::Int(count(&other.to_string())),
+            }
         }
         "%substr" => {
             arity(&[2, 3])?;
@@ -79,6 +109,8 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
                 Value::Str(s) => {
                     s.eq_ignore_ascii_case("true") || s.trim().parse::<i64>().is_ok_and(|n| n != 0)
                 }
+                Value::Array(a) => !a.is_empty(),
+                Value::Object(o) => !o.is_empty(),
             })
         }
         "%not" => {
@@ -127,8 +159,224 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
             arity(&[0])?;
             Value::Str("\n".into())
         }
+        "%splitstr" => {
+            arity(&[2])?;
+            let text = args[0].to_string();
+            let sep = args[1].to_string();
+            if text.is_empty() {
+                Value::Array(Vec::new())
+            } else if sep.is_empty() {
+                Value::Array(text.chars().map(|c| Value::Str(c.to_string())).collect())
+            } else {
+                Value::Array(text.split(&sep).map(|p| Value::Str(p.to_owned())).collect())
+            }
+        }
+        "%splitstr_regex" => {
+            arity(&[2])?;
+            let text = args[0].to_string();
+            let pat = args[1].to_string();
+            Value::Array(
+                split_regex(&text, &pat)
+                    .into_iter()
+                    .map(Value::Str)
+                    .collect(),
+            )
+        }
+        "%get_all_theme" => {
+            arity(&[0])?;
+            Value::Array(vec![Value::Str("plain".into())])
+        }
+        "%get_all_stdlib" => {
+            arity(&[0])?;
+            Value::Array(vec![
+                Value::Str("C4".into()),
+                Value::Str("archimate".into()),
+            ])
+        }
+        "%json_key_exists" => {
+            arity(&[2])?;
+            let key = args[1].to_string();
+            let exists = matches!(&args[0], Value::Object(entries) if entries.iter().any(|(k, _)| k == &key));
+            Value::from_bool(exists)
+        }
         _ => return Err(format!("the built-in `{name}` is not supported yet")),
     })
+}
+
+/// Lightweight regex splitter supporting `|`, character classes `[...]`,
+/// `\s`/`\d`/`\w`, escapes `\.`, and `+`/`*`/`?` quantifiers without adding
+/// an external regex dependency to `omaspec-uml`.
+fn split_regex(text: &str, pattern: &str) -> Vec<String> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let alts: Vec<Vec<Atom>> = split_alts(pattern).into_iter().map(parse_atoms).collect();
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        if let Some(len) = alts
+            .iter()
+            .filter_map(|seq| match_seq(&chars[i..], seq))
+            .filter(|&len| len > 0)
+            .max()
+        {
+            out.push(chars[start..i].iter().collect());
+            i += len;
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push(chars[start..].iter().collect());
+    out
+}
+
+#[derive(Clone)]
+enum Matcher {
+    Any,
+    Literal(char),
+    Space,
+    Digit,
+    Word,
+    Class { negated: bool, chars: Vec<char> },
+}
+
+impl Matcher {
+    fn matches(&self, c: char) -> bool {
+        match self {
+            Matcher::Any => c != '\n',
+            Matcher::Literal(ch) => c == *ch,
+            Matcher::Space => c.is_whitespace(),
+            Matcher::Digit => c.is_ascii_digit(),
+            Matcher::Word => c.is_alphanumeric() || c == '_',
+            Matcher::Class { negated, chars } => chars.contains(&c) ^ *negated,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Atom {
+    matcher: Matcher,
+    min: usize,
+    max: usize,
+}
+
+fn split_alts(pattern: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut in_class = false;
+    let mut esc = false;
+    let mut start = 0;
+    for (i, c) in pattern.char_indices() {
+        if esc {
+            esc = false;
+            continue;
+        }
+        match c {
+            '\\' => esc = true,
+            '[' if !in_class => in_class = true,
+            ']' if in_class => in_class = false,
+            '|' if !in_class => {
+                parts.push(&pattern[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&pattern[start..]);
+    parts
+}
+
+fn parse_atoms(pat: &str) -> Vec<Atom> {
+    let chars: Vec<char> = pat.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let matcher = match chars[i] {
+            '\\' if i + 1 < chars.len() => {
+                i += 1;
+                match chars[i] {
+                    's' => Matcher::Space,
+                    'd' => Matcher::Digit,
+                    'w' => Matcher::Word,
+                    other => Matcher::Literal(other),
+                }
+            }
+            '[' => {
+                i += 1;
+                let negated = chars.get(i) == Some(&'^');
+                if negated {
+                    i += 1;
+                }
+                let mut set = Vec::new();
+                while i < chars.len() && chars[i] != ']' {
+                    if chars[i] == '\\' && i + 1 < chars.len() {
+                        i += 1;
+                        match chars[i] {
+                            's' => set.extend([' ', '\t', '\n', '\r']),
+                            'd' => set.extend('0'..='9'),
+                            'w' => {
+                                set.extend('a'..='z');
+                                set.extend('A'..='Z');
+                                set.extend('0'..='9');
+                                set.push('_');
+                            }
+                            other => set.push(other),
+                        }
+                    } else if i + 2 < chars.len() && chars[i + 1] == '-' && chars[i + 2] != ']' {
+                        for c in chars[i]..=chars[i + 2] {
+                            set.push(c);
+                        }
+                        i += 2;
+                    } else {
+                        set.push(chars[i]);
+                    }
+                    i += 1;
+                }
+                Matcher::Class {
+                    negated,
+                    chars: set,
+                }
+            }
+            '.' => Matcher::Any,
+            c => Matcher::Literal(c),
+        };
+        i += 1;
+        let (min, max) = match chars.get(i) {
+            Some('+') => {
+                i += 1;
+                (1, usize::MAX)
+            }
+            Some('*') => {
+                i += 1;
+                (0, usize::MAX)
+            }
+            Some('?') => {
+                i += 1;
+                (0, 1)
+            }
+            _ => (1, 1),
+        };
+        out.push(Atom { matcher, min, max });
+    }
+    out
+}
+
+fn match_seq(chars: &[char], atoms: &[Atom]) -> Option<usize> {
+    let Some((first, rest)) = atoms.split_first() else {
+        return Some(0);
+    };
+    let mut count = 0;
+    while count < first.max && count < chars.len() && first.matcher.matches(chars[count]) {
+        count += 1;
+    }
+    for take in (first.min..=count).rev() {
+        if let Some(tail) = match_seq(&chars[take..], rest) {
+            return Some(take + tail);
+        }
+    }
+    None
 }
 
 fn count(text: &str) -> i64 {

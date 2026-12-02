@@ -186,6 +186,20 @@ fn sprite_tag(rest: &str, color: Option<&str>) -> Result<Icon, String> {
         }
         None => None,
     };
+    if let Some(svg) = sprite.svg {
+        let diagram = std::sync::Arc::new(crate::embedded::Embedded {
+            width: sprite.width as f32 * scale,
+            height: sprite.height as f32 * scale,
+            view: svg.view,
+            body: svg.body,
+        });
+        return Ok(Icon {
+            width: diagram.width,
+            height: diagram.height,
+            picture: Picture::Diagram(diagram),
+            color,
+        });
+    }
     Ok(Icon {
         width: sprite.width as f32 * scale,
         height: sprite.height as f32 * scale,

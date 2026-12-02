@@ -13,20 +13,23 @@ const MAX_OPERATORS: usize = 1000;
 /// Arguments in one call.
 const MAX_ARGS: usize = 256;
 
-/// A value: PlantUML's preprocessor knows integers and strings (and JSON,
-/// which declines).
+/// A value: PlantUML's preprocessor knows integers, strings and JSON arrays/objects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     Int(i64),
     Str(String),
+    Array(Vec<Value>),
+    Object(Vec<(String, Value)>),
 }
 
 impl Value {
-    /// `0` and the empty string are false.
+    /// `0`, empty string, empty array and empty object are false.
     pub fn truthy(&self) -> bool {
         match self {
             Value::Int(n) => *n != 0,
             Value::Str(s) => !s.is_empty(),
+            Value::Array(a) => !a.is_empty(),
+            Value::Object(o) => !o.is_empty(),
         }
     }
 
@@ -39,6 +42,77 @@ impl Value {
         match self {
             Value::Int(n) => Some(*n),
             Value::Str(s) => s.trim().parse().ok(),
+            Value::Array(_) | Value::Object(_) => None,
+        }
+    }
+
+    /// Looks up a field on a JSON object.
+    pub fn field(&self, key: &str) -> Result<Value, String> {
+        match self {
+            Value::Object(entries) => entries
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+                .ok_or_else(|| format!("key `{key}` is not in JSON object")),
+            _ => Err(format!("cannot read `.{key}` on `{self}`")),
+        }
+    }
+
+    /// Looks up an index on a JSON array or key on a JSON object.
+    pub fn index(&self, idx: &Value) -> Result<Value, String> {
+        match self {
+            Value::Array(items) => {
+                let n = idx
+                    .number()
+                    .ok_or_else(|| format!("array index must be a number, not `{idx}`"))?;
+                let i = usize::try_from(n)
+                    .ok()
+                    .filter(|&i| i < items.len())
+                    .ok_or_else(|| format!("array index `{n}` is out of bounds"))?;
+                Ok(items[i].clone())
+            }
+            Value::Object(_) => self.field(&idx.to_string()),
+            _ => Err(format!("cannot index `{self}`")),
+        }
+    }
+
+    fn fmt_json(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Int(n) => write!(f, "{n}"),
+            Value::Str(s) => {
+                f.write_str("\"")?;
+                for c in s.chars() {
+                    match c {
+                        '"' => f.write_str("\\\"")?,
+                        '\\' => f.write_str("\\\\")?,
+                        '\n' => f.write_str("\\n")?,
+                        _ => write!(f, "{c}")?,
+                    }
+                }
+                f.write_str("\"")
+            }
+            Value::Array(items) => {
+                f.write_str("[")?;
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    item.fmt_json(f)?;
+                }
+                f.write_str("]")
+            }
+            Value::Object(entries) => {
+                f.write_str("{")?;
+                for (i, (k, v)) in entries.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    Value::Str(k.clone()).fmt_json(f)?;
+                    f.write_str(": ")?;
+                    v.fmt_json(f)?;
+                }
+                f.write_str("}")
+            }
         }
     }
 }
@@ -48,6 +122,7 @@ impl fmt::Display for Value {
         match self {
             Value::Int(n) => write!(f, "{n}"),
             Value::Str(s) => f.write_str(s),
+            Value::Array(_) | Value::Object(_) => self.fmt_json(f),
         }
     }
 }
@@ -57,6 +132,10 @@ pub enum Expr {
     Lit(Value),
     Var(String),
     Call(String, Vec<Arg>),
+    Array(Vec<Expr>),
+    Object(Vec<(String, Expr)>),
+    Field(Box<Expr>, String),
+    Index(Box<Expr>, Box<Expr>),
     Neg(Box<Expr>),
     Not(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
@@ -159,6 +238,12 @@ enum Tok {
     Name(String),
     Open,
     Close,
+    LBracket,
+    RBracket,
+    LBrace,
+    RBrace,
+    Colon,
+    Dot,
     Comma,
     Assign,
     Op(&'static str),
@@ -184,16 +269,39 @@ fn tokens(text: &str) -> Result<Vec<Tok>, String> {
                 .map_err(|_| format!("`{digits}` is too large"))?;
             out.push(Tok::Int(value));
         } else if c == '"' || c == '\'' {
-            let start = i + 1;
-            i = start;
-            while i < chars.len() && chars[i] != c {
+            let quote = c;
+            i += 1;
+            let mut s = String::new();
+            let mut closed = false;
+            while i < chars.len() {
+                if chars[i] == '\\' && i + 1 < chars.len() {
+                    let esc = chars[i + 1];
+                    match esc {
+                        'n' => s.push('\n'),
+                        't' => s.push('\t'),
+                        '\\' => s.push('\\'),
+                        '"' => s.push('"'),
+                        '\'' => s.push('\''),
+                        other => {
+                            s.push('\\');
+                            s.push(other);
+                        }
+                    }
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == quote {
+                    closed = true;
+                    i += 1;
+                    break;
+                }
+                s.push(chars[i]);
                 i += 1;
             }
-            if i == chars.len() {
+            if !closed {
                 return Err("a quote is not closed".into());
             }
-            out.push(Tok::Str(chars[start..i].iter().collect()));
-            i += 1;
+            out.push(Tok::Str(s));
         } else if is_name_start(c, next) {
             let start = i;
             i += 1;
@@ -214,6 +322,12 @@ fn tokens(text: &str) -> Result<Vec<Tok>, String> {
             out.push(match c {
                 '(' => Tok::Open,
                 ')' => Tok::Close,
+                '[' => Tok::LBracket,
+                ']' => Tok::RBracket,
+                '{' => Tok::LBrace,
+                '}' => Tok::RBrace,
+                ':' => Tok::Colon,
+                '.' => Tok::Dot,
                 ',' => Tok::Comma,
                 '=' => Tok::Assign,
                 '<' => Tok::Op("<"),
@@ -224,7 +338,6 @@ fn tokens(text: &str) -> Result<Vec<Tok>, String> {
                 '/' => Tok::Op("/"),
                 '%' => Tok::Op("%"),
                 '!' => Tok::Op("!"),
-                '{' | '[' => return Err("JSON values are not supported yet".into()),
                 _ => return Err(format!("`{c}` is not understood")),
             });
             i += 1;
@@ -391,7 +504,11 @@ impl Parser {
         } else if self.eat_op("!") {
             false
         } else {
-            return self.primary();
+            let expr = self.primary()?;
+            if matches!(self.peek(), Some(Tok::Dot | Tok::LBracket)) {
+                return self.postfix(expr);
+            }
+            return Ok(expr);
         };
         self.operator()?;
         self.enter()?;
@@ -402,6 +519,52 @@ impl Parser {
         } else {
             Expr::Not(inner)
         })
+    }
+
+    #[inline(never)]
+    fn postfix(&mut self, mut expr: Expr) -> Result<Expr, String> {
+        loop {
+            if self.eat(&Tok::Dot) {
+                self.operator()?;
+                match self.tokens.get(self.at).cloned() {
+                    Some(Tok::Name(field)) => {
+                        self.at += 1;
+                        expr = Expr::Field(Box::new(expr), field);
+                    }
+                    Some(other) => {
+                        return Err(format!("{} is not expected after `.`", describe(&other)));
+                    }
+                    None => return Err("a field name is missing after `.`".into()),
+                }
+            } else if self.eat(&Tok::LBracket) {
+                self.operator()?;
+                self.enter()?;
+                let idx = self.or()?;
+                self.leave();
+                if !self.eat(&Tok::RBracket) {
+                    return Err("a `[` is not closed".into());
+                }
+                expr = Expr::Index(Box::new(expr), Box::new(idx));
+            } else {
+                return Ok(expr);
+            }
+        }
+    }
+
+    fn json_value(&mut self) -> Result<Expr, String> {
+        if let Some(Tok::Name(word)) = self.peek() {
+            let kw = match word.as_str() {
+                "true" => Some(Value::Int(1)),
+                "false" => Some(Value::Int(0)),
+                "null" => Some(Value::Str(String::new())),
+                _ => None,
+            };
+            if let Some(v) = kw {
+                self.at += 1;
+                return Ok(Expr::Lit(v));
+            }
+        }
+        self.or()
     }
 
     fn primary(&mut self) -> Result<Expr, String> {
@@ -421,6 +584,8 @@ impl Parser {
                 }
                 Ok(inner)
             }
+            Tok::LBracket => self.parse_array(),
+            Tok::LBrace => self.parse_object(),
             Tok::Name(name) if self.eat(&Tok::Open) => {
                 self.operator()?;
                 let mut args = Vec::new();
@@ -444,6 +609,72 @@ impl Parser {
             }
             Tok::Name(name) => Ok(Expr::Var(name)),
             other => Err(format!("{} is not expected here", describe(&other))),
+        }
+    }
+
+    #[inline(never)]
+    fn parse_array(&mut self) -> Result<Expr, String> {
+        let mut items = Vec::new();
+        if self.eat(&Tok::RBracket) {
+            return Ok(Expr::Array(items));
+        }
+        self.enter()?;
+        loop {
+            if items.len() >= MAX_OPERATORS {
+                return Err("a JSON array has too many elements".into());
+            }
+            items.push(self.json_value()?);
+            if self.eat(&Tok::RBracket) {
+                self.leave();
+                return Ok(Expr::Array(items));
+            }
+            if !self.eat(&Tok::Comma) {
+                return Err("a JSON array needs `,` or `]`".into());
+            }
+            if self.eat(&Tok::RBracket) {
+                self.leave();
+                return Ok(Expr::Array(items));
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn parse_object(&mut self) -> Result<Expr, String> {
+        let mut entries = Vec::new();
+        if self.eat(&Tok::RBrace) {
+            return Ok(Expr::Object(entries));
+        }
+        self.enter()?;
+        loop {
+            if entries.len() >= MAX_OPERATORS {
+                return Err("a JSON object has too many keys".into());
+            }
+            let key = match self.tokens.get(self.at).cloned() {
+                Some(Tok::Str(s)) | Some(Tok::Name(s)) => {
+                    self.at += 1;
+                    s
+                }
+                Some(other) => {
+                    return Err(format!("{} is not a JSON object key", describe(&other)));
+                }
+                None => return Err("a `{` is not closed".into()),
+            };
+            if !self.eat(&Tok::Colon) {
+                return Err(format!("JSON key `{key}` needs `:`"));
+            }
+            let value = self.json_value()?;
+            entries.push((key, value));
+            if self.eat(&Tok::RBrace) {
+                self.leave();
+                return Ok(Expr::Object(entries));
+            }
+            if !self.eat(&Tok::Comma) {
+                return Err("a JSON object needs `,` or `}`".into());
+            }
+            if self.eat(&Tok::RBrace) {
+                self.leave();
+                return Ok(Expr::Object(entries));
+            }
         }
     }
 
@@ -472,6 +703,12 @@ fn describe(tok: &Tok) -> String {
         Tok::Name(name) => format!("`{name}`"),
         Tok::Open => "`(`".into(),
         Tok::Close => "`)`".into(),
+        Tok::LBracket => "`[`".into(),
+        Tok::RBracket => "`]`".into(),
+        Tok::LBrace => "`{`".into(),
+        Tok::RBrace => "`}`".into(),
+        Tok::Colon => "`:`".into(),
+        Tok::Dot => "`.`".into(),
         Tok::Comma => "`,`".into(),
         Tok::Assign => "`=`".into(),
         Tok::Op(op) => format!("`{op}`"),
@@ -556,7 +793,10 @@ mod tests {
         assert!(binary(Op::Div, Value::Int(1), Value::Int(0)).is_err());
         assert!(binary(Op::Mul, s("a"), Value::Int(2)).is_err());
         assert!(binary(Op::Add, Value::Int(i64::MAX), Value::Int(1)).is_err());
-        assert!(parse("{\"a\": 1}").unwrap_err().contains("JSON"));
+        assert_eq!(
+            parse("{\"a\": 1}"),
+            Ok(Expr::Object(vec![("a".into(), Expr::Lit(Value::Int(1)))]))
+        );
         assert!(parse("\"open").is_err());
         assert!(parse("1 2").is_err());
         assert!(parse("").is_err());
