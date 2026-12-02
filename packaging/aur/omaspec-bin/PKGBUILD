@@ -6,7 +6,7 @@
 
 pkgname=omaspec-bin
 _pkgname=omaspec
-pkgver=1.3.0
+pkgver=1.4.0
 pkgrel=1
 pkgdesc="Native PlantUML and Mermaid editor and live preview for Omarchy (prebuilt)"
 arch=('x86_64' 'aarch64')
@@ -25,8 +25,8 @@ provides=("$_pkgname")
 conflicts=("$_pkgname")
 options=('!debug')
 source_x86_64=("$url/releases/download/v$pkgver/$_pkgname-$pkgver-x86_64-linux.tar.gz")
-sha256sums_x86_64=('ada6b3869794ed2dd0d0139402ed96233d1c197ba9bad57b2c6d14814b48dbbd')
-sha256sums_aarch64=('53adadf2acf3049da961c401d752c321a678868c5c1fb27e80bb0bb91e51248e')
+sha256sums_x86_64=('812e8c993779abdb2ad3a97c758f68c8afe94766cbbf22be90789ceca71335df')
+sha256sums_aarch64=('c7f9be7f13f5ec5e7f0ef329c914bccb4e89257020056dee0e938b6356093d65')
 source_aarch64=("$url/releases/download/v$pkgver/$_pkgname-$pkgver-aarch64-linux.tar.gz")
 
 package() {

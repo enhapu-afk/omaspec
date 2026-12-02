@@ -356,7 +356,7 @@ the settings dialog, minimap scrollbars, subsetted SVG fonts and Windows
 releases.
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
-      announcement. Both PKGBUILDs are at 1.3.0 with their checksums and
+      announcement. Both PKGBUILDs are at 1.4.0 with their checksums and
       build; they wait for an AUR account to be pushed with.
 
 ## After 1.0

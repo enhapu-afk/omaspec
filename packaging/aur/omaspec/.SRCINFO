@@ -1,6 +1,6 @@
 pkgbase = omaspec
 	pkgdesc = Native PlantUML and Mermaid editor and live preview for Omarchy
-	pkgver = 1.3.0
+	pkgver = 1.4.0
 	pkgrel = 1
 	url = https://github.com/enhapu-afk/omaspec
 	arch = x86_64
@@ -19,7 +19,7 @@ pkgbase = omaspec
 	optdepends = git: compare a diagram with a git commit
 	optdepends = libnotify: notifications outside Omarchy
 	optdepends = noto-fonts-emoji: emoji in diagrams, where no emoji font is installed
-	source = omaspec-1.3.0.tar.gz::https://github.com/enhapu-afk/omaspec/archive/refs/tags/v1.3.0.tar.gz
-	sha256sums = f82f9e332ce3a49bc5cbb6a5dd8559968839dfd5e4d28037f5a66fb42a66ca94
+	source = omaspec-1.4.0.tar.gz::https://github.com/enhapu-afk/omaspec/archive/refs/tags/v1.4.0.tar.gz
+	sha256sums = 679be6f3c1e71dd3f2b04ae638da222503bfe1b32d6cd72d5fcbac4cc79120de
 
 pkgname = omaspec
