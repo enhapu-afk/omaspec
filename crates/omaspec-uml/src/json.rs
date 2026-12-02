@@ -52,10 +52,11 @@ const ELEMENTS: [Element; 2] = [
         &[Prop::BackGroundColor, Prop::LineColor, Prop::FontColor],
     ),
     Element::new(
-        &["jsonDiagram", "highlight"],
+        &["element", "jsonDiagram", "highlight"],
         "JsonHighlight",
         &[Prop::BackGroundColor, Prop::FontColor],
-    ),
+    )
+    .varied(),
 ];
 
 /// How the diagram looks: PlantUML's JSON colors, changed by `<style>`.
@@ -69,6 +70,8 @@ struct Look {
     ink: Color,
     lit_fill: Paint,
     lit_ink: Color,
+    /// Per-stereotype highlight styles (`.h1 { BackGroundColor ... }`).
+    classes: std::collections::HashMap<String, (Paint, Option<Color>)>,
     /// Title, header, footer and caption.
     around: [Font; 4],
     /// `skinparam handwritten true`: shapes drawn by hand.
@@ -78,6 +81,30 @@ struct Look {
 }
 
 impl Look {
+    fn highlight_fill(&self, class: Option<&str>) -> Paint {
+        class
+            .and_then(|c| self.classes.get(&c.to_ascii_lowercase()))
+            .map(|(fill, _)| *fill)
+            .unwrap_or(self.lit_fill)
+    }
+
+    fn highlight_fonts(&self, class: Option<&str>, default_lit: &cells::Fonts) -> cells::Fonts {
+        let Some(entry) = class.and_then(|c| self.classes.get(&c.to_ascii_lowercase())) else {
+            return default_lit.clone();
+        };
+        let ground = entry.0.or(self.page).unwrap_or(Color::WHITE);
+        let far = if Color::WHITE.contrast(ground) > Color::BLACK.contrast(ground) {
+            Color::WHITE
+        } else {
+            Color::BLACK
+        };
+        let ink = entry
+            .1
+            .unwrap_or(self.lit_ink)
+            .legible_on(ground, far, LEGIBLE);
+        cells::Fonts::new(ink, ground, FONT, LEGIBLE)
+    }
+
     fn read(params: &[Skinparam]) -> Result<Look, Declined> {
         let mut look = Look {
             nested: false,
@@ -87,6 +114,7 @@ impl Look {
             ink: Color::BLACK,
             lit_fill: Some(HIGHLIGHT),
             lit_ink: Color::BLACK,
+            classes: std::collections::HashMap::new(),
             around: [
                 Font::new(FONT, Color::BLACK).bold(),
                 Font::new(10.0, MUTED),
@@ -112,6 +140,18 @@ impl Look {
         let mut lit_ink = None;
         // Skinparams do not reach the diagram; what a style stands for does.
         for p in params.iter().filter(|p| p.declared.is_some()) {
+            if let Some((only, prop)) = p.key.split_once('|')
+                && let Some(class) = only.strip_prefix("class=")
+            {
+                let class = class.to_ascii_lowercase();
+                let entry = look.classes.entry(class).or_insert((look.lit_fill, None));
+                match normalize_key(prop).as_str() {
+                    "jsonhighlightbackgroundcolor" => entry.0 = p.paint()?,
+                    "jsonhighlightfontcolor" => entry.1 = Some(p.solid()?),
+                    _ => {}
+                }
+                continue;
+            }
             let key = normalize_key(&p.key);
             let around = ["title", "header", "footer", "caption"]
                 .iter()
@@ -167,6 +207,7 @@ pub struct Diagram {
 pub struct Value {
     pub kind: Kind,
     pub highlight: bool,
+    pub highlight_class: Option<String>,
     pub folded: bool,
 }
 
@@ -186,6 +227,7 @@ impl Value {
         Value {
             kind,
             highlight: false,
+            highlight_class: None,
             folded: false,
         }
     }
@@ -201,7 +243,7 @@ impl Diagram {
     /// of the value folds nothing.
     pub fn fold(&mut self, names: &[String]) {
         for name in names {
-            if let Ok(path) = highlight_path(name, 0) {
+            if let Ok((path, _)) = highlight_path(name, 0) {
                 fold_at(&mut self.value, &path);
             }
         }
@@ -241,8 +283,8 @@ pub fn parse(lines: &[Line<'_>]) -> Result<Diagram, Declined> {
         return Err(Declined::at(line, "a JSON diagram needs one value"));
     }
     let mut value = read_json(&text, &marks)?;
-    for path in &paths {
-        mark(&mut value, path);
+    for (path, class) in &paths {
+        mark(&mut value, path, class.as_deref());
     }
     Ok(Diagram { value, frame })
 }
@@ -303,7 +345,7 @@ struct Scan {
 struct Gathered {
     text: String,
     marks: Vec<(usize, usize)>,
-    paths: Vec<Vec<String>>,
+    paths: Vec<(Vec<String>, Option<String>)>,
     frame: Frame,
 }
 
@@ -381,17 +423,26 @@ fn step(scan: &mut Scan, ch: char, line: usize) -> Result<(), Declined> {
     Ok(())
 }
 
-/// `#highlight "address" / "city"`, or `#highlight a/b/0`. A stereotype
-/// declines: it would ask for a color this drawer does not know.
-pub(crate) fn highlight_path(rest: &str, line: usize) -> Result<Vec<String>, Declined> {
-    if rest.contains("<<") {
-        return Err(Declined::at(
-            line,
-            "`#highlight` with a stereotype is not supported yet",
-        ));
-    }
+/// `#highlight "address" / "city"`, `#highlight a/b/0`, or with a trailing
+/// stereotype `#highlight "address" <<h1>>`.
+pub(crate) fn highlight_path(
+    rest: &str,
+    line: usize,
+) -> Result<(Vec<String>, Option<String>), Declined> {
+    let (rest, class) = if let Some(open) = rest.rfind("<<") {
+        let tail = rest[open + 2..].trim();
+        let Some(name) = tail.strip_suffix(">>").map(str::trim) else {
+            return Err(Declined::at(line, "`#highlight` stereotype is not closed"));
+        };
+        if name.is_empty() {
+            return Err(Declined::at(line, "`#highlight` stereotype needs a name"));
+        }
+        (rest[..open].trim(), Some(name.to_owned()))
+    } else {
+        (rest.trim(), None)
+    };
     let mut parts = Vec::new();
-    let mut rest = rest.trim();
+    let mut rest = rest;
     if rest.is_empty() {
         return Err(Declined::at(line, "`#highlight` needs a path"));
     }
@@ -404,7 +455,7 @@ pub(crate) fn highlight_path(rest: &str, line: usize) -> Result<Vec<String>, Dec
         parts.push(part);
         let next = next.trim_start();
         if next.is_empty() {
-            return Ok(parts);
+            return Ok((parts, class));
         }
         let Some(after) = next.strip_prefix('/') else {
             return Err(Declined::at(line, "`#highlight` path is not understood"));
@@ -459,7 +510,7 @@ fn quoted_part(text: &str, line: usize) -> Result<(String, &str), Declined> {
     Err(Declined::at(line, "`#highlight` path is not understood"))
 }
 
-pub(crate) fn mark(value: &mut Value, path: &[String]) {
+pub(crate) fn mark(value: &mut Value, path: &[String], class: Option<&str>) {
     let Some((head, rest)) = path.split_first() else {
         return;
     };
@@ -467,7 +518,7 @@ pub(crate) fn mark(value: &mut Value, path: &[String]) {
         Kind::Object(rows) => {
             for (key, child) in rows {
                 if key == head {
-                    follow(child, rest);
+                    follow(child, rest, class);
                 }
             }
         }
@@ -476,18 +527,19 @@ pub(crate) fn mark(value: &mut Value, path: &[String]) {
                 return;
             };
             if let Some(child) = items.get_mut(index) {
-                follow(child, rest);
+                follow(child, rest, class);
             }
         }
         _ => {}
     }
 }
 
-fn follow(value: &mut Value, rest: &[String]) {
+fn follow(value: &mut Value, rest: &[String], class: Option<&str>) {
     if rest.is_empty() {
         value.highlight = true;
+        value.highlight_class = class.map(str::to_owned);
     } else {
-        mark(value, rest);
+        mark(value, rest, class);
     }
 }
 
@@ -912,7 +964,7 @@ mod tests {
         // A key with a line break stays on the line of its fold.
         let name = path_name(&["k\nl".to_owned(), "x".to_owned()]);
         assert_eq!(name, "\"k\\nl\"/x");
-        assert_eq!(highlight_path(&name, 0).unwrap(), ["k\nl", "x"]);
+        assert_eq!(highlight_path(&name, 0).unwrap().0, ["k\nl", "x"]);
         // A key a path has to quote.
         let body = "{\"a b\": {\"x\": 1}}\n' fold (Omaspec) \"a b\"";
         let svg = crate::render(&source(body)).unwrap();
@@ -1109,7 +1161,13 @@ title People
         assert_eq!(err.reason, BAD);
         let err = declined("");
         assert!(err.reason.contains("needs one value"), "{err:?}");
-        let err = declined("#highlight \"a\" <<h1>>\n{\"a\": 1}");
+        // Stereotyped `#highlight "a" <<h1>>` renders with its `<style>` class color.
+        let svg = crate::render(
+            "@startjson\n<style>\n.h1 {\n  BackGroundColor #228833\n  FontColor #FFFFFF\n}\n</style>\n#highlight \"a\" <<h1>>\n{\"a\": 1, \"b\": 2}\n@endjson\n",
+        )
+        .unwrap();
+        assert!(svg.contains("fill=\"#228833\""), "{svg}");
+        let err = declined("#highlight \"a\" <<h1>\n{\"a\": 1}");
         assert!(err.reason.contains("stereotype"), "{}", err.reason);
         assert_eq!(err.line, Some(1));
         let err = declined("#highlight\n{\"a\": 1}");

@@ -34,10 +34,11 @@ const ELEMENTS: [Element; 2] = [
         &[Prop::BackGroundColor, Prop::LineColor, Prop::FontColor],
     ),
     Element::new(
-        &["yamlDiagram", "highlight"],
+        &["element", "yamlDiagram", "highlight"],
         "JsonHighlight",
         &[Prop::BackGroundColor, Prop::FontColor],
-    ),
+    )
+    .varied(),
 ];
 
 /// One line of the YAML: where it was written, how deep it stands, and
@@ -75,7 +76,11 @@ pub fn parse(lines: &[Line<'_>]) -> Result<Diagram, Declined> {
         });
         at += 1;
     }
-    let mut reader = Reader { rows, at: 0 };
+    let mut reader = Reader {
+        rows,
+        at: 0,
+        anchors: std::collections::HashMap::new(),
+    };
     reader.skip();
     if reader
         .here()
@@ -99,8 +104,8 @@ pub fn parse(lines: &[Line<'_>]) -> Result<Diagram, Declined> {
         };
         return Err(Declined::at(row.no, why));
     }
-    for path in &paths {
-        json::mark(&mut value, path);
+    for (path, class) in &paths {
+        json::mark(&mut value, path, class.as_deref());
     }
     Ok(Diagram { value, frame })
 }
@@ -121,6 +126,9 @@ fn key_end(text: &str) -> Option<usize> {
         let after = &text[close + 1..];
         let colon = close + 1 + (after.len() - after.trim_start().len());
         return follows(text, colon).then_some(colon);
+    }
+    if text.starts_with("<<") && follows(text, 2) {
+        return Some(2);
     }
     if text.starts_with(['[', '{', '#', '&', '*', '!', '|', '>', '@', '<']) {
         return None;
@@ -181,6 +189,7 @@ fn said(text: &str) -> &str {
 struct Reader {
     rows: Vec<Row>,
     at: usize,
+    anchors: std::collections::HashMap<String, Value>,
 }
 
 impl Reader {
@@ -278,24 +287,32 @@ impl Reader {
             let rest = said(row.text[colon + 1..].trim_start()).to_owned();
             self.at += 1;
             let value = if rest.is_empty() {
-                self.skip();
-                match self.here() {
-                    Some(next) if next.indent > indent => {
-                        let inner = next.indent;
-                        self.block(inner, depth + 1)?
-                    }
-                    // A sequence may stand as deep as its key.
-                    Some(next) if next.indent == indent && dash(&next.text).is_some() => {
-                        self.sequence(indent, depth + 1)?
-                    }
-                    _ => plain(Kind::Null),
-                }
+                self.child_block(indent, depth)?
             } else {
                 self.value(&rest, no, indent, depth + 1)?
             };
-            pairs.push((key, value));
+            if key == "<<" {
+                merge_into(&mut pairs, value);
+            } else {
+                pairs.push((key, value));
+            }
         }
         Ok(plain(Kind::Object(pairs)))
+    }
+
+    fn child_block(&mut self, indent: usize, depth: u32) -> Result<Value, Declined> {
+        self.skip();
+        Ok(match self.here() {
+            Some(next) if next.indent > indent => {
+                let inner = next.indent;
+                self.block(inner, depth + 1)?
+            }
+            // A sequence may stand as deep as its key.
+            Some(next) if next.indent == indent && dash(&next.text).is_some() => {
+                self.sequence(indent, depth + 1)?
+            }
+            _ => plain(Kind::Null),
+        })
     }
 
     /// A line deeper than `indent` where a block at `indent` goes on: no
@@ -320,32 +337,85 @@ impl Reader {
         indent: usize,
         depth: u32,
     ) -> Result<Value, Declined> {
-        let mut signs = text.chars();
-        match signs.next() {
-            Some(fold @ ('|' | '>')) if signs.all(|c| matches!(c, '-' | '+' | '1'..='9')) => {
-                let mut lines = Vec::new();
-                while let Some(row) = self.here().filter(|row| row.indent > indent) {
-                    lines.push(row.text.clone());
-                    self.at += 1;
+        // Strip leading YAML tags (`!tag`, `!!str`) and `&anchor` definitions.
+        let mut rest = text.trim();
+        let mut anchor: Option<String> = None;
+        loop {
+            if let Some(after) = rest.strip_prefix('!') {
+                let end = after.find(char::is_whitespace).unwrap_or(after.len());
+                rest = after[end..].trim_start();
+            } else if let Some(after) = rest.strip_prefix('&') {
+                let end = after.find(char::is_whitespace).unwrap_or(after.len());
+                let name = &after[..end];
+                if name.is_empty() {
+                    return Err(Declined::at(no, "a YAML anchor needs a name"));
                 }
-                let joined = lines.join(if fold == '|' { "\n" } else { " " });
-                Ok(plain(Kind::String(joined)))
+                anchor = Some(name.to_owned());
+                rest = after[end..].trim_start();
+            } else {
+                break;
             }
-            Some('&' | '*' | '!') => Err(Declined::at(
-                no,
-                "anchors, aliases and tags are not supported yet",
-            )),
-            Some('[' | '{') => {
-                let mut flow = Flow { text, at: 0, no };
-                let value = flow.value(depth)?;
-                flow.blanks();
-                if flow.at < text.len() {
-                    return Err(Declined::at(no, BAD));
-                }
-                Ok(value)
-            }
-            _ => scalar(text, no),
         }
+        let val = if rest.is_empty() {
+            self.child_block(indent, depth)?
+        } else if let Some(alias) = rest.strip_prefix('*') {
+            let name = alias.trim();
+            self.anchors
+                .get(name)
+                .cloned()
+                .ok_or_else(|| Declined::at(no, format!("unknown YAML alias `*{name}`")))?
+        } else {
+            let mut signs = rest.chars();
+            match signs.next() {
+                Some(fold @ ('|' | '>')) if signs.all(|c| matches!(c, '-' | '+' | '1'..='9')) => {
+                    let mut lines = Vec::new();
+                    while let Some(row) = self.here().filter(|row| row.indent > indent) {
+                        lines.push(row.text.clone());
+                        self.at += 1;
+                    }
+                    let joined = lines.join(if fold == '|' { "\n" } else { " " });
+                    plain(Kind::String(joined))
+                }
+                Some('[' | '{') => {
+                    let mut flow = Flow {
+                        text: rest,
+                        at: 0,
+                        no,
+                    };
+                    let value = flow.value(depth)?;
+                    flow.blanks();
+                    if flow.at < rest.len() {
+                        return Err(Declined::at(no, BAD));
+                    }
+                    value
+                }
+                _ => scalar(rest, no)?,
+            }
+        };
+        if let Some(name) = anchor {
+            self.anchors.insert(name, val.clone());
+        }
+        Ok(val)
+    }
+}
+
+/// Applies YAML merge keys (`<<: *base` or `<<: [*a, *b]`), keeping earlier or
+/// explicit keys without duplicating them.
+fn merge_into(pairs: &mut Vec<(String, Value)>, source: Value) {
+    match source.kind {
+        Kind::Object(entries) => {
+            for (k, v) in entries {
+                if !pairs.iter().any(|(existing, _)| existing == &k) {
+                    pairs.push((k, v));
+                }
+            }
+        }
+        Kind::Array(items) => {
+            for item in items {
+                merge_into(pairs, item);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -361,6 +431,7 @@ fn plain(kind: Kind) -> Value {
     Value {
         kind,
         highlight: false,
+        highlight_class: None,
         folded: false,
     }
 }
@@ -617,16 +688,7 @@ mod tests {
     fn what_it_does_not_read_declines_with_its_line() {
         for (body, line, why) in [
             ("", 0, "a YAML diagram needs one value"),
-            (
-                "base: &base\n  a: 1\n",
-                1,
-                "anchors, aliases and tags are not supported yet",
-            ),
-            (
-                "a: 1\nb: *base\n",
-                2,
-                "anchors, aliases and tags are not supported yet",
-            ),
+            ("a: 1\nb: *missing\n", 2, "unknown YAML alias `*missing`"),
             (
                 "a: 1\n---\nb: 2\n",
                 2,

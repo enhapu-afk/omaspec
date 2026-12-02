@@ -301,6 +301,7 @@ fn make_node(label: &str, shape: NodeShape, line: usize) -> Node {
         color: None,
         ink: None,
         class: None,
+        alias: None,
         key: String::new(),
         folded: 0,
     }

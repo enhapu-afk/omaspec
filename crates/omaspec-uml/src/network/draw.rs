@@ -267,8 +267,13 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
     // (docs/adr/0037), the picture drawn as a whole.
     canvas.whole();
     let named = Names::of(d);
-    // Groups behind their servers.
-    for (g, group) in d.groups.iter().enumerate() {
+    // Groups behind their servers: outer groups (smaller depth) painted first
+    // with wider padding so nested groups sit visibly inside them.
+    let max_depth = d.groups.iter().map(|g| g.depth).max().unwrap_or(0);
+    let mut group_order: Vec<usize> = (0..d.groups.len()).collect();
+    group_order.sort_by_key(|&g| d.groups[g].depth);
+    for g in group_order {
+        let group = &d.groups[g];
         let members: Vec<Rect> = group.members.iter().map(|&s| boxes[s]).collect();
         let Some(first) = members.first().copied() else {
             continue;
@@ -291,13 +296,14 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
             }
             None => None,
         };
+        let pad = GROUP_PAD + (max_depth - group.depth) as f32 * 8.0;
         // The description under the servers, clear of the addresses on
         // the lines above them.
         let rect = (
-            x0 - GROUP_PAD,
-            y0 - GROUP_PAD,
-            x1 - x0 + 2.0 * GROUP_PAD,
-            y1 - y0 + 2.0 * GROUP_PAD + head,
+            x0 - pad,
+            y0 - pad,
+            x1 - x0 + 2.0 * pad,
+            y1 - y0 + 2.0 * pad + head,
         );
         let part = at(&named.groups, g);
         canvas.part(part, |canvas| {
@@ -324,7 +330,7 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
                 canvas.text(
                     Layer::Front,
                     &block,
-                    (rect.0 + rect.2 / 2.0, y1 + GROUP_PAD - 2.0),
+                    (rect.0 + rect.2 / 2.0, y1 + pad - 2.0),
                     Align::Center,
                 );
             });
@@ -574,6 +580,9 @@ fn size_of(shape: Shape, label: &Block) -> (f32, f32) {
         Shape::UseCase => (w * 1.3, h * 1.3),
         Shape::Hexagon => (w + 20.0, h),
         Shape::Package | Shape::Folder => (w, h + 12.0),
+        Shape::Robust(_) => (w.max(48.0), h + 30.0),
+        Shape::Lollipop => (w.max(36.0), h + 20.0),
+        Shape::Label => (label.width + 8.0, label.height + 6.0),
         _ => (w, h),
     }
 }

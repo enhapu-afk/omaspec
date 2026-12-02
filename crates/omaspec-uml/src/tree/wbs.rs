@@ -62,10 +62,12 @@ pub fn draw_mapped(d: &Wbs) -> Result<(String, Map), Declined> {
         canvas: &mut canvas,
         places: Vec::new(),
         wires: Vec::new(),
+        rects: std::collections::HashMap::new(),
         glides: d.root.named(),
         links: crate::svg::Given::default(),
     };
     drawer.root(&root, &row, annotations.top());
+    drawer.draw_cross_links(&d.links, family)?;
     let (places, wires) = (drawer.places, drawer.wires);
     annotations.draw(&mut canvas);
     let map = canvas.place(
@@ -84,6 +86,8 @@ struct Branch {
     label: Label,
     /// What the map calls the box, and whether boxes hang below it.
     key: String,
+    /// Optional WBS alias (`(code)` or `"label" as code`).
+    alias: Option<String>,
     frame: bool,
     /// The box (or the text without one).
     main: (f32, f32),
@@ -141,6 +145,7 @@ impl Branch {
         Ok(Branch {
             label,
             key: e.node.key.clone(),
+            alias: e.node.alias.clone(),
             frame: !e.left.is_empty() || !e.right.is_empty(),
             main,
             left,
@@ -170,6 +175,8 @@ struct Drawer<'a> {
     places: Vec<Place>,
     /// The way from each box to each box below it, for the map.
     wires: Vec<Wire>,
+    /// Drawn boxes by alias and key, for cross-tree WBS arrows (`A -> B`).
+    rects: std::collections::HashMap<String, Rect>,
     /// Every box has a name, so every link is a line of the map and
     /// stands in the picture's group of lines. A link without its line in
     /// the map would be gone while a pane glides.
@@ -244,7 +251,73 @@ impl Drawer<'_> {
             w: b.main.0,
             h: b.main.1,
         };
+        if let Some(alias) = &b.alias {
+            self.rects.insert(alias.clone(), rect);
+        }
+        if !b.key.is_empty() {
+            self.rects.insert(b.key.clone(), rect);
+        }
         self.places.extend(super::place(&b.key, rect, b.frame));
+    }
+
+    /// Paints cross-tree arrows (`A -> B`, `A ..> B`) between resolved boxes.
+    fn draw_cross_links(
+        &mut self,
+        links: &[super::WbsLink],
+        family: Family,
+    ) -> Result<(), Declined> {
+        for link in links {
+            let (Some(&a), Some(&b)) = (self.rects.get(&link.from), self.rects.get(&link.to))
+            else {
+                continue;
+            };
+            let (acx, acy) = (a.x + a.w / 2.0, a.y + a.h / 2.0);
+            let (bcx, bcy) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
+            let (from, to) = if (bcx - acx).abs() >= (bcy - acy).abs() {
+                if bcx >= acx {
+                    ((a.x + a.w, acy), (b.x, bcy))
+                } else {
+                    ((a.x, acy), (b.x + b.w, bcy))
+                }
+            } else if bcy >= acy {
+                ((acx, a.y + a.h), (bcx, b.y))
+            } else {
+                ((acx, a.y), (bcx, b.y + b.h))
+            };
+            let stroke = if link.dashed {
+                self.skin.link.dashed(4.0, 4.0)
+            } else {
+                self.skin.link
+            };
+            let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+            let len = dx.hypot(dy).max(1.0);
+            let (ux, uy) = (dx / len, dy / len);
+            let tip = to;
+            let back = (tip.0 - ux * 8.0, tip.1 - uy * 8.0);
+            let side = (-uy * 3.5, ux * 3.5);
+            self.canvas.line(Layer::Front, from, back, stroke);
+            self.canvas.polygon(
+                Layer::Front,
+                &[
+                    (back.0 + side.0, back.1 + side.1),
+                    tip,
+                    (back.0 - side.0, back.1 - side.1),
+                ],
+                Some(stroke.color),
+                Some(self.skin.link),
+            );
+            if let Some(text) = &link.label {
+                let block = crate::text::block(text, self.skin.font, family)
+                    .map_err(|e| Declined::at(link.line, e))?;
+                let mid = (
+                    (from.0 + to.0) / 2.0,
+                    (from.1 + to.1) / 2.0 - block.height - 2.0,
+                );
+                self.canvas
+                    .text(Layer::Front, &block, mid, crate::svg::Align::Center);
+            }
+        }
+        Ok(())
     }
 
     /// The root at `top`, its children in a row below it.

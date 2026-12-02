@@ -7,7 +7,7 @@ use crate::Declined;
 use crate::color;
 use crate::common::{Frame, keyword, squeezed_eq};
 use crate::source::Line;
-use crate::structure::Shape;
+use crate::structure::{Robust, Shape};
 use crate::style::{Element, LEGEND, Prop};
 
 /// What `<style>` reaches in a network diagram, as PlantUML names it.
@@ -116,8 +116,7 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
                     open.push((block, no));
                 }
                 Piece::Says(statement) => {
-                    let here = open.last().map(|(block, _)| *block);
-                    says(&mut d, here, &statement, no)?;
+                    says(&mut d, &open, &statement, no)?;
                 }
             }
         }
@@ -169,16 +168,15 @@ fn opens(
     }
     if let Some(_name) = keyword(head, "group").or_else(|| squeezed_eq(head, "group").then_some(""))
     {
-        if !top {
-            return Err(Declined::at(
-                no,
-                "a group inside another block is not supported",
-            ));
-        }
+        let depth = open
+            .iter()
+            .filter(|(block, _)| matches!(block, Block::Group(_)))
+            .count();
         d.groups.push(Group {
             description: None,
             color: None,
             members: Vec::new(),
+            depth,
             line: no,
         });
         return Ok(Block::Group(d.groups.len() - 1));
@@ -189,8 +187,9 @@ fn opens(
     ))
 }
 
-/// One statement in `here`: a setting, a server, or peer lines.
-fn says(d: &mut Diagram, here: Option<Block>, text: &str, no: usize) -> Result<(), Declined> {
+/// One statement in `open`: a setting, a server, or peer lines.
+fn says(d: &mut Diagram, open: &[(Block, usize)], text: &str, no: usize) -> Result<(), Declined> {
+    let here = open.last().map(|(block, _)| *block);
     let text = text.trim();
     if text.is_empty() {
         return Ok(());
@@ -245,27 +244,27 @@ fn says(d: &mut Diagram, here: Option<Block>, text: &str, no: usize) -> Result<(
             }
         }
     }
-    match here {
-        Some(Block::Network(n)) => {
-            let members = &mut d.networks[n].members;
-            match members.iter_mut().find(|(s, _)| *s == index) {
-                Some(member) => member.1 = address.or(member.1.take()),
-                None => members.push((index, address)),
+    let mut in_network = false;
+    for &(block, _) in open {
+        match block {
+            Block::Network(n) => {
+                in_network = true;
+                let members = &mut d.networks[n].members;
+                match members.iter_mut().find(|(s, _)| *s == index) {
+                    Some(member) => member.1 = address.clone().or(member.1.take()),
+                    None => members.push((index, address.clone())),
+                }
             }
+            Block::Group(g) => {
+                if !d.groups[g].members.contains(&index) {
+                    d.groups[g].members.push(index);
+                }
+            }
+            Block::Wrapper => {}
         }
-        Some(Block::Group(g)) => {
-            if !d.groups[g].members.contains(&index) {
-                d.groups[g].members.push(index);
-            }
-            if address.is_some() {
-                d.servers[index].address = address;
-            }
-        }
-        _ => {
-            if address.is_some() {
-                d.servers[index].address = address;
-            }
-        }
+    }
+    if !in_network && address.is_some() {
+        d.servers[index].address = address;
     }
     Ok(())
 }
@@ -358,6 +357,11 @@ fn shape(value: &str, no: usize) -> Result<Shape, Declined> {
         "agent" => Shape::Agent,
         "usecase" => Shape::UseCase,
         "package" => Shape::Package,
+        "boundary" => Shape::Robust(Robust::Boundary),
+        "control" => Shape::Robust(Robust::Control),
+        "entity" => Shape::Robust(Robust::Entity),
+        "label" => Shape::Label,
+        "circle" | "interface" => Shape::Lollipop,
         other => {
             return Err(Declined::at(
                 no,

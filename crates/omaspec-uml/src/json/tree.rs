@@ -50,6 +50,7 @@ struct Row {
     key: Option<Block>,
     cell: Cell,
     highlight: bool,
+    highlight_class: Option<String>,
     height: f32,
 }
 
@@ -73,7 +74,7 @@ pub(super) fn paint(
     family: Family,
 ) -> Map {
     let mut cards = Vec::new();
-    build(value, Vec::new(), 0, fonts, family, &mut cards);
+    build(value, Vec::new(), 0, look, fonts, family, &mut cards);
     place(&mut cards, top);
     let mut map = Map::default();
     for index in 0..cards.len() {
@@ -88,6 +89,7 @@ fn build(
     value: &Value,
     path: Vec<String>,
     column: usize,
+    look: &Look,
     fonts: (&Fonts, &Fonts),
     family: Family,
     cards: &mut Vec<Card>,
@@ -111,7 +113,17 @@ fn build(
     };
     let mut rows = Vec::with_capacity(entries.len());
     for (at, (key, child)) in entries.into_iter().enumerate() {
-        let font = if child.highlight { fonts.1 } else { fonts.0 };
+        let own_lit;
+        let font = if child.highlight {
+            if child.highlight_class.is_some() {
+                own_lit = look.highlight_fonts(child.highlight_class.as_deref(), fonts.1);
+                &own_lit
+            } else {
+                fonts.1
+            }
+        } else {
+            fonts.0
+        };
         let key_block = key.as_ref().map(|k| words(k, font.key, family));
         let mut child_path = path.clone();
         child_path.push(key.unwrap_or_else(|| at.to_string()));
@@ -120,7 +132,15 @@ fn build(
         } else if child.folded {
             Cell::Folded(Scalar::of(child, font, family), child_path)
         } else {
-            Cell::Child(build(child, child_path, column + 1, fonts, family, cards))
+            Cell::Child(build(
+                child,
+                child_path,
+                column + 1,
+                look,
+                fonts,
+                family,
+                cards,
+            ))
         };
         let cell_h = match &cell {
             Cell::Scalar(s) | Cell::Folded(s, _) => s.height(),
@@ -131,6 +151,7 @@ fn build(
             key: key_block,
             cell,
             highlight: child.highlight,
+            highlight_class: child.highlight_class.clone(),
             height: key_h.max(cell_h) + 2.0 * PAD_Y,
         });
     }
@@ -243,12 +264,18 @@ fn paint_rows(
                     Layer::Background,
                     (x + 2.0, row_y + 2.0, card.width - 4.0, row.height - 4.0),
                     2.0,
-                    look.lit_fill,
+                    look.highlight_fill(row.highlight_class.as_deref()),
                     None,
                 );
             });
         }
-        let ink = if row.highlight { fonts.1 } else { fonts.0 }.value.color;
+        let ink = if row.highlight {
+            look.highlight_fonts(row.highlight_class.as_deref(), fonts.1)
+                .value
+                .color
+        } else {
+            fonts.0.value.color
+        };
         if let Some(key) = &row.key {
             canvas.text(Layer::Front, key, (x + PAD_X, row_y + PAD_Y), Align::Left);
         }

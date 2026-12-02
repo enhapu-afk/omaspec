@@ -52,7 +52,11 @@ pub fn parse_wbs(lines: &[Line]) -> Result<Wbs, Declined> {
         reason: "a WBS diagram needs a node".into(),
         refused: false,
     })?;
-    let mut wbs = Wbs { root, frame };
+    let mut wbs = Wbs {
+        root,
+        links: p.links,
+        frame,
+    };
     wbs.name();
     Ok(wbs)
 }
@@ -210,6 +214,8 @@ struct WbsParser {
     last: Vec<(bool, usize)>,
     /// The markers of the root's line, indentation included.
     first: Option<String>,
+    /// Cross-tree arrows (`A -> B`, `A ..> B`).
+    links: Vec<super::WbsLink>,
 }
 
 impl WbsParser {
@@ -219,25 +225,43 @@ impl WbsParser {
         if text.starts_with(['*', '+', '-']) {
             let count = text.len() - text.trim_start_matches(['*', '+', '-']).len();
             let (markers, rest) = text.split_at(count);
-            if let Some(d) = wbs_decoration(rest)
+            if let Some(mut d) = wbs_decoration(rest)
                 && (d.rest.is_empty() || d.rest.starts_with(char::is_whitespace))
             {
                 let typed = format!("{}{markers}", " ".repeat(line.indent));
-                let label = d.rest.trim_start();
-                let label = quoted_as_code(label).unwrap_or(label);
-                self.item(&typed, d, Some(label).filter(|l| !l.is_empty()), no)?;
+                let mut raw_label = d.rest.trim_start();
+                if d.code.is_none()
+                    && let Some((code, after)) = paren_code(raw_label)
+                    && (after.is_empty() || after.starts_with(char::is_whitespace))
+                {
+                    d.code = Some(code);
+                    raw_label = after.trim_start();
+                }
+                let (label, as_code) = match quoted_as_code(raw_label) {
+                    Some((lbl, code)) => (lbl, Some(code)),
+                    None => (raw_label, None),
+                };
+                self.item(
+                    &typed,
+                    d,
+                    Some(label).filter(|l| !l.is_empty()),
+                    as_code,
+                    no,
+                )?;
                 return Ok(at + 1);
             }
         }
         if let Some((node, typed, d, next)) = wbs_multiline(lines, at) {
+            let mut node = node;
+            if node.alias.is_none() {
+                node.alias = d.code.map(str::to_owned);
+            }
             self.add_node(&typed, d.left, node, no)?;
             return Ok(next);
         }
-        if is_link(text) {
-            return Err(Declined::at(
-                no,
-                "arrows between WBS nodes are not supported yet",
-            ));
+        if let Some(link) = parse_wbs_link(text, no) {
+            self.links.push(link);
+            return Ok(at + 1);
         }
         Err(not_drawn(text, no, "a WBS diagram"))
     }
@@ -247,6 +271,7 @@ impl WbsParser {
         typed: &str,
         d: WbsDecoration,
         label: Option<&str>,
+        as_code: Option<&str>,
         no: usize,
     ) -> Result<(), Declined> {
         let shape = match (label, d.shape) {
@@ -258,6 +283,7 @@ impl WbsParser {
         let label = label.map_or(String::new(), |l| label_wbs(l).to_owned());
         let mut node = node(label, shape, d.color.map(str::to_owned), no);
         node.class = class;
+        node.alias = d.code.or(as_code).map(str::to_owned);
         self.add_node(typed, d.left, node, no)
     }
 
@@ -338,6 +364,7 @@ fn node(label: String, shape: NodeShape, color: Option<String>, no: usize) -> No
         color,
         ink: None,
         class: None,
+        alias: None,
         key: String::new(),
         folded: 0,
     }
@@ -404,6 +431,7 @@ struct WbsDecoration<'a> {
     /// `<` is `Some(true)`, `>` is `Some(false)`.
     left: Option<bool>,
     color: Option<&'a str>,
+    code: Option<&'a str>,
     rest: &'a str,
 }
 
@@ -412,12 +440,12 @@ fn wbs_decoration(text: &str) -> Option<WbsDecoration<'_>> {
         shape: NodeShape::Box,
         left: None,
         color: None,
+        code: None,
         rest: text,
     };
     // Which group each token belongs to, in order: 0 for shape and
     // direction, 1 for color and code.
     let mut groups: Vec<u8> = Vec::new();
-    let mut code = false;
     loop {
         let rest = d.rest;
         if let Some(after) = rest.strip_prefix('_')
@@ -438,10 +466,10 @@ fn wbs_decoration(text: &str) -> Option<WbsDecoration<'_>> {
             d.color = Some(color);
             d.rest = after;
             groups.push(1);
-        } else if let Some((_, after)) = paren_code(rest)
-            && !code
+        } else if let Some((code, after)) = paren_code(rest)
+            && d.code.is_none()
         {
-            code = true;
+            d.code = Some(code);
             d.rest = after;
             groups.push(1);
         } else {
@@ -452,8 +480,8 @@ fn wbs_decoration(text: &str) -> Option<WbsDecoration<'_>> {
     (switches <= 1).then_some(d)
 }
 
-/// `"label" as CODE`: the label without quotes.
-fn quoted_as_code(text: &str) -> Option<&str> {
+/// `"label" as CODE`: the label without quotes and its alias code.
+fn quoted_as_code(text: &str) -> Option<(&str, &str)> {
     let inner = text.strip_prefix('"')?;
     let close = inner.rfind('"')?;
     let after = inner[close + 1..].trim_start();
@@ -465,7 +493,7 @@ fn quoted_as_code(text: &str) -> Option<&str> {
     (word.eq_ignore_ascii_case("as")
         && !code.is_empty()
         && code.chars().all(|c| c.is_alphanumeric() || c == '_'))
-    .then(|| &inner[..close])
+    .then(|| (&inner[..close], code))
 }
 
 /// A label without the `<<stereotype>>` at the end of its last line,
@@ -594,17 +622,37 @@ fn side(lower: &str) -> Option<bool> {
     found.map(|(_, word)| matches!(word, "left" | "top"))
 }
 
-/// `A -> B`, `A ..> B`: an arrow between two codes.
-fn is_link(text: &str) -> bool {
-    let code = text
-        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .unwrap_or(text.len());
-    if code == 0 {
-        return false;
+/// Parses `A -> B`, `A --> B`, `A ..> B` (with optional `: label`) between two WBS nodes.
+fn parse_wbs_link(text: &str, line: usize) -> Option<super::WbsLink> {
+    let (head, label) = match text.split_once(':') {
+        Some((h, l)) => {
+            let l = l.trim();
+            (h.trim(), (!l.is_empty()).then(|| l.to_owned()))
+        }
+        None => (text.trim(), None),
+    };
+    let end = head.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
+    if end == 0 {
+        return None;
     }
-    let rest = text[code..].trim_start();
-    let arrow = rest.len() - rest.trim_start_matches(['.', '-']).len();
-    arrow > 0 && rest[arrow..].starts_with('>')
+    let from = &head[..end];
+    let rest = head[end..].trim_start();
+    let shaft = rest.len() - rest.trim_start_matches(['.', '-']).len();
+    if shaft == 0 || !rest[shaft..].starts_with('>') {
+        return None;
+    }
+    let dashed = rest[..shaft].contains('.');
+    let to = rest[shaft + 1..].trim();
+    if to.is_empty() || !to.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some(super::WbsLink {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        dashed,
+        label,
+        line,
+    })
 }
 
 fn too_deep() -> String {
@@ -775,7 +823,6 @@ mod tests {
             ("* a\n  * b\n   * c", 2, "multiple"),
             ("* a\n  ++ b", 1, "beginning of the line"),
             ("* a\nnewpage", 1, "newpage"),
-            ("* a\n<style>\nnode { Padding 3 }\n</style>", 2, "Padding"),
             (deep.as_str(), 101, "levels"),
             ("* a\nfoo bar", 1, "foo bar"),
         ] {
@@ -835,7 +882,6 @@ mod tests {
             ("* a\n**", 1, "needs a label"),
             ("* a\n**text", 1, "**text"),
             ("* a\n*** b", 1, "skips a level"),
-            ("* a\n** (x) b\n** (y) c\nx -> y", 3, "arrows"),
             ("* a\n**_[#red]< mixed", 1, "mixed"),
             ("* a\nleft to right direction", 1, "left to right"),
         ] {
@@ -844,5 +890,43 @@ mod tests {
             assert!(err.reason.contains(part), "{source}: {}", err.reason);
         }
         assert!(declined("@startwbs\ntitle x\n@endwbs").line.is_none());
+    }
+
+    #[test]
+    fn step7_padding_code_wbs_arrows_yaml_anchors_and_nested_nwdiag() {
+        // Mindmap Padding, <code>, and footer
+        let svg = crate::render(
+            "@startmindmap\n<style>\nmindmapDiagram {\n  node { Padding 16 }\n}\n</style>\n* Root\n**:<code>\nfn main() {}\n</code>;\nfooter Footnote\n@endmindmap\n",
+        )
+        .unwrap();
+        assert!(svg.contains("fn main()"), "{svg}");
+        assert!(svg.contains("Footnote"), "{svg}");
+
+        // WBS arrows between (code) and "label" as alias
+        let svg = crate::render(
+            "@startwbs\n* Project\n** (a) Design\n** \"Build\" as b\na ..> b : feeds\n@endwbs\n",
+        )
+        .unwrap();
+        assert!(svg.contains("stroke-dasharray"), "{svg}");
+        assert!(svg.contains("feeds"), "{svg}");
+
+        // YAML anchors, aliases, merge keys and tags
+        let svg = crate::render(
+            "@startyaml\ndefaults: &def\n  retries: 3\n  host: !str localhost\nservice:\n  <<: *def\n  name: api\ncopy: *def\n@endyaml\n",
+        )
+        .unwrap();
+        assert!(svg.contains("localhost"), "{svg}");
+        assert!(svg.contains("retries"), "{svg}");
+        assert!(svg.contains("api"), "{svg}");
+
+        // Nested network groups + boundary, control and label shapes
+        let svg = crate::render(
+            "@startnwdiag\nnwdiag {\n  network dmz {\n    web [shape = boundary];\n    ctrl [shape = control];\n    note [shape = label];\n  }\n  group {\n    description = \"Outer\";\n    color = \"#DDEEFF\";\n    web;\n    group {\n      description = \"Inner\";\n      color = \"#FFDDEE\";\n      ctrl;\n    }\n  }\n}\n@endnwdiag\n",
+        )
+        .unwrap();
+        assert!(svg.contains("Outer"), "{svg}");
+        assert!(svg.contains("Inner"), "{svg}");
+        assert!(svg.contains("#DDEEFF"), "{svg}");
+        assert!(svg.contains("#FFDDEE"), "{svg}");
     }
 }

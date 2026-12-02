@@ -23,6 +23,7 @@ const BOX: &[Prop] = &[
     Prop::FontSize,
     Prop::FontStyle,
     Prop::RoundCorner,
+    Prop::Padding,
 ];
 
 const ARROW: &[(Prop, &str)] = &[
@@ -102,6 +103,7 @@ pub enum Change {
     Border(Color),
     Thickness(f32),
     Round(f32),
+    Padding(f32),
     FontColor(Color),
     FontSize(f32),
     FontStyle { bold: bool, italic: bool },
@@ -131,6 +133,7 @@ pub struct Look {
     pub border: Color,
     pub thickness: f32,
     pub round: f32,
+    pub padding: f32,
     pub font: Font,
 }
 
@@ -195,6 +198,16 @@ fn change(name: &str, p: &Skinparam) -> Result<Option<Change>, Declined> {
         "bordercolor" => Change::Border(p.solid()?),
         "borderthickness" => Change::Thickness(p.number(0.0, 20.0)?),
         "roundcorner" => Change::Round(p.corner()?),
+        "padding" => {
+            let first = p
+                .value
+                .split_whitespace()
+                .next()
+                .and_then(|s| s.parse::<f32>().ok())
+                .filter(|&v| (0.0..=200.0).contains(&v))
+                .ok_or_else(|| p.unsupported())?;
+            Change::Padding(first)
+        }
         "fontcolor" => Change::FontColor(p.solid()?),
         "fontsize" => Change::FontSize(p.number(4.0, 100.0)?),
         "fontstyle" => {
@@ -214,6 +227,7 @@ impl Skin {
             border: self.border,
             thickness: self.thickness,
             round: self.round,
+            padding: self.padding,
             font: self.font,
         };
         let holds = |when: &When| match when {
@@ -229,6 +243,7 @@ impl Skin {
                 Change::Border(color) => look.border = color,
                 Change::Thickness(width) => look.thickness = width,
                 Change::Round(round) => look.round = round,
+                Change::Padding(padding) => look.padding = padding,
                 Change::FontColor(color) => look.font.color = color,
                 Change::FontSize(size) => look.font.size = size,
                 Change::FontStyle { bold, italic } => {

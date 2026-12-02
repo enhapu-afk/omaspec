@@ -39,6 +39,7 @@ struct Row {
     key: Option<Block>,
     value: Node,
     highlight: bool,
+    highlight_class: Option<String>,
     height: f32,
 }
 
@@ -52,7 +53,7 @@ pub(super) fn paint(
     top: f32,
     family: Family,
 ) -> Map {
-    let node = lay(value, Vec::new(), fonts, family);
+    let node = lay(value, Vec::new(), look, fonts, family);
     let mut places = Vec::new();
     match &node {
         Node::Card(card) => paint_card(canvas, look, card, (0.0, top), fonts, &mut places),
@@ -66,8 +67,24 @@ pub(super) fn paint(
     }
 }
 
-fn lay(value: &Value, path: Vec<String>, fonts: (&Fonts, &Fonts), family: Family) -> Node {
-    let font = if value.highlight { fonts.1 } else { fonts.0 };
+fn lay(
+    value: &Value,
+    path: Vec<String>,
+    look: &Look,
+    fonts: (&Fonts, &Fonts),
+    family: Family,
+) -> Node {
+    let own_lit;
+    let font = if value.highlight {
+        if value.highlight_class.is_some() {
+            own_lit = look.highlight_fonts(value.highlight_class.as_deref(), fonts.1);
+            &own_lit
+        } else {
+            fonts.1
+        }
+    } else {
+        fonts.0
+    };
     if value.composite() && value.folded && !path.is_empty() {
         return Node::Folded(Scalar::of(value, font, family), path);
     }
@@ -78,11 +95,21 @@ fn lay(value: &Value, path: Vec<String>, fonts: (&Fonts, &Fonts), family: Family
             let laid = rows
                 .iter()
                 .map(|(key, child)| {
-                    let key_font = if child.highlight { fonts.1 } else { fonts.0 }.key;
+                    let key_font = if child.highlight {
+                        look.highlight_fonts(child.highlight_class.as_deref(), fonts.1)
+                            .key
+                    } else {
+                        fonts.0.key
+                    };
                     let mut at = path.clone();
                     at.push(key.clone());
                     let key = words(key, key_font, family);
-                    row(Some(key), lay(child, at, fonts, family), child.highlight)
+                    row(
+                        Some(key),
+                        lay(child, at, look, fonts, family),
+                        child.highlight,
+                        child.highlight_class.clone(),
+                    )
                 })
                 .collect();
             Node::Card(card(path, laid))
@@ -96,7 +123,12 @@ fn lay(value: &Value, path: Vec<String>, fonts: (&Fonts, &Fonts), family: Family
                     let key = indexed.then(|| words(&index.to_string(), font.muted, family));
                     let mut at = path.clone();
                     at.push(index.to_string());
-                    row(key, lay(child, at, fonts, family), child.highlight)
+                    row(
+                        key,
+                        lay(child, at, look, fonts, family),
+                        child.highlight,
+                        child.highlight_class.clone(),
+                    )
                 })
                 .collect();
             Node::Card(card(path, laid))
@@ -117,7 +149,7 @@ fn empty_card(label: &str, path: Vec<String>, fonts: &Fonts, family: Family) -> 
     }
 }
 
-fn row(key: Option<Block>, value: Node, highlight: bool) -> Row {
+fn row(key: Option<Block>, value: Node, highlight: bool, highlight_class: Option<String>) -> Row {
     let key_h = key.as_ref().map(|b| b.height).unwrap_or(0.0);
     let (value_pad, value_h) = match &value {
         Node::Scalar(s) | Node::Folded(s, _) => (PAD_Y, s.height()),
@@ -128,6 +160,7 @@ fn row(key: Option<Block>, value: Node, highlight: bool) -> Row {
         key,
         value,
         highlight,
+        highlight_class,
         height,
     }
 }
@@ -224,12 +257,18 @@ fn paint_rows(
                         row.height - 2.0 * inset,
                     ),
                     2.0,
-                    look.lit_fill,
+                    look.highlight_fill(row.highlight_class.as_deref()),
                     None,
                 );
             });
         }
-        let ink = if row.highlight { fonts.1 } else { fonts.0 }.value.color;
+        let ink = if row.highlight {
+            look.highlight_fonts(row.highlight_class.as_deref(), fonts.1)
+                .value
+                .color
+        } else {
+            fonts.0.value.color
+        };
         if let Some(key) = &row.key {
             canvas.text(Layer::Front, key, (x + PAD_X, row_y + PAD_Y), Align::Left);
         }

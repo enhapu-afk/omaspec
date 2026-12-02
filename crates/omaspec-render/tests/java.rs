@@ -57,7 +57,7 @@ fn json_is_drawn_here_and_a_refusal_keeps_its_line() {
 
     let err = renderer
         .render(
-            "@startjson\n#highlight \"a\" <<h1>>\n{\"a\": 1}\n@endjson\n",
+            "@startgantt\n2020-07-04 is colored in salmon\n[A] lasts 3 days\n@endgantt\n",
             Language::PlantUml,
         )
         .unwrap_err();
@@ -68,13 +68,13 @@ fn json_is_drawn_here_and_a_refusal_keeps_its_line() {
     else {
         panic!("{err}");
     };
-    assert!(reason.contains("stereotype"), "{reason}");
+    assert!(reason.contains("colored"), "{reason}");
     assert!(!reason.contains("is not drawn by"), "{reason}");
 
     let mut renderer = Renderer::new(&config(5000));
     let out = renderer
         .render(
-            "@startjson\n#highlight \"a\" <<h1>>\n{\"a\": 1}\n@endjson\n",
+            "@startgantt\n2020-07-04 is colored in salmon\n[A] lasts 3 days\n@endgantt\n",
             Language::PlantUml,
         )
         .unwrap();

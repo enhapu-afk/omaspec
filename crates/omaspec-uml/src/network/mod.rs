@@ -67,5 +67,7 @@ pub struct Group {
     pub description: Option<String>,
     pub color: Option<Color>,
     pub members: Vec<usize>,
+    /// Nesting depth (0 for top-level groups, 1+ for nested groups).
+    pub depth: usize,
     pub line: usize,
 }

@@ -51,6 +51,8 @@ pub struct Node {
     pub ink: Option<String>,
     /// `<<name>>` after its label: what a style's `.name` reaches.
     pub class: Option<String>,
+    /// WBS code or alias (`(code)` or `"label" as code`), used by WBS arrows.
+    pub alias: Option<String>,
     /// What the pane calls the box when it folds it
     /// ([0024](../../../docs/adr/0024-focus-and-collapse.md)): its label
     /// on one line, numbered (`Tests (2)`) when a box before it has the
@@ -321,7 +323,19 @@ pub struct Idea {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wbs {
     pub root: Element,
+    /// Cross-tree arrows (`A -> B`, `A ..> B`).
+    pub links: Vec<WbsLink>,
     pub frame: Frame,
+}
+
+/// An arrow between two WBS nodes (`from -> to` or `from ..> to`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WbsLink {
+    pub from: String,
+    pub to: String,
+    pub dashed: bool,
+    pub label: Option<String>,
+    pub line: usize,
 }
 
 /// A WBS box and the boxes below it. The root's children form a row
@@ -394,9 +408,9 @@ impl Label {
     /// The size of the box, or of the text with its margin when there is
     /// no box: `before` and `after` are the text's margins on the left and
     /// the right.
-    fn size(&self, skin: &skin::Skin, before: f32, after: f32) -> (f32, f32) {
+    fn size(&self, _skin: &skin::Skin, before: f32, after: f32) -> (f32, f32) {
         let b = self.content();
-        let pad = skin.padding;
+        let pad = self.look.padding;
         match self.shape {
             NodeShape::Box | NodeShape::Square => (b.0 + 2.0 * pad, b.1 + 2.0 * pad),
             // Wide enough that the text's rectangle sits inside the circle.
@@ -435,7 +449,8 @@ impl Label {
                     self.look.round
                 };
                 canvas.rect(Layer::Front, (x, y, w, h), round, self.fill, Some(stroke));
-                (x + skin.padding, y + skin.padding, w - 2.0 * skin.padding)
+                let pad = self.look.padding;
+                (x + pad, y + pad, w - 2.0 * pad)
             }
             NodeShape::Circle => {
                 canvas.ellipse(
@@ -460,7 +475,7 @@ impl Label {
                 ];
                 canvas.polygon(Layer::Front, &points, self.fill, Some(stroke));
                 let left = x + (w - content.0) / 2.0;
-                (left, y + skin.padding, content.0)
+                (left, y + self.look.padding, content.0)
             }
             NodeShape::Cloud => {
                 canvas.path(
