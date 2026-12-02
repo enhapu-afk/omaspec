@@ -252,12 +252,16 @@ fn subset_woff_rule(cut: &Cut, chars: &BTreeSet<char>) -> Option<String> {
 }
 
 fn subset_woff(cut: &Cut, chars: &BTreeSet<char>) -> Option<Vec<u8>> {
-    let face = ttf_parser::Face::parse(cut.ttf, 0).ok()?;
+    use skrifa::MetadataProvider as _;
+    let face = skrifa::FontRef::new(cut.ttf).ok()?;
+    let charmap = face.charmap();
     let mut remapper = subsetter::GlyphRemapper::new();
     let mut mapped: Vec<(u32, u16)> = Vec::with_capacity(chars.len());
     for &ch in chars {
-        if let Some(gid) = face.glyph_index(ch) {
-            let new_gid = remapper.remap(gid.0);
+        if let Some(gid) = charmap.map(ch)
+            && let Ok(gid_u16) = u16::try_from(gid.to_u32())
+        {
+            let new_gid = remapper.remap(gid_u16);
             mapped.push((u32::from(ch), new_gid));
         }
     }
@@ -735,22 +739,30 @@ mod tests {
         assert!(clean.contains("data:font/woff;base64,"), "{clean}");
 
         // Verify the WOFF unpacks to a valid SFNT containing only 'I','d','l','e'.
+        use skrifa::MetadataProvider as _;
         let chars: BTreeSet<char> = "Idle".chars().collect();
         let woff = subset_woff(&CUTS[0], &chars).unwrap();
         let sfnt = unpack_woff_to_sfnt(&woff);
-        let parsed = ttf_parser::Face::parse(&sfnt, 0).unwrap();
-        let orig = ttf_parser::Face::parse(CUTS[0].ttf, 0).unwrap();
+        let parsed = skrifa::FontRef::new(&sfnt).unwrap();
+        let orig = skrifa::FontRef::new(CUTS[0].ttf).unwrap();
+        let parsed_metrics = parsed.glyph_metrics(
+            skrifa::instance::Size::unscaled(),
+            skrifa::instance::LocationRef::default(),
+        );
+        let orig_metrics = orig.glyph_metrics(
+            skrifa::instance::Size::unscaled(),
+            skrifa::instance::LocationRef::default(),
+        );
         for ch in ['I', 'd', 'l', 'e'] {
-            let sub_gid = parsed.glyph_index(ch).expect("subset has used char");
-            let orig_gid = orig.glyph_index(ch).unwrap();
+            let sub_gid = parsed.charmap().map(ch).expect("subset has used char");
+            let orig_gid = orig.charmap().map(ch).unwrap();
             assert_eq!(
-                parsed.glyph_hor_advance(sub_gid),
-                orig.glyph_hor_advance(orig_gid),
+                parsed_metrics.advance_width(sub_gid),
+                orig_metrics.advance_width(orig_gid),
                 "advance width preserved for {ch}"
             );
         }
-        assert!(parsed.glyph_index('Z').is_none(), "unused char excluded");
-        let _ = skrifa::FontRef::new(&sfnt).unwrap();
+        assert!(parsed.charmap().map('Z').is_none(), "unused char excluded");
 
         let mixed = picture(&format!(
             r#"<text font-family="{faces}"><tspan font-weight="bold">Idle</tspan><tspan font-style="italic">on</tspan><tspan font-weight="bold" font-family="Courier New">x</tspan></text>"#

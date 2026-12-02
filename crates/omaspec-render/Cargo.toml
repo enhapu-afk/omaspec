@@ -23,7 +23,6 @@ serde_json = "1"
 # and subsets Inter to a diagram's own characters.
 skrifa = "0.42"
 subsetter = "0.2"
-ttf-parser = "0.25"
 omaspec-core.workspace = true
 omaspec-model.workspace = true
 omaspec-uml.workspace = true

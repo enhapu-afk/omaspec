@@ -54,12 +54,19 @@ fn fixtures_match_golden_reports() {
 
     let mut mismatches = Vec::new();
     for name in &names {
-        let code = fs::read_to_string(root.join("fixtures").join(name)).unwrap();
+        let code = fs::read_to_string(root.join("fixtures").join(name))
+            .unwrap()
+            .replace("\r\n", "\n");
         let actual = report(name, &code);
         let golden = root.join("golden").join(format!("{name}.txt"));
         if update {
             fs::write(&golden, &actual).unwrap();
-        } else if fs::read_to_string(&golden).ok().as_deref() != Some(actual.as_str()) {
+        } else if fs::read_to_string(&golden)
+            .ok()
+            .map(|s| s.replace("\r\n", "\n"))
+            .as_deref()
+            != Some(actual.as_str())
+        {
             mismatches.push(name.clone());
         }
     }
