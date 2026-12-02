@@ -17,7 +17,7 @@ use omaspec_uml::sequence::{Skinparam, draw_mapped, from_mermaid, from_zenuml};
 pub fn try_draw(theme: &Theme, source: &str) -> Option<(String, Map)> {
     let mut diagram = from_mermaid(source)?;
     diagram.footbox = omaspec_core::settings::mirrors_actors(source);
-    diagram.frame.skinparams = skin_of(theme)?;
+    diagram.frame.skinparams = skin_of(theme, source)?;
     diagram.frame.skinparams.extend(super::sketch_param(source));
     draw_mapped(&diagram).ok()
 }
@@ -29,12 +29,12 @@ pub fn try_draw_zenuml(theme: &Theme, source: &str) -> Option<(String, Map)> {
     // Omaspec draws ZenUML's participants below as a sequence's, and the
     // same setting takes them away.
     diagram.footbox = omaspec_core::settings::mirrors_actors(source);
-    diagram.frame.skinparams = skin_of(theme)?;
+    diagram.frame.skinparams = skin_of(theme, source)?;
     diagram.frame.skinparams.extend(super::sketch_param(source));
     draw_mapped(&diagram).ok()
 }
 
-fn skin_of(theme: &Theme) -> Option<Vec<Skinparam>> {
+fn skin_of(theme: &Theme, source: &str) -> Option<Vec<Skinparam>> {
     let mut params = Vec::new();
     let mut add = |key: &str, value: &str| {
         params.push(Skinparam {
@@ -85,6 +85,28 @@ fn skin_of(theme: &Theme) -> Option<Vec<Skinparam>> {
     add("noteBackgroundColor", &theme.sequence_note_fill);
     add("noteBorderColor", &theme.sequence_note_border);
     add("noteFontColor", &theme.text_color);
+    let fonts = omaspec_core::settings::sequence_fonts(source);
+    if let Some(size) = fonts.actor {
+        let size = plain_number(size);
+        for element in [
+            "participant",
+            "actor",
+            "boundary",
+            "control",
+            "entity",
+            "database",
+            "collections",
+            "queue",
+        ] {
+            add(&format!("{element}FontSize"), &size);
+        }
+    }
+    if let Some(size) = fonts.message {
+        add("arrowFontSize", &plain_number(size));
+    }
+    if let Some(size) = fonts.note {
+        add("noteFontSize", &plain_number(size));
+    }
     // A color the engine cannot read would decline the drawing. Check
     // first, so a bad theme falls back instead of panicking later.
     for param in &params {

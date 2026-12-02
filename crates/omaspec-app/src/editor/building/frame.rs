@@ -191,17 +191,44 @@ impl Layout {
         asked: Option<u32>,
         bare: bool,
     ) -> Result<Layout> {
+        let (w, h) = picture.size;
+        anyhow::ensure!(w > 0.0 && h > 0.0, "the diagram is empty");
+        if bare {
+            // Without the source, the frame is the diagram's own size (as
+            // `omaspec render -o .png` draws it), without the panel's margin
+            // or minimum height, which made a bare build higher than its PNG.
+            let (width, scale) = match asked {
+                Some(width) => {
+                    let width = width as f32;
+                    anyhow::ensure!(width >= 120.0, "--width {width} leaves the diagram no room");
+                    (width, (width / w).min(4000.0 / h))
+                }
+                None => {
+                    let scale = 1.0_f32.min(WIDEST / w).min(HIGHEST / h);
+                    ((w * scale).max(1.0), scale)
+                }
+            };
+            let height = (h * scale).clamp(1.0, 4000.0);
+            let at = (
+                (width - w * scale).max(0.0) / 2.0,
+                (height - h * scale).max(0.0) / 2.0,
+            );
+            return Ok(Layout {
+                width: width.round(),
+                height: height.round(),
+                panel: (0.0, 0.0),
+                gutter: 0.0,
+                rows: 1,
+                at,
+                scale,
+                bare: true,
+            });
+        }
         let letter = code.letter;
         let digits = code.lines.len().to_string().len().max(2);
         let gutter = digits as f32 * letter + 14.0;
-        // Without the source its panel takes no room, nor the gap after it.
-        let (panel, gaps) = match bare {
-            true => (0.0, 2.0),
-            false => (gutter + code.letters() as f32 * letter + 2.0 * INSET, 3.0),
-        };
-        let narrowest = if bare { 200.0 } else { NARROWEST };
-        let (w, h) = picture.size;
-        anyhow::ensure!(w > 0.0 && h > 0.0, "the diagram is empty");
+        let panel = gutter + code.letters() as f32 * letter + 2.0 * INSET;
+        let gaps = 3.0;
         let tallest = (HIGHEST - 2.0 * MARGIN) / h;
         let (width, scale) = match asked {
             Some(width) => {
@@ -209,8 +236,7 @@ impl Layout {
                 let room = width - panel - gaps * MARGIN;
                 anyhow::ensure!(
                     room >= 120.0,
-                    "--width {width} leaves the diagram no room{}",
-                    if bare { "" } else { " beside the source" }
+                    "--width {width} leaves the diagram no room beside the source"
                 );
                 (width, (room / w).min(tallest))
             }
@@ -219,7 +245,7 @@ impl Layout {
                 let scale = 1.0_f32
                     .min((WIDEST - panel - gaps * MARGIN) / w)
                     .min(tallest);
-                let width = (panel + w * scale + gaps * MARGIN).clamp(narrowest, WIDEST);
+                let width = (panel + w * scale + gaps * MARGIN).clamp(NARROWEST, WIDEST);
                 (width, scale)
             }
         };
@@ -242,7 +268,7 @@ impl Layout {
             rows,
             at,
             scale,
-            bare,
+            bare: false,
         })
     }
 
@@ -256,12 +282,16 @@ impl Layout {
         palette: &Palette,
     ) -> String {
         let mut svg = String::new();
+        let bg = if self.bare {
+            picture.paper.clone()
+        } else {
+            palette.background.to_string()
+        };
         let _ = write!(
             svg,
             r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><rect width="{w}" height="{h}" fill="{bg}"/>"#,
             w = self.width,
             h = self.height,
-            bg = palette.background,
         );
         if !self.bare {
             self.source(&mut svg, code, script.line(at), palette);

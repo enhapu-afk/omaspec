@@ -398,9 +398,8 @@ took REQ-145 next; it is on main now (docs/DONE.md, 2026-11-30). New, in
 the order they are taken:
 
 - [ ] REQ-148: SysML v2 block diagrams (BDD, IBD) in Mermaid's way of
-      writing (mermaid-js issue 6317, no syntax of its own yet). First a
-      lint that says what it is and that Omaspec does not draw it, not
-      "names no kind of diagram".
+      writing, once mermaid-js settles on a syntax (mermaid-js issue 6317);
+      until then lint and render say what it is (docs/DONE.md).
 - [ ] REQ-147: an onion layout for hexagonal, clean and onion
       architectures: nested subgraphs as rings around the core, adapters
       whose arrows lead into the core on one side, those whose arrows
@@ -413,15 +412,11 @@ the order they are taken:
 ## From the tester's run of 2026-12-01
 
 Checked against 1.3.0; main since 2026-11-29 not yet. REQ-149 (a
-labelled Mermaid choice's words) and REQ-152 (a Salt grid in a cell) are
-on main now (docs/DONE.md, 2026-12-02). Left, after the 1.4.0 release:
+labelled Mermaid choice's words), REQ-151 (lines between attributes),
+REQ-152 (a Salt grid in a cell) and REQ-153 (`play --build` with
+`--no-bar` and the PNG's height) are on main now (docs/DONE.md,
+2026-12-02). Left, after the 1.4.0 release:
 
-- [ ] REQ-151: lines between attributes, as PlantUML's class diagram
-      draws them (`Order::customer_id --> Customer::id`), where the render
-      declines; a data model's lines from column to column.
-- [ ] REQ-153: `play --build` with `--no-bar` is refused (`conflicts_with_all`);
-      the build's GIF is 25 px higher than the PNG without a bar to be
-      seen in its light frames. Where the 25 px come from is open.
 - [ ] REQ-150 (low, design): a Mermaid sequence diagram's sizes of its
       own (`actorFontSize`, `messageFontSize`, `noteFontSize`); all stay
       14, and the lint says so (mermaid-js issue 3990, PR 8938).

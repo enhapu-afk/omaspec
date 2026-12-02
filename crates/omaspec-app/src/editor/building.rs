@@ -421,6 +421,15 @@ mod tests {
         let beside = Layout::of(&code, &door, None, false).unwrap();
         let bare = Layout::of(&code, &door, None, true).unwrap();
         assert_eq!(bare.panel.1, 0.0);
+        assert_eq!(
+            (bare.width, bare.height),
+            (door.size.0.round(), door.size.1.round())
+        );
+        let bare_800 = Layout::of(&code, &door, Some(800), true).unwrap();
+        assert_eq!(
+            (bare_800.width, bare_800.height),
+            (800.0, (door.size.1 * (800.0 / door.size.0)).round())
+        );
         assert!(bare.width < beside.width, "{} {}", bare.width, beside.width);
         let shown = beside.frame(&code, &door, &script, script.end, &Palette::fallback());
         assert!(!shown.contains("says what it is"), "a comment is shown");

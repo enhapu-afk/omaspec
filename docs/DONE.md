@@ -3754,6 +3754,35 @@ is open and the reasoning around it.
       diagram's `ArrowHeadColor none` still declines: no heads at all are
       not drawn there yet.
 
+## From the tester's run of 2026-11-30
+
+- [x] SysML v2 block diagrams named for what they are (REQ-148,
+      2026-12-02): a Mermaid diagram opened with `sysml`, `sysml-v2`,
+      `sysml-beta`, `bdd`, `bdd-beta`, `ibd`, `ibd-beta`,
+      `blockDefinitionDiagram`, `internalBlockDiagram`, `part def …`,
+      `port def …` or `package …` around SysML v2 definitions is detected
+      as Mermaid and told by lint and render alike as a SysML v2 block
+      diagram (BDD or IBD) that neither mermaid.js nor Omaspec draws yet,
+      not "names no kind of diagram" or a headerless flowchart.
+
+## From the tester's run of 2026-12-01
+
+- [x] Lines between attributes and columns in Mermaid (REQ-151,
+      2026-12-02): alongside PlantUML's `Order::customer_id -->
+      Customer::id` (2026-11-28, now also matching `*customer_id` mandatory
+      entity rows and member stereotypes), Mermaid's `classDiagram` resolves
+      `Class::member` and `note for Class::member` to the member's row on
+      its class instead of making a class named `Order::customer_id`, and
+      Mermaid's `erDiagram` routes `ORDER::customer_id }o--|| CUSTOMER::id`
+      column-to-column to the attributes' rows in horizontal, stacked and
+      self-referential layouts.
+- [x] `play --build` with `--no-bar` and the PNG's height (REQ-153,
+      2026-12-02): `--no-bar` is accepted on films that have no bar
+      (`--build`, `--fold`, `--dive`, `--ink`), and `--build --no-code`
+      frames the diagram at its own size without the code panel's 24 px
+      margin and 360 px minimum height, which had added 25 px of height at
+      `--width` on ~2:1 diagrams in the light palette's ground.
+
 ## Next
 
 - [x] Lines by hand: drag a part of a line in the diagram to shape it

@@ -198,8 +198,15 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
             // lines are read by pattern where it declines.
             match kind {
                 Kind::Sequence => {
-                    let names = omaspec_uml::sequence::from_mermaid(&code)
-                        .map_or_else(|| written::mermaid_sequence(&rows), |d| d.names);
+                    let names = omaspec_uml::sequence::from_mermaid(body).map_or_else(
+                        || written::mermaid_sequence(&rows),
+                        |mut d| {
+                            for m in &mut d.names {
+                                m.line += offset;
+                            }
+                            d.names
+                        },
+                    );
                     sequence(&names, &lines, &mut findings);
                 }
                 Kind::State => {
@@ -214,6 +221,7 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
                         |chart| chart.names,
                     );
                     state_names(&names, &mut findings);
+                    namesakes::namesakes(&names, &mut findings);
                 }
                 _ => {}
             }
@@ -490,13 +498,22 @@ fn mermaid_syntax(lines: &[&str]) -> Vec<Finding> {
     {
         use crate::mermaid_head::{self as head, Head};
         let line = lines[i];
-        match head::head_of(line) {
+        match head::head_in(lines, i) {
             // Refused by render, in these words, on this line.
             Head::Unknown => findings.push(
-                Finding::new("unknown-head", i, Severity::Error, head::unknown_said(line)).with(
-                    kind_meant(line).map(|(word, kind)| {
-                        Fix::replace(format!("Write {kind}"), i, line.replacen(&word, kind, 1))
-                    }),
+                Finding::new(
+                    "unknown-head",
+                    i,
+                    Severity::Error,
+                    head::unknown_said_in(lines, i),
+                )
+                .with(
+                    (!head::is_sysml_in(lines, i))
+                        .then(|| kind_meant(line))
+                        .flatten()
+                        .map(|(word, kind)| {
+                            Fix::replace(format!("Write {kind}"), i, line.replacen(&word, kind, 1))
+                        }),
                 ),
             ),
             // Drawn as a flowchart, and only told.
@@ -528,6 +545,10 @@ fn mermaid_syntax(lines: &[&str]) -> Vec<Finding> {
         }
     }
 
+    let head_kind = crate::mermaid_head::head_line(lines)
+        .and_then(|i| crate::mermaid_head::kind_of(lines[i]))
+        .unwrap_or_default();
+    let sequence_blocks = head_kind.is_empty() || head_kind == "sequencediagram";
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut in_init = false;
     for (row, raw) in lines.iter().enumerate() {
@@ -544,7 +565,14 @@ fn mermaid_syntax(lines: &[&str]) -> Vec<Finding> {
         if t.is_empty() || t.starts_with("%%") {
             continue;
         }
-        if re!(r"(?i)^(subgraph|loop|alt|opt|par|critical|break|rect|box)\b").is_match(&t) {
+        if let Some(c) = re!(r"(?i)^(subgraph)\b").captures(&t)
+            && !re!(r"^(?:[(\[{]|\s*[-<.:])").is_match(&t[c[0].len()..])
+        {
+            stack.push((row, first_word(&t)));
+        } else if sequence_blocks
+            && let Some(c) = re!(r"(?i)^(loop|alt|opt|par|critical|break|rect|box)\b").captures(&t)
+            && !re!(r"^(?:[(\[{]|\s*[-<.:])").is_match(&t[c[0].len()..])
+        {
             stack.push((row, first_word(&t)));
         } else if re!(r"(?i)^note\b").is_match(&t) && !t.contains(':') {
             stack.push((row, "note".into()));
@@ -1150,10 +1178,10 @@ mod tests {
         assert!(messages(flow, Language::Mermaid).is_empty());
     }
 
-    /// The hint on a Salt window, which only Java draws.
+    /// The hint on a Gantt closed-days line, which only Java draws.
     fn found_java() -> Finding {
         lint(
-            "@startsalt\n{S\n  Line one\n}\n@endsalt\n",
+            "@startgantt\nsaturday are closed\n[A] lasts 3 days\n@endgantt\n",
             Language::PlantUml,
         )
         .remove(0)
@@ -1170,7 +1198,7 @@ mod tests {
     #[test]
     fn a_line_only_java_draws_is_named() {
         let found = messages(
-            "@startsalt\n{S\n  Line one\n}\n@endsalt\n",
+            "@startgantt\nsaturday are closed\n[A] lasts 3 days\n@endgantt\n",
             Language::PlantUml,
         );
         assert_eq!(found.len(), 1, "{found:?}");
@@ -1190,7 +1218,7 @@ mod tests {
         let skin = "@startuml\nskinparam componentStyle fancy\n[Web] --> [Api]\n@enduml\n";
         assert!(lint(skin, Language::PlantUml).iter().all(|f| !only_java(f)));
         assert!(drawing(skin).is_some_and(|f| only_java(&f) && f.line == 1));
-        let written = "@startsalt\n!$a = 1\n{S\n  Line one\n}\n@endsalt\n";
+        let written = "@startgantt\n!$a = 1\nsaturday are closed\n[A] lasts 3 days\n@endgantt\n";
         assert!(drawing(written).is_some_and(|f| only_java(&f)));
         assert!(drawing("@startuml\n!include other.puml\nA -> B\n@enduml\n").is_none());
         // REQ-115: what of the standard library Omaspec lacks is said; C4,
@@ -1558,5 +1586,37 @@ mod tests {
         assert_eq!(d("abc", "abcdef"), 3);
         assert_eq!(d("auht", "auth"), 1);
         assert_eq!(d("ab", "ba"), 1);
+    }
+
+    #[test]
+    fn keyword_named_mermaid_elements_are_not_unclosed_blocks() {
+        for code in [
+            "flowchart TD\n  box[Shipping] --> A\n",
+            "stateDiagram-v2\n  [*] --> Critical\n  Critical --> Landed\n",
+            "sequenceDiagram\n  participant Loop\n  participant Bob\n  Loop->>Bob: ping\n",
+        ] {
+            let unclosed: Vec<_> = lint(code, Language::Mermaid)
+                .into_iter()
+                .filter(|f| f.code == "unclosed-block")
+                .collect();
+            assert!(unclosed.is_empty(), "{code}: {unclosed:?}");
+        }
+        // Fenced sequence diagrams use the engine's line-accurate mentions,
+        // and Mermaid state diagrams warn on namesakes and class typos.
+        let fenced = "```mermaid\nsequenceDiagram\n  participant Alice\n  participant Bob\n  Alice->>Bobb: hi\n```\n";
+        let found = lint(fenced, Language::Mermaid);
+        assert!(
+            found
+                .iter()
+                .any(|f| f.line == 4 && f.message.contains("Bob")),
+            "{found:?}"
+        );
+        let state =
+            "stateDiagram-v2\n  state P {\n    [*] --> X\n  }\n  state Q {\n    [*] --> X\n  }\n";
+        assert!(
+            lint(state, Language::Mermaid)
+                .iter()
+                .any(|f| f.code == "namesake-state")
+        );
     }
 }

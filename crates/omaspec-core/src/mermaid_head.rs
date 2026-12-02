@@ -110,10 +110,84 @@ pub fn kind_of(header: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether `header` names a SysML v2 block diagram (BDD or IBD), in
+/// Mermaid's way of naming kinds or in SysML v2's textual notation
+/// (REQ-148; mermaid-js issue 6317).
+pub fn is_sysml(header: &str) -> bool {
+    let line = read(header);
+    let mut words = line.split_whitespace();
+    let Some(first) = words.next() else {
+        return false;
+    };
+    let word = first.trim_end_matches([':', ';']).to_ascii_lowercase();
+    if matches!(
+        word.as_str(),
+        "sysml"
+            | "sysml-v2"
+            | "sysmlv2"
+            | "sysml-beta"
+            | "sysmldiagram"
+            | "sysmldiagram-v2"
+            | "bdd"
+            | "bdd-beta"
+            | "blockdefinitiondiagram"
+            | "blockdefdiagram"
+            | "ibd"
+            | "ibd-beta"
+            | "internalblockdiagram"
+    ) {
+        return true;
+    }
+    matches!(
+        word.as_str(),
+        "part"
+            | "port"
+            | "item"
+            | "attribute"
+            | "connection"
+            | "interface"
+            | "allocation"
+            | "requirement"
+    ) && words.next().is_some_and(|second| {
+        second
+            .trim_end_matches([':', ';'])
+            .eq_ignore_ascii_case("def")
+    })
+}
+
+/// Whether `lines[at]` opens a SysML v2 block diagram, either on `at`
+/// itself or as `package …` around SysML v2 definitions (`part def`,
+/// `port def`, `part …`).
+pub fn is_sysml_in(lines: &[&str], at: usize) -> bool {
+    let Some(&header) = lines.get(at) else {
+        return false;
+    };
+    if is_sysml(header) {
+        return true;
+    }
+    if !first_word(header).eq_ignore_ascii_case("package") {
+        return false;
+    }
+    lines[at + 1..].iter().any(|raw| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with("%%") {
+            return false;
+        }
+        if is_sysml(trimmed) {
+            return true;
+        }
+        let mut words = trimmed.split_whitespace();
+        matches!(words.next(), Some("part" | "port" | "connect")) && words.next().is_some()
+    })
+}
+
 /// What mmdr makes of `header`, a Mermaid diagram's first line.
 pub fn head_of(header: &str) -> Head {
     if kind_of(header).is_some() {
         return Head::Kind;
+    }
+    if is_sysml(header) {
+        return Head::Unknown;
     }
     let line = read(header);
     let masked = masked(&line);
@@ -136,9 +210,31 @@ pub fn head_of(header: &str) -> Head {
     }
 }
 
+/// [`head_of`] in the context of all `lines`, so a `package …` around
+/// SysML v2 definitions is refused rather than read as a flowchart.
+pub fn head_in(lines: &[&str], at: usize) -> Head {
+    if is_sysml_in(lines, at) {
+        return Head::Unknown;
+    }
+    lines.get(at).map_or(Head::Unknown, |line| head_of(line))
+}
+
 /// What is said of a Mermaid diagram whose first line, `header`, names no
 /// kind ([`Head::Unknown`]), by lint and by render alike.
 pub fn unknown_said(header: &str) -> String {
+    unknown_said_in(&[header], 0)
+}
+
+/// [`unknown_said`] in the context of `lines`, naming SysML v2 block
+/// diagrams (BDD or IBD) when `lines[at]` opens one (REQ-148).
+pub fn unknown_said_in(lines: &[&str], at: usize) -> String {
+    let header = lines.get(at).copied().unwrap_or_default();
+    if is_sysml_in(lines, at) {
+        return format!(
+            "`{}` is a SysML v2 block diagram (BDD or IBD): Mermaid has no SysML v2 syntax yet and Omaspec does not draw it; write `classDiagram` or `block-beta` instead",
+            read(header)
+        );
+    }
     format!(
         "`{}` names no kind of diagram Omaspec draws: a Mermaid diagram's first line is its kind, as `flowchart LR` or `sequenceDiagram`",
         read(header)
@@ -371,5 +467,41 @@ mod tests {
         ];
         assert_eq!(head_line(&lines), Some(6));
         assert_eq!(head_line(&["%% only a note"]), None);
+    }
+
+    /// REQ-148: SysML v2 block diagrams (BDD, IBD) are named for what they
+    /// are rather than "names no kind of diagram", and a `package` around
+    /// SysML definitions is not mistaken for a headerless flowchart.
+    #[test]
+    fn sysml_v2_block_diagrams_say_what_they_are() {
+        for head in [
+            "sysml",
+            "sysml-v2",
+            "sysml-beta",
+            "bdd",
+            "bdd-beta",
+            "ibd",
+            "ibd-beta",
+            "blockDefinitionDiagram",
+            "internalBlockDiagram",
+            "part def Vehicle -> Engine",
+        ] {
+            assert_eq!(head_of(head), Head::Unknown, "{head}");
+            let said = unknown_said(head);
+            assert!(
+                said.contains("SysML v2 block diagram") && !said.contains("names no kind"),
+                "{said}"
+            );
+        }
+        let pkg = "package Vehicle-System {\n  part def Engine;\n  part engine : Engine;\n}\n";
+        let findings = crate::lint::lint(pkg, crate::Language::Mermaid);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].code, "unknown-head");
+        assert!(findings[0].fix.is_none());
+        assert!(findings[0].message.contains("SysML v2 block diagram"));
+        assert_eq!(
+            crate::lang::detect("bdd-beta\n  part def Order\n", None),
+            crate::Language::Mermaid
+        );
     }
 }

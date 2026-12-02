@@ -614,8 +614,9 @@ enum Command {
         whole: bool,
         /// A play without its bar under it, where the machine is and what
         /// it offers, or how far the scenario is: the diagram alone, its
-        /// lights saying it.
-        #[arg(long, conflicts_with_all = ["fold", "dive", "build", "lockstep", "history", "from", "traffic", "themes", "ink"])]
+        /// lights saying it. Ignored on a build, a fold, a dive or ink,
+        /// which have no bar.
+        #[arg(long, conflicts_with_all = ["lockstep", "history", "from", "traffic", "themes"])]
         no_bar: bool,
         /// The colors: `built-in` for the palette Omaspec ships, or a
         /// theme's colors.toml; the active Omarchy theme without it.
@@ -956,8 +957,11 @@ fn main() -> ExitCode {
             river,
         }),
         Some(Command::Trace { schema: true, .. }) => {
-            print!("{}", omaspec_model::TRACE_SCHEMA);
-            Ok(ExitCode::SUCCESS)
+            use std::io::Write as _;
+            commands::stdout()
+                .write_all(omaspec_model::TRACE_SCHEMA.as_bytes())
+                .map(|()| ExitCode::SUCCESS)
+                .map_err(Into::into)
         }
         Some(Command::Trace {
             follow: true,

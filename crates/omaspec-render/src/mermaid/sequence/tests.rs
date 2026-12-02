@@ -373,3 +373,23 @@ fn a_look_paints_the_bars_on_a_lifeline() {
         "{svg}"
     );
 }
+
+#[test]
+fn actor_message_and_note_font_sizes_follow_the_sequence_settings() {
+    let theme = RenderOptions::default().theme;
+    let code = "\
+%%{init: {\"sequence\": {\"actorFontSize\": 22, \"messageFontSize\": \"18px\", \"noteFontSize\": 11}}}%%
+sequenceDiagram
+  participant Alice
+  actor Bob
+  Alice->>Bob: hello
+  Note over Alice,Bob: secret
+";
+    let svg = try_draw(&theme, code).unwrap();
+    assert!(
+        svg.contains("font-size=\"22\"")
+            && svg.contains("font-size=\"18\"")
+            && svg.contains("font-size=\"11\""),
+        "{svg}"
+    );
+}

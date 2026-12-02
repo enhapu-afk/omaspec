@@ -47,9 +47,13 @@ fn unplaced_message(message: &str) -> bool {
 /// about, where the message tells which.
 fn unplaced(message: &str, body: &str) -> (Option<usize>, String) {
     if message == NO_HEADER {
+        let lines: Vec<&str> = body.lines().collect();
         return match super::head::header_at(body) {
             None => (None, "the diagram is empty".to_owned()),
-            Some((at, header)) => (Some(at), omaspec_core::mermaid_head::unknown_said(header)),
+            Some((at, _)) => (
+                Some(at),
+                omaspec_core::mermaid_head::unknown_said_in(&lines, at),
+            ),
         };
     }
     if let Some(edge) = message.strip_prefix(BAD_EDGE) {

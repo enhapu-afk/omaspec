@@ -180,6 +180,9 @@ pub(super) fn closed(lines: &[&str], row: usize, kind: &str, closer: &str) -> Fi
 /// mermaid.js writes it: the one nearest, an edit away (two for a longer
 /// word), where no other is as near; with the word as written.
 pub(super) fn kind_meant(header: &str) -> Option<(String, &'static str)> {
+    if crate::mermaid_head::is_sysml(header) {
+        return None;
+    }
     let word = crate::mermaid_head::first_word(header);
     let low: Vec<char> = word.to_lowercase().chars().collect();
     if low.len() < 3 {

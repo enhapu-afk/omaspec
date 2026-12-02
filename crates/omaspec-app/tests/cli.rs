@@ -491,7 +491,11 @@ fn lint_fails_on_errors_and_with_strict_on_warnings() {
     // A diagram only the Java PlantUML draws is a hint, and with --strict
     // a failure: it is drawn nowhere Java is not.
     let java = dir.join("java.puml");
-    fs::write(&java, "@startsalt\n{S\n  Line one\n}\n@endsalt\n").unwrap();
+    fs::write(
+        &java,
+        "@startgantt\nsaturday are closed\n[A] lasts 3 days\n@endgantt\n",
+    )
+    .unwrap();
     let out = omaspec(&["lint", java.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
     assert!(stdout(&out).contains("only the Java PlantUML draws"));
@@ -3578,5 +3582,59 @@ fn render_writes_a_presentation_that_plays() {
             .unwrap()
             .contains("\"kind\":\"scenario\"")
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_with_no_bar_and_no_code_matches_png_size() {
+    let dir = scratch("build-no-bar");
+    let model = dir.join("orders.mmd");
+    fs::write(
+        &model,
+        "classDiagram\n  class Order {\n    +int id\n    +int customer_id\n  }\n  class Customer {\n    +int id\n  }\n  Order::customer_id --> Customer::id : places\n",
+    )
+    .unwrap();
+    let png = dir.join("orders.png");
+    let gif = dir.join("orders.gif");
+    let out = omaspec(&[
+        "render",
+        model.to_str().unwrap(),
+        "--look",
+        "light",
+        "--scale",
+        "1",
+        "-o",
+        png.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = omaspec(&[
+        "play",
+        model.to_str().unwrap(),
+        "--build",
+        "--no-code",
+        "--no-bar",
+        "--look",
+        "light",
+        "--fps",
+        "5",
+        "-o",
+        gif.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let png_bytes = fs::read(&png).unwrap();
+    let gif_bytes = fs::read(&gif).unwrap();
+    let png_w = u32::from_be_bytes(png_bytes[16..20].try_into().unwrap());
+    let png_h = u32::from_be_bytes(png_bytes[20..24].try_into().unwrap());
+    let gif_w = u32::from(u16::from_le_bytes([gif_bytes[6], gif_bytes[7]]));
+    let gif_h = u32::from(u16::from_le_bytes([gif_bytes[8], gif_bytes[9]]));
+    assert_eq!((gif_w, gif_h), (png_w, png_h));
     let _ = fs::remove_dir_all(&dir);
 }
