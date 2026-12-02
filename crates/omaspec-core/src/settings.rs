@@ -362,6 +362,47 @@ pub fn marble(code: &str) -> omaspec_uml::marble::Config {
     config
 }
 
+/// Font sizes of a Mermaid sequence diagram's own `sequence` section
+/// (`actorFontSize`, `messageFontSize`, `noteFontSize`; REQ-150).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SequenceFonts {
+    pub actor: Option<f32>,
+    pub message: Option<f32>,
+    pub note: Option<f32>,
+}
+
+/// A font size from a Mermaid setting (`16` or `"16px"`), within `[4, 100]`.
+pub fn font_size(value: &Value) -> Option<f32> {
+    let n = match value {
+        Value::Number(num) => num.as_f64()? as f32,
+        Value::String(text) => {
+            let text = text.trim();
+            let text = text
+                .strip_suffix("px")
+                .or_else(|| text.strip_suffix("PX"))
+                .unwrap_or(text)
+                .trim();
+            text.parse::<f32>().ok()?
+        }
+        _ => return None,
+    };
+    (n.is_finite() && (4.0..=100.0).contains(&n)).then_some(n)
+}
+
+/// The sequence font sizes `code` asks for in its front matter and `init`
+/// directives (`REQ-150`). Values outside `[4, 100]` are left as `None`
+/// and reported by [`unheeded`].
+pub fn sequence_fonts(code: &str) -> SequenceFonts {
+    let merged = merged(code);
+    let seq = merged.as_ref().and_then(|root| root.get("sequence"));
+    let size = |key: &str| seq.and_then(|s| s.get(key)).and_then(font_size);
+    SequenceFonts {
+        actor: size("actorFontSize"),
+        message: size("messageFontSize"),
+        note: size("noteFontSize"),
+    }
+}
+
 /// The colors of `themeVariables` the drawers take.
 const COLORS: [&str; 23] = [
     "primaryColor",
@@ -450,7 +491,10 @@ fn heeded(path: &[String]) -> bool {
             "curve" | "padding" | "diagramPadding" | "defaultRenderer" | "nodeSpacing"
             | "rankSpacing",
         ] => true,
-        ["sequence", "mirrorActors"] => true,
+        [
+            "sequence",
+            "mirrorActors" | "actorFontSize" | "messageFontSize" | "noteFontSize",
+        ] => true,
         ["gitGraph", name] => omaspec_uml::gitgraph::SETTINGS.contains(name),
         ["marble", name] => omaspec_uml::marble::SETTINGS.contains(name),
         _ => false,
@@ -466,7 +510,7 @@ fn carried(setting: &Setting, git_drawn: bool) -> bool {
         // A layout Mermaid knows; Omaspec's own stands for it.
         [layout] if layout == "layout" => setting.value.as_str().is_some_and(|name| {
             let name = name.trim().to_ascii_lowercase();
-            name == "dagre" || name == "elk" || name.starts_with("elk.")
+            name == "dagre" || name == "elk" || name.starts_with("elk.") || name == "onion"
         }),
         // A marble diagram's numbers within what a picture takes, its
         // switch a switch.
@@ -481,6 +525,15 @@ fn carried(setting: &Setting, git_drawn: bool) -> bool {
                 .as_f64()
                 .is_some_and(|value| omaspec_uml::marble::Config::default().set(key, value)),
         },
+        [section, key]
+            if section == "sequence"
+                && matches!(
+                    key.as_str(),
+                    "actorFontSize" | "messageFontSize" | "noteFontSize"
+                ) =>
+        {
+            font_size(&setting.value).is_some()
+        }
         [section, key] if section == "gitGraph" => {
             git_drawn
                 && match key.as_str() {
@@ -730,6 +783,20 @@ mod tests {
         // A flowchart's spacing and its curve are carried out (REQ-110).
         let spaced = "%%{init: {\"flowchart\": {\"nodeSpacing\": 150, \"rankSpacing\": 150, \"curve\": \"basis\"}}}%%\nflowchart TD\n  A --> B\n";
         assert!(unheeded(spaced).is_empty(), "{:?}", unheeded(spaced));
+        // Sequence font sizes within [4, 100] are carried out (REQ-150).
+        let seq_ok = "%%{init: {\"sequence\": {\"actorFontSize\": 20, \"messageFontSize\": \"18px\", \"noteFontSize\": 12}}}%%\nsequenceDiagram\n  A->>B: hi\n";
+        assert!(unheeded(seq_ok).is_empty(), "{:?}", unheeded(seq_ok));
+        assert_eq!(
+            sequence_fonts(seq_ok),
+            SequenceFonts {
+                actor: Some(20.0),
+                message: Some(18.0),
+                note: Some(12.0),
+            }
+        );
+        let seq_bad =
+            "%%{init: {\"sequence\": {\"actorFontSize\": 500}}}%%\nsequenceDiagram\n  A->>B: hi\n";
+        assert_eq!(unheeded(seq_bad).len(), 1);
         // One nested without end is left to the drawer, which refuses it.
         let deep = format!(
             "%%{{init: {}1{}}}%%\nflowchart TD\n",

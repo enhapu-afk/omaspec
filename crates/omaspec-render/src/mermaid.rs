@@ -264,13 +264,14 @@ fn draw_with(source: &str, over: Over) -> Result<Drawn, RenderError> {
         }
         // A head no kind answers to: mmdr would read it as a flowchart's
         // first nodes and draw what is not there (REQ-089).
-        if let Some((at, header)) = head::header_at(body)
-            && omaspec_core::mermaid_head::head_of(header)
+        let raw_lines: Vec<&str> = body.lines().collect();
+        if let Some((at, _)) = head::header_at(body)
+            && omaspec_core::mermaid_head::head_in(&raw_lines, at)
                 == omaspec_core::mermaid_head::Head::Unknown
         {
             return Err(Refused::Placed(
                 at,
-                omaspec_core::mermaid_head::unknown_said(header),
+                omaspec_core::mermaid_head::unknown_said_in(&raw_lines, at),
             ));
         }
         // A kind mmdr does not read, its drawer declining, is drawn as the
@@ -985,6 +986,9 @@ fn flowchart_asked(init: Option<&serde_json::Value>) -> layered::Asked {
                 along: scaled("rankSpacing", own.along),
             }
         },
+        onion: init
+            .and_then(|init| init.get("layout")?.as_str())
+            .is_some_and(|name| name.trim().eq_ignore_ascii_case("onion")),
     }
 }
 
@@ -1048,26 +1052,41 @@ fn pie_number_ok(name: &str, value: f32) -> bool {
     }
 }
 
-/// mmdr reads `%%{init: …}%%` only on one line. A directive spanning lines
-/// is joined into its first line, followed by blank lines so that every
-/// later line keeps its number.
+/// mmdr reads `%%{init: …}%%` only on one line. Every directive spanning
+/// lines is joined into its first line, followed by blank lines so that
+/// every later line keeps its number.
 fn one_line_init(body: &str) -> Cow<'_, str> {
     let lines: Vec<&str> = body.split('\n').collect();
-    let Some(start) = lines.iter().position(|l| l.trim_start().starts_with("%%{")) else {
-        return Cow::Borrowed(body);
-    };
-    if lines[start].contains("}%%") {
-        return Cow::Borrowed(body);
+    let mut out: Vec<String> = Vec::new();
+    let mut changed = false;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        if line.trim_start().starts_with("%%{")
+            && !line.contains("}%%")
+            && let Some(end) = (i + 1..lines.len()).find(|&j| lines[j].contains("}%%"))
+        {
+            if !changed {
+                out.reserve(lines.len());
+                out.extend(lines[..i].iter().map(|l| (*l).to_owned()));
+                changed = true;
+            }
+            let joined: Vec<&str> = lines[i..=end].iter().map(|l| l.trim()).collect();
+            out.push(joined.join(" "));
+            out.extend(std::iter::repeat_n(String::new(), end - i));
+            i = end + 1;
+            continue;
+        }
+        if changed {
+            out.push(line.to_owned());
+        }
+        i += 1;
     }
-    let Some(end) = (start + 1..lines.len()).find(|&i| lines[i].contains("}%%")) else {
-        return Cow::Borrowed(body);
-    };
-    let joined: Vec<&str> = lines[start..=end].iter().map(|l| l.trim()).collect();
-    let mut out: Vec<String> = lines[..start].iter().map(|l| (*l).to_owned()).collect();
-    out.push(joined.join(" "));
-    out.extend(std::iter::repeat_n(String::new(), end - start));
-    out.extend(lines[end + 1..].iter().map(|l| (*l).to_owned()));
-    Cow::Owned(out.join("\n"))
+    if changed {
+        Cow::Owned(out.join("\n"))
+    } else {
+        Cow::Borrowed(body)
+    }
 }
 
 /// A note written over several lines, the way Mermaid allows it:

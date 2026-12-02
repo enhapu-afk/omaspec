@@ -30,6 +30,7 @@ mod label;
 mod lanes;
 mod look;
 mod nest;
+mod onion;
 mod open;
 mod paint;
 mod reading;
@@ -85,6 +86,9 @@ pub struct Asked {
     /// How far apart the boxes stand (`flowchart.nodeSpacing` and
     /// `rankSpacing`, REQ-110).
     pub spacing: omaspec_uml::graph::Spacing,
+    /// `layout: onion` asked explicitly in the diagram's configuration
+    /// (REQ-147, docs/adr/0039).
+    pub onion: bool,
 }
 
 #[cfg(test)]
@@ -97,6 +101,7 @@ impl Asked {
             padding: 1.0,
             margin: None,
             spacing: omaspec_uml::graph::Spacing::default(),
+            onion: false,
         }
     }
 }
@@ -162,7 +167,13 @@ fn draw(
         ..palette(theme, source)?
     };
     let family = Family::of(&theme.font_family);
-    let mut scene = layout_spot(&tree, Spot::Root, &palette, family)?;
+    let mut scene = if swimlanes.is_none()
+        && let Some(scene) = onion::try_layout(&tree, &palette, family, asked.onion)
+    {
+        scene
+    } else {
+        layout_spot(&tree, Spot::Root, &palette, family)?
+    };
     let bands = match swimlanes {
         Some(swimlanes) => Some(lanes::place(
             &tree, &mut scene, swimlanes, &palette, family, curve,
