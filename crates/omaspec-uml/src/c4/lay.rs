@@ -86,7 +86,8 @@ impl Span {
 
 #[derive(Clone, Copy)]
 pub(super) struct Gaps {
-    pub(super) x: f32,
+    /// Compact horizontal gap between unlinked adjacent boxes or boundaries.
+    pub(super) base_x: f32,
     pub(super) y: f32,
     pub(super) lane: f32,
     pub(super) top: f32,
@@ -327,7 +328,8 @@ impl Geom<'_> {
                 right = right.max(x + measured.w);
                 x += measured.w;
                 if index + 1 != end - start {
-                    x += self.gaps.x;
+                    let next_id = ids[start + index + 1];
+                    x += self.gap_between_shapes(id, next_id)?;
                 }
             }
             y += row_h;
@@ -367,7 +369,8 @@ impl Geom<'_> {
                 row_h = row_h.max(h);
                 x += w;
                 if index + 1 != end - start {
-                    x += self.gaps.x;
+                    let next_id = ids[start + index + 1];
+                    x += self.gap_between_bounds(id, next_id)?;
                 }
             }
             y += row_h;
@@ -426,14 +429,14 @@ impl Geom<'_> {
             )?);
         }
         lines.push(measured(
-            &wrap(&shape.label, 28),
+            &wrap(&shape.label, 24),
             Font::new(look.font_size, ink).bold(),
             self.family,
             shape.line,
         )?);
         if let Some(type_label) = &shape.type_label {
             lines.push(measured(
-                &wrap(type_label, 32),
+                &wrap(type_label, 26),
                 Font::new(look.font_size * 0.78, ink).italic(),
                 self.family,
                 shape.line,
@@ -441,7 +444,7 @@ impl Geom<'_> {
         }
         if let Some(techn) = &shape.techn {
             lines.push(measured(
-                &format!("[{}]", wrap(techn, 28)),
+                &format!("[{}]", wrap(techn, 24)),
                 Font::new(look.font_size * 0.78, ink).italic(),
                 self.family,
                 shape.line,
@@ -449,7 +452,7 @@ impl Geom<'_> {
         }
         if let Some(descr) = &shape.descr {
             lines.push(measured(
-                &wrap(descr, 32),
+                &wrap(descr, 26),
                 Font::new(look.font_size * 0.75, ink),
                 self.family,
                 shape.line,
@@ -542,6 +545,45 @@ impl Geom<'_> {
         }
     }
 
+    /// Horizontal gap between two adjacent shapes on the same row: wide enough
+    /// for any direct relation label between them, compact otherwise.
+    fn gap_between_shapes(&self, a: usize, b: usize) -> Result<f32, Declined> {
+        let mut need = 0.0_f32;
+        for rel in &self.diagram.rels {
+            if (rel.from == a && rel.to == b) || (rel.from == b && rel.to == a) {
+                let (w, _) = chip_size(self.diagram, rel, self.family)?;
+                need = need.max(w + 24.0);
+            }
+        }
+        Ok(need.max(self.gaps.base_x))
+    }
+
+    /// Horizontal gap between two adjacent sibling boundaries: wide enough for
+    /// any direct relation between shapes inside the two boundaries, compact
+    /// otherwise.
+    fn gap_between_bounds(&self, a: usize, b: usize) -> Result<f32, Declined> {
+        let in_tree = |shape: usize, root: usize| -> bool {
+            let mut cur = self.diagram.shapes[shape].parent;
+            while let Some(p) = cur {
+                if p == root {
+                    return true;
+                }
+                cur = self.diagram.boundaries[p].parent;
+            }
+            false
+        };
+        let mut need = 0.0_f32;
+        for rel in &self.diagram.rels {
+            if (in_tree(rel.from, a) && in_tree(rel.to, b))
+                || (in_tree(rel.from, b) && in_tree(rel.to, a))
+            {
+                let (w, _) = chip_size(self.diagram, rel, self.family)?;
+                need = need.max(w + 24.0);
+            }
+        }
+        Ok(need.max(self.gaps.base_x))
+    }
+
     pub(super) fn enclose(&self, parent: Option<usize>, left: f32, top: f32) -> Span {
         let mut span = Span::at(left, top);
         for (index, shape) in self.diagram.shapes.iter().enumerate() {
@@ -573,17 +615,11 @@ pub(super) fn union(span: Span, rect: Rect) -> Span {
 
 pub(super) fn gaps(diagram: &Diagram, family: Family) -> Result<Gaps, Declined> {
     let mut chip_w = 0.0_f32;
-    let mut horiz_chip_w = 0.0_f32;
     let mut chip_h = 0.0_f32;
     for rel in &diagram.rels {
         let (width, height) = chip_size(diagram, rel, family)?;
         chip_w = chip_w.max(width);
         chip_h = chip_h.max(height);
-        let same_parent = diagram.shapes.get(rel.from).map(|s| s.parent)
-            == diagram.shapes.get(rel.to).map(|s| s.parent);
-        if same_parent || matches!(rel.kind, RelKind::Left | RelKind::Right) {
-            horiz_chip_w = horiz_chip_w.max(width);
-        }
     }
     let mut leave = vec![0usize; diagram.shapes.len()];
     let mut self_count = 0usize;
@@ -600,13 +636,9 @@ pub(super) fn gaps(diagram: &Diagram, family: Family) -> Result<Gaps, Declined> 
         }
     }
     let max_side = leave.into_iter().max().unwrap_or(1);
-    let spread = max_side.div_ceil(2).saturating_sub(1) as f32 * 10.0;
-    let x = if horiz_chip_w > 0.0 {
-        (horiz_chip_w + 32.0 + spread).max(56.0)
-    } else {
-        (48.0 + spread).max(56.0)
-    };
-    let y = (chip_h + 40.0 + spread * 0.5).max(56.0);
+    let spread = (max_side.div_ceil(2).saturating_sub(1) as f32 * 8.0).min(24.0);
+    let base_x = (36.0 + spread).max(44.0);
+    let y = (chip_h + 36.0 + spread * 0.5).max(52.0);
     let lane = (y - chip_h / 2.0 - 8.0).clamp(14.0, 40.0);
     let self_pad = if self_count == 0 {
         0.0
@@ -614,13 +646,13 @@ pub(super) fn gaps(diagram: &Diagram, family: Family) -> Result<Gaps, Declined> 
         20.0 + self_count as f32 * 14.0 + chip_w * 0.5
     };
     Ok(Gaps {
-        x,
+        base_x,
         y,
         lane,
         top: if elbow || self_count > 0 { y } else { 6.0 },
         bottom: if elbow { y * 0.45 } else { 8.0 },
         side: if self_count > 0 {
-            x.max(self_pad)
+            base_x.max(self_pad)
         } else if elbow {
             lane + 20.0
         } else {
@@ -651,14 +683,14 @@ pub(super) fn chip_lines(
 ) -> Result<Vec<Block>, Declined> {
     let size = diagram.look.font_size;
     let mut lines = vec![measured(
-        &wrap(&rel.label, 28),
+        &wrap(&rel.label, 20),
         Font::new(size * 0.86, ink).bold(),
         family,
         rel.line,
     )?];
     if let Some(techn) = &rel.techn {
         lines.push(measured(
-            &format!("[{}]", wrap(techn, 28)),
+            &format!("[{}]", wrap(techn, 22)),
             Font::new(size * 0.75, ink).italic(),
             family,
             rel.line,
@@ -666,7 +698,7 @@ pub(super) fn chip_lines(
     }
     if let Some(descr) = &rel.descr {
         lines.push(measured(
-            &wrap(descr, 32),
+            &wrap(descr, 24),
             Font::new(size * 0.72, ink),
             family,
             rel.line,
