@@ -90,7 +90,7 @@ impl Look {
 
     fn highlight_fonts(&self, class: Option<&str>, default_lit: &cells::Fonts) -> cells::Fonts {
         let Some(entry) = class.and_then(|c| self.classes.get(&c.to_ascii_lowercase())) else {
-            return default_lit.clone();
+            return *default_lit;
         };
         let ground = entry.0.or(self.page).unwrap_or(Color::WHITE);
         let far = if Color::WHITE.contrast(ground) > Color::BLACK.contrast(ground) {

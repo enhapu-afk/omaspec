@@ -78,9 +78,9 @@ impl Sprite {
             }
             let mut bytes = Vec::with_capacity(hex.len() / 2);
             let raw = hex.as_bytes();
-            for pair in raw.chunks_exact(2) {
-                let hi = (pair[0] as char).to_digit(16)? as u8;
-                let lo = (pair[1] as char).to_digit(16)? as u8;
+            for &[hi, lo] in raw.as_chunks::<2>().0 {
+                let hi = (hi as char).to_digit(16)? as u8;
+                let lo = (lo as char).to_digit(16)? as u8;
                 bytes.push((hi << 4) | lo);
             }
             let body = String::from_utf8(bytes).ok()?;

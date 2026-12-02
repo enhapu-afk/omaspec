@@ -34,7 +34,9 @@
 <g class="section-Release" id="section-Release">
 <rect x="0" y="152.94" width="536.99" height="22" fill="#EEEEEE"/>
 </g>
+<g id="grid">
 <line x1="120.99" y1="240.94" x2="536.99" y2="240.94" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+</g>
 </g>
 <g>
 <g class="task-D" id="task-D">

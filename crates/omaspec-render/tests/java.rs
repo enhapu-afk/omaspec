@@ -269,13 +269,13 @@ fn without_java_plantuml_is_unavailable() {
         "{err}"
     );
     assert!(err.to_string().contains("binary"), "{err}");
-    let gantt = "@startgantt\nsaturday are closed\n@endgantt\n";
+    let gantt = "@startgantt\n2020-07-04 is colored in salmon\n@endgantt\n";
     let err = renderer.render(gantt, Language::PlantUml).unwrap_err();
     assert!(
         matches!(err, RenderError::Unavailable { line: Some(1), .. }),
         "{err}"
     );
-    assert!(err.to_string().contains("closed"), "{err}");
+    assert!(err.to_string().contains("colored"), "{err}");
     // An unknown block is not one of the whole kinds, so the engine's line stays.
     let other = "@startfoo\n@endfoo\n";
     let err = renderer.render(other, Language::PlantUml).unwrap_err();

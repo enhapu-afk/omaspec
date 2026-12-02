@@ -358,12 +358,14 @@ fn paint(
         )?;
     }
     if diagram.calendar && diagram.show_footbox && diagram.origin.is_some() && columns.is_empty() {
+        canvas.begin_group(Layer::Background, crate::GRID);
         canvas.line(
             Layer::Background,
             (geom.axis_x, foot_y),
             (right, foot_y),
             grid,
         );
+        canvas.end_group(Layer::Background);
         paint_calendar(canvas, diagram, skin, family, &geom, foot_y + 4.0, line)?;
     }
     // Both head the rows: the dates over them, the names beside them; a
@@ -583,7 +585,9 @@ fn paint_resource_footbox(
     let right = x_of(geom, geom.t1);
     let small = Font::new((skin.header.size - 1.0).max(8.5), skin.label.color);
     let mut y = top;
+    canvas.begin_group(Layer::Background, crate::GRID);
     canvas.line(Layer::Background, (geom.axis_x, y), (right, y), grid);
+    canvas.end_group(Layer::Background);
     for name in resources {
         let label = block(name, skin.label, family, 0)?;
         canvas.text(
@@ -653,7 +657,9 @@ fn paint_resource_footbox(
             }
         }
         y += row_h;
+        canvas.begin_group(Layer::Background, crate::GRID);
         canvas.line(Layer::Background, (geom.axis_x, y), (right, y), grid);
+        canvas.end_group(Layer::Background);
     }
     Ok(y)
 }

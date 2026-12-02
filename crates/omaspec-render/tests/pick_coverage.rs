@@ -37,8 +37,50 @@ fn labels(group: &usvg::Group, out: &mut Vec<(String, f32, f32)>) {
 }
 
 fn computed(text: &str) -> bool {
-    text.chars()
+    if text
+        .chars()
         .all(|c| c.is_ascii_digit() || "%-.:/ ".contains(c))
+    {
+        return true;
+    }
+    // Computed Gantt calendar banners ("July 2020", "Jul") and weekday initials.
+    const MONTHS: &[&str] = &[
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec",
+    ];
+    let mut parts = text.split_whitespace();
+    if let Some(first) = parts.next()
+        && MONTHS.contains(&first)
+        && parts
+            .next()
+            .is_none_or(|y| y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()))
+        && parts.next().is_none()
+    {
+        return true;
+    }
+    matches!(text, "Mo" | "Tu" | "We" | "Th" | "Fr" | "Sa" | "Su")
+        || matches!(text, "M" | "T" | "W" | "F" | "S")
 }
 
 #[test]
