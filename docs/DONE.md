@@ -3802,6 +3802,18 @@ is open and the reasoning around it.
       direct edges to/from their subgraph id (`Start --> one`, `one --> End`)
       and nested empty subgraphs, and made `render --fold` recognize subgraphs
       already collapsed via `view: collapsed`.
+- [x] Robust timing state names on the Y-axis (REQ-054 follow-up, 2026-12-03):
+      `robust` rows now place each distinct state name once on the left Y-axis,
+      right-aligned with a 4 px tick and vertically centered on its level (like
+      Java PlantUML), instead of on top of the step line where the line struck
+      through labels. State comments (`WB is Idle : start`) sit cleanly above
+      the step line, and an initial state before `@0` draws a stub left of `t0`
+      with the Y-axis labels positioned to its left.
+- [x] Activity `note top` and `note bottom` refused as syntax errors (2026-12-03):
+      PlantUML activity diagrams only allow `note left`, `note right` and
+      `floating note left/right`; `activity/parse.rs` now returns
+      `Declined::refused` for `top`/`bottom` so lint reports a syntax error
+      rather than falsely claiming only the Java PlantUML draws the diagram.
 
 ## Next
 

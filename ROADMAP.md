@@ -387,9 +387,13 @@ done (docs/DONE.md).
 
 ## From the tester's run of 2026-12-03
 
-Checked against 1.4.0. REQ-154 (Mermaid subgraph `id@{ view: collapsed }`)
-is done (docs/DONE.md). New, low priority:
+Checked against 1.4.0 and `59e33be` (1.5.0). REQ-154 (Mermaid subgraph
+`id@{ view: collapsed }`), REQ-054's follow-up (robust state names on the
+Y-axis) and activity `note top`/`note bottom` lint refusal are done
+(docs/DONE.md). New:
 
+- [ ] REQ-157: play timing diagrams along the time axis with `play`
+      (`--build` and `--ink` already work; plain `play` currently exits 2).
 - [ ] REQ-156: adopt a custom sketch style from an Excalidraw file (e.g.
       `omaspec theme --from-excalidraw file.excalidraw`), fitting with
       REQ-009 and REQ-116.

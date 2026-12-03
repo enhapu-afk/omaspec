@@ -1311,6 +1311,25 @@ mod tests {
     }
 
     #[test]
+    fn activity_note_top_and_bottom_are_refused_not_java_only() {
+        for code in [
+            "@startuml\nstart\n:Step;\nnote bottom: hi\nstop\n@enduml\n",
+            "@startuml\nstart\n:Step;\nnote top\n  hi\nend note\nstop\n@enduml\n",
+            "@startuml\nstart\n:Step;\nfloating note bottom: hi\nstop\n@enduml\n",
+        ] {
+            let findings = lint(code, Language::PlantUml);
+            assert!(
+                findings.iter().any(|f| f.code == "refused"),
+                "{code}: {findings:?}"
+            );
+            assert!(
+                !findings.iter().any(only_java),
+                "{code}: should not claim Java PlantUML draws it: {findings:?}"
+            );
+        }
+    }
+
+    #[test]
     fn missing_end_and_unclosed_blocks() {
         let found = messages("@startuml\nalt x\nnote left\nA -> B\n", Language::PlantUml);
         assert_eq!(

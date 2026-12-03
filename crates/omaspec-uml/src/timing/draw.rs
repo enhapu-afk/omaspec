@@ -16,6 +16,7 @@ const COMPACT_GAP: f32 = 2.0;
 const LEVEL: f32 = 20.0;
 const COMPACT_LEVEL: f32 = 14.0;
 const NAME_GAP: f32 = 14.0;
+const INITIAL_STUB: f32 = 24.0;
 const HEAD: f32 = 8.0;
 /// How wide the axis grows at most so that every state's name fits its
 /// box, when no `scale` is set; past it a name is cut short.
@@ -76,7 +77,25 @@ fn place(diagram: &Diagram, skin: &Skin, family: Family, top: f32) -> Result<Pla
         let label = block(&row.label, skin.label, family, row.line)?;
         name_w = name_w.max(label.width);
         let state_font = skin.row_style(row.kind).apply_font(skin.state);
-        if let Some(mark) = &row.initial
+        if row.kind == RowKind::Robust {
+            let mut widest: f32 = 0.0;
+            for name in &row.order {
+                let text = block(name, state_font, family, row.line)?;
+                widest = widest.max(text.width);
+            }
+            let stub = if row
+                .initial
+                .as_ref()
+                .is_some_and(|mark| !matches!(mark.kind, StateKind::Hidden))
+            {
+                INITIAL_STUB
+            } else {
+                0.0
+            };
+            if widest > 0.0 || stub > 0.0 {
+                preamble = preamble.max(widest + stub + 10.0);
+            }
+        } else if let Some(mark) = &row.initial
             && !matches!(mark.kind, StateKind::Hidden)
         {
             let text = block(&mark.name, state_font, family, mark.line)?;
@@ -448,7 +467,8 @@ fn paint_row(
     );
     let ks = skin.row_style(row.kind);
     let state_font = ks.apply_font(skin.state);
-    if let Some(mark) = &row.initial
+    if row.kind != RowKind::Robust
+        && let Some(mark) = &row.initial
         && !matches!(mark.kind, StateKind::Hidden)
     {
         let x = axis.name_w + NAME_GAP;
@@ -535,30 +555,85 @@ fn paint_robust(
         let index = row.order.iter().position(|got| got == name).unwrap_or(0);
         lane.body + pad + (index as f32 + 0.5) * level
     };
-    if row.states.is_empty() {
-        let y = lane.body + body_only(lane) / 2.0;
+    let initial = row
+        .initial
+        .as_ref()
+        .filter(|mark| !matches!(mark.kind, StateKind::Hidden));
+    let stub = if initial.is_some() { INITIAL_STUB } else { 0.0 };
+    let axis_edge = axis.left - stub;
+
+    // Place each robust state name on the left Y-axis, centered vertically on
+    // its level, matching PlantUML so the step line never strikes through it
+    // (REQ-054).
+    let tick_stroke = Stroke::new(skin.timeline_color.unwrap_or(skin.header.color), 1.0);
+    for name in &row.order {
+        let ty = y_of(name);
         canvas.line(
             Layer::Lifelines,
-            (at(axis, axis.t0), y),
-            (axis.right, y),
-            stroke,
+            (axis_edge - 4.0, ty),
+            (axis_edge, ty),
+            tick_stroke,
         );
+        let lbl = block(name, state_font, family, row.line)?;
+        canvas.text(
+            Layer::Front,
+            &lbl,
+            (axis_edge - 6.0, ty - lbl.height / 2.0),
+            Align::Right,
+        );
+    }
+
+    let top_y = lane.body + pad + 0.3 * level;
+    let bottom_y = (lane.body + body_only(lane) - pad - 0.3 * level).max(top_y + 8.0);
+    let mid_y = (top_y + bottom_y) / 2.0;
+    let ys_of = |kind: &StateKind, name: &str| -> Vec<f32> {
+        match kind {
+            StateKind::Normal => vec![y_of(name)],
+            StateKind::Simultaneous(items) => items.iter().map(|s| y_of(s)).collect(),
+            StateKind::HighZ => vec![mid_y],
+            StateKind::Unknown => vec![top_y, bottom_y],
+            StateKind::Hidden => Vec::new(),
+        }
+    };
+
+    if row.states.is_empty() {
+        if let Some(init) = initial {
+            let ys = ys_of(&init.kind, &init.name);
+            for &y in &ys {
+                canvas.line(Layer::Lifelines, (axis_edge, y), (axis.right, y), stroke);
+            }
+            paint_robust_hatch(
+                canvas, &init.kind, &ys, axis_edge, axis.right, top_y, bottom_y, stroke,
+            );
+        } else {
+            let y = lane.body + body_only(lane) / 2.0;
+            canvas.line(
+                Layer::Lifelines,
+                (at(axis, axis.t0), y),
+                (axis.right, y),
+                stroke,
+            );
+        }
         return Ok(());
     }
-    let all_normal = row
-        .states
-        .iter()
-        .all(|s| matches!(s.mark.kind, StateKind::Normal));
+
+    let all_normal = initial.is_none_or(|m| matches!(m.kind, StateKind::Normal))
+        && row
+            .states
+            .iter()
+            .all(|s| matches!(s.mark.kind, StateKind::Normal));
     if all_normal {
         let mut points = Vec::new();
-        for (index, state) in row.states.iter().enumerate() {
+        if let Some(init) = initial {
+            points.push((axis_edge, y_of(&init.name)));
+        }
+        for state in &row.states {
             let x = at(axis, state.time);
             let y = y_of(&state.mark.name);
-            if index == 0 {
+            if let Some(&(_, previous)) = points.last() {
+                points.push((x, previous));
                 points.push((x, y));
             } else {
-                let previous = points.last().copied().unwrap_or((x, y)).1;
-                points.push((x, previous));
                 points.push((x, y));
             }
         }
@@ -566,10 +641,18 @@ fn paint_robust(
         points.push((axis.right, last_y));
         canvas.polyline(Layer::Lifelines, &points, stroke);
     } else {
-        let top_y = lane.body + pad + 0.3 * level;
-        let bottom_y = (lane.body + body_only(lane) - pad - 0.3 * level).max(top_y + 8.0);
-        let mid_y = (top_y + bottom_y) / 2.0;
         let mut prev_ys: Vec<f32> = Vec::new();
+        if let Some(init) = initial {
+            let first_x = at(axis, row.states[0].time);
+            let ys = ys_of(&init.kind, &init.name);
+            for &y in &ys {
+                canvas.line(Layer::Lifelines, (axis_edge, y), (first_x, y), stroke);
+            }
+            paint_robust_hatch(
+                canvas, &init.kind, &ys, axis_edge, first_x, top_y, bottom_y, stroke,
+            );
+            prev_ys = ys;
+        }
         for (index, state) in row.states.iter().enumerate() {
             let start = at(axis, state.time);
             let end = row
@@ -577,13 +660,7 @@ fn paint_robust(
                 .get(index + 1)
                 .map(|next| at(axis, next.time))
                 .unwrap_or(axis.right);
-            let curr_ys: Vec<f32> = match &state.mark.kind {
-                StateKind::Normal => vec![y_of(&state.mark.name)],
-                StateKind::Simultaneous(items) => items.iter().map(|s| y_of(s)).collect(),
-                StateKind::HighZ => vec![mid_y],
-                StateKind::Unknown => vec![top_y, bottom_y],
-                StateKind::Hidden => Vec::new(),
-            };
+            let curr_ys = ys_of(&state.mark.kind, &state.mark.name);
             if !prev_ys.is_empty() && !curr_ys.is_empty() && prev_ys != curr_ys {
                 let low = prev_ys
                     .iter()
@@ -602,27 +679,25 @@ fn paint_robust(
             for &y in &curr_ys {
                 canvas.line(Layer::Lifelines, (start, y), (end, y), stroke);
             }
-            if matches!(state.mark.kind, StateKind::Unknown) {
-                paint_hatch(
-                    canvas,
-                    (start, top_y, (end - start).max(1.0), bottom_y - top_y),
-                    Stroke::new(stroke.color, 1.0),
-                );
-            } else if matches!(state.mark.kind, StateKind::Simultaneous(_)) && curr_ys.len() >= 2 {
-                let low = curr_ys.iter().copied().fold(f32::INFINITY, f32::min);
-                let high = curr_ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-                if high - low > 2.0 {
-                    paint_hatch(
-                        canvas,
-                        (start, low, (end - start).max(1.0), high - low),
-                        Stroke::new(stroke.color, 0.75),
-                    );
-                }
-            }
+            paint_robust_hatch(
+                canvas,
+                &state.mark.kind,
+                &curr_ys,
+                start,
+                end,
+                top_y,
+                bottom_y,
+                stroke,
+            );
             prev_ys = curr_ys;
         }
     }
+
+    let note_font = Font::new((state_font.size - 2.0).max(8.0), state_font.color).italic();
     for (index, state) in row.states.iter().enumerate() {
+        let Some(note) = &state.mark.note else {
+            continue;
+        };
         let end = row
             .states
             .get(index + 1)
@@ -630,49 +705,49 @@ fn paint_robust(
             .unwrap_or(axis.right);
         let start = at(axis, state.time);
         let mid_x = (start + end) / 2.0;
-        match &state.mark.kind {
-            StateKind::Normal => {
-                paint_mark(
-                    canvas,
-                    state_font,
-                    family,
-                    &state.mark,
-                    mid_x,
-                    y_of(&state.mark.name) - state_font.size,
-                    Name::Whole,
-                )?;
-            }
+        let note_block =
+            block(note, note_font, family, state.mark.line)?.written_on(state.mark.line);
+        let note_y = match &state.mark.kind {
+            StateKind::Normal => y_of(&state.mark.name) - note_block.height - 2.0,
             StateKind::Simultaneous(items) => {
-                for item in items {
-                    let lbl = block(
-                        item,
-                        colored(state_font, state.mark.color),
-                        family,
-                        state.mark.line,
-                    )?;
-                    canvas.text(
-                        Layer::Front,
-                        &lbl,
-                        (mid_x, y_of(item) - state_font.size),
-                        Align::Center,
-                    );
-                }
+                let top = items.iter().map(|s| y_of(s)).fold(f32::INFINITY, f32::min);
+                top - note_block.height - 2.0
             }
-            _ if state.mark.note.is_some() => {
-                paint_mark(
-                    canvas,
-                    state_font,
-                    family,
-                    &state.mark,
-                    mid_x,
-                    lane.body + 2.0,
-                    Name::None,
-                )?;
-            }
-            _ => {}
-        }
+            _ => lane.body + 2.0,
+        };
+        canvas.text(Layer::Front, &note_block, (mid_x, note_y), Align::Center);
     }
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_robust_hatch(
+    canvas: &mut Canvas,
+    kind: &StateKind,
+    ys: &[f32],
+    start: f32,
+    end: f32,
+    top_y: f32,
+    bottom_y: f32,
+    stroke: Stroke,
+) {
+    if matches!(kind, StateKind::Unknown) {
+        paint_hatch(
+            canvas,
+            (start, top_y, (end - start).max(1.0), bottom_y - top_y),
+            Stroke::new(stroke.color, 1.0),
+        );
+    } else if matches!(kind, StateKind::Simultaneous(_)) && ys.len() >= 2 {
+        let low = ys.iter().copied().fold(f32::INFINITY, f32::min);
+        let high = ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        if high - low > 2.0 {
+            paint_hatch(
+                canvas,
+                (start, low, (end - start).max(1.0), high - low),
+                Stroke::new(stroke.color, 0.75),
+            );
+        }
+    }
 }
 
 fn paint_boxes(

@@ -444,3 +444,91 @@ fn the_core_fixture_draws() {
     assert!(svg.starts_with("<svg"), "{svg}");
     assert!(svg.contains("Idle"), "{svg}");
 }
+
+/// REQ-054: robust state names sit left of the Y-axis, vertically centered on
+/// their level, never struck through by the step line; state comments sit
+/// above the step line; an initial state draws a stub left of `t0` without
+/// colliding with the Y-axis labels.
+#[test]
+fn robust_state_names_sit_left_of_the_y_axis_never_on_the_line() {
+    let tspan_x_y = |svg: &str, text: &str| -> Vec<(f32, f32, f32)> {
+        let needle = format!(">{text}</tspan>");
+        let mut out = Vec::new();
+        let mut from = 0;
+        while let Some(rel) = svg[from..].find(&needle) {
+            let end = from + rel;
+            let open = svg[..end].rfind("<tspan ").unwrap();
+            let tag = &svg[open..end];
+            let x = svg_attr(tag, "x");
+            let y = svg_attr(tag, "y");
+            let w = svg_attr(tag, "textLength");
+            out.push((x, y, w));
+            from = end + needle.len();
+        }
+        out
+    };
+    let polyline_first_point = |svg: &str| -> (f32, f32) {
+        let marker = "points=\"";
+        let start = svg.find(marker).unwrap() + marker.len();
+        let first = svg[start..].split_whitespace().next().unwrap();
+        let (x, y) = first.split_once(',').unwrap();
+        (x.parse().unwrap(), y.parse().unwrap())
+    };
+
+    let src = "@startuml\n\
+        robust \"Arm\" as A\n\
+        @0\n\
+        A is Idle : start\n\
+        @50\n\
+        A is \"Turn right\"\n\
+        @100\n\
+        A is Empty\n\
+        @150\n\
+        A is Idle\n\
+        @enduml\n";
+    let svg = crate::render(src).unwrap();
+    let (line_start_x, first_y) = polyline_first_point(&svg);
+    for state in ["Idle", "Turn right", "Empty"] {
+        let found = tspan_x_y(&svg, state);
+        assert_eq!(
+            found.len(),
+            1,
+            "{state} should appear once on the Y-axis: {found:?}"
+        );
+        let (x, _, w) = found[0];
+        assert!(
+            x + w <= line_start_x - 4.0,
+            "{state} ({x} + {w}) must stay left of the waveform ({line_start_x})"
+        );
+    }
+    // State comment sits above the step line, never struck through.
+    let comment = tspan_x_y(&svg, "start");
+    assert_eq!(comment.len(), 1, "{comment:?}");
+    assert!(
+        comment[0].1 < first_y - 1.5,
+        "comment baseline {} should sit above step line {first_y}",
+        comment[0].1
+    );
+
+    // With an initial state before `@0`, the stub starts left of `t0` and
+    // state labels stay strictly left of the stub.
+    let with_init = "@startuml\n\
+        robust \"Web Browser\" as WB\n\
+        WB is Initializing\n\
+        @0\n\
+        WB is Idle\n\
+        @100\n\
+        WB is Processing\n\
+        @enduml\n";
+    let svg = crate::render(with_init).unwrap();
+    let (stub_x, _) = polyline_first_point(&svg);
+    for state in ["Initializing", "Idle", "Processing"] {
+        let found = tspan_x_y(&svg, state);
+        assert_eq!(found.len(), 1, "{state}: {found:?}");
+        let (x, _, w) = found[0];
+        assert!(
+            x + w <= stub_x - 4.0,
+            "{state} ({x} + {w}) must stay left of the initial stub ({stub_x})"
+        );
+    }
+}

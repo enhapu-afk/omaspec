@@ -922,6 +922,14 @@ impl Parser {
                 rest = after;
             }
         }
+        for bad in ["top", "bottom"] {
+            if word(rest, bad).is_some() {
+                return Err(Declined::refused(
+                    no,
+                    format!("an activity note takes `left` or `right`, not `{bad}`"),
+                ));
+            }
+        }
         let mut color = None;
         if rest.starts_with('#') {
             let end = rest
