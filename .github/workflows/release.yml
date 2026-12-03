@@ -158,6 +158,8 @@ jobs:
         with:
           ref: ${{ env.TAG }}
       - name: Test
+        env:
+          RUST_MIN_STACK: 8388608
         run: cargo test --locked -p omaspec-core -p omaspec-theme -p omaspec-uml -p omaspec-model
       - name: Build
         run: cargo build --locked --release -p omaspec-app --target x86_64-pc-windows-msvc

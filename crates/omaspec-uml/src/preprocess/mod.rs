@@ -302,17 +302,11 @@ impl Machine<'_> {
                     continue;
                 }
                 "while" => {
-                    let end = block_end(body, at, "while", "endwhile")?;
-                    self.enter(line.no)?;
-                    while self.eval_text(rest, line.no, frame)?.truthy() {
-                        self.step(line.no)?;
-                        if let Flow::Return(value) = self.exec(&body[at + 1..end], frame, out)? {
-                            self.depth -= 1;
-                            return Ok(Flow::Return(value));
-                        }
+                    let (flow, next) = self.exec_while(body, at, rest, frame, out)?;
+                    if let Flow::Return(value) = flow {
+                        return Ok(Flow::Return(value));
                     }
-                    self.depth -= 1;
-                    at = end + 1;
+                    at = next;
                     continue;
                 }
                 "foreach" => {
@@ -328,10 +322,7 @@ impl Machine<'_> {
                     continue;
                 }
                 "definelong" => {
-                    let end = block_end(body, at, "definelong", "enddefinelong")?;
-                    let text: Vec<&str> = body[at + 1..end].iter().map(|l| l.text).collect();
-                    self.define(rest, Some(text.join("\n")), line.no)?;
-                    at = end + 1;
+                    at = self.exec_definelong(body, at, rest, line.no)?;
                     continue;
                 }
                 "return" => {
@@ -360,53 +351,7 @@ impl Machine<'_> {
                     self.include(&word, rest, line, frame, out)?;
                 }
                 "theme" => self.theme(rest, line, frame, out)?,
-                // PlantUML's other engine for sequence diagrams, which
-                // `&` needs there. Here one engine draws both.
-                "pragma"
-                    if matches!(
-                        rest.split_whitespace().collect::<Vec<_>>()[..],
-                        [name, value] if name.eq_ignore_ascii_case("teoz")
-                            && ["true", "false", "on", "off"]
-                                .iter()
-                                .any(|v| value.eq_ignore_ascii_case(v))
-                    ) => {}
-                // The layout engine PlantUML takes (Graphviz, Smetana, ELK):
-                // Omaspec lays every diagram out itself.
-                "pragma"
-                    if matches!(
-                        rest.split_whitespace().collect::<Vec<_>>()[..],
-                        [name, _] if name.eq_ignore_ascii_case("layout")
-                    ) => {}
-                // How an activity diagram stacks its `elseif`s, and whether
-                // a class diagram makes the packages between: handed on to
-                // the diagram's frame (`common::Frame::line`).
-                "pragma"
-                    if rest.split_whitespace().next().is_some_and(|name| {
-                        name.eq_ignore_ascii_case("useverticalif")
-                            || name.eq_ignore_ascii_case("useintermediatepackages")
-                    }) =>
-                {
-                    let words: Vec<&str> = rest.split_whitespace().collect();
-                    match words[..] {
-                        // Without a value, PlantUML leaves it off.
-                        [_] => {}
-                        [_, value]
-                            if ["true", "false", "on", "off"]
-                                .iter()
-                                .any(|v| value.eq_ignore_ascii_case(v)) =>
-                        {
-                            let line = Line {
-                                blank_before: 0,
-                                ..line
-                            };
-                            out.write(line, frame.call, line.text)?;
-                        }
-                        _ => {
-                            let name = rest.split_whitespace().next().unwrap_or_default();
-                            return Err(fail(line.no, format!("`!pragma {name}` is on or off")));
-                        }
-                    }
-                }
+                "pragma" => self.exec_pragma(rest, line, frame, out)?,
                 // Debug output, and the markers `!includesub` looks for.
                 "log" | "dump_memory" | "startsub" | "endsub" => {}
                 "elseif" | "else" | "endif" | "endwhile" | "endfor" | "endfunction"
@@ -418,20 +363,104 @@ impl Machine<'_> {
                     continue;
                 }
                 _ => {
-                    let shown = if word.is_empty() {
-                        directive.chars().take(20).collect()
-                    } else {
-                        word
-                    };
-                    return Err(fail(
-                        line.no,
-                        format!("the preprocessor's `!{shown}` is not supported yet"),
-                    ));
+                    return Err(unsupported_directive(line.no, &word, directive));
                 }
             }
             at += 1;
         }
         Ok(Flow::Next)
+    }
+
+    #[inline(never)]
+    fn exec_while(
+        &mut self,
+        body: &[Line],
+        at: usize,
+        rest: &str,
+        frame: &mut Frame,
+        out: &mut Out,
+    ) -> Result<(Flow, usize), Declined> {
+        let no = body[at].no;
+        let end = block_end(body, at, "while", "endwhile")?;
+        self.enter(no)?;
+        while self.eval_text(rest, no, frame)?.truthy() {
+            self.step(no)?;
+            if let Flow::Return(value) = self.exec(&body[at + 1..end], frame, out)? {
+                self.depth -= 1;
+                return Ok((Flow::Return(value), end + 1));
+            }
+        }
+        self.depth -= 1;
+        Ok((Flow::Next, end + 1))
+    }
+
+    #[inline(never)]
+    fn exec_definelong(
+        &mut self,
+        body: &[Line],
+        at: usize,
+        rest: &str,
+        no: usize,
+    ) -> Result<usize, Declined> {
+        let end = block_end(body, at, "definelong", "enddefinelong")?;
+        let text: Vec<&str> = body[at + 1..end].iter().map(|l| l.text).collect();
+        self.define(rest, Some(text.join("\n")), no)?;
+        Ok(end + 1)
+    }
+
+    #[inline(never)]
+    fn exec_pragma(
+        &mut self,
+        rest: &str,
+        line: Line,
+        frame: &Frame,
+        out: &mut Out,
+    ) -> Result<(), Declined> {
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        match words[..] {
+            // PlantUML's other engine for sequence diagrams, which
+            // `&` needs there. Here one engine draws both.
+            [name, value]
+                if name.eq_ignore_ascii_case("teoz")
+                    && ["true", "false", "on", "off"]
+                        .iter()
+                        .any(|v| value.eq_ignore_ascii_case(v)) =>
+            {
+                Ok(())
+            }
+            // The layout engine PlantUML takes (Graphviz, Smetana, ELK):
+            // Omaspec lays every diagram out itself.
+            [name, _] if name.eq_ignore_ascii_case("layout") => Ok(()),
+            // How an activity diagram stacks its `elseif`s, and whether
+            // a class diagram makes the packages between: handed on to
+            // the diagram's frame (`common::Frame::line`).
+            [name]
+                if name.eq_ignore_ascii_case("useverticalif")
+                    || name.eq_ignore_ascii_case("useintermediatepackages") =>
+            {
+                Ok(())
+            }
+            [name, value]
+                if (name.eq_ignore_ascii_case("useverticalif")
+                    || name.eq_ignore_ascii_case("useintermediatepackages"))
+                    && ["true", "false", "on", "off"]
+                        .iter()
+                        .any(|v| value.eq_ignore_ascii_case(v)) =>
+            {
+                let line = Line {
+                    blank_before: 0,
+                    ..line
+                };
+                out.write(line, frame.call, line.text)
+            }
+            [name, ..]
+                if name.eq_ignore_ascii_case("useverticalif")
+                    || name.eq_ignore_ascii_case("useintermediatepackages") =>
+            {
+                Err(fail(line.no, format!("`!pragma {name}` is on or off")))
+            }
+            _ => Err(unsupported_directive(line.no, "pragma", rest)),
+        }
     }
 
     #[inline(never)]
@@ -1041,40 +1070,58 @@ impl Machine<'_> {
     }
 
     fn eval_node(&mut self, expr: &Expr, no: usize, frame: &mut Frame) -> Result<Value, Declined> {
-        Ok(match expr {
-            Expr::Lit(value) => value.clone(),
-            Expr::Var(name) => self
-                .lookup(name, frame)
-                .or_else(|| {
-                    self.defines
-                        .get(name)
-                        .filter(|d| d.params.is_none())
-                        .map(|d| Value::Str(d.body.clone()))
-                })
-                .ok_or_else(|| fail(no, format!("`{name}` is not defined")))?,
-            Expr::Call(name, args) => self.call(name, args, no, frame)?,
-            Expr::Array(items) => self.eval_array(items, no, frame)?,
-            Expr::Object(entries) => self.eval_object(entries, no, frame)?,
-            Expr::Field(target, key) => {
-                let obj = self.eval(target, no, frame)?;
-                obj.field(key).map_err(|reason| fail(no, reason))?
-            }
-            Expr::Index(target, idx) => {
-                let col = self.eval(target, no, frame)?;
-                let key = self.eval(idx, no, frame)?;
-                col.index(&key).map_err(|reason| fail(no, reason))?
-            }
+        match expr {
+            Expr::Lit(value) => Ok(value.clone()),
+            Expr::Var(name) => self.eval_var(name, no, frame),
+            Expr::Call(name, args) => self.call(name, args, no, frame),
+            Expr::Array(items) => self.eval_array(items, no, frame),
+            Expr::Object(entries) => self.eval_object(entries, no, frame),
+            Expr::Field(target, key) => self.eval_field(target, key, no, frame),
+            Expr::Index(target, idx) => self.eval_index(target, idx, no, frame),
             Expr::Neg(inner) => {
                 let value = self.eval(inner, no, frame)?;
-                let n = value
-                    .number()
-                    .and_then(i64::checked_neg)
-                    .ok_or_else(|| fail(no, format!("`-` needs a number, not `{value}`")))?;
-                Value::Int(n)
+                negate_value(value, no)
             }
-            Expr::Not(inner) => Value::from_bool(!self.eval(inner, no, frame)?.truthy()),
-            Expr::Bin(..) => self.chain(expr, no, frame)?,
-        })
+            Expr::Not(inner) => Ok(Value::from_bool(!self.eval(inner, no, frame)?.truthy())),
+            Expr::Bin(..) => self.chain(expr, no, frame),
+        }
+    }
+
+    #[inline(never)]
+    fn eval_var(&self, name: &str, no: usize, frame: &Frame) -> Result<Value, Declined> {
+        self.lookup(name, frame)
+            .or_else(|| {
+                self.defines
+                    .get(name)
+                    .filter(|d| d.params.is_none())
+                    .map(|d| Value::Str(d.body.clone()))
+            })
+            .ok_or_else(|| fail(no, format!("`{name}` is not defined")))
+    }
+
+    #[inline(never)]
+    fn eval_field(
+        &mut self,
+        target: &Expr,
+        key: &str,
+        no: usize,
+        frame: &mut Frame,
+    ) -> Result<Value, Declined> {
+        let obj = self.eval(target, no, frame)?;
+        obj.field(key).map_err(|reason| fail(no, reason))
+    }
+
+    #[inline(never)]
+    fn eval_index(
+        &mut self,
+        target: &Expr,
+        idx: &Expr,
+        no: usize,
+        frame: &mut Frame,
+    ) -> Result<Value, Declined> {
+        let col = self.eval(target, no, frame)?;
+        let key = self.eval(idx, no, frame)?;
+        col.index(&key).map_err(|reason| fail(no, reason))
     }
 
     #[inline(never)]
@@ -1637,6 +1684,28 @@ fn unquote(text: &str) -> &str {
 
 fn fail(line: usize, reason: impl Into<String>) -> Declined {
     Declined::at(line, reason)
+}
+
+#[inline(never)]
+fn negate_value(value: Value, no: usize) -> Result<Value, Declined> {
+    let n = value
+        .number()
+        .and_then(i64::checked_neg)
+        .ok_or_else(|| fail(no, format!("`-` needs a number, not `{value}`")))?;
+    Ok(Value::Int(n))
+}
+
+#[inline(never)]
+fn unsupported_directive(line: usize, word: &str, directive: &str) -> Declined {
+    let shown: String = if word.is_empty() {
+        directive.chars().take(20).collect()
+    } else {
+        word.to_owned()
+    };
+    fail(
+        line,
+        format!("the preprocessor's `!{shown}` is not supported yet"),
+    )
 }
 
 /// The plain theme's lines, each carrying the `!theme` line so a decline
