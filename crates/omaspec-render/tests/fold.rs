@@ -143,4 +143,172 @@ fn a_flowchart_subgraph_folds_and_alike_lines_are_one() {
     let nested = "flowchart LR\n  subgraph Outer\n    subgraph Inner\n      a --> b\n    end\n    c\n  end\n  X --> Inner\n";
     let folded = draw(nested, Language::Mermaid, &["Outer"]);
     assert_eq!(lines(&folded), [pair("X", "Outer")]);
+    // A subgraph with direct edges to/from its own id folds cleanly too.
+    let direct = "flowchart TD\n  Start --> one\n  subgraph one [My Group]\n    A --> B\n    B --> C\n  end\n  one --> End\n";
+    let map = draw(direct, Language::Mermaid, &[]);
+    let folded = draw(direct, Language::Mermaid, &["one"]);
+    folds_to_a_box(&map, &folded, "one", "A");
+    assert_eq!(lines(&folded), [pair("Start", "one"), pair("one", "End")]);
+}
+
+/// REQ-154: Mermaid subgraph `id@{ view: collapsed }` draws as a collapsed
+/// node holding its summary, routing both direct and internal edges to it.
+#[test]
+fn a_mermaid_subgraph_with_view_collapsed_draws_folded() {
+    // Official Mermaid syntax: separate statement after the subgraph, with
+    // edges to internal nodes.
+    let open = "flowchart LR\n  subgraph auth [Authentication]\n    Login --> Tokens[Issue tokens]\n  end\n  Tokens --> Home[Home page]\n";
+    let collapsed = format!("{open}  auth@{{ view: collapsed }}\n");
+    let open_map = draw(open, Language::Mermaid, &[]);
+    let closed_map = draw(&collapsed, Language::Mermaid, &[]);
+    folds_to_a_box(&open_map, &closed_map, "auth", "Login");
+    assert_eq!(lines(&closed_map), [pair("auth", "Home")]);
+    let drawn = svg(&collapsed, Language::Mermaid, &[]);
+    assert!(drawn.contains("Authentication"), "{drawn}");
+    assert!(drawn.contains("2 nodes · 1 link"), "{drawn}");
+    assert!(!drawn.contains(">Login<"), "{drawn}");
+    assert!(!drawn.contains("auth@"), "{drawn}");
+
+    // Direct edges to/from the subgraph id, plus `style` on the subgraph.
+    let direct = "flowchart TD\n  Start --> one\n  subgraph one [My Group]\n    A --> B\n    B --> C\n  end\n  one --> End\n  style one fill:#fde68a,stroke:#d97706\n  one@{ view: collapsed }\n";
+    let direct_map = draw(direct, Language::Mermaid, &[]);
+    let one = direct_map.places.iter().find(|p| p.name == "one").unwrap();
+    assert!(!one.frame, "one is collapsed");
+    assert!(!names(&direct_map).contains(&"A"));
+    assert_eq!(
+        lines(&direct_map),
+        [pair("Start", "one"), pair("one", "End")]
+    );
+    let direct_svg = svg(direct, Language::Mermaid, &[]).to_ascii_lowercase();
+    assert!(direct_svg.contains("my group"), "{direct_svg}");
+    assert!(direct_svg.contains("3 nodes · 2 links"), "{direct_svg}");
+    assert!(direct_svg.contains("#fde68a"), "{direct_svg}");
+
+    // Quoted value, multi-line `@{ ... }`, statement before the subgraph,
+    // and inline `subgraph id@{ view: collapsed }`.
+    for variant in [
+        "flowchart LR\n  subgraph auth [Authentication]\n    Login --> Tokens\n  end\n  Tokens --> Home\n  auth@{ view: \"collapsed\" }\n",
+        "flowchart LR\n  subgraph auth [Authentication]\n    Login --> Tokens\n  end\n  Tokens --> Home\n  auth@{\n    view: collapsed\n  }\n",
+        "flowchart LR\n  auth@{ view: collapsed }\n  subgraph auth [Authentication]\n    Login --> Tokens\n  end\n  Tokens --> Home\n",
+        "flowchart LR\n  subgraph auth@{ view: collapsed, label: \"Authentication\" }\n    Login --> Tokens\n  end\n  Tokens --> Home\n",
+        "flowchart LR\n  subgraph auth [Authentication]@{ view: collapsed }\n    Login --> Tokens\n  end\n  Tokens --> Home\n",
+    ] {
+        let map = draw(variant, Language::Mermaid, &[]);
+        let box_place = map
+            .places
+            .iter()
+            .find(|p| p.name == "auth")
+            .unwrap_or_else(|| panic!("missing auth in {variant}: {:?}", names(&map)));
+        assert!(!box_place.frame, "should be collapsed: {variant}");
+        assert!(
+            !names(&map).contains(&"Login"),
+            "should hide Login: {variant}"
+        );
+        assert_eq!(lines(&map), [pair("auth", "Home")], "{variant}");
+        let drawn = svg(variant, Language::Mermaid, &[]);
+        assert!(drawn.contains("Authentication"), "{variant}\n{drawn}");
+        assert!(drawn.contains("2 nodes · 1 link"), "{variant}\n{drawn}");
+    }
+
+    // `view: expanded` keeps the subgraph open with no stray node.
+    let expanded = "flowchart LR\n  subgraph auth [Authentication]\n    Login --> Tokens\n  end\n  Tokens --> Home\n  auth@{ view: expanded }\n";
+    let exp_map = draw(expanded, Language::Mermaid, &[]);
+    let auth = exp_map.places.iter().find(|p| p.name == "auth").unwrap();
+    assert!(auth.frame, "expanded subgraph stays a frame");
+    assert!(names(&exp_map).contains(&"Login"));
+    assert!(!names(&exp_map).contains(&"auth@"));
+
+    // Last `view:` wins (`collapsed` then `expanded` stays expanded).
+    let overridden = "flowchart LR\n  subgraph auth@{ view: collapsed, label: \"Authentication\" }\n    Login --> Tokens\n  end\n  auth@{ view: expanded }\n";
+    let over_map = draw(overridden, Language::Mermaid, &[]);
+    assert!(
+        over_map
+            .places
+            .iter()
+            .find(|p| p.name == "auth")
+            .unwrap()
+            .frame
+    );
+
+    // Nested: inner subgraph collapsed while outer stays open.
+    let nested = "flowchart TB\n  subgraph outer [Platform]\n    API --> Login\n    subgraph auth [Authentication]\n      Login --> Tokens\n    end\n  end\n  auth@{ view: collapsed }\n";
+    let nested_map = draw(nested, Language::Mermaid, &[]);
+    assert!(
+        nested_map
+            .places
+            .iter()
+            .find(|p| p.name == "outer")
+            .unwrap()
+            .frame
+    );
+    assert!(
+        !nested_map
+            .places
+            .iter()
+            .find(|p| p.name == "auth")
+            .unwrap()
+            .frame
+    );
+    assert!(!names(&nested_map).contains(&"Login"));
+    assert_eq!(lines(&nested_map), [pair("API", "auth")]);
+
+    // Collapsed on an edge statement, with an inline class.
+    let on_edge = "flowchart LR\n  classDef hot fill:#ff0000\n  Start@{ shape: stadium } --> auth@{ view: collapsed }:::hot --> End\n  subgraph auth [Authentication]\n    Login --> Tokens\n  end\n";
+    let edge_map = draw(on_edge, Language::Mermaid, &[]);
+    assert!(
+        !edge_map
+            .places
+            .iter()
+            .find(|p| p.name == "auth")
+            .unwrap()
+            .frame
+    );
+    assert!(!names(&edge_map).contains(&"Login"));
+    assert_eq!(
+        lines(&edge_map),
+        [pair("Start", "auth"), pair("auth", "End")]
+    );
+    let edge_svg = svg(on_edge, Language::Mermaid, &[]).to_ascii_lowercase();
+    assert!(edge_svg.contains("#ff0000"), "{edge_svg}");
+    assert!(edge_svg.contains("authentication"), "{edge_svg}");
+
+    // Empty collapsed subgraph: nested inside an open outer subgraph stays inside;
+    // nested inside a collapsed outer subgraph disappears with it.
+    let empty_inner = "flowchart TB\n  subgraph outer [Outer]\n    subgraph inner [Empty]\n    end\n  end\n  inner@{ view: collapsed }\n";
+    let ei_map = draw(empty_inner, Language::Mermaid, &[]);
+    let outer = ei_map.places.iter().find(|p| p.name == "outer").unwrap();
+    let inner = ei_map.places.iter().find(|p| p.name == "inner").unwrap();
+    assert!(outer.frame);
+    assert!(!inner.frame);
+    assert!(
+        inner.rect.x >= outer.rect.x - 0.5
+            && inner.rect.y >= outer.rect.y - 0.5
+            && inner.rect.x + inner.rect.w <= outer.rect.x + outer.rect.w + 0.5
+            && inner.rect.y + inner.rect.h <= outer.rect.y + outer.rect.h + 0.5,
+        "empty collapsed inner should stay inside outer: {outer:?} vs {inner:?}"
+    );
+    let empty_in_closed = "flowchart TB\n  subgraph outer [Outer]\n    subgraph inner [Empty]\n    end\n  end\n  outer@{ view: collapsed }\n";
+    let ec_map = draw(empty_in_closed, Language::Mermaid, &[]);
+    assert!(
+        !ec_map
+            .places
+            .iter()
+            .find(|p| p.name == "outer")
+            .unwrap()
+            .frame
+    );
+    assert!(!names(&ec_map).contains(&"inner"));
+
+    // On a regular node (not a subgraph), `view: collapsed` preserves its label
+    // and leaves no dummy node behind.
+    let plain = "flowchart LR\n  A[Hello] --> B\n  A@{ view: collapsed }\n";
+    let plain_svg = svg(plain, Language::Mermaid, &[]);
+    assert!(plain_svg.contains("Hello"), "{plain_svg}");
+    assert!(!plain_svg.contains("A@"), "{plain_svg}");
+
+    // Lint reports no findings on official `view: collapsed` syntax.
+    for clean in [collapsed.as_str(), direct, on_edge] {
+        let findings = omaspec_core::lint::lint(clean, Language::Mermaid);
+        assert!(findings.is_empty(), "{clean}: {findings:?}");
+    }
 }

@@ -385,6 +385,15 @@ the order they are taken:
 All items from this run (REQ-149, REQ-150, REQ-151, REQ-152, REQ-153) are
 done (docs/DONE.md).
 
+## From the tester's run of 2026-12-03
+
+Checked against 1.4.0. REQ-154 (Mermaid subgraph `id@{ view: collapsed }`)
+is done (docs/DONE.md). New, low priority:
+
+- [ ] REQ-156: adopt a custom sketch style from an Excalidraw file (e.g.
+      `omaspec theme --from-excalidraw file.excalidraw`), fitting with
+      REQ-009 and REQ-116.
+
 ## Next
 
 What comes after 0.4, announced in the README. Lines by hand, projects and

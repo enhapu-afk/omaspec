@@ -132,3 +132,23 @@ fn an_empty_subgraph_keeps_the_parent_from_the_source() {
     let parents = empty_nesting("flowchart TB\nsubgraph Outer\nsubgraph Inner\nend\nend\n");
     assert_eq!(parents, vec![None, Some(0)]);
 }
+
+#[test]
+fn view_collapsed_records_subgraph_and_drops_dummy_node() {
+    let source = "flowchart LR\nsubgraph auth [Authentication]\n  Login --> Tokens\nend\nauth@{ view: collapsed }\n";
+    let (graph, fix) = fixed(source);
+    assert_eq!(fix.collapsed, ["auth"]);
+    assert!(!graph.nodes.contains_key("auth@"));
+    assert!(!graph.nodes.contains_key("auth"));
+    assert_eq!(graph.subgraphs[0].label, "Authentication");
+}
+
+#[test]
+fn view_expanded_leaves_subgraph_open_and_drops_dummy_node() {
+    let source = "flowchart LR\nsubgraph auth [Authentication]\n  Login --> Tokens\nend\nauth@{ view: expanded }\n";
+    let (graph, fix) = fixed(source);
+    assert!(fix.collapsed.is_empty());
+    assert!(!graph.nodes.contains_key("auth@"));
+    assert!(!graph.nodes.contains_key("auth"));
+    assert_eq!(graph.subgraphs[0].label, "Authentication");
+}

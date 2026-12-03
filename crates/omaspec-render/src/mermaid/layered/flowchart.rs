@@ -15,13 +15,15 @@ use super::forms::Form;
 
 /// Edges that rank nodes and are not drawn, nodes written
 /// `@{ shape: dbl-circ }`, icons with no `form` and `@{ shape: text }`
-/// (words, no box), and the nodes of a shape mmdr has none for.
+/// (words, no box), the nodes of a shape mmdr has none for, and the
+/// subgraphs marked `@{ view: collapsed }` (REQ-154).
 #[derive(Default)]
 pub(super) struct Fix {
     pub invisible: HashSet<usize>,
     pub doubles: HashSet<String>,
     pub bare: HashSet<String>,
     pub forms: HashMap<String, Form>,
+    pub collapsed: Vec<String>,
 }
 
 struct Decline;
@@ -70,26 +72,96 @@ fn needs_repair(source: &str) -> bool {
 fn repair(graph: &Graph, source: &str) -> Result<(Graph, Fix), Decline> {
     let mut copy = graph.clone();
     let mut fix = Fix::default();
+    let stmts = statements(source);
+    let mut views: Vec<(usize, String, View)> = Vec::new();
+    // Resolve subgraph headers first so a `sub@{ view: collapsed }` before
+    // its `subgraph` line sees the subgraph's final id.
+    let mut seen = 0usize;
+    for (stmt_index, statement) in stmts.iter().enumerate() {
+        if let Some(rest) = subgraph_body(statement) {
+            if has_at(rest) {
+                apply_subgraph(&mut copy, seen, rest, stmt_index, &mut views)?;
+            }
+            seen += 1;
+        }
+    }
     let mut stack = Vec::new();
     let mut seen = 0usize;
-    for statement in statements(source) {
+    for (stmt_index, statement) in stmts.iter().enumerate() {
         if statement == "end" {
             stack.pop();
             continue;
         }
-        if let Some(rest) = subgraph_body(&statement) {
-            if has_at(rest) {
-                apply_subgraph(&mut copy, seen, rest, &mut fix)?;
-            }
+        if subgraph_body(statement).is_some() {
             stack.push(seen);
             seen += 1;
             continue;
         }
-        if has_at(&statement) || has_invisible(&statement) {
-            apply_statement(&mut copy, &statement, &stack, &mut fix)?;
+        if has_at(statement) || has_invisible(statement) {
+            apply_statement(
+                &mut copy, statement, &stack, &mut fix, stmt_index, &mut views,
+            )?;
+        }
+    }
+    views.sort_by_key(|(at, _, _)| *at);
+    let mut final_view: HashMap<&str, View> = HashMap::new();
+    for (_, id, view) in &views {
+        final_view.insert(id.as_str(), *view);
+    }
+    for sub in &copy.subgraphs {
+        if let Some(id) = &sub.id
+            && final_view.get(id.as_str()) == Some(&View::Collapsed)
+            && !fix.collapsed.contains(id)
+        {
+            fix.collapsed.push(id.clone());
         }
     }
     Ok((copy, fix))
+}
+
+/// Subgraph ids marked `@{ view: collapsed }` in `source` (REQ-154), in
+/// source order, respecting a later `@{ view: expanded }`.
+pub(in crate::mermaid) fn collapsed_ids(source: &str) -> Vec<String> {
+    let stmts = statements(source);
+    let mut subgraphs: Vec<String> = Vec::new();
+    let mut views: Vec<(String, View)> = Vec::new();
+    for statement in &stmts {
+        if let Some(rest) = subgraph_body(statement) {
+            if let Ok(spec) = parse_subgraph_spec(rest) {
+                if !subgraphs.contains(&spec.id) {
+                    subgraphs.push(spec.id.clone());
+                }
+                if let Some(view) = spec.at.as_ref().and_then(|at| at.view) {
+                    views.push((spec.id, view));
+                }
+            } else if let Some(id) = rest.split_whitespace().next() {
+                let id = id.trim_end_matches(|c: char| !is_id_char(c));
+                if !id.is_empty() && !subgraphs.iter().any(|s| s == id) {
+                    subgraphs.push(id.to_owned());
+                }
+            }
+            continue;
+        }
+        if has_at(statement) {
+            for piece in split_top(statement, tilde_sep) {
+                if let Ok(parsed) = parse_piece(&piece) {
+                    for spec in parsed.all {
+                        if let Some(view) = spec.at.as_ref().and_then(|at| at.view) {
+                            views.push((spec.id, view));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut final_view: HashMap<&str, View> = HashMap::new();
+    for (id, view) in &views {
+        final_view.insert(id.as_str(), *view);
+    }
+    subgraphs
+        .into_iter()
+        .filter(|id| final_view.get(id.as_str()) == Some(&View::Collapsed))
+        .collect()
 }
 
 fn apply_statement(
@@ -97,6 +169,8 @@ fn apply_statement(
     line: &str,
     stack: &[usize],
     fix: &mut Fix,
+    stmt_index: usize,
+    views: &mut Vec<(usize, String, View)>,
 ) -> Result<(), Decline> {
     let pieces = split_top(line, tilde_sep);
     if pieces.is_empty() {
@@ -116,7 +190,7 @@ fn apply_statement(
     }
     for piece in &parsed {
         for spec in &piece.all {
-            apply_spec(graph, spec, stack, fix)?;
+            apply_spec(graph, spec, stack, fix, stmt_index, views)?;
         }
     }
     if parsed.len() < 2 {
@@ -137,13 +211,17 @@ fn apply_subgraph(
     graph: &mut Graph,
     index: usize,
     rest: &str,
-    _fix: &mut Fix,
+    stmt_index: usize,
+    views: &mut Vec<(usize, String, View)>,
 ) -> Result<(), Decline> {
-    let spec = parse_spec(rest)?;
+    let spec = parse_subgraph_spec(rest)?;
     // A cluster stays a frame. An unknown shape, form or image still
     // declines, so the diagram is not drawn under the name mmdr stored.
-    if spec.at.is_some() {
+    if let Some(at) = &spec.at {
         let _ = node_shape(&spec, &mut Fix::default())?;
+        if let Some(view) = at.view {
+            views.push((stmt_index, spec.id.clone(), view));
+        }
     }
     if let Some(from) = &spec.from {
         rename_node(graph, from, &spec.id);
@@ -209,15 +287,61 @@ fn apply_spec(
     spec: &Spec,
     stack: &[usize],
     fix: &mut Fix,
+    stmt_index: usize,
+    views: &mut Vec<(usize, String, View)>,
 ) -> Result<(), Decline> {
+    if let Some(sub_idx) = graph
+        .subgraphs
+        .iter()
+        .position(|sub| sub.id.as_deref() == Some(spec.id.as_str()))
+    {
+        if let Some(at) = &spec.at {
+            let _ = node_shape(spec, &mut Fix::default())?;
+            if let Some(view) = at.view {
+                views.push((stmt_index, spec.id.clone(), view));
+            }
+        }
+        if let Some(from) = &spec.from {
+            let has_edge = graph
+                .edges
+                .iter()
+                .any(|edge| edge.from == *from || edge.to == *from);
+            if has_edge {
+                rename_node(graph, from, &spec.id);
+            } else {
+                if let Some(classes) = graph.node_classes.remove(from) {
+                    push_classes(&mut graph.subgraph_classes, &spec.id, &classes);
+                }
+                move_style(&mut graph.node_styles, from, &spec.id);
+                move_link(&mut graph.node_links, from, &spec.id);
+                drop_unread(graph, from);
+            }
+        }
+        let has_own_label = spec
+            .at
+            .as_ref()
+            .is_some_and(|at| at.label.is_some() || at.icon.is_some())
+            || spec.shorthand_label.is_some();
+        if has_own_label {
+            graph.subgraphs[sub_idx].label = display_label(spec);
+        }
+        push_classes(&mut graph.subgraph_classes, &spec.id, &spec.classes);
+        return Ok(());
+    }
     let shape = node_shape(spec, fix)?;
+    let had_node = graph.nodes.contains_key(&spec.id);
     if let Some(from) = &spec.from {
         rename_node(graph, from, &spec.id);
     }
-    let label = if spec.at.is_some() {
+    let has_own_label = spec
+        .at
+        .as_ref()
+        .is_some_and(|at| at.label.is_some() || at.icon.is_some())
+        || spec.shorthand_label.is_some();
+    let label = if has_own_label || (spec.at.is_some() && !had_node) {
         Some(display_label(spec))
     } else {
-        spec.shorthand_label.clone()
+        None
     };
     graph.ensure_node(&spec.id, label, shape);
     push_classes(&mut graph.node_classes, &spec.id, &spec.classes);
@@ -441,6 +565,12 @@ struct Spec {
     at: Option<AtMeta>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Collapsed,
+    Expanded,
+}
+
 #[derive(Clone, Default)]
 struct AtMeta {
     shape: Option<String>,
@@ -450,6 +580,8 @@ struct AtMeta {
     /// `pos: t` draws the label above the icon name.
     label_above: bool,
     image: bool,
+    /// `view: collapsed` or `view: expanded` on a subgraph (REQ-154).
+    view: Option<View>,
 }
 
 struct Piece {
@@ -504,6 +636,16 @@ fn parse_nodes(segment: &str) -> Result<Vec<Spec>, Decline> {
 }
 
 fn parse_spec(token: &str) -> Result<Spec, Decline> {
+    parse_spec_inner(token, false)
+}
+
+/// Like [`parse_spec`], allowing whitespace between a subgraph's id and its
+/// `[Title]` (`subgraph auth [Authentication]@{ view: collapsed }`).
+fn parse_subgraph_spec(token: &str) -> Result<Spec, Decline> {
+    parse_spec_inner(token, true)
+}
+
+fn parse_spec_inner(token: &str, space_before_bracket: bool) -> Result<Spec, Decline> {
     let (body, classes) = split_classes(token.trim());
     let body = body.trim();
     if body.is_empty() {
@@ -522,6 +664,12 @@ fn parse_spec(token: &str) -> Result<Spec, Decline> {
     }
     let id = body[..id_end].to_string();
     let mut rest = &body[id_end..];
+    if space_before_bracket {
+        let trimmed = rest.trim_start();
+        if trimmed.starts_with('[') {
+            rest = trimmed;
+        }
+    }
     let mut shorthand_label = None;
     let mut shorthand_shape = None;
     if rest.starts_with(['[', '(', '{', '>']) {
@@ -574,6 +722,13 @@ fn properties(body: &str) -> Result<AtMeta, Decline> {
                 };
             }
             "img" | "image" => meta.image = true,
+            "view" => {
+                meta.view = match value.to_ascii_lowercase().as_str() {
+                    "collapsed" => Some(View::Collapsed),
+                    "expanded" => Some(View::Expanded),
+                    _ => None,
+                };
+            }
             _ => {}
         }
     }
@@ -729,26 +884,83 @@ fn subgraph_body(line: &str) -> Option<&str> {
 fn statements(source: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut front = false;
+    let mut pending: Option<(String, i32)> = None;
     for raw in source.lines() {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             continue;
         }
-        if trimmed == "---" {
+        if trimmed == "---" && pending.is_none() {
             front = !front;
             continue;
         }
         if front || trimmed.starts_with("%%") {
             continue;
         }
-        let code = cut_comment(trimmed);
-        let code = code.trim();
+        let code = cut_comment(trimmed).trim();
         if code.is_empty() {
             continue;
         }
+        if let Some((mut buf, mut depth)) = pending.take() {
+            let needs_comma = !buf.ends_with(['{', ',']) && !code.starts_with('}');
+            if needs_comma {
+                buf.push_str(", ");
+            } else if !buf.ends_with('{') {
+                buf.push(' ');
+            }
+            buf.push_str(code);
+            depth += at_brace_delta(code);
+            if depth > 0 {
+                pending = Some((buf, depth));
+            } else {
+                out.extend(split_top(&buf, |rest| rest.starts_with(';').then_some(1)));
+            }
+            continue;
+        }
+        if let Some(at) = at_brace(code) {
+            let depth = at_brace_delta(&code[at..]);
+            if depth > 0 {
+                pending = Some((code.to_owned(), depth));
+                continue;
+            }
+        }
         out.extend(split_top(code, |rest| rest.starts_with(';').then_some(1)));
     }
+    if let Some((buf, _)) = pending {
+        out.extend(split_top(&buf, |rest| rest.starts_with(';').then_some(1)));
+    }
     out
+}
+
+/// Net `{` minus `}` in `text` outside YAML quotes (`"` and `'`).
+pub(super) fn at_brace_delta(text: &str) -> i32 {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escape = false;
+    for ch in text.chars() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if quote.is_some() && ch == '\\' {
+            escape = true;
+            continue;
+        }
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch == '{' {
+            depth += 1;
+        } else if ch == '}' {
+            depth -= 1;
+        }
+    }
+    depth
 }
 
 fn cut_comment(line: &str) -> &str {

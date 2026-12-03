@@ -27,10 +27,27 @@ pub(in crate::mermaid) fn readable(body: &str) -> Cow<'_, str> {
     let mut out = String::new();
     let mut changed = false;
     let mut front = false;
-    for line in body.split_inclusive('\n') {
+    let lines: Vec<&str> = body.split_inclusive('\n').collect();
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
         let trimmed = line.trim();
         if trimmed == "---" {
             front = !front;
+        }
+        if !front
+            && trimmed != "---"
+            && !trimmed.starts_with("%%")
+            && let Some((joined, taken)) = join_multiline_at(&lines[index..])
+        {
+            changed = true;
+            let read = read_line(&joined);
+            out.push_str(read.as_deref().unwrap_or(&joined));
+            for _ in 1..taken {
+                out.push('\n');
+            }
+            index += taken;
+            continue;
         }
         let read = if front || trimmed == "---" || trimmed.starts_with("%%") {
             None
@@ -44,12 +61,101 @@ pub(in crate::mermaid) fn readable(body: &str) -> Cow<'_, str> {
             }
             None => out.push_str(line),
         }
+        index += 1;
     }
     if changed {
         Cow::Owned(out)
     } else {
         Cow::Borrowed(body)
     }
+}
+
+/// Joins a multi-line `@{ ... }` block onto its opening line so mmdr reads it,
+/// returning the joined line (with its original newline if any) and how many
+/// source lines it spanned.
+fn join_multiline_at(lines: &[&str]) -> Option<(String, usize)> {
+    let first = lines[0];
+    let code = strip_comment(first).trim_end();
+    let open = find_at_open(code)?;
+    let mut depth = super::flowchart::at_brace_delta(&code[open + 1..]);
+    if depth <= 0 {
+        return None;
+    }
+    let mut buf = code.to_owned();
+    let mut taken = 1usize;
+    let mut trailing_nl = first.ends_with('\n');
+    while taken < lines.len() && depth > 0 {
+        let raw = lines[taken];
+        trailing_nl = raw.ends_with('\n');
+        let part = strip_comment(raw).trim();
+        if !part.is_empty() {
+            let needs_comma = !buf.ends_with(['{', ',']) && !part.starts_with('}');
+            if needs_comma {
+                buf.push_str(", ");
+            } else if !buf.ends_with('{') {
+                buf.push(' ');
+            }
+            buf.push_str(part);
+            depth += super::flowchart::at_brace_delta(part);
+        }
+        taken += 1;
+    }
+    if depth != 0 {
+        return None;
+    }
+    if trailing_nl {
+        buf.push('\n');
+    }
+    Some((buf, taken))
+}
+
+fn strip_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut escape = false;
+    let bytes = line.as_bytes();
+    for (i, ch) in line.char_indices() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if quote.is_some() && ch == '\\' {
+            escape = true;
+            continue;
+        }
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == '"' {
+            quote = Some(ch);
+        } else if ch == '%' && bytes.get(i + 1) == Some(&b'%') {
+            return &line[..i];
+        }
+    }
+    line
+}
+
+fn find_at_open(line: &str) -> Option<usize> {
+    let mut quote = false;
+    let mut depth = 0i32;
+    for (i, ch) in line.char_indices() {
+        if quote {
+            quote = ch != '"';
+            continue;
+        }
+        if ch == '"' {
+            quote = true;
+        } else if depth == 0 && line[i..].starts_with("@{") {
+            return Some(i);
+        } else if matches!(ch, '[' | '(' | '{') {
+            depth += 1;
+        } else if matches!(ch, ']' | ')' | '}') && depth > 0 {
+            depth -= 1;
+        }
+    }
+    None
 }
 
 /// The line as mmdr is to read it, or `None` when it reads it right.

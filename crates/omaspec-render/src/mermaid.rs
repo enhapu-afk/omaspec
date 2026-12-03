@@ -191,6 +191,18 @@ pub fn render_orbit(source: &str) -> Result<(String, Map), RenderError> {
     }
 }
 
+/// Subgraph ids marked `@{ view: collapsed }` in a Mermaid flowchart (REQ-154).
+pub fn collapsed(source: &str) -> Vec<String> {
+    let (fenced, _) = mermaid_body(source);
+    let is_flowchart = head::header(fenced)
+        .is_some_and(|header| head::names(&header, "flowchart") || head::names(&header, "graph"));
+    if is_flowchart {
+        layered::collapsed_ids(fenced)
+    } else {
+        Vec::new()
+    }
+}
+
 fn draw_with(source: &str, over: Over) -> Result<Drawn, RenderError> {
     // Lines before the body belong to the fence.
     let (fenced, offset) = mermaid_body(source);

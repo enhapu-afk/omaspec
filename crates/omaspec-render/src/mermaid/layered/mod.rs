@@ -19,6 +19,7 @@ use omaspec_uml::hand::{self, Key};
 use omaspec_uml::map::Map;
 use omaspec_uml::{Block, Canvas, Family, Font, Link, Paint, Stroke};
 
+pub(in crate::mermaid) use flowchart::collapsed_ids;
 use look::{Palette, edge_look, look_for, palette, styled_node};
 pub(super) use reading::{read, readable, restore, unmasked};
 use shape::{Kind, Shape};
@@ -136,14 +137,21 @@ fn draw(
     let (graph, fix) = flowchart::apply(graph, source, &mut repaired)?;
     // Where its parts are written, read before a fold moves them.
     let written = written::read(graph, source, &fix.invisible);
-    // Subgraphs the pane folded (docs/adr/0024), and the entries by hand
-    // that name what they hold left out.
+    // Subgraphs the pane folded (docs/adr/0024) or marked `@{ view: collapsed }`
+    // in the source (REQ-154), and the entries by hand that name what they hold
+    // left out.
     let names = if swimlanes.is_some() {
         Vec::new()
     } else {
-        omaspec_uml::fold::read(source)
+        let mut names = omaspec_uml::fold::read(source);
+        for id in &fix.collapsed {
+            if !names.contains(id) {
+                names.push(id.clone());
+            }
+        }
+        names
     };
-    let (folded, fix, written, hidden) = match fold::fold(graph, &fix, &written, &names) {
+    let (folded, fix, written, hidden) = match fold::fold(graph, source, &fix, &written, &names) {
         Some(fold::Folded {
             graph,
             fix,

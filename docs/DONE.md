@@ -3789,6 +3789,20 @@ is open and the reasoning around it.
       margin and 360 px minimum height, which had added 25 px of height at
       `--width` on ~2:1 diagrams in the light palette's ground.
 
+## From the tester's run of 2026-12-03
+
+- [x] Mermaid subgraph `id@{ view: collapsed }` drawn collapsed (REQ-154,
+      2026-12-03): flowcharts recognize `view: collapsed` and `view: expanded`
+      on standalone statements (`id@{ view: collapsed }`, single- or
+      multi-line), inline on `subgraph` headers (`subgraph id@{ view: collapsed }`
+      and `subgraph id [Title]@{ view: collapsed }`), and on edge endpoints,
+      rendering the subgraph as a collapsed box with its node/link summary and
+      rerouting both internal and direct subgraph edges onto it while keeping
+      its styles and classes. Also fixed folding subgraphs that already have
+      direct edges to/from their subgraph id (`Start --> one`, `one --> End`)
+      and nested empty subgraphs, and made `render --fold` recognize subgraphs
+      already collapsed via `view: collapsed`.
+
 ## Next
 
 - [x] Lines by hand: drag a part of a line in the diagram to shape it

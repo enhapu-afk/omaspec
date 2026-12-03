@@ -35,7 +35,7 @@ pub use atlas::{Atlas, Entry, Link};
 pub use ids::{is_id_prefix, prefix_ids};
 pub use include::{Place, project_root};
 pub use java::{JavaPlantUml, SANDBOX_REPORT};
-pub use mermaid::{MermaidDeclined, coverage as mermaid_coverage};
+pub use mermaid::{MermaidDeclined, collapsed as mermaid_collapsed, coverage as mermaid_coverage};
 pub use service::{After, Generation, Outcome, RenderService};
 
 /// The engine that drew (or failed to draw) a diagram.

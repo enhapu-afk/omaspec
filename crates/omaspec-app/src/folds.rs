@@ -98,8 +98,8 @@ pub(crate) fn render(
     if folds.is_empty() {
         return Ok((whole, Folded::default()));
     }
-    let found = of(text, &whole, folds);
-    let already = omaspec_uml::fold::read(text);
+    let found = of(text, language, &whole, folds);
+    let already = already_folded(text, language);
     let more: Vec<String> = found
         .held
         .iter()
@@ -128,16 +128,31 @@ pub(crate) fn held(
     folds: &[String],
 ) -> Result<Folded, RenderError> {
     let whole = crate::look::render(maps, renderer, text, language, path, place, None)?;
-    Ok(of(text, &whole, folds))
+    Ok(of(text, language, &whole, folds))
+}
+
+/// Containers the file already folds itself: fold lines (`omaspec_uml::fold`)
+/// and Mermaid subgraphs marked `@{ view: collapsed }` (REQ-154).
+fn already_folded(text: &str, language: Language) -> Vec<String> {
+    let mut out = omaspec_uml::fold::read(text);
+    if language == Language::Mermaid {
+        for name in omaspec_render::mermaid_collapsed(text) {
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    out
 }
 
 /// What `text`, drawn as `whole`, holds of `folds`.
-fn of(text: &str, whole: &Rendered, folds: &[String]) -> Folded {
+fn of(text: &str, language: Language, whole: &Rendered, folds: &[String]) -> Folded {
     let java = whole.engine == omaspec_render::Engine::JavaPlantUml;
     // A container the file folds itself (a fold line in it, as docs/adr/0024
-    // lets one write) is drawn folded already: held, and offered, where the
-    // picture has its box; Java's has none, nor a line left from a name.
-    let already: Vec<String> = omaspec_uml::fold::read(text)
+    // lets one write, or a Mermaid subgraph with `@{ view: collapsed }`) is
+    // drawn folded already: held, and offered, where the picture has its box;
+    // Java's has none, nor a line left from a name.
+    let already: Vec<String> = already_folded(text, language)
         .into_iter()
         .filter(|name| !java && whole.map.places.iter().any(|place| &place.name == name))
         .collect();
@@ -287,6 +302,16 @@ mod tests {
     fn a_mermaid_subgraph_folds_too() {
         let text = "flowchart LR\n  A --> B\n  subgraph Shop\n    B --> C\n  end\n";
         let (drawn, folded) = draw(text, Language::Mermaid, &["Shop"]);
+        assert_eq!(folded.held, ["Shop"]);
+        assert!(
+            !drawn.map.places.iter().any(|p| p.name == "C"),
+            "{:?}",
+            drawn.map.places
+        );
+        // REQ-154: a subgraph already collapsed by `view: collapsed` counts as
+        // held when `--fold` asks for it too.
+        let collapsed = format!("{text}  Shop@{{ view: collapsed }}\n");
+        let (drawn, folded) = draw(&collapsed, Language::Mermaid, &["Shop"]);
         assert_eq!(folded.held, ["Shop"]);
         assert!(
             !drawn.map.places.iter().any(|p| p.name == "C"),

@@ -28,20 +28,40 @@ pub(super) struct Folded {
 /// holds folded; `None` when none of them is a subgraph to fold.
 pub(super) fn fold(
     graph: &Graph,
+    source: &str,
     fix: &Fix,
     written: &Written,
     names: &[String],
 ) -> Option<Folded> {
+    let mut parent = super::parents(graph);
+    let nested = super::flowchart::empty_nesting(source);
+    if nested.len() == parent.len() {
+        for (index, up) in nested.into_iter().enumerate() {
+            if graph.subgraphs[index].nodes.is_empty() {
+                parent[index] = up;
+            }
+        }
+    }
+    let is_descendant = |mut child: usize, ancestor: usize| -> bool {
+        let mut hops = 0;
+        while let Some(up) = parent.get(child).copied().flatten() {
+            if up == ancestor {
+                return true;
+            }
+            hops += 1;
+            if hops > parent.len() {
+                break;
+            }
+            child = up;
+        }
+        false
+    };
     // The outer one first, so one folded inside it folds nothing more.
     let mut chosen: Vec<usize> = graph
         .subgraphs
         .iter()
         .enumerate()
-        .filter(|(_, sub)| {
-            sub.id
-                .as_ref()
-                .is_some_and(|id| names.contains(id) && !graph.nodes.contains_key(id))
-        })
+        .filter(|(_, sub)| sub.id.as_ref().is_some_and(|id| names.contains(id)))
         .map(|(index, _)| index)
         .collect();
     chosen.sort_by_key(|&index| std::cmp::Reverse(graph.subgraphs[index].nodes.len()));
@@ -58,19 +78,22 @@ pub(super) fn fold(
         }
         folded.push(index);
         for node in &sub.nodes {
-            if hidden.insert(node.clone()) {
+            if node != &id && hidden.insert(node.clone()) {
                 redirect.insert(node.clone(), id.clone());
             }
         }
         // Subgraphs inside it go with it.
         for (other, inner) in graph.subgraphs.iter().enumerate() {
             if other != index
-                && !inner.nodes.is_empty()
-                && inner.nodes.iter().all(|n| sub.nodes.contains(n))
+                && (is_descendant(other, index)
+                    || (!inner.nodes.is_empty()
+                        && inner.nodes.iter().all(|n| sub.nodes.contains(n))))
             {
                 gone.insert(other);
                 // A line to it ends on the box folded around it.
-                if let Some(inner_id) = &inner.id {
+                if let Some(inner_id) = &inner.id
+                    && inner_id != &id
+                {
                     hidden.insert(inner_id.clone());
                     redirect.insert(inner_id.clone(), id.clone());
                 }
@@ -92,23 +115,32 @@ pub(super) fn fold(
         let nodes = sub
             .nodes
             .iter()
-            .filter(|n| graph.nodes.contains_key(*n) && held(n))
+            .filter(|n| *n != &id && graph.nodes.contains_key(*n) && held(n))
             .count();
         // A line `~~~` only places its ends: it is not drawn, nor counted.
         let links = graph
             .edges
             .iter()
             .enumerate()
-            .filter(|(index, edge)| {
-                !fix.invisible.contains(index) && held(&edge.from) && held(&edge.to)
+            .filter(|(edge_index, edge)| {
+                !fix.invisible.contains(edge_index)
+                    && (held(&edge.from) || edge.from == id)
+                    && (held(&edge.to) || edge.to == id)
+                    && (held(&edge.from) || held(&edge.to))
             })
             .count();
-        let order = sub
-            .nodes
-            .iter()
-            .filter_map(|n| graph.node_order.get(n))
-            .min()
+        let order = graph
+            .node_order
+            .get(&id)
             .copied()
+            .into_iter()
+            .chain(
+                sub.nodes
+                    .iter()
+                    .filter_map(|n| graph.node_order.get(n))
+                    .copied(),
+            )
+            .min()
             .unwrap_or(graph.node_order.len());
         out.node_order.insert(id.clone(), order);
         out.nodes.insert(
@@ -128,9 +160,8 @@ pub(super) fn fold(
         .collect();
     out.subgraphs = kept_subgraphs
         .iter()
-        .map(|&index| &graph.subgraphs[index])
-        .map(|sub| {
-            let mut sub = sub.clone();
+        .map(|&kept_index| {
+            let mut sub = graph.subgraphs[kept_index].clone();
             let mut seen = HashSet::new();
             sub.nodes = sub
                 .nodes
@@ -138,11 +169,25 @@ pub(super) fn fold(
                 .map(to)
                 .filter(|n| seen.insert(n.clone()))
                 .collect();
+            // An empty folded subgraph nested inside `kept_index` had no
+            // nodes to map through `to`: place its folded box here too.
+            for &folded_index in &folded {
+                if is_descendant(folded_index, kept_index)
+                    && let Some(folded_id) = &graph.subgraphs[folded_index].id
+                    && seen.insert(folded_id.clone())
+                {
+                    sub.nodes.push(folded_id.clone());
+                }
+            }
             sub
         })
         .collect();
+    let folded_ids: HashSet<&str> = folded
+        .iter()
+        .filter_map(|&index| graph.subgraphs[index].id.as_deref())
+        .collect();
     let mut kept = HashMap::new();
-    let mut moved: HashMap<String, usize> = HashMap::new();
+    let mut moved: HashMap<String, (usize, bool)> = HashMap::new();
     let mut edges_written = Vec::with_capacity(graph.edges.len());
     out.edges = Vec::with_capacity(graph.edges.len());
     for (index, edge) in graph.edges.iter().enumerate() {
@@ -155,15 +200,29 @@ pub(super) fn fold(
         let mut edge = edge.clone();
         edge.from = from;
         edge.to = end;
+        let touches_folded = shifted
+            || folded_ids.contains(edge.from.as_str())
+            || folded_ids.contains(edge.to.as_str());
         // Of the lines moved onto a folded box, one of those alike, whose
         // words then no one line writes.
-        if shifted {
+        if touches_folded {
             let key = format!("{edge:?}");
-            if let Some(&first) = moved.get(&key) {
-                edges_written[first] = None;
-                continue;
+            if let Some(&(first, first_shifted)) = moved.get(&key) {
+                if shifted {
+                    if first_shifted {
+                        edges_written[first] = None;
+                    }
+                    continue;
+                } else if first_shifted {
+                    // An explicit line to the folded box replaces an alike
+                    // redirected one and keeps its own source line.
+                    edges_written[first] = written.edges.get(index).copied().flatten();
+                    moved.insert(key, (first, false));
+                    continue;
+                }
+            } else {
+                moved.insert(key, (out.edges.len(), shifted));
             }
-            moved.insert(key, out.edges.len());
         }
         kept.insert(index, out.edges.len());
         edges_written.push(written.edges.get(index).copied().flatten());
@@ -210,6 +269,7 @@ pub(super) fn fold(
             .filter(|(n, _)| !hidden.contains(*n))
             .map(|(n, form)| (n.clone(), *form))
             .collect(),
+        collapsed: Vec::new(),
     };
     Some(Folded {
         graph: out,
