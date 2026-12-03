@@ -54,13 +54,15 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, Map), Declined> {
         family,
     )?;
     let mut bands = Vec::new();
+    let mut heads = Vec::new();
     if !diagram.activities.is_empty() || !diagram.releases.is_empty() {
-        bands = paint(&mut canvas, diagram, &skin, family, notes.top())?;
+        (bands, heads) = paint(&mut canvas, diagram, &skin, family, notes.top())?;
     }
     notes.draw(&mut canvas);
     let map = canvas.place(
         Map {
             bands,
+            heads,
             ..Map::default()
         },
         MARGIN,
@@ -139,7 +141,7 @@ fn paint(
     skin: &Skin,
     family: Family,
     top: f32,
-) -> Result<Vec<Band>, Declined> {
+) -> Result<(Vec<Band>, Vec<crate::map::Heading>), Declined> {
     let fonts = Fonts::of(skin);
     let paper = skin.paper();
     let column = (skin.label.size * 12.0).max(150.0);
@@ -285,8 +287,30 @@ fn paint(
         given.unique(crate::svg::element(kind, crate::svg::first_line(words)))
     };
     // The backbone.
+    let mut heads = Vec::new();
     for ((activity, &(from, to)), words) in diagram.activities.iter().zip(&spans).zip(&names) {
         let name = part("activity", &activity.name);
+        let label_x = (from + to - words.width) / 2.0;
+        let label_y = top + (activity_h - words.height) / 2.0;
+        if step_h == 0.0 && words.width > 0.0 && words.height > 0.0 {
+            heads.push(crate::map::Heading {
+                rect: Rect {
+                    x: from,
+                    y: top,
+                    w: to - from,
+                    h: activity_h,
+                },
+                label: Rect {
+                    x: label_x,
+                    y: label_y,
+                    w: words.width,
+                    h: words.height,
+                },
+                line: words.lines.first().map_or(words.height, |line| line.height),
+                fill: Some(canvas.color(skin.accent)),
+                border: canvas.color(skin.accent),
+            });
+        }
         canvas.part(&name, |canvas| {
             canvas.named(&format!("activity {}", activity.name), |c| {
                 c.rect(
@@ -409,7 +433,7 @@ fn paint(
             over,
         });
     }
-    Ok(held)
+    Ok((held, heads))
 }
 
 /// The bands: each release in its order, then the stories planned in

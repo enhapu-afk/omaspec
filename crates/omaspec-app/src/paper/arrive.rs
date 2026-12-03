@@ -162,6 +162,21 @@ impl Paper {
                     };
                     self.view = view;
                 }
+                let unfold_view = (self.passage.is_none())
+                    .then(|| self.view_for_unfold())
+                    .flatten();
+                let morph_unfold = unfold_view.is_some()
+                    && self.arrival.previous().is_some()
+                    && self
+                        .diagram
+                        .as_ref()
+                        .is_some_and(|d| !too_many(&d.drawn.map));
+                if let (true, Some(to)) = (morph_unfold, unfold_view) {
+                    // Fold the camera move right into the 400 ms morph instead
+                    // of running a separate blocking view glide first.
+                    self.view = to;
+                    self.glide = None;
+                }
                 if let Some(previous) = self.arrival.previous_mut() {
                     previous.view = held_at;
                     previous.then = self.glide.map_or(self.view, |glide| glide.at(now));
@@ -176,11 +191,11 @@ impl Paper {
                 self.bare_old.clear();
                 self.bare_new.clear();
                 let pixels = self.rasterize(Duration::ZERO);
-                if self.passage.is_some() {
+                if self.passage.is_some() || morph_unfold {
                     return pixels;
                 }
-                // A container unfolded out of sight: the view glides to it.
-                match self.view_for_unfold() {
+                // A container unfolded out of sight without a morph: glide to it.
+                match unfold_view {
                     Some(to) => {
                         let middle =
                             Point::new(self.viewport.width / 2.0, self.viewport.height / 2.0);
@@ -465,10 +480,9 @@ impl Paper {
         if too_many(old_map) || too_many(&diagram.drawn.map) {
             return None;
         }
-        // A fold of a tree glides whatever else moved: its boxes go into
-        // the box above them.
-        let folding = matches!(self.change, Change::Fold { .. })
-            && diagram.drawn.map.places.iter().any(|place| place.fixed);
+        // Any fold glides when boxes leave or arrive, even if the container
+        // itself stayed in place (e.g. a single-container state or subgraph).
+        let folding = matches!(self.change, Change::Fold { since, .. } if self.shown > since);
         morph::plan_with(
             old_boxes,
             &morph::sides(diagram),

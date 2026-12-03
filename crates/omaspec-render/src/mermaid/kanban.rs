@@ -9,16 +9,16 @@
 use super::font_name;
 use mermaid_rs_renderer::Theme;
 use omaspec_uml::Color;
-use omaspec_uml::kanban::{Diagram, Look, draw, from_mermaid};
+use omaspec_uml::kanban::{Diagram, Look, draw_mapped, from_mermaid};
 use omaspec_uml::map::Map;
 
-/// The SVG, or `None` when this drawer leaves the board to mmdr.
-/// The map stays empty: a card is not a box to fold or to hold.
+/// The SVG and its column headings map, or `None` when this drawer leaves the
+/// board to mmdr.
 pub fn try_draw(theme: &Theme, source: &str) -> Option<(String, Map)> {
     let mut diagram = from_mermaid(source)?;
     paint(&mut diagram, theme)?;
     diagram.look.sketch = super::head::hand_drawn(source);
-    draw(&diagram).ok().map(|svg| (svg, Map::default()))
+    draw_mapped(&diagram).ok()
 }
 
 /// Type, ink, page and the colors of a column and a card come from the
@@ -79,7 +79,9 @@ mod tests {
                 && svg.contains("#FFFFFF"),
             "{svg}"
         );
-        assert_eq!(map, Map::default());
+        assert_eq!(map.bands.len(), 1);
+        assert_eq!(map.heads.len(), 2);
+        assert!(map.places.is_empty());
     }
 
     #[test]

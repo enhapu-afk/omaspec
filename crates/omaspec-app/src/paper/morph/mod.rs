@@ -20,6 +20,7 @@ mod paint;
 
 #[cfg(test)]
 pub(in crate::paper) use paint::box_pictures_of;
+pub(in crate::paper) use paint::container_xform;
 pub use paint::{Paint, box_at, paint, prepare, sheets};
 
 /// One named box of a picture, in that picture's units.
@@ -45,6 +46,18 @@ pub enum Role {
     Leave,
 }
 
+/// The parent box a leaving box glides into or an arriving box emerges from
+/// ([`gather`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Into {
+    /// A box of a tree (WBS, mindmap, JSON, YAML) gliding into/out of the box
+    /// it hangs below.
+    Tree(Rectangle, Rectangle),
+    /// A box inside a folding/unfolding container (state, package, subgraph)
+    /// scaling cleanly inside the shrinking or expanding container.
+    Container(Rectangle, Rectangle),
+}
+
 /// One box on its way across the pane.
 #[derive(Clone, Debug)]
 pub struct Move {
@@ -58,10 +71,8 @@ pub struct Move {
     /// How it is drawn, worked out once a glide ([`prepare`]).
     pub looks: Looks,
     pub role: Role,
-    /// The box of a tree it hangs below, which stays: where that one was
-    /// and where it is. A box that leaves glides into it, one that
-    /// arrives comes out of it ([`gather`]).
-    pub into: Option<(Rectangle, Rectangle)>,
+    /// The box it folds into or unfolds out of ([`gather`]).
+    pub into: Option<Into>,
 }
 
 /// How a box of a glide is drawn, the same in every frame: worked out
@@ -314,10 +325,10 @@ pub fn plan_with(
     })
 }
 
-/// Lets the boxes of a tree that leave glide into the box they hung below,
-/// and those that arrive come out of it: a branch folds into its box and
-/// unfolds out of it. The links of `old` and `new` say what hung where; a
-/// box whose own parent went too takes the nearest one above that stays.
+/// Lets boxes that leave glide into their parent and boxes that arrive emerge
+/// from it: in trees (WBS, mindmap, JSON) along the fixed parent link
+/// ([`Into::Tree`]), and in containers (states, packages, subgraphs) inside
+/// the smallest enclosing staying box that changed size ([`Into::Container`]).
 pub fn gather(morph: &mut Morph, old: &omaspec_uml::map::Map, new: &omaspec_uml::map::Map) {
     let stays: Vec<(String, Rectangle, Rectangle)> = morph
         .moves
@@ -325,27 +336,50 @@ pub fn gather(morph: &mut Morph, old: &omaspec_uml::map::Map, new: &omaspec_uml:
         .filter(|step| step.role == Role::Stay)
         .map(|step| (step.name.clone(), step.from, step.to))
         .collect();
+    let resized = |a: Rectangle, b: Rectangle| {
+        (a.width - b.width).abs() > 1.0 || (a.height - b.height).abs() > 1.0
+    };
     for step in &mut morph.moves {
-        let map = match step.role {
-            Role::Leave => old,
-            Role::Arrive => new,
+        let (map, own, leaving) = match step.role {
+            Role::Leave => (old, step.from, true),
+            Role::Arrive => (new, step.to, false),
             Role::Stay => continue,
         };
-        let fixed = |name: &str| map.places.iter().any(|p| p.fixed && p.name == name);
-        if !fixed(&step.name) {
-            continue;
-        }
-        let mut name = step.name.as_str();
-        // No tree is deeper than its boxes are many.
-        for _ in 0..map.wires.len() {
-            let Some(wire) = map.wires.iter().find(|w| w.fixed && w.key.to == name) else {
-                break;
-            };
-            name = wire.key.from.as_str();
-            if let Some((_, from, to)) = stays.iter().find(|(stay, ..)| stay == name) {
-                step.into = Some((*from, *to));
-                break;
+        let fixed = map.places.iter().any(|p| p.fixed && p.name == step.name);
+        if fixed {
+            let mut name = step.name.as_str();
+            // No tree is deeper than its boxes are many.
+            for _ in 0..map.wires.len() {
+                let Some(wire) = map.wires.iter().find(|w| w.fixed && w.key.to == name) else {
+                    break;
+                };
+                name = wire.key.from.as_str();
+                if let Some((_, from, to)) = stays.iter().find(|(stay, ..)| stay == name) {
+                    step.into = Some(Into::Tree(*from, *to));
+                    break;
+                }
             }
+            if step.into.is_some() {
+                continue;
+            }
+        }
+        // Container folding/unfolding: find the smallest enclosing staying box
+        // whose size changed (a state, package, or subgraph folding/unfolding).
+        let enclosing = stays
+            .iter()
+            .filter(|(_, from, to)| {
+                let host = if leaving { *from } else { *to };
+                resized(*from, *to) && inside(own, host)
+            })
+            .min_by(|a, b| {
+                let host = |(_, from, to): &&(String, Rectangle, Rectangle)| {
+                    let r = if leaving { *from } else { *to };
+                    r.width * r.height
+                };
+                host(a).total_cmp(&host(b))
+            });
+        if let Some((_, from, to)) = enclosing {
+            step.into = Some(Into::Container(*from, *to));
         }
     }
 }

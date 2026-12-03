@@ -21,7 +21,7 @@ use iced::widget::canvas::{Frame, LineDash, Path, Stroke};
 use iced::{Color, Point, Rectangle, Size};
 use omaspec_uml::map::{Head, HeadFill, Map, Wire};
 
-use super::morph::{Move, Role};
+use super::morph::{Into, Move, Role};
 use super::raster::Raster;
 
 /// How many points a line is drawn with while it glides: enough for its
@@ -55,6 +55,10 @@ pub struct Line {
     /// one, as the map names them (`Wire::words`, docs/adr/0029): they
     /// travel with it.
     pub words: [[Option<String>; 3]; 2],
+    /// The folding/unfolding container `(from, to)` holding a leaving or
+    /// arriving internal wire, so it tucks cleanly inside the container along
+    /// with its boxes and words.
+    pub container: Option<(Rectangle, Rectangle)>,
 }
 
 /// A line's route and the marks at its ends, in its picture's units.
@@ -94,6 +98,7 @@ impl Line {
             dash: wire.stroke.dash,
             fold: None,
             words: Default::default(),
+            container: None,
         }
     }
 
@@ -102,7 +107,10 @@ impl Line {
     /// to where it leaves that box, or grows from there.
     fn folding(wire: &Wire, moves: &[Move]) -> Option<Line> {
         let step = moves.iter().find(|step| step.name == wire.key.to)?;
-        let (was, is) = step.into.filter(|_| wire.fixed)?;
+        let (was, is) = match step.into.filter(|_| wire.fixed)? {
+            Into::Tree(was, is) => (was, is),
+            Into::Container(..) => return None,
+        };
         let first = *wire.points.first()?;
         // Where the link leaves the box above, in the other picture.
         let onto = |from: Rectangle, to: Rectangle| {
@@ -149,21 +157,55 @@ impl Line {
         }
     }
 
-    fn leaving(wire: &Wire) -> Line {
+    fn leaving(wire: &Wire, moves: &[Move]) -> Line {
         Line {
             from: Some(Shape::of(wire)),
             words: [wire.words.clone(), Default::default()],
+            container: container_of(wire, moves, true),
             ..Line::dressed(wire)
         }
     }
 
-    fn arriving(wire: &Wire) -> Line {
+    fn arriving(wire: &Wire, moves: &[Move]) -> Line {
         Line {
             to: Some(Shape::of(wire)),
             words: [Default::default(), wire.words.clone()],
+            container: container_of(wire, moves, false),
             ..Line::dressed(wire)
         }
     }
+}
+
+/// The smallest staying container that changed size and encloses both ends of
+/// `wire` (including an end that is the container itself, for inward edges).
+fn container_of(wire: &Wire, moves: &[Move], old: bool) -> Option<(Rectangle, Rectangle)> {
+    let rect_of =
+        |r: omaspec_uml::graph::Rect| Rectangle::new(Point::new(r.x, r.y), Size::new(r.w, r.h));
+    let (a, b) = (rect_of(wire.from.rect), rect_of(wire.to.rect));
+    let same = |x: Rectangle, y: Rectangle| {
+        (x.x - y.x).abs() < 1.0
+            && (x.y - y.y).abs() < 1.0
+            && (x.width - y.width).abs() < 1.0
+            && (x.height - y.height).abs() < 1.0
+    };
+    let resized = |x: Rectangle, y: Rectangle| {
+        (x.width - y.width).abs() > 1.0 || (x.height - y.height).abs() > 1.0
+    };
+    moves
+        .iter()
+        .filter(|step| step.role == Role::Stay && resized(step.from, step.to))
+        .filter(|step| {
+            let host = if old { step.from } else { step.to };
+            (holds(host, a) || same(host, a)) && (holds(host, b) || same(host, b))
+        })
+        .min_by(|x, y| {
+            let area = |step: &&Move| {
+                let r = if old { step.from } else { step.to };
+                r.width * r.height
+            };
+            area(x).total_cmp(&area(y))
+        })
+        .map(|step| (step.from, step.to))
 }
 
 /// The lines of the glide from `old` to `new`, whose boxes are `moves`.
@@ -223,7 +265,7 @@ pub fn plan(old: &Map, new: &Map, moves: &[Move]) -> Glide {
                 used[at] = true;
                 Line::between(wire, &new.wires[at])
             }
-            None => Line::folding(wire, moves).unwrap_or_else(|| Line::leaving(wire)),
+            None => Line::folding(wire, moves).unwrap_or_else(|| Line::leaving(wire, moves)),
         });
     }
     for (at, wire) in new.wires.iter().enumerate() {
@@ -234,7 +276,7 @@ pub fn plan(old: &Map, new: &Map, moves: &[Move]) -> Glide {
         let was = was_by_ends.get(&ends(wire, false));
         lines.push(match was {
             Some(&w) => Line::between(&old.wires[w], wire),
-            None => Line::folding(wire, moves).unwrap_or_else(|| Line::arriving(wire)),
+            None => Line::folding(wire, moves).unwrap_or_else(|| Line::arriving(wire, moves)),
         });
     }
     Glide { lines }
@@ -277,7 +319,7 @@ fn plan_by_walking(old: &Map, new: &Map, moves: &[Move]) -> Glide {
                 used[at] = true;
                 Line::between(wire, &new.wires[at])
             }
-            None => Line::folding(wire, moves).unwrap_or_else(|| Line::leaving(wire)),
+            None => Line::folding(wire, moves).unwrap_or_else(|| Line::leaving(wire, moves)),
         });
     }
     for (at, wire) in new.wires.iter().enumerate() {
@@ -288,7 +330,7 @@ fn plan_by_walking(old: &Map, new: &Map, moves: &[Move]) -> Glide {
         let was = old.wires.iter().find(|w| alike(w, wire));
         lines.push(match was {
             Some(w) => Line::between(w, wire),
-            None => Line::folding(wire, moves).unwrap_or_else(|| Line::arriving(wire)),
+            None => Line::folding(wire, moves).unwrap_or_else(|| Line::arriving(wire, moves)),
         });
     }
     Glide { lines }
@@ -474,10 +516,28 @@ fn paint_words(
     };
     let (from, to) = match (&line.from, &line.to) {
         (Some(_), Some(_)) => (s.old, s.new),
+        (Some(_), None) if line.container.is_some() => (s.old, (s.paper, s.new.1)),
+        (None, Some(_)) if line.container.is_some() => ((s.paper, s.old.1), s.new),
         _ => ((s.paper, s.old.1), (s.paper, s.new.1)),
     };
-    let was = old.as_ref().map(|(_, at)| place(*at, from));
-    let is = new.as_ref().map(|(_, at)| place(*at, to));
+    let was = old.as_ref().map(|(_, at)| {
+        let own = place(*at, from);
+        if line.to.is_none()
+            && let Some((c_from, c_to)) = line.container
+        {
+            return tuck_word(own, c_from, c_to, s, true);
+        }
+        own
+    });
+    let is = new.as_ref().map(|(_, at)| {
+        let own = place(*at, to);
+        if line.from.is_none()
+            && let Some((c_from, c_to)) = line.container
+        {
+            return tuck_word(own, c_from, c_to, s, false);
+        }
+        own
+    });
     // Where the words are now: on their way between where they were and
     // where they go, the old and the new words on the same place, so the
     // same words cover each other.
@@ -550,14 +610,58 @@ fn paint_line(frame: &mut Frame, line: &Line, s: &Sheets) {
             (points, marks, alpha, k)
         }
         (Some(from), None) => {
-            let sheet = (s.paper, s.old.1);
-            let marks = marks_on(&from.heads, sheet, s.out);
-            (onto_all(&from.points, sheet), marks, s.out, scale(sheet))
+            if let Some((was, is)) = line.container {
+                let (c0, c_now, factor) = container_step(was, is, s, true);
+                let map_pt = |p: Point| {
+                    Point::new(
+                        c_now.x + (p.x - c0.x) * factor,
+                        c_now.y + (p.y - c0.y) * factor,
+                    )
+                };
+                let points = onto_all(&from.points, s.old)
+                    .into_iter()
+                    .map(map_pt)
+                    .collect();
+                let marks = marks_on(&from.heads, s.old, s.out)
+                    .into_iter()
+                    .map(|mut m| {
+                        m.points = m.points.into_iter().map(map_pt).collect();
+                        m
+                    })
+                    .collect();
+                (points, marks, s.out, scale(s.old) * factor)
+            } else {
+                let sheet = (s.paper, s.old.1);
+                let marks = marks_on(&from.heads, sheet, s.out);
+                (onto_all(&from.points, sheet), marks, s.out, scale(sheet))
+            }
         }
         (None, Some(to)) => {
-            let sheet = (s.paper, s.new.1);
-            let marks = marks_on(&to.heads, sheet, s.inn);
-            (onto_all(&to.points, sheet), marks, s.inn, scale(sheet))
+            if let Some((was, is)) = line.container {
+                let (c0, c_now, factor) = container_step(was, is, s, false);
+                let map_pt = |p: Point| {
+                    Point::new(
+                        c_now.x + (p.x - c0.x) * factor,
+                        c_now.y + (p.y - c0.y) * factor,
+                    )
+                };
+                let points = onto_all(&to.points, s.new)
+                    .into_iter()
+                    .map(map_pt)
+                    .collect();
+                let marks = marks_on(&to.heads, s.new, s.inn)
+                    .into_iter()
+                    .map(|mut m| {
+                        m.points = m.points.into_iter().map(map_pt).collect();
+                        m
+                    })
+                    .collect();
+                (points, marks, s.inn, scale(s.new) * factor)
+            } else {
+                let sheet = (s.paper, s.new.1);
+                let marks = marks_on(&to.heads, sheet, s.inn);
+                (onto_all(&to.points, sheet), marks, s.inn, scale(sheet))
+            }
         }
         (None, None) => return,
     };
@@ -692,6 +796,55 @@ fn lerp(from: f32, to: f32, t: f32) -> f32 {
 
 fn lerp_point(from: Point, to: Point, t: f32) -> Point {
     Point::new(lerp(from.x, to.x, t), lerp(from.y, to.y, t))
+}
+
+fn onto_rect(rect: Rectangle, (paper, size): (Rectangle, Size)) -> Rectangle {
+    let (kx, ky) = (
+        paper.width / size.width.max(1e-3),
+        paper.height / size.height.max(1e-3),
+    );
+    Rectangle::new(
+        Point::new(paper.x + rect.x * kx, paper.y + rect.y * ky),
+        Size::new(rect.width * kx, rect.height * ky),
+    )
+}
+
+fn container_step(
+    was: Rectangle,
+    is: Rectangle,
+    s: &Sheets<'_>,
+    leaving: bool,
+) -> (Point, Point, f32) {
+    let old_parent = onto_rect(was, s.old);
+    let new_parent = onto_rect(is, s.new);
+    let parent_now = Rectangle::new(
+        lerp_point(old_parent.position(), new_parent.position(), s.t),
+        Size::new(
+            lerp(old_parent.width, new_parent.width, s.t),
+            lerp(old_parent.height, new_parent.height, s.t),
+        ),
+    );
+    let (base, progress) = if leaving {
+        (old_parent, 1.0 - s.out)
+    } else {
+        (new_parent, 1.0 - s.inn)
+    };
+    super::morph::container_xform(base, parent_now, progress)
+}
+
+fn tuck_word(
+    own: Rectangle,
+    was: Rectangle,
+    is: Rectangle,
+    s: &Sheets<'_>,
+    leaving: bool,
+) -> Rectangle {
+    let (c0, c_now, k) = container_step(was, is, s, leaving);
+    let cx = c_now.x + (own.center_x() - c0.x) * k;
+    let cy = c_now.y + (own.center_y() - c0.y) * k;
+    let w = own.width * k;
+    let h = own.height * k;
+    Rectangle::new(Point::new(cx - w / 2.0, cy - h / 2.0), Size::new(w, h))
 }
 
 #[cfg(test)]
@@ -965,7 +1118,7 @@ mod tests {
         let moves = [
             step("Docs", rect(0.0, 0.0), rect(100.0, 0.0), Role::Stay),
             Move {
-                into: Some((rect(0.0, 0.0), rect(100.0, 0.0))),
+                into: Some(Into::Tree(rect(0.0, 0.0), rect(100.0, 0.0))),
                 ..step("API", rect(50.0, 45.0), rect(50.0, 45.0), Role::Leave)
             },
         ];

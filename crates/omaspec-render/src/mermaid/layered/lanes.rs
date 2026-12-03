@@ -34,6 +34,9 @@ const LEAST_BAND: f32 = 64.0;
 /// The bands, as placed, to paint under the scene.
 pub(super) struct Bands {
     bands: Vec<Band>,
+    /// True when the lanes are horizontal rows (headers down the left);
+    /// false when they are vertical columns (headers across the top).
+    rows: bool,
 }
 
 struct Band {
@@ -229,7 +232,7 @@ pub(super) fn place(
         (across_all, length)
     };
     reroute(tree, scene, &ids, &bands, &moved, curve);
-    Some(Bands { bands })
+    Some(Bands { bands, rows })
 }
 
 /// `r` grown to hold `point`.
@@ -427,6 +430,115 @@ pub(super) fn paint(canvas: &mut Canvas, palette: &Palette, bands: &Bands) {
     }
 }
 
+/// Sticky headings and lane grounds for the map: vertical swimlanes morph into
+/// floating pills at the top (like sequence participants), horizontal lanes
+/// hold their titles at the left.
+pub(super) fn map_headings(
+    bands: &Bands,
+    palette: &Palette,
+    canvas: &Canvas,
+) -> (
+    Vec<omaspec_uml::map::Band>,
+    Vec<omaspec_uml::map::Heading>,
+    Vec<omaspec_uml::map::Ground>,
+) {
+    let (Some(first), Some(last)) = (bands.bands.first(), bands.bands.last()) else {
+        return (Vec::new(), Vec::new(), Vec::new());
+    };
+    let grounds: Vec<omaspec_uml::map::Ground> = bands
+        .bands
+        .iter()
+        .enumerate()
+        .filter_map(|(lane, band)| {
+            let fill = if lane % 2 == 0 {
+                palette.cluster_fill?
+            } else {
+                palette.background
+            };
+            Some(omaspec_uml::map::Ground {
+                rect: band.rect,
+                fill: canvas.color(fill),
+            })
+        })
+        .collect();
+    if bands.rows {
+        let strip_w = first.title.w;
+        let top = first.rect.y;
+        let bottom = last.rect.y + last.rect.h;
+        let left = first.rect.x;
+        let right = first.rect.x + first.rect.w;
+        let held = vec![omaspec_uml::map::Band {
+            rect: Rect {
+                x: left,
+                y: top,
+                w: strip_w,
+                h: bottom - top,
+            },
+            edge: omaspec_uml::map::Edge::Left,
+            over: Rect {
+                x: left + strip_w,
+                y: top,
+                w: (right - left - strip_w).max(0.0),
+                h: bottom - top,
+            },
+        }];
+        return (held, Vec::new(), grounds);
+    }
+    let strip_h = first.title.h;
+    let left = first.rect.x;
+    let right = last.rect.x + last.rect.w;
+    let top = first.rect.y;
+    let bottom = first.rect.y + first.rect.h;
+    let held = vec![omaspec_uml::map::Band {
+        rect: Rect {
+            x: left,
+            y: top,
+            w: right - left,
+            h: strip_h,
+        },
+        edge: omaspec_uml::map::Edge::Top,
+        over: Rect {
+            x: left,
+            y: top + strip_h,
+            w: right - left,
+            h: (bottom - top - strip_h).max(0.0),
+        },
+    }];
+    let heads = bands
+        .bands
+        .iter()
+        .filter(|band| band.words.width > 0.0 && band.words.height > 0.0)
+        .map(|band| {
+            let t = band.title;
+            let label = Rect {
+                x: t.x + (t.w - band.words.width) / 2.0,
+                y: t.y + (t.h - band.words.height) / 2.0,
+                w: band.words.width,
+                h: band.words.height,
+            };
+            let pad_x = 6.0_f32.min(((t.w - label.w) / 2.0 - 4.0).max(0.0));
+            let pad_y = 3.0_f32.min(((t.h - label.h) / 2.0 - 2.0).max(0.0));
+            omaspec_uml::map::Heading {
+                rect: Rect {
+                    x: label.x - pad_x,
+                    y: label.y - pad_y,
+                    w: label.w + 2.0 * pad_x,
+                    h: label.h + 2.0 * pad_y,
+                },
+                label,
+                line: band
+                    .words
+                    .lines
+                    .first()
+                    .map_or(band.words.height, |line| line.height),
+                fill: palette.cluster_fill.map(|fill| canvas.color(fill)),
+                border: canvas.color(palette.cluster_border),
+            }
+        })
+        .collect();
+    (held, heads, grounds)
+}
+
 #[cfg(test)]
 mod tests {
     use mermaid_rs_renderer::{RenderOptions, parse_mermaid_strict};
@@ -597,5 +709,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn vertical_swimlanes_produce_pill_headings_and_horizontal_a_left_band() {
+        let mut renderer = crate::Renderer::new(&crate::Config {
+            java_fallback: false,
+            ..crate::Config::default()
+        });
+        let td = DOCS.replace("swimlane-beta LR", "swimlane-beta TD");
+        let drawn_td = renderer
+            .render(&td, omaspec_core::Language::Mermaid)
+            .unwrap();
+        assert_eq!(drawn_td.map.bands.len(), 1);
+        assert_eq!(drawn_td.map.bands[0].edge, omaspec_uml::map::Edge::Top);
+        assert_eq!(drawn_td.map.heads.len(), 3, "{:?}", drawn_td.map.heads);
+        assert_eq!(drawn_td.map.grounds.len(), 3);
+
+        let drawn_lr = renderer
+            .render(DOCS, omaspec_core::Language::Mermaid)
+            .unwrap();
+        assert_eq!(drawn_lr.map.bands.len(), 1);
+        assert_eq!(drawn_lr.map.bands[0].edge, omaspec_uml::map::Edge::Left);
+        assert!(drawn_lr.map.heads.is_empty());
+        assert_eq!(drawn_lr.map.grounds.len(), 3);
     }
 }

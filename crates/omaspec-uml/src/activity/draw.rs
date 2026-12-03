@@ -115,6 +115,8 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
     let bottom = tile.bounds.3 + dy + if d.lanes.is_empty() { 0.0 } else { 10.0 };
 
     // Swimlanes: fills, titles and the lines between them.
+    let mut lane_heads = Vec::new();
+    let mut lane_grounds = Vec::new();
     if !d.lanes.is_empty() {
         let stroke = Stroke::new(skin.lane_border, skin.lane_thickness);
         // Each lane's and border's part by its lane's name, given once.
@@ -123,6 +125,17 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
             if let Some(color) = &d.lanes[lane].color {
                 let (fill, grad) = crate::color::parse_fill(color)
                     .map_err(|e| Declined::at(d.lanes[lane].title.line, e))?;
+                if let Some(solid) = fill.filter(|_| grad.is_none()) {
+                    lane_grounds.push(crate::map::Ground {
+                        rect: crate::graph::Rect {
+                            x: left,
+                            y: lanes_top,
+                            w: right - left,
+                            h: bottom - lanes_top,
+                        },
+                        fill: canvas.color(solid),
+                    });
+                }
                 canvas.plain(|canvas| {
                     canvas.gradient(grad, |canvas| {
                         canvas.rect(
@@ -147,6 +160,31 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
                     Align::Center,
                 );
             });
+            let block = &titles[lane];
+            if block.width > 0.0 && block.height > 0.0 {
+                let label = crate::graph::Rect {
+                    x: (left + right - block.width) / 2.0,
+                    y: lanes_top,
+                    w: block.width,
+                    h: block.height,
+                };
+                // Tight around the title so the pill's cover never erases the
+                // vertical lane dividers on either side.
+                let pad_x = 6.0_f32.min(((right - left - block.width) / 2.0 - 4.0).max(0.0));
+                let rect = crate::graph::Rect {
+                    x: label.x - pad_x,
+                    y: lanes_top,
+                    w: label.w + 2.0 * pad_x,
+                    h: (block.height + 4.0).min(content_top - lanes_top),
+                };
+                lane_heads.push(crate::map::Heading {
+                    rect,
+                    label,
+                    line: block.lines.first().map_or(block.height, |line| line.height),
+                    fill: None,
+                    border: canvas.color(skin.lane_border),
+                });
+            }
             if lane == 0 {
                 // The left edge: a name no lane's border takes.
                 canvas.part("border", |canvas| {
@@ -220,7 +258,9 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
     };
     let map = canvas.place(
         crate::map::Map {
+            grounds: lane_grounds,
             bands: titles,
+            heads: lane_heads,
             wires,
             places: found.places,
             ..crate::map::Map::default()

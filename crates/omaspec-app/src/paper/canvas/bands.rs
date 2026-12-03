@@ -326,8 +326,12 @@ impl canvas::Program<Message> for KeptBands<'_> {
             );
         }
         // Where headings across the top and down the left meet, the corner
-        // is the paper's, as a sheet's is.
-        for top in held.iter().filter(|band| band.edge == Edge::Top) {
+        // is the paper's, as a sheet's is — only when the top band is drawn as
+        // a strip, not as floating pills.
+        for top in held
+            .iter()
+            .filter(|band| band.edge == Edge::Top && !band.apart)
+        {
             for left in held.iter().filter(|band| band.edge == Edge::Left) {
                 if let Some(corner) = top.strip.intersection(&left.strip) {
                     frame.fill_rectangle(corner.position(), corner.size(), self.overview.paper);

@@ -315,16 +315,29 @@ fn box_pictures(paint: &Paint<'_>, index: usize, placed: &Placed) -> Vec<BoxPict
     if dest.width < 1.0 || dest.height < 1.0 {
         return Vec::new();
     }
-    let keeps = !anchored(paint, step) || step.looks.solid || same_size(step.from, step.to);
+    let keeps = step.looks.solid || same_size(step.from, step.to);
+    // Choreograph a container's own content transition so its folded summary
+    // does not clash with inner boxes while they are still tucking in or
+    // emerging: on fold, wait until inner boxes start clearing; on unfold,
+    // clear the folded summary before inner boxes finish arriving.
+    let folding_box = !step.looks.held[0].is_empty() && step.looks.held[1].is_empty();
+    let unfolding_box = step.looks.held[0].is_empty() && !step.looks.held[1].is_empty();
+    let blend = if step.role == Role::Stay && folding_box {
+        smooth(((placed.t - 0.25) / 0.75).clamp(0.0, 1.0))
+    } else if step.role == Role::Stay && unfolding_box {
+        smooth((placed.t / 0.65).clamp(0.0, 1.0))
+    } else {
+        placed.t
+    };
     let old_a = match step.role {
         Role::Leave => placed.out,
         Role::Stay if placed.t < 1.0 && drawn(paint, step, false) && keeps => 1.0,
-        Role::Stay if placed.t < 1.0 => 1.0 - placed.t,
+        Role::Stay if placed.t < 1.0 => 1.0 - blend,
         Role::Stay | Role::Arrive => 0.0,
     };
     let new_a = match step.role {
         Role::Arrive => placed.inn,
-        Role::Stay => placed.t,
+        Role::Stay => blend,
         Role::Leave => 0.0,
     };
     [(true, old_a), (false, new_a)]
@@ -384,7 +397,7 @@ fn box_picture(
     );
     let scale = match step.role {
         Role::Stay => Some(placed.scale),
-        _ if step.into.is_some() => Some(sheet_scale),
+        _ if matches!(step.into, Some(Into::Tree(..))) => Some(sheet_scale),
         _ => None,
     };
     let natural = match step.role {
@@ -460,7 +473,7 @@ pub fn prepare(
             fill: [from_looks.0, to_looks.0],
             bend: [from_looks.1, to_looks.1],
             held,
-            solid: step.anchored && covers(new, &step.parts[1]),
+            solid: covers(new, &step.parts[1]),
         };
     }
     let mut names: [Vec<String>; 2] = Default::default();
@@ -609,7 +622,8 @@ fn covers(raster: &Raster, name: &str) -> bool {
 
 /// Where this box is drawn. One that stays eases from its old place on the
 /// old sheet to its new place on the new sheet. One that leaves or arrives
-/// stays on the picture it belongs to, so it scales with that picture.
+/// tucks cleanly into or emerges from its tree parent or folding container,
+/// or stays on the picture it belongs to.
 fn sprite_dest(step: &Move, placed: &Placed) -> Rectangle {
     match step.role {
         Role::Stay => lerp_rect(
@@ -617,40 +631,82 @@ fn sprite_dest(step: &Move, placed: &Placed) -> Rectangle {
             onto(grow(step.to), placed.new_size, placed.new_paper),
             placed.t,
         ),
-        Role::Leave => {
-            let own = onto(grow(step.from), placed.old_size, placed.paper);
-            // Into its box, while it fades.
-            match parent_dest(step, placed) {
-                Some(parent) => {
-                    let gone = (placed.t / LINE_OUT).clamp(0.0, 1.0);
-                    lerp_rect(own, parent, smooth(gone))
-                }
-                None => own,
+        Role::Leave => match step.into {
+            Some(Into::Tree(from, to)) => {
+                let own = onto(grow(step.from), placed.old_size, placed.old_paper);
+                let parent = parent_rect(from, to, placed);
+                let gone = (placed.t / LINE_OUT).clamp(0.0, 1.0);
+                lerp_rect(own, parent, smooth(gone))
             }
-        }
-        Role::Arrive => {
-            let own = onto(grow(step.to), placed.new_size, placed.paper);
-            // Out of its box, while it comes.
-            match parent_dest(step, placed) {
-                Some(parent) => {
-                    let come = ((placed.t - LINE_IN) / (1.0 - LINE_IN)).clamp(0.0, 1.0);
-                    lerp_rect(parent, own, smooth(come))
-                }
-                None => own,
+            Some(Into::Container(from, to)) => {
+                let own = onto(grow(step.from), placed.old_size, placed.old_paper);
+                let old_parent = onto(from, placed.old_size, placed.old_paper);
+                let new_parent = onto(to, placed.new_size, placed.new_paper);
+                let parent_now = lerp_rect(old_parent, new_parent, placed.t);
+                let gone = smooth((placed.t / LINE_OUT).clamp(0.0, 1.0));
+                tucked_rect(own, old_parent, parent_now, gone)
             }
-        }
+            None => onto(grow(step.from), placed.old_size, placed.paper),
+        },
+        Role::Arrive => match step.into {
+            Some(Into::Tree(from, to)) => {
+                let own = onto(grow(step.to), placed.new_size, placed.new_paper);
+                let parent = parent_rect(from, to, placed);
+                let come = ((placed.t - LINE_IN) / (1.0 - LINE_IN)).clamp(0.0, 1.0);
+                lerp_rect(parent, own, smooth(come))
+            }
+            Some(Into::Container(from, to)) => {
+                let own = onto(grow(step.to), placed.new_size, placed.new_paper);
+                let old_parent = onto(from, placed.old_size, placed.old_paper);
+                let new_parent = onto(to, placed.new_size, placed.new_paper);
+                let parent_now = lerp_rect(old_parent, new_parent, placed.t);
+                let come = smooth(((placed.t - LINE_IN) / (1.0 - LINE_IN)).clamp(0.0, 1.0));
+                tucked_rect(own, new_parent, parent_now, 1.0 - come)
+            }
+            None => onto(grow(step.to), placed.new_size, placed.paper),
+        },
     }
 }
 
-/// Where the box `step` hangs below is drawn now, if it is a box of a
-/// tree ([`gather`]).
-fn parent_dest(step: &Move, placed: &Placed) -> Option<Rectangle> {
-    let (from, to) = step.into?;
-    Some(lerp_rect(
+/// Where the container or tree parent `(from, to)` is drawn at `placed.t`.
+fn parent_rect(from: Rectangle, to: Rectangle, placed: &Placed) -> Rectangle {
+    lerp_rect(
         onto(grow(from), placed.old_size, placed.old_paper),
         onto(grow(to), placed.new_size, placed.new_paper),
         placed.t,
-    ))
+    )
+}
+
+/// Uniformly scales and centers `own` (which sits inside `base_parent`) into
+/// `parent_now` as `progress` goes from `0` (exact `own`) to `1` (tucked
+/// cleanly inside `parent_now`). Every inner box and wire uses the same
+/// affine transform so arrows stay attached and nothing pokes past the border.
+pub(in crate::paper) fn container_xform(
+    base_parent: Rectangle,
+    parent_now: Rectangle,
+    progress: f32,
+) -> (Point, Point, f32) {
+    let c0 = base_parent.center();
+    let c_now = parent_now.center();
+    let fit = (parent_now.width / base_parent.width.max(1.0))
+        .min(parent_now.height / base_parent.height.max(1.0))
+        .min(1.0);
+    let k = fit.min(lerp(1.0, 0.82, progress)).max(0.15);
+    (c0, c_now, k)
+}
+
+fn tucked_rect(
+    own: Rectangle,
+    base_parent: Rectangle,
+    parent_now: Rectangle,
+    progress: f32,
+) -> Rectangle {
+    let (c0, c_now, k) = container_xform(base_parent, parent_now, progress);
+    let cx = c_now.x + (own.center_x() - c0.x) * k;
+    let cy = c_now.y + (own.center_y() - c0.y) * k;
+    let w = own.width * k;
+    let h = own.height * k;
+    Rectangle::new(Point::new(cx - w / 2.0, cy - h / 2.0), Size::new(w, h))
 }
 
 /// The boxes inside box `index` in the picture before or the new one: the

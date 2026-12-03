@@ -724,11 +724,29 @@ mod tests {
             "{heads:?}"
         );
         assert!(heads.over.h > 30.0, "{heads:?}");
-        let lanes = bands("@startuml\n|Shop|\nstart\n:order;\n|Store|\n:pack;\nstop\n@enduml\n");
+        let (_, lanes_map) = crate::render_mapped(
+            "@startuml\n|#LightBlue|Shop|\nstart\n:order;\n|Store|\n:pack;\nstop\n@enduml\n",
+            None,
+        )
+        .unwrap();
         assert_eq!(
-            lanes.iter().map(|b| b.edge).collect::<Vec<_>>(),
+            lanes_map.bands.iter().map(|b| b.edge).collect::<Vec<_>>(),
             [Edge::Top]
         );
+        // Swimlane titles morph into floating pills like sequence participants,
+        // and colored lanes expose their ground so the pill's halo matches.
+        assert_eq!(lanes_map.heads.len(), 2, "{:?}", lanes_map.heads);
+        assert_eq!(lanes_map.grounds.len(), 1, "{:?}", lanes_map.grounds);
+        for head in &lanes_map.heads {
+            assert!(
+                head.rect.x >= lanes_map.bands[0].rect.x
+                    && head.rect.x + head.rect.w
+                        <= lanes_map.bands[0].rect.x + lanes_map.bands[0].rect.w
+                    && head.label.w > 0.0
+                    && head.line > 0.0,
+                "{head:?}"
+            );
+        }
         let gantt = bands("@startgantt\n[Design] lasts 3 days\n[Build] lasts 5 days\n@endgantt\n");
         assert_eq!(
             gantt.iter().map(|b| b.edge).collect::<Vec<_>>(),

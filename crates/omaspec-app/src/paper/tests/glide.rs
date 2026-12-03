@@ -675,3 +675,102 @@ fn a_note_glides_on_its_own_when_its_state_folds() {
         "Multiball"
     );
 }
+
+/// Folding and unfolding a container (state, package, subgraph) tucks every
+/// inner box and internal wire smoothly inside the shrinking/expanding
+/// container, and a single-container fold glides instead of falling back to
+/// a plain crossfade.
+#[test]
+fn containers_tuck_their_inner_boxes_and_wires_on_fold_and_unfold() {
+    for (open, folded, container, inner, language) in [
+        (
+            "@startuml\n[*] --> Idle\nIdle --> Brewing : start\nstate Brewing {\n  [*] --> Grind\n  Grind --> Pour : ground\n}\nBrewing --> Idle : done\n@enduml\n",
+            "@startuml\n[*] --> Idle\nIdle --> Brewing : start\nstate Brewing {\n  [*] --> Grind\n  Grind --> Pour : ground\n}\nBrewing --> Idle : done\n' fold (Omaspec) Brewing\n@enduml\n",
+            "Brewing",
+            "Grind",
+            Language::PlantUml,
+        ),
+        (
+            "@startuml\npackage Lending {\n  class Loan\n  class Copy\n  Loan --> Copy : lends\n}\nclass Member\nMember --> Loan : borrows\n@enduml\n",
+            "@startuml\npackage Lending {\n  class Loan\n  class Copy\n  Loan --> Copy : lends\n}\nclass Member\nMember --> Loan : borrows\n' fold (Omaspec) Lending\n@enduml\n",
+            "Lending",
+            "Loan",
+            Language::PlantUml,
+        ),
+        (
+            "flowchart LR\n  A[Cart] -->|pays| B[Till]\n  subgraph Back[Back office]\n    C[Stock] --> D[Ship]\n  end\n  B -->|orders| C\n",
+            "flowchart LR\n  A[Cart] -->|pays| B[Till]\n  subgraph Back[Back office]\n    C[Stock] --> D[Ship]\n  end\n  B -->|orders| C\n%% fold (Omaspec) Back\n",
+            "Back",
+            "C",
+            Language::Mermaid,
+        ),
+    ] {
+        let mut paper = Paper {
+            folding: true,
+            ..Paper::default()
+        };
+        paper.send(Message::Viewport(Size::new(800.0, 600.0)));
+        show_source(&mut paper, open, language);
+        paper.send(Message::Faded);
+
+        // Fold: inner box gets Into::Container and internal wire gets container.
+        paper.set_fold(container, true);
+        show_source(&mut paper, folded, language);
+        let fade = paper.arrival.fade().expect("fold glides");
+        let morph = fade.morph.as_ref().expect("fold morph");
+        let child = morph.moves.iter().find(|m| m.name == inner).unwrap();
+        assert!(
+            matches!(child.into, Some(morph::Into::Container(..))),
+            "{container}/{inner}: expected Container gather on fold, got {:?}",
+            child.into
+        );
+        let lines = fade.lines.as_ref().expect("fold lines");
+        assert!(
+            lines
+                .lines
+                .iter()
+                .any(|l| l.from.is_some() && l.to.is_none() && l.container.is_some()),
+            "{container}: internal leaving wire should carry its container"
+        );
+
+        // Unfold: arriving inner box and internal wire emerge from the container.
+        paper.send(Message::Faded);
+        paper.set_fold(container, false);
+        show_source(&mut paper, open, language);
+        let fade = paper.arrival.fade().expect("unfold glides");
+        let morph = fade.morph.as_ref().expect("unfold morph");
+        let child = morph.moves.iter().find(|m| m.name == inner).unwrap();
+        assert_eq!(child.role, morph::Role::Arrive);
+        assert!(
+            matches!(child.into, Some(morph::Into::Container(..))),
+            "{container}/{inner}: expected Container gather on unfold, got {:?}",
+            child.into
+        );
+        let lines = fade.lines.as_ref().expect("unfold lines");
+        assert!(
+            lines
+                .lines
+                .iter()
+                .any(|l| l.from.is_none() && l.to.is_some() && l.container.is_some()),
+            "{container}: internal arriving wire should carry its container"
+        );
+    }
+
+    // A single-container diagram still glides on fold even when the container
+    // stays centered.
+    let single = "@startuml\nstate Only {\n  [*] --> A\n  A --> B\n}\n@enduml\n";
+    let single_folded = single.replace("@enduml", "' fold (Omaspec) Only\n@enduml");
+    let mut paper = Paper {
+        folding: true,
+        ..Paper::default()
+    };
+    paper.send(Message::Viewport(Size::new(800.0, 600.0)));
+    show_source(&mut paper, single, Language::PlantUml);
+    paper.send(Message::Faded);
+    paper.set_fold("Only", true);
+    show_source(&mut paper, &single_folded, Language::PlantUml);
+    assert!(
+        paper.arrival.fade().is_some_and(|f| f.morph.is_some()),
+        "single-container fold should glide"
+    );
+}

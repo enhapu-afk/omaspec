@@ -180,7 +180,10 @@ pub fn fold_glide(
                 from: rect(step.from),
                 to: rect(step.to),
                 role: role(step.role),
-                into: step.into.map(|(was, is)| (rect(was), rect(is))),
+                into: step.into.and_then(|into| match into {
+                    morph::Into::Tree(was, is) => Some((rect(was), rect(is))),
+                    morph::Into::Container(..) => None,
+                }),
             })
             .collect(),
         lines: lines

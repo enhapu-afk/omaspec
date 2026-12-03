@@ -121,6 +121,12 @@ struct Laid {
 
 /// The SVG. Words that the text engine cannot draw decline the board.
 pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
+    draw_mapped(diagram).map(|(svg, _)| svg)
+}
+
+/// [`draw`], with a map of its column headings so a scrolling pane holds them
+/// as floating pills at the top.
+pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Declined> {
     let mut canvas = Canvas::new(&diagram.look.font_name, false);
     canvas.sketch(diagram.look.sketch);
     let family = canvas.family();
@@ -204,8 +210,42 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
         };
         given.unique(crate::svg::element(kind, name))
     };
+    let mut grounds = Vec::with_capacity(diagram.columns.len());
+    let mut heads = Vec::with_capacity(diagram.columns.len());
+    let mut max_head: f32 = 0.0;
     for (index, (column, (head, cards))) in diagram.columns.iter().zip(&laid).enumerate() {
         let x = index as f32 * (COLUMN_W + COLUMN_GAP);
+        max_head = max_head.max(head.height);
+        grounds.push(crate::map::Ground {
+            rect: crate::graph::Rect {
+                x,
+                y: top,
+                w: COLUMN_W,
+                h: tallest,
+            },
+            fill: canvas.color(look.column),
+        });
+        if head.width > 0.0 && head.height > 0.0 {
+            let label = crate::graph::Rect {
+                x: x + PAD,
+                y: top + PAD,
+                w: head.width,
+                h: head.height,
+            };
+            let pad_x = 4.0_f32.min(PAD - 2.0);
+            heads.push(crate::map::Heading {
+                rect: crate::graph::Rect {
+                    x: label.x - pad_x,
+                    y: label.y - 2.0,
+                    w: label.w + 2.0 * pad_x,
+                    h: label.h + 4.0,
+                },
+                label,
+                line: head.lines.first().map_or(head.height, |line| line.height),
+                fill: Some(canvas.color(look.card)),
+                border: canvas.color(look.border),
+            });
+        }
         let part = named("column", &column.id, &column.label);
         canvas.part(&part, |canvas| {
             canvas.rect(
@@ -233,7 +273,38 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
             canvas.text(Layer::Front, block, (width / 2.0, 0.0), Align::Center);
         });
     }
-    Ok(canvas.finish(10.0, look.background))
+    let bands = if !diagram.columns.is_empty() && max_head > 0.0 {
+        let count = diagram.columns.len() as f32;
+        let width = count * COLUMN_W + (count - 1.0) * COLUMN_GAP;
+        let head_h = max_head + 2.0 * PAD;
+        vec![crate::map::Band {
+            rect: crate::graph::Rect {
+                x: 0.0,
+                y: top,
+                w: width,
+                h: head_h,
+            },
+            edge: crate::map::Edge::Top,
+            over: crate::graph::Rect {
+                x: 0.0,
+                y: top + head_h,
+                w: width,
+                h: (tallest - head_h).max(0.0),
+            },
+        }]
+    } else {
+        Vec::new()
+    };
+    let map = canvas.place(
+        crate::map::Map {
+            grounds,
+            bands,
+            heads,
+            ..crate::map::Map::default()
+        },
+        10.0,
+    );
+    Ok((canvas.finish(10.0, look.background), map))
 }
 
 /// A card at `x` and `y` of its column, `inner` wide.

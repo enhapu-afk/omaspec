@@ -214,6 +214,12 @@ fn draw(
         paint::title(&mut canvas, &palette, title, family);
     }
     let mut map = Map::default();
+    if let Some(bands) = &bands {
+        let (held_bands, heads, grounds) = lanes::map_headings(bands, &palette, &canvas);
+        map.bands = held_bands;
+        map.heads = heads;
+        map.grounds = grounds;
+    }
     let laying = Laying {
         tree: &tree,
         scene: &mut scene,

@@ -3814,6 +3814,24 @@ is open and the reasoning around it.
       `floating note left/right`; `activity/parse.rs` now returns
       `Declined::refused` for `top`/`bottom` so lint reports a syntax error
       rather than falsely claiming only the Java PlantUML draws the diagram.
+- [x] Floating pill headers while scrolling across all column diagrams (2026-12-03):
+      PlantUML activity swimlanes (`activity/draw.rs`), vertical Mermaid
+      `swimlane-beta` diagrams (`layered/lanes.rs`), Kanban boards
+      (`kanban.rs`) and single-row Storymaps (`storymap/draw.rs`) now emit
+      `Map::heads` and lane/column `Map::grounds`, so their headers smoothly
+      morph into floating rounded pills with matching halos as you scroll,
+      identical to sequence diagram participants. Horizontal `swimlane-beta LR`
+      also keeps its lane names pinned on the left edge.
+- [x] Smooth container fold and unfold animations across all diagram types
+      (2026-12-03): `morph::gather` now attaches boxes inside folding or
+      unfolding containers (states, packages, flowchart subgraphs) via
+      `Into::Container`, scaling inner boxes, marks, internal wires, arrowheads
+      and labels cohesively inside the shrinking/expanding container frame via
+      one shared affine transform so nothing pokes out or detaches. Container
+      summary crossfades are choreographed so folded summaries do not clash
+      with inner boxes, transparent containers crossfade without popping on the
+      final frame, single-container folds always glide, and unfolding past the
+      viewport merges the camera pan directly into the single 400 ms morph.
 
 ## Next
 
