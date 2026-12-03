@@ -5,7 +5,7 @@
 # with `updpkgsums`; see packaging/RELEASING.md.
 
 pkgname=omaspec
-pkgver=1.4.0
+pkgver=1.5.0
 pkgrel=1
 pkgdesc="Native PlantUML and Mermaid editor and live preview for Omarchy"
 arch=('x86_64' 'aarch64')
@@ -22,7 +22,7 @@ optdepends=(
   'noto-fonts-emoji: emoji in diagrams, where no emoji font is installed'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('679be6f3c1e71dd3f2b04ae638da222503bfe1b32d6cd72d5fcbac4cc79120de')
+sha256sums=('4dd8f11721b01db1f25004c07999697148ed7d0c753c48ede2d87bf65b8dabd2')
 
 prepare() {
   cd "$pkgname-$pkgver"
