@@ -6644,3 +6644,56 @@ was open.
         and has a setting of its own in View, kept by the session; the
         diagram's own window carries it too. `editor/tools.rs`; the
         snapshot `toolbar`.
+
+## PlantUML's guide Steps 4–7, C4 layout, REQ-069, REQ-150 & Editor Polish (2026-12-02)
+
+- [x] PlantUML Step 4 (other UML diagrams): use case (`:Actor:`, `actorStyle
+      awesome`/`hollow`, `usecaseActorBorderColor`, `newpage`), object `map`
+      (`structure/map_elem.rs`), component/deployment (ports, multi-color
+      lines, sprite stereotypes `<<$s>>`, `-0-`/`-(0)-` middle circles,
+      `roundCorner` per stereotype, unquoted cardinalities) and timing
+      (`{A,B}`, dates/clocks, `mode compact`, manual axis, analog ticks,
+      `has … as`, `@clk*2`, `header:`, `scale`).
+- [x] PlantUML Step 5 (shared features): Creole (`<code>`, `<plain>`,
+      `<sub>`, `<sup>`, hex emoji `<:1f600:>`, inline `<math>`/`<latex>` in
+      `text.rs` & `svg.rs`), line styles (`#line:red;line.bold;text:red`,
+      `[thickness=n]`, `[#a;#b;#c]`, `line.dashed:blue`), gradients across
+      state, sequence and activity diagrams (page, skinparams, participants,
+      notes and actions) plus state note colors (`note left of A #pink`),
+      sizeless hex and SVG sprites (`icons/sprite.rs`), preprocessor
+      `!foreach`/`!endfor`, JSON values (arrays, objects, `.field` and
+      `[index]` in expressions and text lines), `%splitstr`,
+      `%splitstr_regex`, `%invoke_procedure`, `%get_all_theme`,
+      `%get_all_stdlib`, `%json_key_exists`, and standalone reference pages
+      (`pages.rs`: `colors`, `skinparameters`, `listopeniconic`,
+      `listsprite`, `stdlib`, `@startcreole`).
+- [x] PlantUML Step 6 (Gantt chart): closed days/ranges and working-day
+      scheduling (`gantt/closed.rs`), date formats (`gantt/date.rs`),
+      `Print between`, custom week numbering, localized 3-row calendar
+      headers & footboxes (`language de|ja|zh|ko|fr|es|en`, `gantt/locale.rs`),
+      resources (`on {Alice:50%}`, `{Alice} is off`, `hide resources names` /
+      `footbox`), `displays on same row as`, leading `then [T]`,
+      `note bottom`, `hide footbox`, `<style>` (`ganttDiagram`), and
+      `Label on first/last column`.
+- [x] PlantUML Step 7 (other diagram kinds): Salt scroll panes, nested grids,
+      tabs, menus, trees, headings and rules (`salt/`); JSON and YAML
+      stereotyped `#highlight "k" <<h1>>` classes (`json.rs`, `json/tree.rs`,
+      `json/nested.rs`), YAML anchors (`&a`), aliases (`*a`), merge keys
+      (`<<:`) and tags (`!tag`) (`yaml.rs`); network nested groups and
+      `boundary`, `control`, `entity`, `label`, `circle`/`interface` shapes
+      (`network/`); mind map and WBS `<code>`, `Padding`, footers,
+      `:depth(n)` and cross-tree WBS arrows (`A -> B`, `A ..> B`, `tree/`).
+- [x] Narrower C4 diagrams (`c4/lay.rs`): per-pair horizontal gaps between
+      adjacent shapes and boundaries plus tighter label wrapping keep wide C4
+      diagrams (including nested internet banking) compact while keeping all
+      lines and labels clear of boxes.
+- [x] REQ-069 dead-end placement (`graph/mod.rs`: `tuck_dead_ends_framed` and
+      `tuck_dead_ends_unframed`), REQ-150 Mermaid sequence font sizes
+      (`actorFontSize`, `messageFontSize`, `noteFontSize` in `settings.rs`
+      and `mermaid/sequence.rs`).
+- [x] Editor UI polish & Windows release: settings dialog (`editor/settings.rs`),
+      minimap/scrollbars, centered splitter grips between panes
+      (`SplitGrips` in `editor/view.rs`), styled tooltips on toolbar icons
+      (`ui::hint`, `editor/tools.rs`), ordered typography scale (`TYPE_*` in
+      `ui.rs`), per-SVG Inter font subsetting (`omaspec-render`), and
+      Windows `x86_64` release zips with bundled themes.

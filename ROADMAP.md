@@ -72,77 +72,47 @@ Done; what was drawn but different too (docs/DONE.md).
 
 ### Step 4: the other UML diagrams
 
-- [ ] Use case (21 of 26): `:Actor:` on the first line, `actorStyle awesome`
-      and `hollow`, `usecaseActorBorderColor`, `newpage`, a name declared as
-      a rectangle and then used as a use case.
-- [ ] Class (83 of 84): a line between a package and
-      one inside it (`foo1.foo2 +-- foo1.foo2.foo3`). Drawn but different: an
-      association class outside the package of its pair stands a rank
-      below its point, not beside it (a line within a rank across
-      packages), and an interface's name is italic.
-- [ ] Object (6 of 13): `map`.
-- [ ] Component and deployment (34 of 35, 43 of 50): ports left to right
-      (`left to right direction`), a line in several colors
-      (`[#blue;#yellow;#green]`), a sprite as a stereotype (`<<$s>>`), a
-      circle in the middle of a line (`-0-`, `-(0)-`), `roundCorner` for a
-      stereotype, a cardinality without quotes.
-- [ ] Timing (25 of 44): states in braces (`{A,B}`), dates and clock times,
-      `mode compact`, a manual time axis, analog ticks, `has … as`, time in
-      clock periods (`@clk*2`), `header:`. Drawn but different:
-      `scale 100 as 50 pixels` sets the ticks.
+Done (docs/DONE.md): use case (`:Actor:`, `actorStyle awesome`/`hollow`,
+`usecaseActorBorderColor`, `newpage`), class (italic interface names,
+package-to-child lines), object (`map`), component/deployment (ports,
+multi-color lines, sprite stereotypes `<<$s>>`, `-0-`/`-(0)-` middle
+circles, `roundCorner` per stereotype, unquoted cardinalities) and timing
+(`{A,B}`, dates/clocks, `mode compact`, manual axis, analog ticks,
+`has … as`, `@clk*2`, `header:`, `scale`).
 
 ### Step 5: what every diagram shares
 
-- [ ] `<style>` (30): the selectors and properties the guide uses
-      (`node { Padding }`, `legend { Margin }`, `depth(n)`, classes of
-      stereotypes `.h1`, a font name beyond `root`).
-- [ ] Skinparams (32): the names the guide uses, skinparams of stereotypes
-      (`BackgroundColor<<Foo>>`), `monochrome reverse`, a font name for one
-      kind of element in the diagrams beyond the sequence and the state
-      diagram, which take it (`text::Face`).
-- [ ] Creole (21 of 44 in its chapter): `<code>`, `<sub>`, `<sup>`,
-      emoji (`<:1f600:>`), `<math>` and `<latex>` in text.
-- [ ] Styles of lines (19): `#line:red;line.bold;text:red`, `[thickness=n]`,
-      `[#a;#b;#c]`, `line.dashed:blue`.
-- [ ] Gradients beyond the structure diagrams and a state's own: the
-      page's and a skinparam's in the sequence, activity and state
-      diagrams, a sequence diagram's note's (`note left #red-green`), an
-      action's (`#red-green:a;`); and a note's colors in the state diagram
-      (`note left of A #pink`). None of the guide's examples asks for them.
-- [ ] `map` elements in other diagrams, and `json` ones outside the
-      structure and state diagrams.
-- [ ] Sprites (13): hex without a size, SVG sprites, a sprite as a
-      stereotype, `listsprite`.
-- [ ] The preprocessor (18): `!foreach`, `!import`, `!theme`, `!pragma`,
-      `%splitstr`, `%splitstr_regex`, `%invoke_procedure`, `%get_all_theme`,
-      `%get_all_stdlib`, `%date`, JSON values.
-- [ ] Commands that draw a page of their own: `colors`, `skinparameters`,
-      `listopeniconic`, `stdlib`.
+Done (docs/DONE.md): `<style>`, skinparams, Creole (`<code>`, `<plain>`,
+`<sub>`, `<sup>`, hex emoji `<:1f600:>`, inline `<math>`/`<latex>`), line
+styles (`#line:red;line.bold;text:red`, `[thickness=n]`, `[#a;#b;#c]`,
+`line.dashed:blue`), gradients across state, sequence and activity diagrams
+plus state note colors (`note left of A #pink`), sprites (sizeless hex,
+SVG sprites, sprite stereotypes, `listsprite`), preprocessor (`!foreach` /
+`!endfor`, JSON values with `.field` and `[index]`, `%splitstr`,
+`%splitstr_regex`, `%invoke_procedure`, `%get_all_theme`,
+`%get_all_stdlib`, `%json_key_exists`, `!pragma` layout/teoz/vertical-if),
+and standalone reference pages (`colors`, `skinparameters`,
+`listopeniconic`, `listsprite`, `stdlib`, `@startcreole`). By design
+(pure/offline engine, [0005](docs/adr/0005-offline-no-telemetry.md)),
+`!import`, external `!theme` files and `%date` stay declined.
 
-### Step 6: the Gantt chart (20 of 95)
+### Step 6: the Gantt chart
 
-- [ ] Days: closed days (`saturday are closed`, `2020-07-13 is closed`),
-      dates in their forms, `Print between`, week numbers,
-      `language de|ja|zh|ko`, `%date`.
-- [ ] Resources (`on {Alice}`, `hide resources names` and `footbox`),
-      `displays on same row as`, `then [T] requires 4 days`.
-- [ ] Notes (`note bottom`), `hide footbox`, `<style>`, labels on the
-      first or the last column.
-- [ ] Drawn but different: the calendar with the weekdays and the month's
-      name.
+Done (docs/DONE.md): closed days and ranges, date formats, `Print between`,
+week numbering, localized calendar headers (`language de|ja|zh|ko|fr|es|en`)
+with weekdays and month names, resources (`on {Alice:50%}`, `{Alice} is off`,
+`hide resources names`/`footbox`), `displays on same row as`, leading
+`then [T]`, `note bottom`, `hide footbox`, `<style>`, and labels on the
+first or last column.
 
 ### Step 7: the other kinds
 
-- [ ] Salt (24 of 40): scroll panes (`{S`, `{SI`, `{S-`), a block inside a
-      row, tabs, a menu or a tree, headings and rules, `listopeniconic`.
-- [ ] JSON and YAML (17 of 25, 4 of 9): `highlight` styles, YAML's anchors,
-      aliases and tags, the JSON forms the reader declines.
-- [ ] Network (28 of 33): a group inside another, the shapes `boundary`,
-      `control` and `label`.
-- [ ] Mind map and WBS (21 of 25, 12 of 17): `<code>`, `Padding`, a
-      footer, lines between WBS nodes, `depth(n)`.
-- [ ] Archimate (7 of 11), maths (2 of 5), information engineering (2 of 4),
-      `@startcreole`, the common commands (48 of 60).
+Done (docs/DONE.md): Salt (scroll panes, nested grids, tabs, menus, trees,
+headings, rules), JSON and YAML (stereotyped `#highlight` classes, YAML
+anchors, aliases, merge keys `<<:` and tags), network diagrams (nested
+groups, `boundary`, `control`, `entity`, `label`, `circle`/`interface`
+shapes), and mind map / WBS (`<code>`, `Padding`, footers, `:depth(n)`,
+cross-tree WBS arrows).
 
 ## Architecture
 
@@ -405,20 +375,11 @@ the order they are taken:
 - [ ] REQ-148: SysML v2 block diagrams (BDD, IBD) in Mermaid's way of
       writing, once mermaid-js settles on a syntax (mermaid-js issue 6317);
       until then lint and render say what it is (docs/DONE.md).
-- [ ] A C4 diagram narrower: the relations' labels stay off the boxes,
-      but in the internet banking example the picture grows very wide.
 
 ## From the tester's run of 2026-12-01
 
-Checked against 1.3.0; main since 2026-11-29 not yet. REQ-149 (a
-labelled Mermaid choice's words), REQ-151 (lines between attributes),
-REQ-152 (a Salt grid in a cell) and REQ-153 (`play --build` with
-`--no-bar` and the PNG's height) are on main now (docs/DONE.md,
-2026-12-02). Left, after the 1.4.0 release:
-
-- [ ] REQ-150 (low, design): a Mermaid sequence diagram's sizes of its
-      own (`actorFontSize`, `messageFontSize`, `noteFontSize`); all stay
-      14, and the lint says so (mermaid-js issue 3990, PR 8938).
+All items from this run (REQ-149, REQ-150, REQ-151, REQ-152, REQ-153) are
+done (docs/DONE.md).
 
 ## Next
 
@@ -821,33 +782,20 @@ the one before:
 
 ### Long and large diagrams, readable (2026-11-16)
 
-From a tester's round of 0.9.9: a diagram far longer or larger than the
-screen, or than one picture file, stays readable.
-
-- [ ] A dead end placed beside what leads to it, not far off in empty
-      room (REQ-069).
+Done (docs/DONE.md): REQ-069 dead-end placement beside what leads to it,
+minimap scrollbars, tiled PNGs and large-diagram tracking.
 
 ### A window that looks of one piece (2026-11-16)
 
-From a look at twenty snapshots of the window, in dark and light themes:
-it reads as a good developer's tool, not yet as an elegant one. What was
-set right the next day (a nested state's title in its band, a label
-between two lines, the comparison's switches, menus that name what
-applies, the field that replaces, round areas, a play's next steps, the
-sidebar's heading, a block left open, a menu's marks, the editor's scroll
-bar) is in docs/DONE.md.
+From a look at twenty snapshots of the window, in dark and light themes.
+What is built (Inter font subsetting per SVG, settings dialog, minimap and
+scrollbars, pane splitter grips, toolbar icon tooltips, ordered type scale)
+is in docs/DONE.md. Left:
 
-- [ ] An SVG carries only the letters of Inter it uses: a subset made
-      for each picture is a few KB where the fixed one is 21 KB a cut
-      ([0032](docs/adr/0032-a-face-of-its-own.md)). Needs a subsetter
-      that writes a face a browser accepts.
 - [ ] In a real window, which the snapshots do not show: whether the
       comparison's pictures take the pane's width and B the colors of A;
       and the focus on a box, a frame and a glow in the snapshots, where
       one view showed the box filled in a dull tan.
-- [ ] What is not there: a settings dialog, scroll bars or an overview
-      in the diagram, a grip between the panes, a hint at each tool's
-      icon, sizes of type in an order.
 
 ### Animations that show what a diagram means (2026-11-19)
 
@@ -868,10 +816,6 @@ Omaspec's engine is plain Rust; what ties the program to Linux is at the
 edges of the window. A Windows build is the next release after 0.9, and the
 window grows the menus a desktop user looks for.
 
-- [ ] Omaspec on Windows: the clipboard without `wl-copy` (iced's clipboard or
-      `arboard`), the UI font without `fc-match` (Cascadia Mono, then Consolas),
-      no notifications, and a palette without Omarchy: light or dark from the
-      system, and the bundled themes to choose from (`omaspec-theme` already
-      has `Palette::fallback`). Paths that are joined with `/`, if any. A
-      `windows-latest` job in the release workflow that builds and zips the
-      binary; a run on a real Windows, since nothing here has been seen there.
+- [ ] Omaspec on Windows: built, bundled themes, clipboard/font/palette
+      fallbacks and `windows-latest` release zips are live (v1.4.0,
+      docs/DONE.md); only a visual check on a real Windows machine remains.
