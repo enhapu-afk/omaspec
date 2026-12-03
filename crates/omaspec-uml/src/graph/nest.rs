@@ -597,6 +597,16 @@ pub(super) fn held_keys_with(
             break;
         }
     }
+    // Nudging a key by `next_up` can land on another frame's key; break any
+    // resulting tie so every rank orders sibling frames the same way.
+    let mut by_key: Vec<usize> = (0..count).collect();
+    by_key.sort_by(|&a, &b| keys[a].total_cmp(&keys[b]).then(a.cmp(&b)));
+    for pair in by_key.windows(2) {
+        let (before, now) = (pair[0], pair[1]);
+        if keys[now] <= keys[before] {
+            keys[now] = keys[before].next_up();
+        }
+    }
     keys
 }
 
@@ -610,6 +620,7 @@ pub(super) fn order_cross_holds(
     count: usize,
 ) -> Vec<(usize, usize)> {
     let mut pinned = Vec::new();
+    let mut moved_any = false;
     for hold in holds {
         let Some(after) = hold.after else { continue };
         let (fa, fb) = (&frames[hold.beside], &frames[hold.node]);
@@ -654,8 +665,9 @@ pub(super) fn order_cross_holds(
         let (a_lo, a_hi) = span_of(row, hold.beside, fa);
         let insert_at = if after { a_hi } else { a_lo };
         row.splice(insert_at..insert_at, moved);
+        moved_any = true;
     }
-    if !pinned.is_empty() {
+    if moved_any || !pinned.is_empty() {
         let pos = positions(boxes, slots);
         let keys = held_keys_with(boxes, &pos, frames, count, &pinned);
         for row in boxes.iter_mut() {
@@ -726,7 +738,7 @@ fn move_to_edge(
     }
 }
 
-fn frames_disagree(row: &[usize], frames: &[Vec<usize>], keys: &[f32]) -> bool {
+pub(super) fn frames_disagree(row: &[usize], frames: &[Vec<usize>], keys: &[f32]) -> bool {
     let mut first: Vec<(Option<usize>, usize, usize)> = Vec::new();
     let mut seen = vec![false; keys.len()];
     for (index, &slot) in row.iter().enumerate() {
@@ -735,6 +747,8 @@ fn frames_disagree(row: &[usize], frames: &[Vec<usize>], keys: &[f32]) -> bool {
             if !std::mem::replace(&mut seen[f], true) {
                 let around = depth.checked_sub(1).map(|up| chain[up]);
                 first.push((around, index, f));
+            } else if index == 0 || !frames[row[index - 1]].contains(&f) {
+                return true;
             }
         }
     }

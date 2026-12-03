@@ -2091,12 +2091,22 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
     for _ in 0..4 {
         let pos = nest::positions(rows, slots);
         let keys = nest::keys(rows, &pos, frames, count);
+        if let Some(first) = rows.first_mut()
+            && nest::frames_disagree(first, frames, &keys)
+        {
+            nest::sort_row(first, slots, &pos, nest::By::Place, frames, &keys);
+        }
         for rank in 1..rows.len() {
             let pos = nest::positions(rows, slots);
             nest::sort_row(&mut rows[rank], slots, &pos, nest::By::Preds, frames, &keys);
         }
         let pos = nest::positions(rows, slots);
         let keys = nest::keys(rows, &pos, frames, count);
+        if let Some(last) = rows.last_mut()
+            && nest::frames_disagree(last, frames, &keys)
+        {
+            nest::sort_row(last, slots, &pos, nest::By::Place, frames, &keys);
+        }
         for rank in (0..rows.len().saturating_sub(1)).rev() {
             let pos = nest::positions(rows, slots);
             nest::sort_row(&mut rows[rank], slots, &pos, nest::By::Succs, frames, &keys);
@@ -4263,5 +4273,161 @@ mod tests {
             gap_between <= 80.0 && (dead.cx() - parent.cx()).abs() <= 140.0,
             "dead end {dead:?} tucked near parent {parent:?} and neighbor {cont:?}"
         );
+    }
+
+    #[test]
+    fn fuzz_layout_keeps_every_node_inside_its_frame() {
+        let bytes: &[u8] = &[
+            255, 255, 124, 110, 101, 116, 119, 111, 114, 107, 65, 1, 110, 116, 67, 104, 97, 114,
+            116, 37, 63, 104, 97, 97, 110, 117, 63, 76, 184, 1, 110, 116, 67, 108, 97, 114, 116,
+            100, 104, 97, 63, 114, 116, 114, 116, 100, 63, 158, 191, 254, 145, 145, 67, 104, 97,
+            114, 116, 36, 116, 100, 114, 104, 97, 116, 114, 63, 63, 158, 0, 124, 65, 1, 97, 38,
+            158, 191, 254, 145, 145, 67, 104, 97, 114, 116, 36, 63, 104, 97, 114, 116, 114, 116,
+            100, 63, 158, 0, 124, 65, 64, 115, 116, 97, 114, 116, 109, 97, 116, 104, 116, 100, 63,
+            76, 189, 1, 100, 45, 114, 97, 116, 100, 63, 150, 97, 114, 116, 114, 116, 100, 63, 158,
+            65, 48, 46, 48, 110, 1, 61, 114, 116, 100, 63, 104, 97, 158, 116, 100, 114, 63, 114, 3,
+            140, 147, 190, 254, 158, 217, 155, 114, 116, 100, 63, 104, 97, 114, 116, 100, 63, 76,
+            189, 1, 100, 45, 114, 97, 116, 100, 63, 150, 97, 114, 116, 114, 116, 100, 58, 97, 99,
+            116, 59, 63, 158, 65, 116, 104, 67, 123, 99, 125, 114, 2, 136, 128, 76, 97, 110, 117,
+            116, 100, 63, 104, 97, 114, 116, 114, 116, 100, 63, 158, 0, 124, 65, 1, 97, 38, 114,
+            116, 100, 63, 76, 65, 1, 78, 116, 67, 104, 97, 0, 124, 1, 110, 116, 67, 104, 97, 38,
+            114, 116, 100, 63, 104, 97, 114, 116, 100, 63, 76, 63, 158, 191, 254, 145, 97, 255, 47,
+            47, 47, 110, 175, 255, 255, 58, 1, 42, 65, 126, 126, 126,
+        ];
+        let mut at = 0;
+        let mut next = || {
+            let b = bytes.get(at).copied().unwrap_or(0);
+            at += 1;
+            b
+        };
+        let n = usize::from(next() % 24) + 1;
+        let nodes: Vec<Node> = (0..n)
+            .map(|_| {
+                let width = 20.0 + f32::from(next() % 120);
+                let height = 16.0 + f32::from(next() % 60);
+                let flat = next() % 2 == 0;
+                let round = next();
+                Node {
+                    width,
+                    height,
+                    before: 0.0,
+                    loop_extra: 0.0,
+                    ahead: 0.0,
+                    behind: 0.0,
+                    flat,
+                    round: round % 3 == 0,
+                    shares: !flat && round % 2 == 0,
+                    short: None,
+                }
+            })
+            .collect();
+        let count = usize::from(next() % 4);
+        let frames: Vec<Frame> = (0..count)
+            .map(|f| Frame {
+                parent: (f > 0 && next() % 2 == 0).then(|| usize::from(next()) % f),
+                top: 24.0,
+                bottom: 12.0,
+                left: 12.0,
+                right: 12.0,
+                min_width: f32::from(next() % 100),
+                ..Frame::default()
+            })
+            .collect();
+        let within: Vec<Option<usize>> = if count == 0 {
+            Vec::new()
+        } else {
+            (0..n)
+                .map(|_| {
+                    let pick = usize::from(next()) % (count + 1);
+                    (pick < count).then_some(pick)
+                })
+                .collect()
+        };
+        let lines = usize::from(next() % 40);
+        let mut edges: Vec<Edge> = (0..lines)
+            .map(|_| {
+                let kind = next();
+                Edge {
+                    from: usize::from(next()) % (n + count),
+                    to: usize::from(next()) % (n + count),
+                    label_width: f32::from(next() % 60),
+                    label_height: if kind % 3 == 0 { 14.0 } else { 0.0 },
+                    ends: if kind % 6 == 0 {
+                        [f32::from(next() % 40), 18.0]
+                    } else {
+                        [0.0; 2]
+                    },
+                    hidden: kind % 11 == 0,
+                    apart: kind % 7 == 0,
+                    marked: kind % 5 == 0,
+                    mark: if kind % 13 == 0 { 12 } else { 0 },
+                    arrival: u32::from(kind % 3),
+                    departure: u32::from(kind / 3 % 3),
+                    label_before: None,
+                    level: (kind % 13 == 0).then_some(kind % 2 == 0),
+                    tree: (kind % 4 == 0).then_some(Tree {
+                        key: kind % 3,
+                        at_from: kind % 8 == 0,
+                    }),
+                }
+            })
+            .collect();
+        let holds: Vec<hold::Hold> = (0..usize::from(next() % 5))
+            .map(|_| hold::Hold {
+                node: usize::from(next()) % (n + 1),
+                beside: usize::from(next()) % (n + 1),
+                word: hold::Word::ALL[usize::from(next()) % hold::Word::ALL.len()],
+            })
+            .collect();
+        let direction = if next() % 2 == 0 {
+            Direction::Down
+        } else {
+            Direction::Right
+        };
+        if next() % 2 == 1 {
+            for f in 0..count {
+                let members: Vec<usize> = (0..n).filter(|&i| within[i] == Some(f)).collect();
+                edges.extend(members.windows(2).map(|pair| Edge {
+                    from: pair[0],
+                    to: pair[1],
+                    label_width: 0.0,
+                    label_height: 0.0,
+                    ends: [0.0; 2],
+                    hidden: false,
+                    apart: false,
+                    marked: false,
+                    mark: 0,
+                    arrival: 0,
+                    departure: 0,
+                    label_before: None,
+                    level: None,
+                    tree: None,
+                }));
+            }
+        }
+        let laid = framed(&nodes, &frames, &within, &edges, &holds, direction);
+        for (index, f) in within.iter().enumerate() {
+            if let Some(f) = *f {
+                let (inner, outer) = (laid.nodes[index], laid.frames[f]);
+                assert!(
+                    inner.x >= outer.x - 0.5
+                        && inner.y >= outer.y - 0.5
+                        && inner.x + inner.w <= outer.x + outer.w + 0.5
+                        && inner.y + inner.h <= outer.y + outer.h + 0.5,
+                    "{index} {inner:?} outside frame {f} {outer:?}"
+                );
+            }
+        }
+        for (i, a) in laid.nodes.iter().enumerate() {
+            for b in &laid.nodes[i + 1..] {
+                assert!(
+                    a.x + a.w <= b.x + 0.5
+                        || b.x + b.w <= a.x + 0.5
+                        || a.y + a.h <= b.y + 0.5
+                        || b.y + b.h <= a.y + 0.5,
+                    "{a:?} and {b:?} overlap"
+                );
+            }
+        }
     }
 }
