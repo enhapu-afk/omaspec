@@ -5963,6 +5963,15 @@ theme, the roadmap waits (what is open is at the top of ROADMAP.md).
       recording's clock (`docs/images/film.sh`, `editor/tests/film.rs`); the guide is a
       PDF of 47 pages whose examples the release build draws (`docs/guide/pdf/build.py`),
       to download from the page
+- [x] Release 1.5.0 (2026-12-03): complete native PlantUML Gantt charts,
+      Creole tags (`<code>`, `<plain>`, `<sub>`, `<sup>`, hex emoji, inline
+      `<math>`/`<latex>`) and gradients across state/sequence/activity diagrams,
+      preprocessor `!foreach`/JSON/`%splitstr`/`%invoke_procedure` and SVG /
+      sizeless sprites, JSON stereotyped highlights, YAML anchors/aliases/merge
+      keys/tags, nested `nwdiag` groups and shapes, mindmap/WBS `Padding` and
+      WBS cross-tree arrows, narrower C4 diagrams, `skrifa` font migration,
+      `vulkan-icd-loader` in AUR `optdepends`, and the framed graph layout fuzz
+      fix; the guide drawn by 1.5.0
 - [x] Release 1.4.0 (2026-12-02): source-derived ids for every box, line and icon
       ([0037](adr/0037-an-id-for-every-box-and-line.md)), PlantUML 1.2026 structure
       diagrams, lines across and into containers

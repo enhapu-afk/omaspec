@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.4: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.5: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -84,18 +84,20 @@ diagram as a scenario, in PlantUML and Mermaid alike:
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
 
-## New in 1.4
+## New in 1.5
 
 - **Complete native PlantUML coverage.** Timing diagrams, Salt wireframes, Gantt charts
-  with localized calendars, resources, closed days and `<style>`, PlantUML 1.2026
-  structure diagrams, lines across containers, Creole (`<code>`, `<sub>`, `<sup>`,
-  hex emoji, inline `<math>`/`<latex>`), gradients across state/sequence/activity
-  diagrams, SVG & sizeless sprites, preprocessor `!foreach`/JSON/`%splitstr`,
-  YAML anchors/aliases/merge keys, nested `nwdiag` groups, and cross-tree WBS arrows —
-  all drawn natively in pure Rust with zero Java needed.
-- **Source-derived SVG ids & onion layout.** Every box, line and icon carries a stable
-  id from the source (ADR 0037), dense graphs stay readable with the onion layout
-  (ADR 0039), and C4 diagrams stay compact without label overlaps.
+  with localized calendars, resources, closed days, `Print between`, `same_row_as`,
+  notes and `<style>`, PlantUML 1.2026 structure diagrams, lines across containers,
+  Creole (`<code>`, `<plain>`, `<sub>`, `<sup>`, hex emoji, inline `<math>`/`<latex>`),
+  gradients across state/sequence/activity diagrams, SVG & sizeless sprites,
+  preprocessor `!foreach`/JSON/`%splitstr`/`%invoke_procedure`, JSON highlight classes,
+  YAML anchors/aliases/merge keys/tags, nested `nwdiag` groups, and cross-tree WBS
+  arrows — all drawn natively in pure Rust with zero Java needed.
+- **Source-derived SVG ids, onion & tighter C4 layouts.** Every box, line and icon
+  carries a stable id from the source (ADR 0037), dense graphs stay readable with the
+  onion layout (ADR 0039), C4 diagrams stay compact without label overlaps, and framed
+  container ordering holds cleanly under fuzz testing.
 - **Polished window & Windows builds.** Settings dialog, minimap overview, draggable
   pane grips, tooltips on every tool icon, subsetted Inter fonts in exported SVGs,
   bundled Omarchy themes, and native Windows `x86_64` releases alongside Linux

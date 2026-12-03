@@ -323,7 +323,11 @@ for every box, line and icon (ADR 0037), PlantUML 1.2026 structure diagrams,
 lines across and into containers (ADR 0038), the onion layout (ADR 0039),
 native PlantUML timing, Salt, `<style>` and reference pages, bundled themes,
 the settings dialog, minimap scrollbars, subsetted SVG fonts and Windows
-releases.
+releases. 1.5.0 followed on 2026-12-03 with complete native PlantUML Gantt
+charts, Creole tags and gradients across state/sequence/activity diagrams,
+preprocessor `!foreach`/JSON/`%splitstr`/SVG and sizeless sprites, YAML
+anchors/aliases/merge keys, nested `nwdiag` groups, WBS cross-tree arrows,
+narrower C4 layouts, and the framed graph layout fuzz fix.
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.4.0 with their checksums and
