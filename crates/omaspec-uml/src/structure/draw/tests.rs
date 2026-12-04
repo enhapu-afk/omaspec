@@ -1,5 +1,6 @@
 use super::super::parse::parse;
 use super::*;
+use crate::text::Font;
 
 /// A note on a member leads to that member's row with a dashed line:
 /// to the end of its words from the right, to their start from the

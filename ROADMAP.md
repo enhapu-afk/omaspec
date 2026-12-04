@@ -580,36 +580,9 @@ diagrams* below.
 
 An outside review found the drawing doubled in one place and the Mermaid
 dispatch spread over two lists. The rules it set for the next change are in
-`AGENTS.md`.
-
-- [ ] The keys beside their modes: the gallery's, the play's and the
-      prompt's keys in their modules, `shortcut` only puts them together;
-      then `App` handed out along the same lines.
-  - [x] The keys (2026-11-10): `gallery::key`, `play::key`,
-        `files::prompt_key`, `picker::key` and `menu::key` hold what each
-        mode takes; `shortcut` asks the mode first, then the window's own
-        (`editing_key` at rest, `window_key` in every mode). The keys are
-        the same: before the old function went, a test held it against
-        the new one for 102 keys with every set of modifiers in all six
-        modes.
-  - [x] What the window's main module held for others (2026-11-10),
-        moved as it was: the prompt is `editor/prompt.rs` (what it asks,
-        its key, what Enter does with the answer, the paths typed into
-        it), out of `mod.rs` and `files.rs`, which keeps opening, saving
-        and closing; lines and boxes placed by hand are `editor/hand.rs`;
-        the scroll that shows a tab or a tile whole is `editor/reveal.rs`;
-        the help's state is in `help.rs`. `mod.rs` 2,806 → 2,418 lines,
-        `files.rs` 744 → 376.
-  - [x] The stories out of `run` and `update` (2026-11-13, after a review
-        found `mod.rs` grown back to 2,622 lines): saving under a name taken
-        since is `files::save_tab`; the comparison's diff, behavior, glide
-        and sync are `compare.rs`; the views (motion, JSON nested, outline,
-        state tables, colors that follow the theme) and `redraw_views` are
-        `editor/views.rs`; formatting, writing evenly, portable and the
-        fixes are `editor/tidy.rs`; what the diagram's pane hands back is
-        `hand::paper_event`; a new scale is `panes::scale_factor`. Each arm
-        is one call. `mod.rs` 2,622 → 2,373 lines. From here a new command
-        goes into the module its story belongs to, and `run` calls it.
+`AGENTS.md`. All review items are done (docs/DONE.md), including the final
+split of `editor/mod.rs` into `editor/{message,update}.rs` and `editor/view.rs`
+into `editor/view/{project,bars,picker,widgets}.rs` (2026-12-04).
 
 ## Plan for 0.6 to 0.9 (2026-11-03)
 

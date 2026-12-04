@@ -3892,6 +3892,15 @@ is open and the reasoning around it.
       `activity/parse.rs` (2,192 → 1,535 lines) into `activity/parse/tests.rs`,
       and `omaspec-render/src/mermaid.rs` (2,020 → 1,205 lines) into
       `mermaid/tests.rs`, with zero behavior change.
+- [x] Refactoring pass on `structure/{draw,parse}`, `sequence/draw`, and
+      `editor/{mod,view}` (2026-12-04): split `structure/draw.rs` (4,198 → 964
+      lines) into `structure/draw/{measure,notes,paint,rows,edges}.rs`,
+      `structure/parse.rs` (2,984 → 888 lines) into
+      `structure/parse/{declare,resolve,note,finish}.rs`, `sequence/draw.rs`
+      (3,216 → 1,006 lines) into `sequence/draw/{layout,paint,message,parts}.rs`,
+      `editor/mod.rs` (2,062 → 829 lines) into `editor/{message,update}.rs`, and
+      `editor/view.rs` (2,294 → 836 lines) into
+      `editor/view/{project,bars,picker,widgets}.rs`, with zero behavior change.
 
 ## Next
 
