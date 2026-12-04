@@ -3852,6 +3852,21 @@ is open and the reasoning around it.
       timestamp in the play bar and presenter view, marks timing diagrams as
       playable in the gallery, and plays them in `omaspec play` (GIF, WebP,
       APNG and HTML presentations via `present.rs` / `present.js`).
+- [x] REQ-156: adopt a custom sketch style from an Excalidraw file (2026-12-04):
+      `omaspec_core::excalidraw::parse` extracts canvas background, box fill,
+      primary/muted stroke, text, warm note, red destroy, roughness and font
+      family choices from `.excalidraw` JSON files into a `[look]` table.
+      `omaspec-project.toml` (`project.rs`, `skin::edit_sketch_in`, `look.rs`)
+      now supports custom colors with `pack = "sketch"` so PlantUML
+      (`handwritten true`) and Mermaid (`handDrawn`) draw in the imported
+      sketch palette. `omaspec theme --from-excalidraw FILE [--apply [DIR]]`
+      prints the `[look]` TOML block to stdout, swatches to stderr, and with
+      `--apply` writes or updates `omaspec-project.toml` in place.
+- [x] Refactoring pass on `omaspec-uml/src/structure/` (2026-12-04): split the
+      two largest monolith files into focused submodules with zero behavior
+      change — `structure/parse.rs` (8,235 → ~2,990 lines) into
+      `parse/{arrow,decl,detect,member,tests}.rs`, and `structure/draw.rs`
+      (6,072 → ~4,200 lines) into `draw/tests.rs`.
 
 ## Next
 
