@@ -327,11 +327,18 @@ releases. 1.5.0 followed on 2026-12-03 with complete native PlantUML Gantt
 charts, Creole tags and gradients across state/sequence/activity diagrams,
 preprocessor `!foreach`/JSON/`%splitstr`/SVG and sizeless sprites, YAML
 anchors/aliases/merge keys, nested `nwdiag` groups, WBS cross-tree arrows,
-narrower C4 layouts, and the framed graph layout fuzz fix.
+narrower C4 layouts, and the framed graph layout fuzz fix. 1.6.0 followed on
+2026-12-04 with Excalidraw sketch look extraction (`omaspec theme --from-excalidraw`),
+timing diagram playback along the time axis, collapsed Mermaid subgraphs
+(`view: collapsed`), floating pill headers across column diagrams, smoother
+container fold glides, robust timing Y-axis label placement, activity note
+lint refusals, Windows debug stack fixes, and a major workspace module
+refactoring pass.
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.5.0 with their checksums and
-      build; they wait for an AUR account to be pushed with.
+      build (to be updated to 1.6.0 once the GitHub release archives land);
+      they wait for an AUR account to be pushed with.
 
 ## After 1.0
 

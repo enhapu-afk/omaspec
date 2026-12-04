@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.5: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.6: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,23 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.6
+
+- **Play timing diagrams along the time axis.** Press F5 (or run `omaspec play` / export
+  to HTML, GIF, WebP or APNG) on a timing diagram to scrub and step through timestamps
+  with active-state highlights along the timeline.
+- **Custom sketch looks from Excalidraw.** `omaspec theme --from-excalidraw FILE [--apply [DIR]]`
+  extracts stroke, fill, paper, font and roughness into a reusable `[look]` sketch style
+  for any diagram or project.
+- **Collapsed Mermaid subgraphs & smoother folds.** Mermaid subgraphs with
+  `view: collapsed` draw directly as folded nodes, container folds glide more smoothly
+  with their wires, and column diagrams (Kanban, story maps, swimlanes, activity lanes)
+  keep floating pill headers visible while scrolling.
+- **Fixes & modular internals.** Robust timing labels stay cleanly on the Y-axis,
+  `note top` / `note bottom` in activity diagrams are caught by lint, Windows debug test
+  stacks stay well within limits, and the largest engine and editor modules were split
+  into focused submodules.
 
 ## New in 1.5
 
