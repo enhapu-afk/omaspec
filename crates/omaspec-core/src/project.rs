@@ -186,17 +186,15 @@ impl Project {
         {
             let why = match look.pack {
                 LookPack::Plain | LookPack::Spec => "draws in black and white",
-                LookPack::Presentation | LookPack::Sketch | LookPack::Vivid => {
-                    "has a palette of its own"
-                }
+                LookPack::Presentation | LookPack::Vivid => "has a palette of its own",
                 LookPack::Auto => "takes Omaspec's two palettes",
-                LookPack::Light | LookPack::Dark => "",
+                LookPack::Light | LookPack::Dark | LookPack::Sketch => "",
             };
             if !why.is_empty() {
                 return Err(Error {
                     line: pack_at.max(look_at.unwrap_or(1)),
                     message: format!(
-                        "`pack = \"{}\"` {why}; colors go with `light` or `dark`",
+                        "`pack = \"{}\"` {why}; colors go with `light`, `dark` or `sketch`",
                         look.pack.name()
                     ),
                 });
@@ -243,7 +241,7 @@ impl Look {
                     .find(|p| p.name() == value)
                     .ok_or_else(|| {
                         format!(
-                            "no pack `{value}`; take plain, spec, presentation, light, dark or auto"
+                            "no pack `{value}`; take plain, spec, presentation, sketch, vivid, light, dark or auto"
                         )
                     })?;
             }

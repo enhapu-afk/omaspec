@@ -387,14 +387,8 @@ done (docs/DONE.md).
 
 ## From the tester's run of 2026-12-03
 
-Checked against 1.4.0 and `59e33be` (1.5.0). REQ-154 (Mermaid subgraph
-`id@{ view: collapsed }`), REQ-054's follow-up (robust state names on the
-Y-axis), activity `note top`/`note bottom` lint refusal and REQ-157 (playing
-timing diagrams along the time axis) are done (docs/DONE.md). New:
-
-- [ ] REQ-156: adopt a custom sketch style from an Excalidraw file (e.g.
-      `omaspec theme --from-excalidraw file.excalidraw`), fitting with
-      REQ-009 and REQ-116.
+All items from this run (REQ-154, REQ-054's follow-up, activity `note top`/
+`note bottom` lint refusal, REQ-157 and REQ-156) are done (docs/DONE.md).
 
 ## Next
 
@@ -576,26 +570,11 @@ diagrams* below.
         it curves as any corner does ([0016](docs/adr/0016-lines-by-hand.md)
         point 4), and the drag preview in the pane curves the same way
         instead of drawing the runs straight. Two Mermaid goldens changed.
-  - [ ] Two lines PlantUML draws across containers (REQ-055, 2026-11-15),
-        which go to the Java PlantUML now, said so by lint and failed by
-        `--strict`:
-        - a direction across the flow between boxes of different packages
-          (`[A] -right-> [B]` with A in P and B in Q, `-up->` under `left
-          to right direction`): Graphviz puts A and B in one rank and P
-          beside Q. Holds stop at a frame's edge (`hold::Unheld::Apart`);
-          what it takes is a rank shared across frames and the frames
-          ordered as the word says, in `graph::hold`, `graph::nest` and
-          the order of the frames.
-        - a line between a box and something inside it (`Server -->
-          [App]` with App in the node Server): the line runs from the
-          container's own border in to its member. `graph::across` routes
-          between boxes, not from a frame to what it holds.
-
-        Tried and left: the across line taking no part in the ranks (the
-        packages then stood one under the other, the line in a bow), and
-        a crossing from the container to its member (a stub at the
-        member's side). Both want an ADR of their own, on the shared layout
-        of states, structures and flowcharts.
+  - [x] Two lines PlantUML draws across containers (REQ-055, done in v1.4.0 via
+        [0038](docs/adr/0038-lines-across-and-into-containers.md)): cross-frame
+        level lines (`[A] -right-> [B]` across packages) couple frame rank
+        offsets and sibling frame order, and inward container-to-member lines
+        (`Server --> [App]`) route inside the container's border.
 
 ### After the code review (2026-11-01)
 

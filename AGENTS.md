@@ -8,7 +8,7 @@ there). Decisions: `docs/adr/`.
 cargo test --workspace
 cargo clippy --workspace --all-targets
 cargo fmt --all
-cargo run -p omaspec-app -- theme          # palette of the active Omarchy theme
+cargo run -p omaspec-app -- theme          # palette of the active Omarchy theme; --from-excalidraw FILE [--apply [DIR]] extracts a [look] sketch style
 cargo run -p omaspec-app -- new DIR        # a project: omaspec-project.toml and a first machine; its map is made (docs/adr/0017, 0026)
 cargo run -p omaspec-app -- lint FILE      # --project DIR for the state machines; also fmt, outline, inspect (a machine's transitions, a scenario's messages and notes), extract
 cargo run -p omaspec-app -- trace FILE     # a JSON Lines trace against the state machines of its project; --json gives a deviation as a task; --as timing [-o picture]; --schema the format (docs/trace.md); --follow while it is written

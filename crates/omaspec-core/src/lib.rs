@@ -13,6 +13,7 @@ mod text;
 
 pub mod diff;
 pub mod embed;
+pub mod excalidraw;
 pub mod format;
 pub mod hand;
 pub mod kind;

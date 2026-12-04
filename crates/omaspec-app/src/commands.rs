@@ -982,6 +982,60 @@ pub fn theme(file: Option<PathBuf>) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Extracts a `[look]` style from an `.excalidraw` file (REQ-156), prints the
+/// `[look]` TOML to stdout, shows the extracted swatches on stderr, and with
+/// `apply` writes or updates `omaspec-project.toml` in that folder.
+pub fn theme_from_excalidraw(file: &Path, apply: Option<&Path>) -> Result<ExitCode> {
+    let raw =
+        fs::read_to_string(file).with_context(|| format!("could not read {}", file.display()))?;
+    let style = omaspec_core::excalidraw::parse(&raw)
+        .map_err(|why| anyhow::anyhow!("{}: {why}", file.display()))?;
+    let toml = omaspec_core::excalidraw::format_look_toml(&style.look);
+    let mut err = io::stderr();
+    writeln!(
+        err,
+        "read {} {} from {} (pack = \"{}\")",
+        style.elements,
+        if style.elements == 1 {
+            "element"
+        } else {
+            "elements"
+        },
+        file.display(),
+        style.look.pack.name()
+    )?;
+    for (name, hex) in &style.look.colors {
+        if let Ok(Some(c)) = omaspec_uml::parse_color(hex) {
+            let rgb = Rgb {
+                r: c.0,
+                g: c.1,
+                b: c.2,
+            };
+            writeln!(err, "{} {hex}  {name}", swatch(rgb))?;
+        }
+    }
+    if let Some(dir) = apply {
+        if !dir.is_dir() {
+            anyhow::bail!("{} is not a folder", dir.display());
+        }
+        let target = dir.join(omaspec_core::project::FILE);
+        let mut project = if target.exists() {
+            let existing = fs::read_to_string(&target)
+                .with_context(|| format!("could not read {}", target.display()))?;
+            omaspec_core::project::Project::parse(&existing)
+                .map_err(|e| anyhow::anyhow!("{}: {e}", target.display()))?
+        } else {
+            omaspec_core::project::Project::default()
+        };
+        project.look = Some(style.look);
+        fs::write(&target, project.to_toml())
+            .with_context(|| format!("could not write {}", target.display()))?;
+        writeln!(err, "wrote {}", target.display())?;
+    }
+    write!(stdout(), "{toml}")?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// A two-cell truecolor block.
 fn swatch(c: Rgb) -> String {
     format!("\x1b[48;2;{};{};{}m  \x1b[0m", c.r, c.g, c.b)

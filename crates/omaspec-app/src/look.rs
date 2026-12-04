@@ -112,6 +112,8 @@ enum Kind {
     Pack(Pack),
     /// The color pack in these colors.
     Colors(Hex),
+    /// Hand-drawn sketch look in custom colors (e.g. from Excalidraw, REQ-156).
+    Sketch(Hex),
     /// The light and the dark colors, one SVG.
     Auto(Hex, Hex),
 }
@@ -131,7 +133,8 @@ impl Skin {
             LookPack::Plain => Kind::Pack(Pack::Plain),
             LookPack::Spec => Kind::Pack(Pack::Spec),
             LookPack::Presentation => Kind::Pack(Pack::Presentation),
-            LookPack::Sketch => Kind::Pack(Pack::Sketch),
+            LookPack::Sketch if look.colors.is_empty() => Kind::Pack(Pack::Sketch),
+            LookPack::Sketch => Kind::Sketch(colors(&skin::SKETCH_COLORS)),
             LookPack::Vivid => Kind::Pack(Pack::Vivid),
             LookPack::Light => Kind::Colors(colors(&LIGHT)),
             LookPack::Dark => Kind::Colors(colors(&DARK)),
@@ -195,6 +198,7 @@ impl Skin {
         match &self.kind {
             Kind::Pack(pack) => (*pack, LIGHT),
             Kind::Colors(hex) | Kind::Auto(hex, _) => (Pack::Omarchy, hex.colors()),
+            Kind::Sketch(hex) => (Pack::Sketch, hex.colors()),
         }
     }
 }
@@ -255,7 +259,9 @@ pub fn stage(skin: Option<&Skin>) -> (omaspec_uml::Color, omaspec_uml::Color) {
             background: pack.paper(),
             ..LIGHT
         }),
-        Some(Kind::Colors(hex) | Kind::Auto(hex, _)) => export::stage(&hex.colors()),
+        Some(Kind::Colors(hex) | Kind::Sketch(hex) | Kind::Auto(hex, _)) => {
+            export::stage(&hex.colors())
+        }
         None => export::stage(&LIGHT),
     }
 }
@@ -421,6 +427,28 @@ pub fn overlay(
 /// `text` as drawn in `skin`, with where the pack sits; for `auto`, in
 /// the light palette.
 pub fn apply(text: &str, language: Language, skin: &Skin) -> (String, Option<LineShift>) {
+    if let Kind::Sketch(hex) = &skin.kind {
+        let colors = hex.colors();
+        let laid = skin::edit_sketch_in(text, language, &colors, skin.font.as_deref()).map(
+            |(range, replacement)| {
+                let shift = LineShift {
+                    at: text[..range.start].matches('\n').count(),
+                    added: replacement.matches('\n').count(),
+                    replaced: text[range.clone()].matches('\n').count(),
+                };
+                let shown = format!(
+                    "{}{replacement}{}",
+                    &text[..range.start],
+                    &text[range.end..]
+                );
+                (shown, shift)
+            },
+        );
+        return match laid {
+            Some((shown, shift)) => (shown, Some(shift)),
+            None => (text.to_owned(), None),
+        };
+    }
     let (pack, colors) = skin.pack();
     let laid = overlay(text, language, pack, &colors, skin.font.as_deref());
     match laid {

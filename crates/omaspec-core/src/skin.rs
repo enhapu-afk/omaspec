@@ -360,6 +360,19 @@ pub struct Colors<'a> {
     pub spots: Spots<'a>,
 }
 
+/// Default colors for a custom sketch look (`pack = "sketch"` with overrides
+/// in `omaspec-project.toml`, REQ-156).
+pub const SKETCH_COLORS: Colors<'static> = Colors {
+    background: SKETCH.paper,
+    surface: SKETCH.boxes.0,
+    text: SKETCH.text,
+    accent: SKETCH.line,
+    muted: SKETCH.muted,
+    note: SKETCH.note.0,
+    destroy: "#E03131",
+    spots: PLANTUML_SPOTS,
+};
+
 const PLANTUML_MARK: &str = "' skin: ";
 const PLANTUML_END: &str = "' end of skin";
 const MERMAID_MARK: &str = "%% skin: ";
@@ -434,6 +447,75 @@ pub fn edit_in(
             Some((at..at, text))
         }
         (None, None) => None,
+    }
+}
+
+/// Like [`edit_in`] for [`Pack::Sketch`], but using custom `colors` instead
+/// of the fixed pastel swatch (used for custom sketch looks such as those
+/// imported from Excalidraw, REQ-156).
+pub fn edit_sketch_in(
+    code: &str,
+    language: Language,
+    colors: &Colors,
+    font: Option<&str>,
+) -> Option<(Range<usize>, String)> {
+    let font = font.filter(|f| is_font(f));
+    let lines = line_ranges(code);
+    let block = match language {
+        Language::PlantUml => plantuml_block(code, &lines),
+        Language::Mermaid => mermaid_block(code, &lines),
+    };
+    let text = match language {
+        Language::PlantUml => {
+            let kind = crate::kind::plantuml_block(code);
+            let mut rendered = match kind.as_str() {
+                "json" => tables_omarchy("jsonDiagram", colors, font),
+                "yaml" => tables_omarchy("yamlDiagram", colors, font),
+                "nwdiag" => network_omarchy(colors, font),
+                _ => {
+                    let bare = match &block {
+                        Some(range) => format!("{}{}", &code[..range.start], &code[range.end..]),
+                        None => code.to_owned(),
+                    };
+                    let mut out = plantuml(
+                        Pack::Omarchy,
+                        colors,
+                        font,
+                        styled(&bare),
+                        self::flows(&bare),
+                    );
+                    if let Some(nl) = out.find('\n') {
+                        out.insert_str(nl + 1, "skinparam handwritten true\n");
+                    }
+                    out
+                }
+            };
+            let from = format!("{PLANTUML_MARK}{} (Omaspec)", Pack::Omarchy.name());
+            let to = format!("{PLANTUML_MARK}{} (Omaspec)", Pack::Sketch.name());
+            if let Some(rest) = rendered.strip_prefix(&from) {
+                rendered = format!("{to}{rest}");
+            }
+            rendered
+        }
+        Language::Mermaid => {
+            let mut rendered = mermaid(Pack::Omarchy, colors, font);
+            let from = format!("{MERMAID_MARK}{} (Omaspec)", Pack::Omarchy.name());
+            let to = format!("{MERMAID_MARK}{} (Omaspec)", Pack::Sketch.name());
+            if let Some(rest) = rendered.strip_prefix(&from) {
+                rendered = format!("{to}{rest}");
+            }
+            rendered.replacen("%%{init: {", "%%{init: {\"look\": \"handDrawn\", ", 1)
+        }
+    };
+    match block {
+        Some(range) => (code[range.clone()] != text).then_some((range, text)),
+        None => {
+            let at = match language {
+                Language::PlantUml => plantuml_spot(code, &lines),
+                Language::Mermaid => mermaid_spot(code, &lines),
+            };
+            Some((at..at, text))
+        }
     }
 }
 
@@ -1254,5 +1336,47 @@ mod tests {
             Some(Pack::Omarchy),
         );
         assert!(lines.contains("spotClass"), "{lines}");
+    }
+
+    #[test]
+    fn custom_sketch_colors_apply_handwritten_look_in_both_languages() {
+        let custom = Colors {
+            background: "#fffdf6",
+            surface: "#a5d8ff",
+            text: "#1e1e1e",
+            accent: "#1971c2",
+            muted: "#868e96",
+            note: "#ffec99",
+            destroy: "#e03131",
+            spots: PLANTUML_SPOTS,
+        };
+        let puml = "@startuml\n[*] --> Idle\n@enduml\n";
+        let (_, block) = edit_sketch_in(puml, Language::PlantUml, &custom, None).unwrap();
+        assert!(block.starts_with("' skin: sketch (Omaspec)\n"), "{block}");
+        assert!(block.contains("skinparam handwritten true\n"), "{block}");
+        assert!(
+            block.contains("skinparam backgroundColor #fffdf6\n"),
+            "{block}"
+        );
+        assert!(
+            block.contains("skinparam StateBackgroundColor #a5d8ff\n"),
+            "{block}"
+        );
+        assert!(
+            block.contains("skinparam StateBorderColor #1971c2\n"),
+            "{block}"
+        );
+
+        let mmd = "flowchart LR\n  A --> B\n";
+        let (_, block) =
+            edit_sketch_in(mmd, Language::Mermaid, &custom, Some("sans-serif")).unwrap();
+        assert!(block.starts_with("%% skin: sketch (Omaspec)\n"), "{block}");
+        assert!(block.contains("\"look\": \"handDrawn\""), "{block}");
+        assert!(block.contains("\"primaryColor\": \"#a5d8ff\""), "{block}");
+        assert!(
+            block.contains("\"primaryBorderColor\": \"#1971c2\""),
+            "{block}"
+        );
+        assert!(block.contains("\"fontFamily\": \"sans-serif\""), "{block}");
     }
 }

@@ -3686,3 +3686,114 @@ fn build_with_no_bar_and_no_code_matches_png_size() {
     assert_eq!((gif_w, gif_h), (png_w, png_h));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn theme_from_excalidraw_extracts_and_applies_a_sketch_look() {
+    let dir = scratch("excalidraw-theme");
+    fs::write(dir.join("omaspec-project.toml"), "name = \"My Sketches\"\n").unwrap();
+    let excalidraw = dir.join("style.excalidraw");
+    fs::write(
+        &excalidraw,
+        r##"{
+            "type": "excalidraw",
+            "version": 2,
+            "appState": { "viewBackgroundColor": "#fffdf6" },
+            "elements": [
+                { "type": "rectangle", "strokeColor": "#1971c2", "backgroundColor": "#a5d8ff", "roughness": 1 },
+                { "type": "rectangle", "strokeColor": "#f08c00", "backgroundColor": "#ffec99", "roughness": 1 },
+                { "type": "arrow", "strokeColor": "#1971c2", "backgroundColor": "transparent", "roughness": 1 },
+                { "type": "text", "strokeColor": "#1e1e1e", "fontFamily": 5 }
+            ]
+        }"##,
+    )
+    .unwrap();
+
+    // Print extracted [look] TOML without modifying the project.
+    let out = omaspec(&["theme", "--from-excalidraw", excalidraw.to_str().unwrap()]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("[look]"), "{stdout}");
+    assert!(stdout.contains("pack = \"sketch\""), "{stdout}");
+    assert!(stdout.contains("surface = \"#a5d8ff\""), "{stdout}");
+    assert!(stdout.contains("accent = \"#1971c2\""), "{stdout}");
+
+    // Apply directly to omaspec-project.toml while preserving its name.
+    let out = omaspec(&[
+        "theme",
+        "--from-excalidraw",
+        excalidraw.to_str().unwrap(),
+        "--apply",
+        dir.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let toml = fs::read_to_string(dir.join("omaspec-project.toml")).unwrap();
+    assert!(toml.contains("name = \"My Sketches\""), "{toml}");
+    assert!(toml.contains("pack = \"sketch\""), "{toml}");
+
+    // Render both PlantUML and Mermaid diagrams using the applied Excalidraw look.
+    let puml = dir.join("flow.puml");
+    fs::write(
+        &puml,
+        "@startuml\n[*] --> Ready\nReady --> Done : go\n@enduml\n",
+    )
+    .unwrap();
+    let puml_svg = dir.join("flow.svg");
+    let out = omaspec(&[
+        "render",
+        puml.to_str().unwrap(),
+        "-o",
+        puml_svg.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = fs::read_to_string(&puml_svg).unwrap().to_ascii_lowercase();
+    assert!(
+        svg.contains("#a5d8ff"),
+        "custom Excalidraw surface fill: {svg}"
+    );
+    assert!(
+        svg.contains("#1971c2"),
+        "custom Excalidraw accent stroke: {svg}"
+    );
+    assert!(
+        svg.contains("#fffdf6"),
+        "custom Excalidraw canvas background: {svg}"
+    );
+
+    let mmd = dir.join("graph.mmd");
+    fs::write(&mmd, "flowchart LR\n  A[Start] --> B[End]\n").unwrap();
+    let mmd_svg = dir.join("graph.svg");
+    let out = omaspec(&[
+        "render",
+        mmd.to_str().unwrap(),
+        "-o",
+        mmd_svg.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = fs::read_to_string(&mmd_svg).unwrap().to_ascii_lowercase();
+    assert!(
+        svg.contains("#a5d8ff"),
+        "Mermaid Excalidraw surface fill: {svg}"
+    );
+    assert!(
+        svg.contains("#1971c2"),
+        "Mermaid Excalidraw accent stroke: {svg}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

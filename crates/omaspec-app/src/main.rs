@@ -795,11 +795,25 @@ enum Command {
         #[arg(last = true, required = true)]
         command: Vec<std::ffi::OsString>,
     },
-    /// Show the palette Omaspec reads from the active Omarchy theme.
+    /// Show the palette Omaspec reads from the active Omarchy theme, or
+    /// extract a sketch look from an Excalidraw file.
     Theme {
         /// Read this colors.toml instead of the active theme.
         #[arg(long)]
         file: Option<PathBuf>,
+        /// Extract a [look] sketch style from an Excalidraw file (.excalidraw).
+        #[arg(long, value_name = "FILE", conflicts_with = "file")]
+        from_excalidraw: Option<PathBuf>,
+        /// Write the extracted [look] into omaspec-project.toml in this folder
+        /// (defaults to the current folder when given without a path).
+        #[arg(
+            long,
+            value_name = "DIR",
+            requires = "from_excalidraw",
+            num_args = 0..=1,
+            default_missing_value = "."
+        )]
+        apply: Option<PathBuf>,
     },
 }
 
@@ -1205,7 +1219,14 @@ fn main() -> ExitCode {
             output,
             force,
         }) => commands::extract(&image, output.as_deref(), force),
-        Some(Command::Theme { file }) => commands::theme(file),
+        Some(Command::Theme {
+            file,
+            from_excalidraw,
+            apply,
+        }) => match from_excalidraw {
+            Some(path) => commands::theme_from_excalidraw(&path, apply.as_deref()),
+            None => commands::theme(file),
+        },
         #[cfg(target_os = "linux")]
         Some(Command::Sandbox { scratch, command }) => sandbox::run(&scratch, &command),
         #[cfg(not(target_os = "linux"))]
