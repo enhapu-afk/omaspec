@@ -447,30 +447,51 @@ impl App {
         // on, so it reads as something to press and tells what is shown.
         let toggle = |on: bool, label: &'static str, command| {
             let ink = if on { p.accent } else { p.dark_foreground };
-            button(self.label(label, ink))
-                .padding([1, 8])
-                .on_press(Message::Command(command))
-                .style(move |_: &Theme, status| button::Style {
-                    background: Some(
-                        ui::color(match status {
-                            button::Status::Hovered | button::Status::Pressed => p.selection,
-                            _ => p.lighter_background,
-                        })
-                        .into(),
-                    ),
-                    border: iced::Border {
-                        radius: 9.0.into(),
-                        width: if on { 1.0 } else { 0.0 },
-                        color: ui::color(p.accent),
-                    },
-                    ..button::Style::default()
-                })
+            button(
+                text(label)
+                    .font(self.font)
+                    .size(11.0)
+                    .color(ui::color(ink))
+                    .wrapping(text::Wrapping::None),
+            )
+            .padding([2, 6])
+            .on_press(Message::Command(command))
+            .style(move |_: &Theme, status| button::Style {
+                background: Some(
+                    ui::color(match status {
+                        button::Status::Hovered | button::Status::Pressed => p.selection,
+                        _ => p.lighter_background,
+                    })
+                    .into(),
+                ),
+                border: iced::Border {
+                    radius: 9.0.into(),
+                    width: if on { 1.0 } else { 0.0 },
+                    color: ui::color(p.accent),
+                },
+                ..button::Style::default()
+            })
         };
+        let a_title = self.doc().name();
+        let a_name = responsive({
+            let a_title = a_title.clone();
+            move |size| {
+                self.small(
+                    shortened(&a_title, size.width, ui::TYPE_SMALL),
+                    p.foreground,
+                )
+                .into()
+            }
+        });
         let a_bar = row![
-            self.label("A", p.accent),
-            container(self.label(self.doc().name(), p.foreground)).clip(true),
+            self.small("A", p.accent),
+            container(a_name)
+                .width(Length::Fill)
+                .height(ui::TYPE_SMALL * 1.4)
+                .clip(true),
         ]
-        .spacing(8);
+        .spacing(8)
+        .align_y(Alignment::Center);
         // What B shows is one of three: pressing the one that is on again
         // goes back to the diagram, as the commands do.
         let diagram = !c.show_diff && !c.show_behavior;
@@ -486,16 +507,50 @@ impl App {
         } else {
             toggle(false, "diagram", back).into()
         };
+        let b_title = c.title.clone();
+        let b_name = responsive({
+            let b_title = b_title.clone();
+            move |size| {
+                let text = if size.width < 46.0 {
+                    String::new()
+                } else {
+                    shortened(&b_title, size.width, ui::TYPE_SMALL)
+                };
+                self.small(text, p.foreground).into()
+            }
+        });
+        let b_head = ui::hint(
+            row![
+                self.small("B", p.accent),
+                container(b_name)
+                    .width(Length::Fill)
+                    .height(ui::TYPE_SMALL * 1.4)
+                    .clip(true),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            b_title,
+            p,
+            self.font,
+            iced::widget::tooltip::Position::Bottom,
+        );
+        let sync_tip = if c.sync {
+            "Zoom A and B together (on)"
+        } else {
+            "Zoom A and B together"
+        };
         let b_bar = row![
-            self.label("B", p.accent),
-            container(self.label(c.title.clone(), p.foreground))
-                .width(Length::Fill)
-                .clip(true),
+            container(b_head).width(Length::Fill),
             shows,
             toggle(c.show_diff, "lines", Command::CompareDiff),
             toggle(c.show_behavior, "behavior", Command::CompareBehavior),
-            Space::new().width(8),
-            toggle(c.sync, "zoom together", Command::CompareSync),
+            ui::hint(
+                toggle(c.sync, "sync", Command::CompareSync),
+                sync_tip,
+                p,
+                self.font,
+                iced::widget::tooltip::Position::Bottom,
+            ),
             ui::hint(
                 toggle(false, "×", Command::StopCompare),
                 "Stop comparing",
@@ -504,7 +559,7 @@ impl App {
                 iced::widget::tooltip::Position::Bottom,
             ),
         ]
-        .spacing(4)
+        .spacing(3)
         .align_y(Alignment::Center);
         let stacked = c.lies_stacked(paper.shape());
         let (a, b) = (
@@ -535,7 +590,7 @@ impl App {
             .into();
         }
         let line = |row: &Row| -> Element<'_, Message> {
-            let (number, sign, text, color, line) = match row {
+            let (number, sign, body, color, line) = match row {
                 Row::Same { line, text } => {
                     (format!("{}", line + 1), " ", text, p.dark_foreground, *line)
                 }
@@ -548,12 +603,21 @@ impl App {
                 }
             };
             let content = row![
-                container(self.label(number, p.dark_foreground))
-                    .width(Length::Fixed(40.0))
+                container(self.small(number, p.dark_foreground))
+                    .width(Length::Fixed(30.0))
                     .align_x(Alignment::End),
-                self.label(format!("{sign} {text}"), color),
+                container(self.small(sign, color)).width(Length::Fixed(10.0)),
+                container(
+                    text(body.clone())
+                        .font(self.font)
+                        .size(ui::TYPE_SMALL)
+                        .color(ui::color(color))
+                        .wrapping(text::Wrapping::WordOrGlyph),
+                )
+                .width(Length::Fill),
             ]
-            .spacing(8);
+            .spacing(6)
+            .align_y(Alignment::Start);
             self.entry(content, 0, false, Message::JumpTo(line))
         };
         let bg = ui::color(p.background);
@@ -634,8 +698,15 @@ impl App {
         let doc = self.doc();
         let current = doc.outline_at_caret();
         let rows = doc.outline.iter().enumerate().map(|(i, entry)| {
+            let tag_w = if entry.tag.is_empty() {
+                0.0
+            } else {
+                entry.tag.chars().count() as f32 * ui::TYPE_SMALL * 0.6 + 6.0
+            };
+            let avail = (200.0 - (18.0 + 12.0 * entry.depth as f32) - tag_w - 6.0).max(0.0);
+            let shown = shortened(&entry.label, avail, ui::TYPE_SMALL);
             let content = row![
-                self.small(entry.label.clone(), p.foreground),
+                self.small(shown, p.foreground),
                 self.small(entry.tag.clone(), p.dark_foreground),
             ]
             .spacing(6);
@@ -846,14 +917,16 @@ impl App {
             .get(Path::new(""))
             .is_none_or(|listing| listing.children.is_empty() && listing.more == 0);
         let body: Element<'_, Message> = if empty {
-            hint("this folder is empty")
+            container(hint("this folder is empty"))
+                .height(Length::Fill)
+                .into()
         } else {
             // The kinds of the files show only where every name fits
-            // beside its kind.
+            // beside its kind; names wider than the sidebar end in an ellipsis.
             responsive(move |size| {
                 let tags = self.widest_row(Path::new(""), 0) <= size.width;
                 scrollable(
-                    column(self.project_rows(Path::new(""), 0, tags))
+                    column(self.project_rows(Path::new(""), 0, tags, size.width))
                         .spacing(1)
                         .padding(Padding::ZERO.bottom(4)),
                 )
@@ -868,31 +941,48 @@ impl App {
             (None, None) => name.as_str(),
         };
         let mut parts = vec![self.heading(title)];
-        // In Help Omaspec the line under the heading leads back; in a
-        // project it points to the file picker until that has been used.
-        match &self.help {
-            Some(help) => {
-                let back = match &help.back {
-                    Some(dir) => format!(
-                        "← back to {}",
-                        dir.file_name().map_or_else(
-                            || dir.display().to_string(),
-                            |n| n.to_string_lossy().into_owned()
-                        )
-                    ),
-                    None => "← leave Help Omaspec".into(),
-                };
-                parts.push(self.entry(
-                    self.small(back, p.accent),
-                    0,
-                    false,
-                    Message::Command(Command::LeaveHelp),
-                ));
-            }
-            None if !self.picked => parts.push(hint("Ctrl+P finds diagrams")),
-            None => {}
+        // In Help Omaspec the line under the heading leads back.
+        if let Some(help) = &self.help {
+            let back = match &help.back {
+                Some(dir) => format!(
+                    "← back to {}",
+                    dir.file_name().map_or_else(
+                        || dir.display().to_string(),
+                        |n| n.to_string_lossy().into_owned()
+                    )
+                ),
+                None => "← leave Help Omaspec".into(),
+            };
+            parts.push(self.entry(
+                self.small(back, p.accent),
+                0,
+                false,
+                Message::Command(Command::LeaveHelp),
+            ));
         }
         parts.push(body);
+        // In a project, point quietly at the file picker from the footer
+        // until it has been used once.
+        if self.help.is_none() && !empty && !self.picked {
+            parts.push(
+                container(
+                    self.entry(
+                        row![self.keys("Ctrl+P"), self.small("find files", quiet)]
+                            .spacing(6)
+                            .align_y(Alignment::Center),
+                        0,
+                        false,
+                        Message::Command(Command::Pick),
+                    ),
+                )
+                .padding(Padding {
+                    top: 4.0,
+                    bottom: 8.0,
+                    ..Padding::ZERO
+                })
+                .into(),
+            );
+        }
         column(parts).padding([0, 8]).height(Length::Fill).into()
     }
 
@@ -920,8 +1010,15 @@ impl App {
     }
 
     /// The rows under `dir` (relative to the project; empty is the root),
-    /// with the files' kinds if `tags`.
-    fn project_rows(&self, dir: &Path, depth: usize, tags: bool) -> Vec<Element<'_, Message>> {
+    /// with the files' kinds if `tags`. Names wider than `width` end in an
+    /// ellipsis and carry a tooltip with the full name.
+    fn project_rows(
+        &self,
+        dir: &Path,
+        depth: usize,
+        tags: bool,
+        width: f32,
+    ) -> Vec<Element<'_, Message>> {
         let Some(folder) = &self.folder else {
             return Vec::new();
         };
@@ -932,6 +1029,7 @@ impl App {
         let quiet = ui::quiet(p);
         let active = self.doc().path.as_deref();
         let mut rows = Vec::new();
+        let pad = 18.0 + 12.0 * depth as f32;
         for child in &listing.children {
             let rel = if dir.as_os_str().is_empty() {
                 PathBuf::from(&child.name)
@@ -941,14 +1039,26 @@ impl App {
             if child.dir {
                 let open = self.open_dirs.contains(&rel);
                 let mark = if open { "▾" } else { "▸" };
-                let content = row![
-                    self.small(mark, quiet),
-                    self.small(child.name.clone(), p.foreground),
-                ]
-                .spacing(6);
-                rows.push(self.entry(content, depth, false, Message::ToggleDir(rel.clone())));
+                let avail = (width - pad - 18.0).max(0.0);
+                let shown = shortened(&child.name, avail, ui::TYPE_SMALL);
+                let clipped = shown != child.name;
+                let content = row![self.small(mark, quiet), self.small(shown, p.foreground),]
+                    .spacing(6)
+                    .align_y(Alignment::Center);
+                let row = self.entry(content, depth, false, Message::ToggleDir(rel.clone()));
+                rows.push(if clipped {
+                    ui::hint(
+                        row,
+                        child.name.clone(),
+                        p,
+                        self.font,
+                        iced::widget::tooltip::Position::Right,
+                    )
+                } else {
+                    row
+                });
                 if open {
-                    rows.extend(self.project_rows(&rel, depth + 1, tags));
+                    rows.extend(self.project_rows(&rel, depth + 1, tags, width));
                 }
             } else {
                 let path = folder.join(&rel);
@@ -960,8 +1070,14 @@ impl App {
                     }
                     None => Space::new().width(icons::SIZE).height(icons::SIZE).into(),
                 };
+                let tag_w = child.kind.as_ref().filter(|_| tags).map_or(0.0, |kind| {
+                    icons::label(kind).chars().count() as f32 * ui::TYPE_CAPTION * 0.6 + 14.0 + 8.0
+                });
+                let avail = (width - pad - icons::SIZE - 8.0 - tag_w - 4.0).max(0.0);
+                let shown = shortened(&child.name, avail, ui::TYPE_SMALL);
+                let clipped = shown != child.name;
                 let name = self.small(
-                    child.name.clone(),
+                    shown,
                     if open {
                         p.bright_foreground
                     } else {
@@ -972,12 +1088,23 @@ impl App {
                 if let Some(kind) = child.kind.as_ref().filter(|_| tags) {
                     content.push(self.tag(icons::label(kind)));
                 }
-                rows.push(self.entry(
+                let row = self.entry(
                     row(content).spacing(8).align_y(Alignment::Center),
                     depth,
                     front,
                     Message::Open(path),
-                ));
+                );
+                rows.push(if clipped {
+                    ui::hint(
+                        row,
+                        child.name.clone(),
+                        p,
+                        self.font,
+                        iced::widget::tooltip::Position::Right,
+                    )
+                } else {
+                    row
+                });
             }
         }
         if listing.more > 0 {

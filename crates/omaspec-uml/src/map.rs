@@ -373,11 +373,13 @@ pub enum Run {
     Up,
 }
 
-/// A message's arrow, and the band of the diagram it takes up; or a
-/// note of its own, without an arrow.
+/// A message's arrow, and the band of the diagram it takes up; a commit of
+/// a git graph; a moment of a timing diagram; or a note of its own, without
+/// an arrow.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
-    /// Zero-based line of the message, of the commit or of the note.
+    /// Zero-based line of the message, of the commit, of the moment or of
+    /// the note.
     pub line: usize,
     /// From the sender to the tip of the head; none for a note.
     pub points: Vec<(f32, f32)>,
@@ -386,8 +388,12 @@ pub struct Step {
     pub top: f32,
     pub bottom: f32,
     /// The boxes lit with it besides its arrow, `[x, y, w, h]`: a note
-    /// beside a message, or the note that is the step.
+    /// beside a message, the note that is the step, or the lanes across a
+    /// timing diagram's moment.
     pub also: Vec<[f32; 4]>,
+    /// Optional label shown in the play bar for this step (a timing diagram's
+    /// formatted timestamp).
+    pub label: Option<String>,
 }
 
 impl Map {

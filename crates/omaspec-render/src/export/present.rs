@@ -100,10 +100,15 @@ fn data(play: Play) -> Value {
     {
         return data;
     }
-    // A presentation lifts its veil down the page: a git graph whose time
-    // runs down plays there, one whose time runs across or up shows as its
-    // picture.
-    if !play.map.messages.is_empty() && play.map.run == omaspec_uml::map::Run::Down {
+    // A presentation lifts its veil down the page (sequence, vertical git
+    // graph) or left to right across it (timing diagrams, horizontal git
+    // graphs).
+    if !play.map.messages.is_empty()
+        && matches!(
+            play.map.run,
+            omaspec_uml::map::Run::Down | omaspec_uml::map::Run::Right
+        )
+    {
         return scenario_data(play.map);
     }
     json!({ "kind": "picture" })
@@ -118,20 +123,44 @@ fn round(value: f32) -> f64 {
     (f64::from(value) * 100.0).round() / 100.0
 }
 
-/// A scenario: each step where it is, a message's or a note's of its own
-/// (REQ-106), with the boxes lit with it, and the boxes under them.
+/// A scenario: each step where it is, a message's, a timing moment's or a
+/// note's of its own (REQ-106), with the boxes lit with it, and the boxes
+/// under them.
 fn scenario_data(map: &Map) -> Value {
-    let steps: Vec<Value> = map
-        .steps()
+    let steps = map.steps();
+    let right = map.run == omaspec_uml::map::Run::Right;
+    let clear = right
+        .then(|| {
+            let from_also = steps
+                .iter()
+                .flat_map(|s| s.also.iter().map(|r| r[1]))
+                .fold(f32::INFINITY, f32::min);
+            if from_also.is_finite() {
+                from_also
+            } else {
+                steps
+                    .iter()
+                    .flat_map(|s| s.points.iter().map(|p| p.1))
+                    .fold(f32::INFINITY, f32::min)
+                    - 48.0
+            }
+        })
+        .filter(|y| y.is_finite())
+        .map(round);
+    let steps: Vec<Value> = steps
         .iter()
         .map(|step| {
-            json!({
+            let mut obj = json!({
                 "points": step.points.iter().copied().map(point).collect::<Vec<_>>(),
                 "also": step.also.iter().map(|&[x, y, w, h]| [round(x), round(y), round(w), round(h)]).collect::<Vec<_>>(),
                 "top": round(step.top),
                 "bottom": round(step.bottom),
                 "took": play::travel_millis(&step.points),
-            })
+            });
+            if let Some(label) = &step.label {
+                obj["label"] = json!(label);
+            }
+            obj
         })
         .collect();
     let grounds: Vec<Value> = map
@@ -145,7 +174,16 @@ fn scenario_data(map: &Map) -> Value {
             })
         })
         .collect();
-    json!({ "kind": "scenario", "steps": steps, "grounds": grounds })
+    let mut out = json!({
+        "kind": "scenario",
+        "run": if right { "right" } else { "down" },
+        "steps": steps,
+        "grounds": grounds,
+    });
+    if let Some(clear) = clear {
+        out["clear"] = json!(clear);
+    }
+    out
 }
 
 /// A state machine: every state's box and every transition's route, and
@@ -563,5 +601,36 @@ console.log("stepped");
             "order",
         );
         assert_eq!(play_of(&page)["kind"], "picture");
+    }
+
+    /// A timing diagram plays left to right in an HTML presentation, carrying
+    /// its timestamp labels and keeping its title clear of the veil (REQ-157).
+    #[test]
+    fn a_timing_diagram_plays_right_across_a_presentation() {
+        let source = "@startuml\ntitle Pulse\nconcise \"Bus\" as B\n@0\nB is Idle\n@10\nB is Busy\n@30\nB is Done\n@enduml\n";
+        let (svg, map) = rendered(source, Language::PlantUml);
+        let (paper, accent) = colors();
+        let page = page(
+            &svg,
+            Some(Play {
+                map: &map,
+                code: Some((source, Language::PlantUml)),
+                paper,
+                accent,
+            }),
+            None,
+            "pulse",
+        );
+        let data = play_of(&page);
+        assert_eq!(data["kind"], "scenario");
+        assert_eq!(data["run"], "right");
+        assert!(data["clear"].as_f64().is_some());
+        let labels: Vec<&str> = data["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(labels, ["0", "10", "30"]);
     }
 }

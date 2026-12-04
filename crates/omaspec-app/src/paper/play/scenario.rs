@@ -45,8 +45,9 @@ pub struct ScenarioPlay {
     /// Where a veil going back to the right or up begins, from the top, in
     /// diagram units: what stands over the steps stays clear of it.
     pub(super) clear: Option<f32>,
-    /// Its steps are a git graph's commits.
-    pub(super) commits: bool,
+    /// What kind of linear steps these are: messages, git commits or timing
+    /// moments.
+    pub(super) kind: ScenarioKind,
     /// The diagram's boxes with a fill of their own: the veil dims what
     /// lies on them toward their color ([`Ground`]).
     pub(super) grounds: Vec<Ground>,
@@ -108,8 +109,12 @@ fn across_of(step: &Step, run: Run) -> (f32, f32) {
 /// its points and of the boxes lit with it to a little past the rightmost;
 /// run to the right, its column, from a little above the highest to a
 /// little below the lowest.
-pub(super) fn spot_of(step: &Step, run: Run) -> Spot4 {
-    let (across, above, below) = SPOT_PAD;
+pub(super) fn spot_of(step: &Step, run: Run, kind: ScenarioKind) -> Spot4 {
+    let (across, above, below) = if kind == ScenarioKind::Timing {
+        (8.0, 0.0, 0.0)
+    } else {
+        SPOT_PAD
+    };
     let (low, high) = across_of(step, run);
     if run == Run::Right {
         (
@@ -199,7 +204,7 @@ impl ScenarioPlay {
         let k = ease_out(fraction(now.saturating_duration_since(self.moved), REVEAL));
         let spot = self
             .band_span(k)
-            .unwrap_or_else(|| spot_of(&self.steps[index], self.run));
+            .unwrap_or_else(|| spot_of(&self.steps[index], self.run, self.kind));
         Some(Leaving {
             index,
             light: self.light_now(now)?,
@@ -222,7 +227,7 @@ impl ScenarioPlay {
         let to = self
             .at
             .checked_sub(1)
-            .map(|i| spot_of(&self.steps[i], self.run));
+            .map(|i| spot_of(&self.steps[i], self.run, self.kind));
         let from = self.leave.as_ref().map(|left| left.spot);
         match (from, to) {
             (Some(a), Some(b)) => Some((
@@ -273,7 +278,12 @@ impl ScenarioPlay {
         Offer::Scenario {
             at: self.at,
             of: self.steps.len(),
-            commits: self.commits,
+            kind: self.kind,
+            moment: self
+                .at
+                .checked_sub(1)
+                .and_then(|i| self.steps.get(i))
+                .and_then(|step| step.label.clone()),
         }
     }
 
@@ -466,6 +476,36 @@ impl ScenarioPlay {
         if let Some(index) = self.at.checked_sub(1) {
             self.draw_step(frame, look, view, index, now);
         }
+        if self.kind == ScenarioKind::Timing {
+            self.draw_playhead(frame, look, view, now);
+        }
+    }
+
+    /// A vertical glowing cursor sweeping along a timing diagram's axis at
+    /// the leading edge of what has been revealed so far.
+    fn draw_playhead(&self, frame: &mut Frame, look: &Look, view: &Viewer, now: Instant) {
+        let alpha = self.standing(now);
+        if alpha <= 0.01 {
+            return;
+        }
+        let Some(&[_, top_y, _, band_h]) = self.steps.first().and_then(|step| step.also.first())
+        else {
+            return;
+        };
+        let x = self.edge(now);
+        let p0 = view.point((x, top_y));
+        let p1 = view.point((x, top_y + band_h));
+        let line = Path::line(p0, p1);
+        frame.stroke(&line, soft(look.accent, 6.0, 0.16 * alpha));
+        frame.stroke(&line, soft(look.accent, 1.8, 0.85 * alpha));
+        frame.fill(
+            &Path::circle(p1, 5.5),
+            with_alpha(look.accent, 0.22 * alpha),
+        );
+        frame.fill(
+            &Path::circle(p1, 3.0),
+            with_alpha(look.accent, 0.95 * alpha),
+        );
     }
 
     /// The light around the message, gliding from the one before. It

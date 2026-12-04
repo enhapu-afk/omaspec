@@ -2489,6 +2489,7 @@ impl<'a> Drawer<'a> {
             top: band_top,
             bottom: after,
             also,
+            label: None,
         });
     }
 
@@ -2738,6 +2739,7 @@ impl<'a> Drawer<'a> {
                 y + height + 3.0
             },
             also: vec![[x, y, width, height]],
+            label: None,
         });
         if let Some((column, right)) = beside {
             self.drawn.notes.push(room::Note {

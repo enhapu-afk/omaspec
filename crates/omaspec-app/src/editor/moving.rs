@@ -810,8 +810,8 @@ impl Stage {
                 // every one up to `SCENARIO_STEPS` without `--steps`, none
                 // past its end.
                 let at = match offer {
-                    Some(paper::Offer::Scenario { at, of, commits }) => {
-                        scenario = Some((at, of, commits));
+                    Some(paper::Offer::Scenario { at, of, kind, .. }) => {
+                        scenario = Some((at, of, kind));
                         if at >= of {
                             break;
                         }
@@ -868,8 +868,8 @@ impl Stage {
             self.step(moving);
         }
         Ok(match scenario {
-            Some((at, of, commits)) if at < of => {
-                stopped(at, of, commits, notes > 0, args.steps.is_some())
+            Some((at, of, kind)) if at < of => {
+                stopped(at, of, kind, notes > 0, args.steps.is_some())
             }
             _ if taken.is_empty() => "played".to_owned(),
             _ => taken.join(", "),
@@ -1240,14 +1240,16 @@ fn choose(
 /// messages, short of its end, so it is not taken for the whole; one
 /// that stopped at [`SCENARIO_STEPS`], not `asked` to, says how to play
 /// them all.
-fn stopped(at: usize, of: usize, commits: bool, notes: bool, asked: bool) -> String {
-    let what = match (commits, notes, of) {
-        (true, _, 1) => "commit",
-        (true, _, _) => "commits",
-        (false, true, 1) => "step",
-        (false, true, _) => "steps",
-        (false, false, 1) => "message",
-        (false, false, _) => "messages",
+fn stopped(at: usize, of: usize, kind: paper::ScenarioKind, notes: bool, asked: bool) -> String {
+    let what = match (kind, notes, of) {
+        (paper::ScenarioKind::Commits, _, 1) => "commit",
+        (paper::ScenarioKind::Commits, _, _) => "commits",
+        (paper::ScenarioKind::Timing, _, 1) => "moment",
+        (paper::ScenarioKind::Timing, _, _) => "moments",
+        (paper::ScenarioKind::Messages, true, 1) => "step",
+        (paper::ScenarioKind::Messages, true, _) => "steps",
+        (paper::ScenarioKind::Messages, false, 1) => "message",
+        (paper::ScenarioKind::Messages, false, _) => "messages",
     };
     let all = if asked {
         String::new()
@@ -1791,12 +1793,22 @@ mod tests {
         let (short, fewer) = record(Some(3));
         assert!(short.ends_with(", played 3 of 10 messages)"), "{short}");
         assert!(fewer < frames, "{fewer} of {frames}");
-        assert_eq!(stopped(0, 1, false, false, true), "played 0 of 1 message");
         assert_eq!(
-            stopped(50, 300, true, false, false),
+            stopped(0, 1, paper::ScenarioKind::Messages, false, true),
+            "played 0 of 1 message"
+        );
+        assert_eq!(
+            stopped(50, 300, paper::ScenarioKind::Commits, false, false),
             "played 50 of 300 commits; --steps 300 plays them all"
         );
-        assert_eq!(stopped(2, 5, false, true, true), "played 2 of 5 steps");
+        assert_eq!(
+            stopped(2, 5, paper::ScenarioKind::Messages, true, true),
+            "played 2 of 5 steps"
+        );
+        assert_eq!(
+            stopped(3, 6, paper::ScenarioKind::Timing, false, true),
+            "played 3 of 6 moments"
+        );
         let (past, more) = record(Some(30));
         assert!(past.ends_with(", played)"), "{past}");
         assert_eq!(more, frames, "steps past the end held again");

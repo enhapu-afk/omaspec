@@ -387,6 +387,18 @@ if (typeof document !== "undefined") {
       }
       make("path", { d, "fill-rule": "evenodd", fill: `url(#${id})` }, layer);
     };
+    /// A veil from `edge` to the right, in `color`, its first SOFT units
+    /// fading in (timing diagrams and horizontal git graphs).
+    const veilRight = (x, y, w, h, edge, color) => {
+      const left = Math.max(x, edge);
+      const right = x + w;
+      if (left >= right) return;
+      const id = `omaspec-veil-${made++}`;
+      const fade = make("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: edge, y1: 0, x2: edge + Present.SOFT, y2: 0 }, defs);
+      make("stop", { offset: 0, "stop-color": color, "stop-opacity": 0 }, fade);
+      make("stop", { offset: 1, "stop-color": color, "stop-opacity": Present.VEIL }, fade);
+      make("path", { d: rect(left, y, right - left, h), fill: `url(#${id})` }, layer);
+    };
     const line = (points) => points.map((p) => p.join(",")).join(" ");
     /// A light that runs along `points` from `delay` milliseconds on, for
     /// `duration` (as the pane's, worked out with the play).
@@ -436,43 +448,82 @@ if (typeof document !== "undefined") {
 
     if (data.kind === "scenario" && data.steps.length > 0) {
       const play = Present.scenario(data.steps);
+      const right = data.run === "right";
+      const timing = right && data.steps[0].label != null;
       const draw = () => {
         clear();
         const edge = play.edge();
-        // A box dims toward its own fill, the rest toward the paper; a
-        // box inside a box is left out of the outer one's veil, so each
-        // place has one veil.
-        const rects = data.grounds.map((ground) => ground.rect);
-        const within = (a, b) =>
-          a !== b && a[0] >= b[0] && a[1] >= b[1] && a[0] + a[2] <= b[0] + b[2] && a[1] + a[3] <= b[1] + b[3];
-        const inner = (outer) =>
-          rects.filter((r) => within(r, outer) && !rects.some((m) => within(r, m) && within(m, outer)));
-        veil(box.x, box.y, box.width, box.height, edge, paper, rects.filter((r) => !rects.some((o) => within(r, o))));
-        for (const ground of data.grounds) {
-          const [x, y, w, h] = ground.rect;
-          veil(x, y, w, h, edge, ground.fill, inner(ground.rect));
+        if (right) {
+          const topY = data.clear != null ? Math.max(box.y, data.clear) : box.y;
+          if (play.at < play.count) {
+            veilRight(box.x, topY, box.width, box.y + box.height - topY, edge, paper);
+          }
+        } else {
+          // A box dims toward its own fill, the rest toward the paper; a
+          // box inside a box is left out of the outer one's veil, so each
+          // place has one veil.
+          const rects = data.grounds.map((ground) => ground.rect);
+          const within = (a, b) =>
+            a !== b && a[0] >= b[0] && a[1] >= b[1] && a[0] + a[2] <= b[0] + b[2] && a[1] + a[3] <= b[1] + b[3];
+          const inner = (outer) =>
+            rects.filter((r) => within(r, outer) && !rects.some((m) => within(r, m) && within(m, outer)));
+          veil(box.x, box.y, box.width, box.height, edge, paper, rects.filter((r) => !rects.some((o) => within(r, o))));
+          for (const ground of data.grounds) {
+            const [x, y, w, h] = ground.rect;
+            veil(x, y, w, h, edge, ground.fill, inner(ground.rect));
+          }
         }
         const step = play.lit();
         if (step) {
-          // Across its arrow and the boxes lit with it: a note beside it,
-          // or the note that is the step.
-          const xs = step.points.map((p) => p[0])
-            .concat((step.also || []).flatMap(([x, , w]) => [x, x + w]));
-          make("rect", {
-            x: Math.min(...xs) - 18,
-            y: step.top - 6,
-            width: Math.max(...xs) - Math.min(...xs) + 36,
-            height: step.bottom - step.top + 12,
-            rx: 10,
-            fill: accent,
-            "fill-opacity": 0.09,
-            filter: "url(#omaspec-soft)",
-          }, layer);
+          if (right) {
+            const ys = step.points.map((p) => p[1])
+              .concat((step.also || []).flatMap(([, y, , h]) => [y, y + h]));
+            make("rect", {
+              x: step.top,
+              y: Math.min(...ys) - 8,
+              width: Math.max(1, step.bottom - step.top),
+              height: Math.max(...ys) - Math.min(...ys) + 16,
+              rx: 8,
+              fill: accent,
+              "fill-opacity": 0.09,
+              filter: "url(#omaspec-soft)",
+            }, layer);
+          } else {
+            // Across its arrow and the boxes lit with it: a note beside it,
+            // or the note that is the step.
+            const xs = step.points.map((p) => p[0])
+              .concat((step.also || []).flatMap(([x, , w]) => [x, x + w]));
+            make("rect", {
+              x: Math.min(...xs) - 18,
+              y: step.top - 6,
+              width: Math.max(...xs) - Math.min(...xs) + 36,
+              height: step.bottom - step.top + 12,
+              rx: 10,
+              fill: accent,
+              "fill-opacity": 0.09,
+              filter: "url(#omaspec-soft)",
+            }, layer);
+          }
           // A note has no arrow for a light: its band alone lights it.
           if (step.points.length > 1) light(step.points, 0, step.took);
         }
+        if (timing && play.at < play.count && data.steps[0].also && data.steps[0].also[0]) {
+          const [, topY, , bandH] = data.steps[0].also[0];
+          const botY = topY + bandH;
+          make("line", {
+            x1: edge, y1: topY, x2: edge, y2: botY,
+            stroke: accent, "stroke-width": 1.8, "stroke-opacity": 0.85,
+            filter: "url(#omaspec-glow)",
+          }, layer);
+          make("circle", { cx: edge, cy: botY, r: 3.2, fill: accent }, layer);
+        }
+        let counter = `${play.at} / ${play.count}`;
+        if (timing && step && step.label != null) {
+          const pre = /^[0-9-]/.test(step.label) && !/[:/]/.test(step.label) ? "@" : "";
+          counter = `${pre}${step.label} · ${counter}`;
+        }
         say(
-          span("at", `${play.at} / ${play.count}`),
+          span("at", counter),
           span("help", "→ next · ← back · Home start · F full screen"),
         );
       };

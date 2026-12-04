@@ -149,8 +149,27 @@ pub fn play_bar<'a>(
                 offered.push(vec![words("nothing can happen here".into(), muted).into()]);
             }
         }
-        Offer::Scenario { at, of, .. } => {
-            items.push(words(format!("● {at} / {of}"), accent).into());
+        Offer::Scenario {
+            at,
+            of,
+            kind,
+            moment,
+        } => {
+            let head = match (kind, moment) {
+                (super::ScenarioKind::Timing, Some(label)) => {
+                    let prefix = if label.starts_with(|c: char| c.is_ascii_digit() || c == '-')
+                        && !label.contains(':')
+                        && !label.contains('/')
+                    {
+                        "@"
+                    } else {
+                        ""
+                    };
+                    format!("● {prefix}{label} · {at} / {of}")
+                }
+                _ => format!("● {at} / {of}"),
+            };
+            items.push(words(head, accent).into());
             if tools {
                 pressed.push(tool("‹ back", (*at > 0).then_some(Ask::Back), p, font));
                 pressed.push(chip_next((*at < *of).then_some(Ask::Next), p, font));

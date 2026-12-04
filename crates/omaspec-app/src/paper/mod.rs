@@ -67,7 +67,7 @@ pub use bar::extra_height as play_bar_extra;
 pub use hand::Gesture;
 use passage::Passage;
 pub use passage::Showing;
-pub use play::{Ask, NOTHING_PLAYS, Offer, Play};
+pub use play::{Ask, NOTHING_PLAYS, Offer, Play, ScenarioKind};
 use raster::{Layer, Raster};
 pub use view::{Glide, View};
 

@@ -1626,6 +1626,54 @@ fn a_play_is_written_as_a_gif_that_moves() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn play_plays_a_timing_diagram_along_its_time_axis() {
+    let dir = scratch("play-timing");
+    let src = dir.join("wash.puml");
+    fs::write(
+        &src,
+        "@startuml\ntitle Wash\nconcise \"Program\" as P\nbinary \"Lock\" as L\n@0\nP is Idle\nL is low\n@10\nP is Wash\nL is high\n@30\nP is Idle\nL is low\n@enduml\n",
+    )
+    .unwrap();
+    // HTML presentation plays without a GPU.
+    let html = dir.join("wash.html");
+    let out = omaspec(&[
+        "render",
+        src.to_str().unwrap(),
+        "-o",
+        html.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains("\"run\":\"right\""), "horizontal timing play");
+    assert!(page.contains("\"label\":\"10\""), "timestamp labels");
+    // Animated GIF plays through the GPU path when a GPU is available.
+    let gif = dir.join("wash.gif");
+    let out = omaspec(&[
+        "play",
+        src.to_str().unwrap(),
+        "-o",
+        gif.to_str().unwrap(),
+        "--theme",
+        "built-in",
+        "--width",
+        "400",
+        "--fps",
+        "6",
+    ]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    if err.contains("no GPU") {
+        eprintln!("skipped: {err}");
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let bytes = fs::read(&gif).unwrap();
+    assert!(bytes.starts_with(b"GIF89a"), "a GIF");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// `omaspec coverage --river` draws the picture as a trace river: the
 /// ways as wide as taken, where a trace left the machine said in red.
 #[test]

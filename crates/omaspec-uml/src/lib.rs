@@ -530,7 +530,7 @@ fn draw_mapped(diagram: Diagram, source: &str) -> Result<(String, map::Map), Dec
             d.fold(&fold::read(source));
             structure::draw_mapped(&d)
         }
-        Diagram::Timing(d) => unmapped(timing::draw(&d)),
+        Diagram::Timing(d) => timing::draw_mapped(&d),
         Diagram::Gantt(d) => gantt::draw_mapped(&d),
         Diagram::Chart(d) => plot::draw_mapped(&d),
         Diagram::Flow(d) => unmapped(flow::draw(&d)),

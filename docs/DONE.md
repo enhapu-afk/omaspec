@@ -3832,6 +3832,26 @@ is open and the reasoning around it.
       with inner boxes, transparent containers crossfade without popping on the
       final frame, single-container folds always glide, and unfolding past the
       viewport merges the camera pan directly into the single 400 ms morph.
+- [x] UI polish pass across sidebar, compare pane and gallery (2026-12-03):
+      sidebar file, folder and outline entries now shorten long names with an
+      ellipsis and hover tooltip (`editor/view.rs`), and the `Ctrl+P` finder
+      hint sits as a clickable footer pill at the bottom of the sidebar.
+      Compare Pane B's header uses compact controls (`sync` with tooltip,
+      shortened title with full hover tooltip) so no button or `×` clips in
+      narrow split views, and diff lines wrap cleanly with hanging indents
+      aligned past the line number and `+/-` column. Gallery tiles place their
+      kind/language and `complex` badges in a clean card footer row below the
+      description instead of overlaying diagram thumbnails (`editor/gallery.rs`).
+- [x] REQ-157: play timing diagrams along the time axis (2026-12-04):
+      `timing/draw.rs` now emits chronological `Map::messages` along
+      `Run::Right` (one step per distinct instant across states, messages,
+      highlights, constraints or visited ticks, with each step's formatted
+      timestamp and lane span). `ScenarioPlay` sweeps the veil left to right
+      below the title with a glowing vertical playhead cursor on the time axis,
+      lights the active time slice across all lanes, shows each moment's
+      timestamp in the play bar and presenter view, marks timing diagrams as
+      playable in the gallery, and plays them in `omaspec play` (GIF, WebP,
+      APNG and HTML presentations via `present.rs` / `present.js`).
 
 ## Next
 

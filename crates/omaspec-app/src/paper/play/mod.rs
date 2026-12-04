@@ -42,7 +42,7 @@ pub use scenario::ScenarioPlay;
 
 /// Why a diagram that is drawn does not play: it is none of these.
 pub const NOTHING_PLAYS: &str =
-    "only a state machine, a sequence of messages or a git graph can be played";
+    "only a state machine, a sequence of messages, a timing diagram or a git graph can be played";
 
 /// How deep the shade over the stretch of a message the light has not
 /// reached yet is.
@@ -106,9 +106,17 @@ impl Play {
         if map.messages.is_empty() {
             return Err(NOTHING_PLAYS.into());
         }
-        // A git graph's veil keeps clear of what stands before its commits
-        // across the way they run: its title.
-        let clear = clear_of(&map.messages, map.run);
+        let classified = omaspec_core::classify(source, language);
+        let kind = if classified.kind == omaspec_core::Kind::Timing {
+            ScenarioKind::Timing
+        } else if classified.name == "Git graph" {
+            ScenarioKind::Commits
+        } else {
+            ScenarioKind::Messages
+        };
+        // A git graph's or timing diagram's veil keeps clear of what stands
+        // above its steps across the way they run: its title.
+        let clear = clear_of(&map.messages, map.run, kind);
         // The messages, and the notes of their own between them (REQ-106).
         let steps = map.steps();
         Ok(Play::Scenario(ScenarioPlay {
@@ -116,7 +124,7 @@ impl Play {
             steps,
             run: map.run,
             clear,
-            commits: omaspec_core::classify(source, language).name == "Git graph",
+            kind,
             grounds: map.grounds.clone(),
             at: 0,
             moved: now,
@@ -390,16 +398,23 @@ impl Play {
 
 /// Where a veil drawn back to the right or up begins, in diagram units:
 /// a little above the highest of the steps, their tags with them, so what
-/// stands over them (a git graph's title) is not veiled. None down the
+/// stands over them (a title or header) is not veiled. None down the
 /// page, whose veil begins past what is shown.
-fn clear_of(steps: &[omaspec_uml::map::Step], run: omaspec_uml::map::Run) -> Option<f32> {
+fn clear_of(
+    steps: &[omaspec_uml::map::Step],
+    run: omaspec_uml::map::Run,
+    kind: ScenarioKind,
+) -> Option<f32> {
     use omaspec_uml::map::Run;
     let highest = |of: &dyn Fn(&omaspec_uml::map::Step) -> f32| {
         steps.iter().map(of).fold(f32::INFINITY, f32::min)
     };
-    match run {
-        Run::Down => None,
-        Run::Right => Some(
+    match (run, kind) {
+        (Run::Down, _) => None,
+        (Run::Right, ScenarioKind::Timing) => Some(highest(&|step| {
+            step.also.iter().map(|r| r[1]).fold(f32::INFINITY, f32::min)
+        })),
+        (Run::Right, _) => Some(
             highest(&|step| {
                 step.points
                     .iter()
@@ -407,7 +422,7 @@ fn clear_of(steps: &[omaspec_uml::map::Step], run: omaspec_uml::map::Run) -> Opt
                     .fold(f32::INFINITY, f32::min)
             }) - 48.0,
         ),
-        Run::Up => Some(highest(&|step| step.top) - 24.0),
+        (Run::Up, _) => Some(highest(&|step| step.top) - 24.0),
     }
     .filter(|at| at.is_finite())
 }
@@ -531,6 +546,14 @@ pub fn every_offer_of(source: &str, language: Language) -> Option<Vec<Offered>> 
 /// each a label and the state it leads to.
 pub type Offered = (String, Vec<(String, String)>);
 
+/// What kind of linear timeline a [`ScenarioPlay`] steps through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScenarioKind {
+    Messages,
+    Commits,
+    Timing,
+}
+
 /// The bar under a playing diagram.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Offer {
@@ -551,8 +574,9 @@ pub enum Offer {
     Scenario {
         at: usize,
         of: usize,
-        /// Its steps are a git graph's commits, not messages.
-        commits: bool,
+        kind: ScenarioKind,
+        /// Formatted timestamp of the active moment in a timing diagram.
+        moment: Option<String>,
     },
     Trace {
         /// The trace's file name.

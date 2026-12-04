@@ -399,7 +399,8 @@ fn a_scenario_s_note_is_a_step_of_its_own() {
         Offer::Scenario {
             at: 0,
             of: 3,
-            commits: false
+            kind: ScenarioKind::Messages,
+            moment: None,
         }
     );
     play.ask(Ask::Next, t0);
@@ -419,7 +420,8 @@ fn a_scenario_unfolds_message_by_message() {
         Offer::Scenario {
             at: 0,
             of: 2,
-            commits: false
+            kind: ScenarioKind::Messages,
+            moment: None,
         }
     );
     play.ask(Ask::Next, t0);
@@ -430,7 +432,8 @@ fn a_scenario_unfolds_message_by_message() {
         Offer::Scenario {
             at: 2,
             of: 2,
-            commits: false
+            kind: ScenarioKind::Messages,
+            moment: None,
         }
     );
     assert_eq!(play.take_jump(t0), Some(2));
@@ -440,7 +443,8 @@ fn a_scenario_unfolds_message_by_message() {
         Offer::Scenario {
             at: 0,
             of: 2,
-            commits: false
+            kind: ScenarioKind::Messages,
+            moment: None,
         }
     );
     let flow = Play::new(
@@ -653,7 +657,8 @@ fn a_git_graph_plays_commit_by_commit_along_its_time() {
             Offer::Scenario {
                 at: 0,
                 of: 3,
-                commits: true
+                kind: ScenarioKind::Commits,
+                moment: None,
             }
         );
         let mut edges = Vec::new();
@@ -1013,4 +1018,73 @@ fn the_veil_goes_once_the_last_message_is_shown() {
     let now = standing(&play, t7);
     assert!(was > 0.05 && was < 0.95, "{was}");
     assert!((now - was).abs() < 0.01, "{was} then {now}");
+}
+
+/// A timing diagram plays left to right along its time axis, one step per
+/// distinct chronological moment, keeping the title and left row labels clear
+/// of the veil and reporting each moment's formatted timestamp (REQ-157).
+#[test]
+fn a_timing_diagram_plays_along_its_time_axis() {
+    let source = include_str!("../../../../../examples/gallery/washing-machine.puml");
+    let (_, map) = omaspec_uml::render_mapped(source, None).unwrap();
+    assert_eq!(map.run, omaspec_uml::map::Run::Right);
+    assert_eq!(map.messages.len(), 6);
+    let t0 = Instant::now();
+    let mut play = Play::new(source, Language::PlantUml, &map, t0).unwrap();
+    assert_eq!(
+        play.offer(),
+        Offer::Scenario {
+            at: 0,
+            of: 6,
+            kind: ScenarioKind::Timing,
+            moment: None,
+        }
+    );
+    let mut edges = Vec::new();
+    let mut moments = Vec::new();
+    let mut jumps = Vec::new();
+    for step in 0..=6 {
+        let Play::Scenario(scenario) = &play else {
+            panic!("a timing play");
+        };
+        assert!(scenario.clear.is_some(), "title stays clear of the veil");
+        edges.push(scenario.target());
+        if step > 0 {
+            if let Offer::Scenario { moment, .. } = play.offer() {
+                moments.push(moment.expect("timestamp"));
+            }
+            jumps.push(play.take_jump(t0).expect("line jump"));
+        }
+        play.ask(Ask::Next, t0);
+    }
+    assert_eq!(moments, ["0", "5", "15", "40", "55", "70"]);
+    assert!(
+        edges.windows(2).all(|pair| pair[1] > pair[0]),
+        "playhead advances left to right: {edges:?}"
+    );
+    assert!(
+        jumps.windows(2).all(|pair| pair[1] > pair[0]),
+        "source jumps advance in order: {jumps:?}"
+    );
+    // Back and restart work as expected.
+    play.ask(Ask::Back, t0);
+    assert_eq!(
+        play.offer(),
+        Offer::Scenario {
+            at: 5,
+            of: 6,
+            kind: ScenarioKind::Timing,
+            moment: Some("55".into()),
+        }
+    );
+    play.ask(Ask::Restart, t0);
+    assert_eq!(
+        play.offer(),
+        Offer::Scenario {
+            at: 0,
+            of: 6,
+            kind: ScenarioKind::Timing,
+            moment: None,
+        }
+    );
 }

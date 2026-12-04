@@ -986,47 +986,6 @@ impl App {
             Language::PlantUml => quiet,
         };
         let on_picture = ui::alpha(p.dark_background, 0.86 * rise * came.max(0.5));
-        layers.push(
-            container(
-                ui::pill(
-                    text(format!("{} · {}", icons::label(kind), language.name()))
-                        .font(self.font)
-                        .size(10.5)
-                        .color(ui::alpha(ui::mix(quiet, p.bright_foreground, 0.3), rise))
-                        .wrapping(text::Wrapping::None),
-                    Some(on_picture),
-                    None,
-                )
-                .padding([1, 8]),
-            )
-            .width(thumb.width)
-            .height(thumb.height)
-            .align_y(Alignment::End)
-            .padding(7)
-            .into(),
-        );
-        if EXAMPLES[index].complex {
-            layers.push(
-                container(
-                    ui::pill(
-                        text("complex")
-                            .font(self.font)
-                            .size(10.5)
-                            .color(ui::alpha(p.bright_foreground, rise))
-                            .wrapping(text::Wrapping::None),
-                        Some(on_picture),
-                        Some(ui::alpha(p.magenta, 0.7 * rise * came)),
-                    )
-                    .padding([1, 8]),
-                )
-                .width(thumb.width)
-                .height(thumb.height)
-                .align_x(Alignment::End)
-                .align_y(Alignment::End)
-                .padding(7)
-                .into(),
-            );
-        }
         if playable {
             let badge = ui::pill(
                 row![
@@ -1036,7 +995,7 @@ impl App {
                         .color(ui::alpha(p.accent, rise)),
                     text("plays")
                         .font(self.font)
-                        .size(10.5)
+                        .size(ui::TYPE_CAPTION)
                         .color(ui::alpha(p.bright_foreground, rise)),
                 ]
                 .spacing(5)
@@ -1079,18 +1038,57 @@ impl App {
                 .size(size)
                 .color(ui::alpha(color, rise))
         };
-        let caption = row![
-            icon,
-            container(words(example.title.into(), ink, 13.0).wrapping(text::Wrapping::None))
+        let caption = container(
+            row![
+                icon,
+                container(
+                    words(example.title.into(), ink, ui::TYPE_BODY).wrapping(text::Wrapping::None)
+                )
                 .width(Length::Fill)
                 .clip(true),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-        let about =
-            container(words(example.about.into(), quiet, 12.0).wrapping(text::Wrapping::Word))
-                .height(Length::Fixed(32.0));
-        let body = column![picture, caption, about].spacing(8);
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .padding([0, 2]);
+        let about = container(
+            words(example.about.into(), quiet, ui::TYPE_SMALL).wrapping(text::Wrapping::Word),
+        )
+        .height(Length::Fixed(46.0))
+        .padding([0, 2])
+        .clip(true);
+        let tag_fill = ui::alpha(p.dark_background, 0.72 * rise);
+        let mut meta_items: Vec<Element<'a, Message>> = vec![
+            ui::pill(
+                text(format!("{} · {}", icons::label(kind), language.name()))
+                    .font(self.font)
+                    .size(ui::TYPE_CAPTION)
+                    .color(ui::alpha(ui::mix(quiet, p.bright_foreground, 0.25), rise))
+                    .wrapping(text::Wrapping::None),
+                Some(tag_fill),
+                None,
+            )
+            .padding([1, 8])
+            .into(),
+            Space::new().width(Length::Fill).into(),
+        ];
+        if EXAMPLES[index].complex {
+            meta_items.push(
+                ui::pill(
+                    text("complex")
+                        .font(self.font)
+                        .size(ui::TYPE_CAPTION)
+                        .color(ui::alpha(p.bright_foreground, rise))
+                        .wrapping(text::Wrapping::None),
+                    Some(tag_fill),
+                    Some(ui::alpha(p.magenta, 0.7 * rise)),
+                )
+                .padding([1, 8])
+                .into(),
+            );
+        }
+        let meta = container(row(meta_items).spacing(6).align_y(Alignment::Center)).padding([0, 2]);
+        let body = column![picture, caption, about, meta].spacing(6);
 
         let focus = super::view::focus_color(p, lighter);
         let rest = ui::mix(p.dark_background, lighter, 0.55);
@@ -1309,7 +1307,9 @@ mod tests {
             let kind = omaspec_core::classify(example.text, example.language()).kind;
             let plays = matches!(
                 kind,
-                omaspec_core::Kind::State | omaspec_core::Kind::Sequence
+                omaspec_core::Kind::State
+                    | omaspec_core::Kind::Sequence
+                    | omaspec_core::Kind::Timing
             );
             assert_eq!(thumb.playable, plays, "{}", example.file);
         }

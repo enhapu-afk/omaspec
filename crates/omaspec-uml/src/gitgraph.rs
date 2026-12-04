@@ -723,6 +723,7 @@ fn steps(diagram: &Diagram, plan: &Plan) -> Vec<crate::map::Step> {
                 top: a.min(b),
                 bottom: a.max(b),
                 also: Vec::new(),
+                label: None,
             }
         })
         .collect()

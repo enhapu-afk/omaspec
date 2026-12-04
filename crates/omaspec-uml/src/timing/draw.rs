@@ -42,8 +42,92 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
     let placed = place(diagram, &skin, family, notes.top())?;
     paint(&mut canvas, diagram, &skin, family, &placed)?;
     notes.draw(&mut canvas);
-    let map = canvas.place(crate::map::Map::default(), MARGIN);
+    let mut map = crate::map::Map::default();
+    let steps = play_steps(diagram, &placed);
+    if !steps.is_empty() {
+        map.run = crate::map::Run::Right;
+        map.messages = steps;
+    }
+    let map = canvas.place(map, MARGIN);
     Ok((canvas.finish(MARGIN, skin.background), map))
+}
+
+/// Chronological moments along the time axis for playing a timing diagram
+/// left to right (REQ-157). Each step spans from one distinct instant to the
+/// next (or the end of the axis for the last instant), running its light along
+/// the axis while lighting the full height of the lanes for that slice.
+fn play_steps(diagram: &Diagram, place: &Place) -> Vec<crate::map::Step> {
+    if diagram.rows.is_empty() {
+        return Vec::new();
+    }
+    let mut raw: Vec<(f64, u8, usize)> = Vec::new();
+    for row in &diagram.rows {
+        for state in &row.states {
+            raw.push((state.time, 0, state.mark.line));
+        }
+    }
+    for message in &diagram.messages {
+        raw.push((message.time, 1, message.line));
+        if (message.to_time - message.time).abs() > 1e-6 {
+            raw.push((message.to_time, 2, message.line));
+        }
+    }
+    for highlight in &diagram.highlights {
+        raw.push((highlight.start.min(highlight.end), 3, highlight.line));
+        raw.push((highlight.start.max(highlight.end), 3, highlight.line));
+    }
+    for constraint in &diagram.constraints {
+        raw.push((constraint.start.min(constraint.end), 3, constraint.line));
+        raw.push((constraint.start.max(constraint.end), 3, constraint.line));
+    }
+    if raw.is_empty() {
+        let line = diagram.rows[0].line;
+        for &t in &diagram.visited {
+            raw.push((t, 4, line));
+        }
+    }
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    raw.sort_by(|a, b| {
+        a.0.total_cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    let mut moments: Vec<(f64, usize)> = Vec::new();
+    for (t, _, line) in raw {
+        if let Some(last) = moments.last()
+            && (t - last.0).abs() <= 1e-6
+        {
+            continue;
+        }
+        moments.push((t, line));
+    }
+    let x_of = |t: f64| place.axis_x + ((t - place.t0) * place.px) as f32;
+    let axis_right = x_of(place.t1);
+    let band_top = place.band_top;
+    let band_h = (place.axis_y - band_top).max(1.0);
+    moments
+        .iter()
+        .enumerate()
+        .map(|(i, &(t, line))| {
+            let x0 = x_of(t);
+            let x1 = moments
+                .get(i + 1)
+                .map_or(axis_right, |&(next, _)| x_of(next));
+            let left = x0.min(x1);
+            let right = x0.max(x1);
+            let label = time::format_tick(t, diagram.time_kind, diagram.date_format.as_deref());
+            crate::map::Step {
+                line,
+                points: vec![(x0, place.axis_y), (x1, place.axis_y)],
+                top: left,
+                bottom: right,
+                also: vec![[left, band_top, (right - left).max(1.0), band_h]],
+                label: Some(label),
+            }
+        })
+        .collect()
 }
 
 struct Lane {

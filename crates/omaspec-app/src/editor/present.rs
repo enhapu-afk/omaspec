@@ -184,14 +184,18 @@ fn comment(line: &str) -> Option<String> {
 /// takes each, a trace's line.
 fn where_at(offer: &paper::Offer, notes: bool) -> String {
     match offer {
-        paper::Offer::Scenario { at, of, commits } => {
-            let noun = match (commits, notes) {
-                (true, _) => "commit",
-                (false, true) => "step",
-                (false, false) => "message",
-            };
-            format!("{noun} {at} of {of}")
-        }
+        paper::Offer::Scenario {
+            at,
+            of,
+            kind,
+            moment,
+        } => match (kind, moment) {
+            (paper::ScenarioKind::Timing, Some(label)) => format!("{label} ({at} of {of})"),
+            (paper::ScenarioKind::Timing, None) => format!("moment {at} of {of}"),
+            (paper::ScenarioKind::Commits, _) => format!("commit {at} of {of}"),
+            (paper::ScenarioKind::Messages, _) if notes => format!("step {at} of {of}"),
+            (paper::ScenarioKind::Messages, _) => format!("message {at} of {of}"),
+        },
         paper::Offer::Machine {
             options, at, ended, ..
         } => {
