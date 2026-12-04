@@ -3867,6 +3867,24 @@ is open and the reasoning around it.
       change — `structure/parse.rs` (8,235 → ~2,990 lines) into
       `parse/{arrow,decl,detect,member,tests}.rs`, and `structure/draw.rs`
       (6,072 → ~4,200 lines) into `draw/tests.rs`.
+- [x] Refactoring pass on `omaspec-uml` `graph/`, `sequence/draw` and
+      `state/draw` (2026-12-04): split `graph/mod.rs` (4,433 → 1,724 lines)
+      into `graph/{level,place,ports,tests}.rs`, `sequence/draw.rs`
+      (4,492 → 3,216 lines) into `sequence/draw/{shapes,tests}.rs`, and
+      `state/draw.rs` (3,578 → 1,991 lines) into `state/draw/tests.rs`, with
+      zero behavior change.
+- [x] Refactoring pass on `omaspec-uml` `svg`, `sequence/parse` and
+      `state/parse` (2026-12-04): split `svg.rs` (2,968 → 1,230 lines) into
+      `svg/{text,parts,tests}.rs`, `sequence/parse.rs` (3,051 → 1,601 lines)
+      into `sequence/parse/{arrow,tests}.rs`, and `state/parse.rs`
+      (2,932 → 989 lines) into `state/parse/{decl,arrow,tests}.rs`, with
+      zero behavior change.
+- [x] Refactoring pass on `flow/draw`, `text` and `editor/moving` (2026-12-04):
+      split `omaspec-uml/src/flow/draw.rs` (2,464 → 1,102 lines) into
+      `flow/draw/{route,tests}.rs`, `omaspec-uml/src/text.rs` (2,362 → 987
+      lines) into `text/{creole,tests}.rs`, and `omaspec-app/src/editor/moving.rs`
+      (2,816 → 1,072 lines) into `editor/moving/{script,tests}.rs`, with zero
+      behavior change.
 
 ## Next
 

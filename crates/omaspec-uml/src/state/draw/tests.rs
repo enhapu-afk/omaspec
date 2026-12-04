@@ -1,0 +1,1580 @@
+use super::super::Split;
+use super::super::parse::parse;
+use super::*;
+
+fn laid(source: &str) -> (Container, Scene) {
+    let (_, lines) = crate::source::body(source).unwrap();
+    let diagram = parse(&lines).unwrap_or_else(|err| panic!("{err:?}"));
+    let skin = Skin::default();
+    let canvas = Canvas::new(&skin.font_name, false);
+    let scene = layout_container(&diagram.root, &skin, canvas.family(), true).unwrap();
+    (diagram.root, scene)
+}
+
+/// Lines within a rank that pass a state between their two, inside a
+/// state that holds them and is laid out with what is around it, run
+/// over and under in its room: under its name's band, above its
+/// bottom border, and their words with them.
+#[test]
+fn lanes_past_a_state_stay_inside_the_one_that_holds_them() {
+    let svg = crate::render(
+        "@startuml\nstate Outer {\n  A -> M\n  M -> B\n  A -> B : over\n  B -> A : under\n}\n[*] --> M\nB --> Z\n@enduml\n",
+    )
+    .unwrap();
+    let number = |text: &str, name: &str| -> f32 {
+        let at = text.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
+        text[at..].split('"').next().unwrap().parse().unwrap()
+    };
+    let outer = &svg[svg.find(r#"id="state-Outer">"#).unwrap()..];
+    let (top, bottom) = (
+        number(outer, "y"),
+        number(outer, "y") + number(outer, "height"),
+    );
+    let band = number(&outer[outer.find("<line").unwrap()..], "y1");
+    assert!(band > top && band < bottom);
+    for (id, word) in [
+        ("transition-A-B-over", "over"),
+        ("transition-B-A-under", "under"),
+    ] {
+        let path = &svg[svg.find(&format!(r#"id="{id}">"#)).unwrap()..];
+        let d = path
+            .split(r#" d=""#)
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        let ys: Vec<f32> = d
+            .split(|c: char| c.is_ascii_alphabetic() || c == ' ')
+            .filter(|pair| pair.contains(','))
+            .map(|pair| pair.split(',').nth(1).unwrap().parse().unwrap())
+            .collect();
+        assert!(
+            ys.len() > 4 && ys.iter().all(|&y| y > band && y < bottom),
+            "{id}: {ys:?} in {band}..{bottom}"
+        );
+        let label = svg.find(&format!(">{word}</tspan>")).unwrap();
+        let baseline = number(&svg[svg[..label].rfind("<tspan").unwrap()..label], "y");
+        assert!(
+            baseline - 14.0 > band && baseline < bottom,
+            "{word} at {baseline}"
+        );
+    }
+    // Two lanes over: the outer one's words above its own run, not
+    // pushed down beside the inner one's, under the name.
+    let svg = crate::render(
+        "@startuml\nstate Outer {\n  A -> M\n  M -> B\n  A -> B : over\n  B -> A : under\n  A -> B : third\n  B -> A : fourth\n}\n[*] --> M\nB --> Z\n@enduml\n",
+    )
+    .unwrap();
+    let outer = &svg[svg.find(r#"id="state-Outer">"#).unwrap()..];
+    let band = number(&outer[outer.find("<line").unwrap()..], "y1");
+    let run = |id: &str| -> f32 {
+        let path = &svg[svg.find(&format!(r#"id="{id}">"#)).unwrap()..];
+        let d = path
+            .split(r#" d=""#)
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        d.split(|c: char| c.is_ascii_alphabetic() || c == ' ')
+            .filter(|pair| pair.contains(','))
+            .map(|pair| pair.split(',').nth(1).unwrap().parse::<f32>().unwrap())
+            .fold(f32::INFINITY, f32::min)
+    };
+    let baseline = |word: &str| {
+        let label = svg.find(&format!(">{word}</tspan>")).unwrap();
+        number(&svg[svg[..label].rfind("<tspan").unwrap()..label], "y")
+    };
+    let (over, third) = (run("transition-A-B-over"), run("transition-A-B-third"));
+    assert!(third < over, "{third} {over}");
+    assert!(baseline("third") < third && baseline("third") - 14.0 > band);
+    assert!(baseline("over") < over && baseline("over") > third);
+}
+
+/// Lines side by side between two states with a label between them:
+/// each runs straight, the box they meet is wide enough for that, and
+/// the label keeps off the line that is not its own. `start` read on
+/// into `cup full` before, or its neighbor bent around it just before
+/// its arrowhead.
+#[test]
+fn a_label_between_two_lines_keeps_off_the_other_one() {
+    let (_, scene) = laid(
+        "@startuml\n[*] --> Ready\nReady --> Brewing : start\nBrewing --> Ready : cup full\nBrewing --> Ready : cancel\n@enduml\n",
+    );
+    let labelled: Vec<&PlacedEdge> = scene
+        .edges
+        .iter()
+        .filter(|edge| !edge.label.is_empty())
+        .collect();
+    assert_eq!(labelled.len(), 3);
+    for edge in &labelled {
+        let word = block_text(&edge.label);
+        let x = edge.points[0].0;
+        assert!(
+            edge.points.iter().all(|point| (point.0 - x).abs() < 0.1),
+            "{word} bends: {:?}",
+            edge.points
+        );
+        let (left, right) = (edge.label_at.0, edge.label_at.0 + edge.label.width);
+        for other in labelled
+            .iter()
+            .filter(|other| !std::ptr::eq(**other, *edge))
+        {
+            let line = other.points[0].0;
+            assert!(
+                line < left - 6.0 || line > right + 6.0,
+                "{word} at {left}..{right} lies on the line at {line}"
+            );
+        }
+    }
+}
+
+/// Each note is drawn in a part of its own, by its state's, inside a
+/// state or at the top: a fold glides it from where it was to where
+/// it is, rather than inside the picture of the state around it, where
+/// its old place and its new one showed both at once (REQ-063).
+#[test]
+fn a_hidden_arrow_is_nowhere_but_in_the_layout() {
+    let source = "@startuml\nstate Setup {\n  [*] --> Hardware\n  Hardware -[hidden]-> Software : quiet\n}\n[*] --> Setup\nSetup -[hidden,dashed]-> Running : secret\n@enduml\n";
+    let (svg, map) = crate::render_mapped(source, None).unwrap();
+    // Neither its words, nor a line the pane glides, lights or shapes,
+    // nor a step of a play.
+    assert!(!svg.contains("secret") && !svg.contains("quiet"), "{svg}");
+    let lines = |of: Vec<usize>| {
+        let mut of = of;
+        of.sort();
+        of
+    };
+    assert_eq!(
+        lines(map.wires.iter().filter_map(|w| w.line).collect()),
+        [2, 5]
+    );
+    assert_eq!(
+        lines(map.transitions.iter().map(|t| t.line).collect()),
+        [2, 5]
+    );
+    // Folded, the box counts no hidden arrow among its transitions.
+    let Ok(crate::Diagram::State(mut d)) = crate::parse(source) else {
+        panic!("a state diagram");
+    };
+    d.fold(&["Setup".to_owned()]);
+    let said = &d
+        .root
+        .nodes
+        .iter()
+        .find(|n| n.key == "Setup")
+        .unwrap()
+        .description;
+    assert!(
+        said.iter().any(|t| t.value == "2 states · 1 transition"),
+        "{said:?}"
+    );
+}
+
+/// A note on a transition stands under its words, in a part of its
+/// own named after them, its words tied to their line; one on a
+/// transition into a state's inside as well.
+#[test]
+fn a_note_on_link_stands_under_the_words_of_its_transition() {
+    let source = "@startuml\n[*] --> Idle\nIdle --> Busy : start\nnote on link : counts\nstate Busy {\n  [*] --> Working\n}\nWorking --> Idle : fail\nnote on link : a crossing\n@enduml\n";
+    let (svg, map) = crate::render_mapped(source, None).unwrap();
+    // Each in a part of its own, by its transition's words: the second
+    // line of the diagram, and its first crossing after its two edges.
+    let groups = crate::part_groups(&svg);
+    for (name, words) in [
+        ("note-transition-Idle-Busy-start-on-1", "counts"),
+        ("note-transition-Working-Idle-fail-on-1", "a crossing"),
+    ] {
+        let group: String = groups
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, group)| *group)
+            .collect();
+        assert!(
+            group.contains("<path") && group.contains(words),
+            "{name}: {svg}"
+        );
+    }
+    // Its words lead to its line, not to the transition's.
+    let tied = |line: usize| map.tied.iter().filter(|t| t.line == line).count();
+    assert!(tied(3) >= 1 && tied(8) >= 1, "{:?}", map.tied);
+    // Under its transition's words, which keep their own size: their
+    // tie and their place on the map hold no note, so a click on the
+    // note leads to the note.
+    let label = map.wires.iter().find(|w| w.line == Some(2)).unwrap().labels[0];
+    let words = map.tied.iter().find(|t| t.line == 2).unwrap().rect;
+    let note = map.tied.iter().find(|t| t.line == 3).unwrap().rect;
+    assert!(note.y >= words.y + words.h, "{note:?} under {words:?}");
+    assert!(label.h < note.y - label.y, "{label:?} holds {note:?}");
+}
+
+/// `text:` colors the name of a state without a body, not the title of
+/// one with states inside, as PlantUML draws them.
+#[test]
+fn its_own_text_colors_a_leaf_s_name() {
+    let source =
+        "@startuml\nstate Comp #pink;text:blue {\n  state Leaf #pink;text:red : said\n}\n@enduml\n";
+    let (svg, _) = crate::render_mapped(source, None).unwrap();
+    let fill_of = |word: &str| {
+        let at = svg.find(&format!(">{word}</tspan>")).unwrap();
+        let start = svg[..at].rfind("<tspan").unwrap();
+        svg[start..at].split("fill=\"").nth(1).unwrap()[..7].to_owned()
+    };
+    assert_eq!(fill_of("Leaf"), "#FF0000");
+    assert_eq!(fill_of("said"), "#000000");
+    assert_eq!(fill_of("Comp"), "#000000");
+}
+
+/// An entry point stands on the top border of its state and an exit
+/// point on the bottom one, each a place a play finds, and the lines
+/// from outside reach them there.
+#[test]
+fn points_stand_on_the_border_of_their_state() {
+    let source = "@startuml\n[*] --> in1\nstate Somp {\n  state in1 <<entryPoint>>\n  state out1 <<exitPoint>>\n  state ex <<expansionInput>>\n  in1 --> Work\n  ex --> Work\n  Work --> out1\n}\nout1 --> Done\nFoo --> ex\n@enduml\n";
+    let (_, map) = crate::render_mapped(source, None).unwrap();
+    let spot = |name: &str| map.states.iter().find(|s| s.name == name).unwrap();
+    let somp = spot("Somp").rect;
+    for (name, y) in [("in1", somp.y), ("ex", somp.y), ("out1", somp.y + somp.h)] {
+        let point = spot(name);
+        assert_eq!(point.shape, Shape::Point, "{name}");
+        assert!(
+            (point.rect.y + point.rect.h / 2.0 - y).abs() < 0.5,
+            "{name}: {:?}",
+            point.rect
+        );
+    }
+    assert!((spot("ex").rect.w - 48.0).abs() < 0.5);
+    // The lines from outside end on them.
+    let wire = |line: usize| map.wires.iter().find(|w| w.line == Some(line)).unwrap();
+    let ends_at = |line: usize, name: &str| {
+        let r = spot(name).rect;
+        let (x, y) = *wire(line).points.last().unwrap();
+        x >= r.x - 1.0 && x <= r.x + r.w + 1.0 && (y - r.y).abs() < 6.0
+    };
+    assert!(
+        ends_at(1, "in1") && ends_at(11, "ex"),
+        "{:?}",
+        wire(11).points
+    );
+    let (x, y) = wire(10).points[0];
+    let out = spot("out1").rect;
+    assert!(
+        y >= out.y + out.h / 2.0 && x > out.x && x < out.x + out.w,
+        "{:?}",
+        wire(10).points
+    );
+}
+
+/// Where the states run left to right, an entry point stands on the
+/// left border and an exit point on the right one, as PlantUML puts
+/// them; a note beside a point keeps its room, tied to it, and a loop
+/// on a point moves with it as a whole.
+#[test]
+fn points_follow_the_flow_and_take_their_notes_and_loops_along() {
+    let source = "@startuml\nleft to right direction\n[*] --> Idle\nstate Busy {\n  state side <<entryPoint>>\n  state done <<exitPoint>>\n  [*] --> Usual\n  side --> Special\n  Usual --> Special\n  Special --> done : finish\n}\nIdle --> side : urgent\nIdle --> Busy : normal\ndone --> Idle\n@enduml\n";
+    let (_, map) = crate::render_mapped(source, None).unwrap();
+    let spot = |name: &str| map.states.iter().find(|s| s.name == name).unwrap().rect;
+    let busy = spot("Busy");
+    let middle = |r: crate::graph::Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    assert!(
+        (middle(spot("side")).0 - busy.x).abs() < 0.5,
+        "{:?}",
+        spot("side")
+    );
+    assert!((middle(spot("done")).0 - (busy.x + busy.w)).abs() < 0.5);
+    let noted = "@startuml\n[*] --> Idle\nstate Busy {\n  state side <<entryPoint>>\n  note right of side : the urgent way\n  [*] --> Usual\n  side --> Special\n  side --> side : again\n}\nIdle --> side : urgent\n@enduml\n";
+    let (root, mut scene) = laid(noted);
+    points::onto_borders(&root, &mut scene);
+    let inside = &scene.nodes[2].children;
+    assert!(inside.notes[0].tether.is_some(), "{:?}", inside.notes[0]);
+    // The loop's ends and its middle all moved up to the border.
+    let point = inside.nodes[0].rect;
+    let looped = &inside.edges[2].points;
+    let top = point.y - point.h - 1.0;
+    assert!(looped.iter().all(|p| p.1 < point.y + 60.0), "{looped:?}");
+    assert!(looped.iter().any(|p| p.1 < top + 30.0), "{looped:?}");
+}
+
+/// A line from a point out of its state keeps out of that state; one
+/// that stays inside keeps inside; two points facing each other across
+/// a gap are joined straight.
+#[test]
+fn lines_at_points_keep_to_their_side_of_the_border() {
+    let wire = |source: &str, line: usize| {
+        let (_, map) = crate::render_mapped(source, None).unwrap();
+        let points = map
+            .wires
+            .iter()
+            .find(|w| w.line == Some(line))
+            .unwrap()
+            .points
+            .clone();
+        let states = map.states.clone();
+        let rect = move |name: &str| states.iter().find(|s| s.name == name).unwrap().rect;
+        (points, rect)
+    };
+    let inside = |p: (f32, f32), r: crate::graph::Rect| {
+        p.0 > r.x + 1.0 && p.0 < r.x + r.w - 1.0 && p.1 > r.y + 1.0 && p.1 < r.y + r.h - 1.0
+    };
+    // Out of the state, round it, not through it.
+    let out = "@startuml\nleft to right direction\n[*] --> Idle\nstate Busy {\n  state done <<exitPoint>>\n  [*] --> Work\n  Work --> Special : go\n  Special --> done : finish\n}\nIdle --> Busy\ndone --> Idle\n@enduml\n";
+    let (points, rect) = wire(out, 10);
+    assert!(
+        !points.iter().any(|&p| inside(p, rect("Busy"))),
+        "{points:?}"
+    );
+    // From an entry point to one inside: inside the outer state.
+    let nested = "@startuml\n[*] --> Idle\nstate Outer {\n  state e <<entryPoint>>\n  state Inner {\n    state p <<entryPoint>>\n    p --> Deep\n  }\n  e --> p\n  [*] --> Plain\n}\nIdle --> e : go\n@enduml\n";
+    let (points, rect) = wire(nested, 8);
+    let outer = rect("Outer");
+    let within = |p: (f32, f32)| p.0 >= outer.x && p.0 <= outer.x + outer.w;
+    assert!(points.iter().all(|&p| within(p)), "{points:?} in {outer:?}");
+    // Face to face.
+    let facing = "@startuml\nleft to right direction\n[*] --> Busy\nstate Busy {\n  state done <<exitPoint>>\n  [*] --> Work\n  Work --> done : finish\n}\nstate Other {\n  state side <<entryPoint>>\n  side --> Rest\n}\ndone --> side : on\n@enduml\n";
+    let (points, _) = wire(facing, 12);
+    assert!(
+        points.iter().all(|p| (p.1 - points[0].1).abs() < 0.5),
+        "{points:?}"
+    );
+}
+
+/// A choice is a small diamond with no words, as PlantUML draws it; the
+/// lines to and from it end on that diamond.
+#[test]
+fn a_choice_is_a_small_diamond_the_lines_meet() {
+    let source = "@startuml\nstate Pick <<choice>>\n[*] --> Idle\nIdle --> Pick : next\nPick --> A : [x]\nPick --> B : [y]\nB --> Idle\n@enduml\n";
+    let (svg, map) = crate::render_mapped(source, None).unwrap();
+    assert!(!svg.contains(">Pick<"), "{svg}");
+    let place = map.places.iter().find(|p| p.name == "Pick").unwrap().rect;
+    let (cx, cy) = (place.x + place.w / 2.0, place.y + place.h / 2.0);
+    let mut ends = 0;
+    for wire in &map.wires {
+        for &(x, y) in [wire.path.first(), wire.path.last()].into_iter().flatten() {
+            let away = ((x - cx).abs() + (y - cy).abs()) / (CHOICE / 2.0);
+            if away < 2.0 {
+                ends += 1;
+                assert!((away - 1.0).abs() < 0.05, "{x},{y} about {cx},{cy}: {away}");
+            }
+        }
+    }
+    assert_eq!(ends, 3);
+}
+
+/// A point's name goes along where a title moves the picture down,
+/// keeps off its state's title and does not run across its sides.
+#[test]
+fn a_points_name_stays_at_it_and_off_its_states_title() {
+    // Where a title moves the picture down, the name goes along.
+    let source = "@startuml\n[*] --> Idle\nstate Checkout {\n  state pay <<entryPoint>>\n  pay --> Charging\n}\nIdle --> pay : buy\n@enduml\n";
+    let y = |svg: &str, word: &str| -> f32 {
+        let at = svg.find(&format!(">{word}</tspan>")).unwrap();
+        let start = svg[..at].rfind(" y=\"").unwrap() + 4;
+        svg[start..].split('"').next().unwrap().parse().unwrap()
+    };
+    let plain = crate::render(source).unwrap();
+    let titled =
+        crate::render(&source.replace("[*] --> Idle", "title A Title Here\n[*] --> Idle")).unwrap();
+    let moved = y(&titled, "Idle") - y(&plain, "Idle");
+    assert!(moved > 10.0, "{titled}");
+    assert!(
+        (y(&titled, "pay") - y(&plain, "pay") - moved).abs() < 0.01,
+        "{titled}"
+    );
+    // A name over a point on the top border stays under the title.
+    let top = "@startuml\ntitle A Title Over Everything Here\nstate Outer {\n  state ein <<entryPoint>>\n  ein --> W\n}\n@enduml\n";
+    let svg = crate::render(top).unwrap();
+    let title = y(&svg, "A Title Over Everything Here");
+    assert!(y(&svg, "ein") - 14.0 > title + 2.0, "{svg}");
+    // A long name keeps off its state's title and does not run across
+    // its sides.
+    let long = "@startuml\n[*] --> A\n[*] --> B\nA --> Somestate\nB --> Somestate\nstate Somestate {\n  state aa <<entryPoint>>\n  state pointnamelonger <<entryPoint>>\n  aa --> X\n  pointnamelonger --> X\n}\nA --> aa\nA --> pointnamelonger\n@enduml\n";
+    let (root, mut scene) = laid(long);
+    points::onto_borders(&root, &mut scene);
+    let (skin, canvas) = (
+        Skin::default(),
+        Canvas::new(&Skin::default().font_name, false),
+    );
+    link_crossings(&root, &mut scene, &skin, canvas.family()).unwrap();
+    points::place_names(&root, &mut scene);
+    let state = scene
+        .nodes
+        .iter()
+        .find(|n| n.item.name == "Somestate")
+        .unwrap();
+    let rect = state.rect;
+    let names: Vec<Rect> = state
+        .children
+        .nodes
+        .iter()
+        .filter(|n| n.item.point.is_some())
+        .map(point_name)
+        .collect();
+    for name in &names {
+        let inside = name.y > rect.y;
+        assert!(
+            !inside
+                || (name.x >= rect.x
+                    && name.x + name.w <= rect.x + rect.w
+                    && name.y > rect.y + state.item.band()),
+            "{name:?} in {rect:?}"
+        );
+    }
+    let (a, b) = (names[0], names[1]);
+    let apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+    assert!(apart, "{a:?} {b:?}");
+}
+
+/// Lines at points run no spur back over themselves, keep each other's
+/// way free, meet a circle in its middle, and the points' names stand
+/// clear of the lines.
+#[test]
+fn lines_and_names_at_points_keep_clear() {
+    let spur = |points: &[(f32, f32)]| {
+        points.windows(3).any(|w| {
+            let (a, b, c) = (w[0], w[1], w[2]);
+            let upright = (a.0 - b.0).abs() < 0.5 && (b.0 - c.0).abs() < 0.5;
+            let flat = (a.1 - b.1).abs() < 0.5 && (b.1 - c.1).abs() < 0.5;
+            (upright && (b.1 - a.1) * (c.1 - b.1) < 0.0)
+                || (flat && (b.0 - a.0) * (c.0 - b.0) < 0.0)
+        })
+    };
+    let checkout = "@startuml\n[*] --> Idle\nstate Checkout {\n  state pay <<entryPoint>>\n  state paid <<exitPoint>>\n  state failed <<exitPoint>>\n  pay --> Charging\n  Charging --> paid : approved\n  Charging --> failed : declined\n}\nIdle --> pay : buy\npaid --> Shipping : ship it\nfailed --> Idle : retry\nShipping --> [*]\n@enduml\n";
+    let (_, map) = crate::render_mapped(checkout, None).unwrap();
+    for wire in &map.wires {
+        assert!(!spur(&wire.points), "{:?}", wire.points);
+    }
+    // Two strips facing each other leave each other's way free.
+    let strips = "@startuml\nstate A {\n  state out <<expansionOutput>>\n}\nstate B {\n  state in <<expansionInput>>\n  X --> Y\n}\nC --> in\nY --> C\nout --> in\n@enduml\n";
+    assert!(crate::render_mapped(strips, None).is_ok());
+    // A history circle is met in its middle.
+    let history = "@startuml\nleft to right direction\nstate h1 <<history>>\nstate S {\n  state en0 <<entryPoint>>\n  [*] --> I0\n  en0 --> I0\n}\n[*] --> O1\nO1 --> S\nh1 --> en0\n@enduml\n";
+    let (_, map) = crate::render_mapped(history, None).unwrap();
+    let h = map
+        .states
+        .iter()
+        .find(|s| s.shape == Shape::History)
+        .unwrap()
+        .rect;
+    let start = map
+        .wires
+        .iter()
+        .find(|w| w.line == Some(10))
+        .unwrap()
+        .points[0];
+    let middle = (h.x + h.w / 2.0, h.y + h.h / 2.0);
+    assert!(
+        (start.0 - middle.0).abs() < 1.0 || (start.1 - middle.1).abs() < 1.0,
+        "{start:?} {h:?}"
+    );
+    // Left to right, the names keep off the lines into the state.
+    let names = "@startuml\nleft to right direction\nstate S {\n  state entrance <<entryPoint>>\n  state leaving <<exitPoint>>\n  entrance --> A\n  A --> leaving\n  [*] --> B\n  B --> [*]\n}\nX --> S : go\nX --> entrance\nleaving --> Y\nS --> Y : done\n@enduml\n";
+    let (root, mut scene) = laid(names);
+    points::onto_borders(&root, &mut scene);
+    let (skin, canvas) = (
+        Skin::default(),
+        Canvas::new(&Skin::default().font_name, false),
+    );
+    link_crossings(&root, &mut scene, &skin, canvas.family()).unwrap();
+    points::place_names(&root, &mut scene);
+    let mut runs = Vec::new();
+    type Run = ((f32, f32), (f32, f32));
+    fn gather(scene: &Scene, runs: &mut Vec<Run>) {
+        for edge in &scene.edges {
+            runs.extend(edge.points.windows(2).map(|w| (w[0], w[1])));
+        }
+        for node in &scene.nodes {
+            gather(&node.children, runs);
+        }
+    }
+    gather(&scene, &mut runs);
+    let s = scene.nodes.iter().find(|n| n.item.name == "S").unwrap();
+    for point in s.children.nodes.iter().filter(|n| n.item.point.is_some()) {
+        let name = point_name(point);
+        for &(a, b) in &runs {
+            let crosses = a.0.min(b.0) < name.x + name.w
+                && name.x < a.0.max(b.0)
+                && a.1.min(b.1) < name.y + name.h
+                && name.y < a.1.max(b.1);
+            assert!(!crosses, "{}: {name:?} by {a:?} {b:?}", point.item.name);
+        }
+    }
+}
+
+/// Where a neighbor stands just past a point, lines from the point
+/// leave it outward and meet the neighbor straight across the gap.
+#[test]
+fn lines_from_a_crowded_point_leave_it_outward() {
+    let source = "@startuml\nleft to right direction\n[*] --> Idle\nstate S {\n  state many <<expansionOutput>>\n  [*] --> W\n  W --> many\n}\nIdle --> S\nmany --> T\nmany --> Idle : back\n@enduml\n";
+    let (_, map) = crate::render_mapped(source, None).unwrap();
+    let wire = |line: usize| {
+        map.wires
+            .iter()
+            .find(|w| w.line == Some(line))
+            .unwrap()
+            .points
+            .clone()
+    };
+    let to_t = wire(9);
+    assert!(
+        to_t.iter().all(|p| (p.1 - to_t[0].1).abs() < 0.5),
+        "{to_t:?}"
+    );
+    let back = wire(10);
+    assert!(back[1].0 >= back[0].0, "{back:?}");
+    // A hidden arrow between two states keeps its second beside the
+    // first, a note on the first or not.
+    let noted =
+        "@startuml\n[*] --> A\nA -right[hidden]-> B\nnote right of A : a note on A\n@enduml\n";
+    let (_, map) = crate::render_mapped(noted, None).unwrap();
+    let spot = |name: &str| map.states.iter().find(|s| s.name == name).unwrap().rect;
+    let (a, b) = (spot("A"), spot("B"));
+    assert!(
+        b.x > a.x + a.w && b.y < a.y + a.h && a.y < b.y + b.h,
+        "{a:?} {b:?}"
+    );
+}
+
+/// A hidden arrow turned across the flow puts its second state beside
+/// its first, a state with states inside too, as PlantUML does.
+#[test]
+fn a_hidden_turned_arrow_puts_a_state_beside_another() {
+    let source =
+        "@startuml\n[*] --> A\nA -right[hidden]-> B\nstate B {\n  [*] --> X\n}\nA --> C\n@enduml\n";
+    let (svg, map) = crate::render_mapped(source, None).unwrap();
+    let spot = |name: &str| map.states.iter().find(|s| s.name == name).unwrap().rect;
+    let (a, b) = (spot("A"), spot("B"));
+    assert!(b.x > a.x + a.w && b.y < a.y + a.h, "{a:?} {b:?}");
+    // Nothing of it is drawn.
+    let plain = crate::render_mapped(&source.replace("A -right[hidden]-> B\n", ""), None)
+        .unwrap()
+        .0;
+    assert_eq!(
+        svg.matches("<polygon").count(),
+        plain.matches("<polygon").count()
+    );
+}
+
+#[test]
+fn a_receiving_state_has_a_tab_and_its_name_below_it() {
+    let source = "@startuml\nstate R <<sdlreceive>>\nstate P\n@enduml\n";
+    let (svg, _) = crate::render_mapped(source, None).unwrap();
+    let tabs = svg.matches(" L").count();
+    let plain = crate::render_mapped("@startuml\nstate R\nstate P\n@enduml\n", None)
+        .unwrap()
+        .0;
+    assert_eq!(tabs, plain.matches(" L").count() + 3, "{svg}");
+    let y_of = |svg: &str, word: &str| -> f32 {
+        let at = svg.find(&format!(">{word}</tspan>")).unwrap();
+        let start = svg[..at].rfind(" y=\"").unwrap() + 4;
+        svg[start..].split('"').next().unwrap().parse().unwrap()
+    };
+    assert!(y_of(&svg, "R") > y_of(&plain, "R") + 5.0, "{svg}");
+}
+
+/// A note on a transition follows its words where lines by hand move
+/// them; a state's note keeps off it, words or none; words and note
+/// stand on the side of their room toward the line.
+#[test]
+fn a_note_on_link_goes_where_its_words_go() {
+    let note_and_words = |source: &str| {
+        let (_, map) = crate::render_mapped(source, None).unwrap();
+        let at = |line: usize| map.tied.iter().find(|t| t.line == line).unwrap().rect;
+        (at(2), at(3))
+    };
+    let plain = "@startuml\n[*] --> Idle\nIdle --> Busy : start\nnote on link : counts the jobs\nBusy --> Idle : done\n@enduml\n";
+    let by_hand = plain.replace(
+        "@enduml",
+        "' lines by hand (Omaspec)\n' Idle -> Busy at 1.5 0.5\n@enduml",
+    );
+    let (words, note) = note_and_words(plain);
+    let (moved, moved_note) = note_and_words(&by_hand);
+    assert!((moved.x - words.x).abs() > 5.0, "{words:?} {moved:?}");
+    assert!(
+        moved_note.y >= moved.y + moved.h,
+        "{moved_note:?} under {moved:?}"
+    );
+    assert!(
+        (moved_note.x - moved.x).abs() < (note.x - moved.x).abs(),
+        "{moved_note:?}"
+    );
+    // A state's note keeps off the room of a transition without words.
+    let source = "@startuml\nleft to right direction\n[*] --> Idle\nIdle --> Busy\nnote on link : the link's note\nnote top of Idle : a rather wide note on top of Idle\nBusy --> Done\n@enduml\n";
+    let (_, map) = crate::render_mapped(source, None).unwrap();
+    let at = |line: usize| map.tied.iter().find(|t| t.line == line).unwrap().rect;
+    let (a, b) = (at(4), at(5));
+    let apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+    assert!(apart, "{a:?} {b:?}");
+    // Left of its line, the words stay by it, the note under them.
+    let left = "@startuml\n[*] --> Idle\nIdle --> Busy : start\nnote on link : a much longer note than its label\n' lines by hand (Omaspec)\n' Idle -> Busy label left\n@enduml\n";
+    let (words, note) = note_and_words(left);
+    // Flush at the right with the note's sheet, whose words keep its
+    // padding and fold inside it.
+    let sheet = note.x + note.w + NOTE_PAD + 4.0;
+    assert!(
+        (words.x + words.w - sheet).abs() < 1.0,
+        "{words:?} {note:?}"
+    );
+}
+
+#[test]
+fn a_note_is_drawn_in_a_part_of_its_own() {
+    let source = "@startuml\nstate Brewing {\n  state Grind\n  note right of Grind : fine\n  note left of Grind : dark\n}\nstate Idle\nnote left of Idle : coarse\n@enduml\n";
+    let (svg, _) = crate::render_mapped(source, None).unwrap();
+    let ground = crate::without_parts(&svg).unwrap();
+    assert!(!ground.contains("<path d=\"M"), "{ground}");
+    let groups = crate::part_groups(&svg);
+    let part = |name: &str| -> String {
+        groups
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, group)| *group)
+            .collect()
+    };
+    for (name, words) in [
+        ("note-state-Grind-right-1", "fine"),
+        ("note-state-Grind-left-1", "dark"),
+        ("note-state-Idle-left-1", "coarse"),
+    ] {
+        let group = part(name);
+        assert!(
+            group.contains("<path") && group.contains(words),
+            "{name}: {group}"
+        );
+    }
+    assert!(!part("state-Brewing").contains("fine"));
+    // The map says which state each note lies inside.
+    let (_, map) = crate::render_mapped(source, None).unwrap();
+    let inside = |part: &str| {
+        map.inside
+            .iter()
+            .find(|(note, _)| note == part)
+            .map(|(_, owner)| owner.as_str())
+    };
+    assert_eq!(inside("note-state-Grind-right-1"), Some("state-Brewing"));
+    assert_eq!(inside("note-state-Idle-left-1"), None);
+    // A note added before it on another side renames it not.
+    let added = source.replace(
+        "  note right of Grind : fine\n",
+        "  note left of Grind : first\n  note right of Grind : fine\n",
+    );
+    let (svg, _) = crate::render_mapped(&added, None).unwrap();
+    assert!(
+        crate::part_groups(&svg)
+            .iter()
+            .any(|(n, g)| n == "note-state-Grind-right-1" && g.contains("fine"))
+    );
+}
+
+/// REQ-072: a transition from a state to the state it lies in runs
+/// inside that state up to its title, and one from the state to a
+/// state inside it comes down from there.
+#[test]
+fn a_transition_into_its_own_state_runs_to_its_title() {
+    let source = "@startuml\n[*] --> Playing\nstate Playing {\n  [*] --> Live\n  Live --> Extra\n}\nExtra --> Playing : again\nPlaying --> Live : restart\n@enduml\n";
+    let (_, map) = crate::render_mapped(source, None).unwrap();
+    let playing = map
+        .states
+        .iter()
+        .find(|s| s.name == "Playing")
+        .unwrap()
+        .rect;
+    let route = |line: usize| {
+        &map.transitions
+            .iter()
+            .find(|r| r.line == line)
+            .unwrap()
+            .points
+    };
+    let inside = |(x, y): (f32, f32)| {
+        x > playing.x && x < playing.x + playing.w && y > playing.y && y < playing.y + playing.h
+    };
+    let (again, restart) = (route(6), route(7));
+    // Inside the state all the way, its head at the title's foot.
+    assert!(again.iter().all(|&p| inside(p)), "{again:?} in {playing:?}");
+    let head = *again.last().unwrap();
+    assert!(
+        head.1 < playing.y + 50.0,
+        "{head:?} below the title of {playing:?}"
+    );
+    assert!(restart.iter().all(|&p| inside(p)), "{restart:?}");
+    assert!(restart[0].1 < playing.y + 50.0, "{restart:?}");
+    // Its end on the map, which the hand tool shapes it to, is the
+    // title too, not the whole state.
+    let wire = map.wires.iter().find(|w| w.line == Some(6)).unwrap();
+    assert!(
+        wire.to.rect.h < playing.h / 2.0,
+        "{:?} of {playing:?}",
+        wire.to.rect
+    );
+}
+
+/// A state whose name is that of another part (the title's, a
+/// mark's) or that has a name of its own besides its key is drawn in
+/// a part of its own, the one the map names.
+#[test]
+fn a_state_never_shares_another_part() {
+    let source = "@startuml\ntitle Year\nstate title\nstate start\nstate \"Long name\" as L\n[*] --> L\n@enduml\n";
+    let (svg, map) = crate::render_mapped(source, None).unwrap();
+    let groups = crate::part_groups(&svg);
+    let title: Vec<&str> = groups
+        .iter()
+        .filter(|(n, _)| n == crate::TITLE_PART)
+        .map(|(_, g)| *g)
+        .collect();
+    assert!(
+        title.len() == 1 && !title[0].contains(">title<"),
+        "{title:?}"
+    );
+    for spot in &map.states {
+        let mine: Vec<&str> = groups
+            .iter()
+            .filter(|(n, _)| *n == spot.part)
+            .map(|(_, g)| *g)
+            .collect();
+        assert!(!mine.is_empty(), "{} not drawn: {groups:?}", spot.part);
+        let marks = mine.iter().filter(|g| g.contains("<ellipse")).count();
+        assert!(
+            spot.name.is_empty() || marks == 0,
+            "{}: {mine:?}",
+            spot.name
+        );
+    }
+}
+
+/// Asked for its parts, a state diagram draws each state, each mark
+/// and each line's words in groups of their own, named as its map
+/// names them; a composite state's groups hold nothing of the states
+/// in it.
+#[test]
+fn the_pane_s_parts_are_named_as_the_map_names_them() {
+    let source = "@startuml\n[*] --> Off\nOff --> Brewing : start\nstate Brewing {\n  [*] --> Grinding\n  Grinding --> Pouring : ground\n  Pouring --> [*]\n}\nBrewing --> Off : done\n@enduml\n";
+    let (svg, map) = crate::render_mapped(source, None).unwrap();
+    let groups = crate::part_groups(&svg);
+    let named: std::collections::HashSet<&str> =
+        groups.iter().map(|(name, _)| name.as_str()).collect();
+    for spot in &map.states {
+        assert!(
+            named.contains(spot.part.as_str()),
+            "{} not drawn: {named:?}",
+            spot.part
+        );
+    }
+    for wire in map.wires.iter().filter(|w| !w.labels.is_empty()) {
+        let words = wire.words[crate::map::WORDS].as_ref().unwrap();
+        assert!(
+            named.contains(words.as_str()),
+            "{words} not drawn: {named:?}"
+        );
+    }
+    assert!(
+        named.contains("start") && named.contains("start-Brewing"),
+        "{named:?}"
+    );
+    // Brewing's groups: its frame, its divider and its title only.
+    for (_, group) in groups.iter().filter(|(name, _)| name == "state-Brewing") {
+        assert!(group.matches("<rect").count() <= 1, "{group}");
+        assert!(!group.contains("Grinding"), "{group}");
+    }
+}
+
+/// A transition is an element of the picture (docs/adr/0037): its
+/// line, in the lines' group, carries its id, its head and its words
+/// its class; a pane's part of it is its words alone, the lines being
+/// drawn anew.
+#[test]
+fn a_transition_s_line_carries_its_id() {
+    let source = "@startuml\n[*] --> Idle\nIdle --> Busy : start\nBusy --> Idle\n@enduml\n";
+    let svg = crate::render(source).unwrap();
+    let lines_at = svg.find(r#"<g id="lines">"#).unwrap();
+    let lines = &svg[lines_at..lines_at + crate::svg::group_length(&svg[lines_at..]).unwrap()];
+    for name in [
+        "transition-start-Idle",
+        "transition-Idle-Busy-start",
+        "transition-Busy-Idle",
+    ] {
+        assert!(
+            lines.contains(&format!(r#"class="{name}" id="{name}""#)),
+            "{name}: {lines}"
+        );
+        assert_eq!(svg.matches(&format!(r#"id="{name}""#)).count(), 1, "{name}");
+    }
+    let words = r#"class="transition-Idle-Busy-start">"#;
+    assert!(svg[lines_at + lines.len()..].contains(words), "{svg}");
+    let parts = crate::part_groups(&svg);
+    let start: Vec<&str> = parts
+        .iter()
+        .filter(|(n, _)| n == "transition-Idle-Busy-start")
+        .map(|(_, g)| *g)
+        .collect();
+    assert_eq!(start.len(), 1, "{start:?}");
+    assert!(start[0].contains(">start<"), "{start:?}");
+    // The ground keeps the lines, which a pane takes away apart.
+    let ground = crate::without_parts(&svg).unwrap();
+    assert!(
+        ground.contains("transition-Idle-Busy-start\" id"),
+        "{ground}"
+    );
+}
+
+/// A state that holds others is a frame: its fill steps toward the
+/// paper, the states inside keep theirs; one colored by hand stays.
+#[test]
+fn a_composite_state_is_filled_lighter_than_the_states_in_it() {
+    let (root, scene) = laid(
+        "@startuml\nstate On {\n  state Idle\n}\nstate Off #lightblue {\n  state Dark\n}\nstate Alone\n@enduml\n",
+    );
+    let (on_node, on) = at(&root.nodes, &scene, "On");
+    let (_, idle) = at(&on_node.children.nodes, &on.children, "Idle");
+    let (_, alone) = at(&root.nodes, &scene, "Alone");
+    let fill = |placed: &Placed| placed.item.fill.expect("filled");
+    assert_eq!(fill(idle), fill(alone));
+    assert_eq!(fill(on), fill(alone).mix(Color::WHITE, FRAME_LIGHT));
+    assert_ne!(fill(on), fill(alone));
+    let (_, off) = at(&root.nodes, &scene, "Off");
+    assert_eq!(fill(off), color::parse("lightblue").unwrap().unwrap());
+}
+
+/// The model node and the box laid out for it. Same index in both.
+fn at<'a>(nodes: &'a [Node], scene: &'a Scene, key: &str) -> (&'a Node, &'a Placed) {
+    let index = nodes
+        .iter()
+        .position(|node| node.key == key)
+        .unwrap_or_else(|| panic!("no {key}"));
+    (&nodes[index], &scene.nodes[index])
+}
+
+fn by_kind(scene: &Scene, kind: Kind) -> &Placed {
+    scene
+        .nodes
+        .iter()
+        .find(|node| node.item.kind == kind)
+        .unwrap_or_else(|| panic!("no {kind:?}"))
+}
+
+fn bottom(rect: Rect) -> f32 {
+    rect.y + rect.h
+}
+
+fn right(rect: Rect) -> f32 {
+    rect.x + rect.w
+}
+
+/// A child sitting inside its parent is the nested state, not a clash.
+fn overlaps(a: Rect, b: Rect) -> bool {
+    let crosses = a.x < right(b) - 0.5
+        && b.x < right(a) - 0.5
+        && a.y < bottom(b) - 0.5
+        && b.y < bottom(a) - 0.5;
+    if !crosses {
+        return false;
+    }
+    let holds = |outer: Rect, inner: Rect| {
+        inner.x >= outer.x - 0.5
+            && right(inner) <= right(outer) + 0.5
+            && inner.y >= outer.y - 0.5
+            && bottom(inner) <= bottom(outer) + 0.5
+    };
+    !(holds(a, b) || holds(b, a))
+}
+
+fn collect(scene: &Scene, out: &mut Vec<Rect>) {
+    for node in &scene.nodes {
+        out.push(node.rect);
+        collect(&node.children, out);
+    }
+}
+
+/// Lines turn in curves, as PlantUML draws them, and a play's light
+/// runs along the curve; `skinparam linetype ortho` keeps the corners.
+#[test]
+fn transitions_curve_unless_the_linetype_is_ortho() {
+    let source =
+        "@startuml\n[*] --> A\nA --> B : go\nB --> A : back\nB --> C\nC --> A : again\n@enduml\n";
+    let (curved, map) = crate::render_mapped(source, None).unwrap();
+    let curves = |svg: &str| {
+        svg.split("<path d=\"")
+            .skip(1)
+            .any(|rest| rest.split('"').next().is_some_and(|d| d.contains(" C")))
+    };
+    assert!(curves(&curved), "{curved}");
+    // The light's way has the curve's points, more than the corners.
+    let (ortho_svg, ortho_map) = crate::render_mapped(
+        &source.replace("@startuml\n", "@startuml\nskinparam linetype ortho\n"),
+        None,
+    )
+    .unwrap();
+    assert!(!curves(&ortho_svg), "{ortho_svg}");
+    let bent = |m: &crate::map::Map| m.transitions.iter().map(|r| r.points.len()).sum::<usize>();
+    assert!(bent(&map) > bent(&ortho_map));
+    for (curve, corner) in map.transitions.iter().zip(&ortho_map.transitions) {
+        assert_eq!(curve.points.first(), corner.points.first());
+        assert_eq!(curve.points.last(), corner.points.last());
+    }
+    let err =
+        crate::render(&source.replace("@startuml\n", "@startuml\nskinparam linetype splines\n"))
+            .unwrap_err();
+    assert!(err.reason.contains("linetype"), "{}", err.reason);
+}
+
+const BY_HAND: &str = "@startuml\nskinparam linetype ortho\n[*] --> Idle\nIdle --> Running : start\nRunning --> Idle : stop\nRunning --> Idle : fail\nstate Busy {\n  [*] --> Work\n  Work --> [H]\n}\nIdle --> Busy\n@enduml\n";
+
+fn wire(map: &crate::map::Map, key: &str) -> crate::map::Wire {
+    map.wires
+        .iter()
+        .find(|w| w.key.to_string() == key)
+        .unwrap_or_else(|| panic!("no line {key}"))
+        .clone()
+}
+
+#[test]
+fn a_label_takes_the_side_the_writer_chose() {
+    let source = "@startuml\n[*] --> Idle\nIdle --> Busy : go\n@enduml\n";
+    let (_, plain) = crate::render_mapped(source, None).unwrap();
+    let go = wire(&plain, "Idle -> Busy");
+    let label = go.labels[0];
+    let line_x = go.path[0].0;
+    // Right of a line running down, as the layout has it.
+    assert!(label.x > line_x, "{label:?} right of {line_x}");
+    let left = format!("{source}' lines by hand (Omaspec)\n' Idle -> Busy label left\n");
+    let (_, plain) = crate::render_mapped(&left, None).unwrap();
+    let go = wire(&plain, "Idle -> Busy");
+    let label = go.labels[0];
+    let line_x = go.path[0].0;
+    assert!(label.x + label.w < line_x, "{label:?} left of {line_x}");
+    // Across the flow: above or below the line.
+    let across = "@startuml\nleft to right direction\n[*] --> Idle\nIdle --> Busy : go\n@enduml\n";
+    let (_, plain) = crate::render_mapped(across, None).unwrap();
+    let above = wire(&plain, "Idle -> Busy").labels[0];
+    let below = format!("{across}' lines by hand (Omaspec)\n' Idle -> Busy label below\n");
+    let (_, plain) = crate::render_mapped(&below, None).unwrap();
+    let moved = wire(&plain, "Idle -> Busy").labels[0];
+    assert!(moved.y > above.y, "{moved:?} below {above:?}");
+    // The entry reads back as written.
+    let labels = crate::hand::labels(&below);
+    assert_eq!(labels.len(), 1);
+    assert_eq!(labels[0].to_string(), "Idle -> Busy label below");
+    assert!(!labels[0].side.before());
+}
+
+#[test]
+fn a_line_by_hand_is_drawn_as_it_was_shaped() {
+    let (_, plain) = crate::render_mapped(BY_HAND, None).unwrap();
+    let keys: Vec<String> = plain.wires.iter().map(|w| w.key.to_string()).collect();
+    for key in [
+        "[*] -> Idle",
+        "Idle -> Running",
+        "Running -> Idle",
+        "Running -> Idle #2",
+        "Idle -> Busy",
+        "[*] -> Work",
+        "Work -> Busy[H]",
+    ] {
+        assert!(keys.iter().any(|k| k == key), "{key} not in {keys:?}");
+    }
+    assert!(plain.misses.is_empty() && plain.wires.iter().all(|w| w.entry.is_none()));
+    // Out to the left of both boxes, down, and back in.
+    let stop = wire(&plain, "Running -> Idle");
+    let (a, b) = (stop.from.rect, stop.to.rect);
+    let x = a.x.min(b.x) - 80.0;
+    let corners = [(x, a.y + a.h / 2.0), (x, b.y + b.h / 2.0)];
+    let shaped = stop.entry_for(&corners);
+    // A corner in its own box, a line that is not there, a corner far
+    // off.
+    let fail = wire(&plain, "Running -> Idle #2");
+    let inside = fail.entry_for(&[(fail.from.rect.x + 5.0, fail.from.rect.y + 5.0)]);
+    let busy = wire(&plain, "Idle -> Busy");
+    let far = crate::hand::Line {
+        key: busy.key.clone(),
+        corners: vec![crate::hand::Corner { x: 0.5, y: 900.0 }],
+    };
+    let source = format!(
+        "{}\n' lines by hand (Omaspec)\n' {shaped}\n' {inside}\n' Nowhere -> Idle at 0.5 0.5\n' {far}\n@enduml\n",
+        BY_HAND.trim_end_matches("@enduml\n")
+    );
+    let (_, map) = crate::render_mapped(&source, None).unwrap();
+    let drawn = wire(&map, "Running -> Idle");
+    assert_eq!((drawn.line, drawn.entry), (Some(4), Some(13)));
+    // Exactly as the shape the pane shows while dragging, in the
+    // drawing's units; the picture grew to the left for it.
+    let expected: Vec<(f32, f32)> = stop
+        .shaped(&corners, plain.fit)
+        .into_iter()
+        .map(|p| plain.fit.back(p))
+        .collect();
+    let got: Vec<(f32, f32)> = drawn.path.iter().map(|&p| map.fit.back(p)).collect();
+    assert_eq!(got.len(), 4, "{got:?}");
+    for (g, e) in got.iter().zip(&expected) {
+        assert!(
+            (g.0 - e.0).abs() < 0.5 && (g.1 - e.1).abs() < 0.5,
+            "{got:?} {expected:?}"
+        );
+    }
+    // The drawn line turns close by each corner.
+    for corner in corners {
+        let c = map.fit.point(plain.fit.back(corner));
+        let near = drawn
+            .points
+            .iter()
+            .map(|p| (p.0 - c.0).hypot(p.1 - c.1))
+            .fold(f32::INFINITY, f32::min);
+        assert!(near < 4.0, "{near} from {c:?}");
+    }
+    assert_eq!(
+        map.misses,
+        [
+            (
+                14,
+                "A corner of Running -> Idle #2 lies in a box at its end and is left out"
+                    .to_owned()
+            ),
+            (
+                15,
+                "No line runs as Nowhere -> Idle; its shape by hand is left out".to_owned()
+            ),
+            (
+                16,
+                "A corner of Idle -> Busy lies far off the diagram and is left out".to_owned()
+            ),
+        ]
+    );
+    // The others stay as the layout drew them.
+    let start = |m: &crate::map::Map| -> Vec<(i32, i32)> {
+        wire(m, "[*] -> Idle")
+            .path
+            .iter()
+            .map(|&p| {
+                let (x, y) = m.fit.back(p);
+                (x.round() as i32, y.round() as i32)
+            })
+            .collect()
+    };
+    assert_eq!(start(&plain), start(&map));
+}
+
+/// docs/adr/0021: a state held before another stands left of it, in
+/// its rank; an entry that does not hold is said.
+#[test]
+fn a_state_held_beside_another_stands_there() {
+    let source = "@startuml\n[*] --> Idle\nIdle --> Running : start\nRunning --> Idle : stop\nIdle --> Paused : pause\nPaused --> Idle : resume\nRunning --> Done : finish\n@enduml\n";
+    let spot =
+        |m: &crate::map::Map, name: &str| m.states.iter().find(|s| s.name == name).unwrap().rect;
+    let (_, free) = crate::render_mapped(source, None).unwrap();
+    assert!(spot(&free, "Running").x < spot(&free, "Paused").x);
+    let held = source.replace(
+        "@enduml",
+        "' lines by hand (Omaspec)\n' Paused before Running\n' Done after Ghost\n' Idle after Running\n@enduml",
+    );
+    let (_, map) = crate::render_mapped(&held, None).unwrap();
+    assert!(spot(&map, "Paused").x < spot(&map, "Running").x);
+    assert!((spot(&map, "Paused").y - spot(&map, "Running").y).abs() < 0.5);
+    assert_eq!(
+        map.misses,
+        [
+            (
+                9,
+                "No box is named Ghost; Done after Ghost is left out".to_owned()
+            ),
+            (
+                10,
+                "Idle after Running: a line joins boxes this puts in one rank as Running, \
+                 which cannot hold both; Idle stands where the layout puts it"
+                    .to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_player_steps_down_and_loops_beside_playing() {
+    let (root, scene) = laid(include_str!("../../../../../examples/player.puml"));
+    assert_eq!(scene.nodes.len(), 5);
+    assert_eq!(scene.edges.len(), 8);
+    let start = by_kind(&scene, Kind::Start);
+    let (_, stopped) = at(&root.nodes, &scene, "Stopped");
+    let (_, playing) = at(&root.nodes, &scene, "Playing");
+    let (_, paused) = at(&root.nodes, &scene, "Paused");
+    let end = by_kind(&scene, Kind::End);
+    assert!(stopped.rect.y + 0.1 >= bottom(start.rect));
+    assert!(playing.rect.y + 0.1 >= bottom(stopped.rect));
+    assert!(paused.rect.y + 0.1 >= bottom(playing.rect));
+    assert!(end.rect.y + 0.5 >= stopped.rect.y);
+    let playing_at = root
+        .nodes
+        .iter()
+        .position(|node| node.key == "Playing")
+        .unwrap();
+    let looped = root
+        .edges
+        .iter()
+        .zip(&scene.edges)
+        .find(|(edge, _)| edge.from == edge.to && edge.from == playing_at)
+        .unwrap()
+        .1;
+    let far = looped
+        .points
+        .iter()
+        .map(|point| point.0)
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(far > right(playing.rect));
+    let mut rects = Vec::new();
+    collect(&scene, &mut rects);
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            assert!(!overlaps(*a, *b), "{a:?} overlaps {b:?}");
+        }
+    }
+}
+
+#[test]
+fn a_nested_state_holds_its_own_states() {
+    let (root, scene) = laid(include_str!(
+        "../../../../../crates/omaspec-core/tests/fixtures/state-player.puml"
+    ));
+    let (buffering, placed) = at(&root.nodes, &scene, "Buffering");
+    let (_, waiting) = at(&buffering.children.nodes, &placed.children, "Waiting");
+    assert!(waiting.rect.x >= placed.rect.x - 0.5);
+    assert!(right(waiting.rect) <= right(placed.rect) + 0.5);
+    assert!(waiting.rect.y >= placed.rect.y - 0.5);
+    assert!(bottom(waiting.rect) <= bottom(placed.rect) + 0.5);
+    let svg = crate::render(include_str!(
+        "../../../../../crates/omaspec-core/tests/fixtures/state-player.puml"
+    ))
+    .unwrap();
+    assert!(svg.contains("Waiting"));
+    assert!(svg.contains("Playing track"));
+    assert!(svg.contains("waits for input"));
+    assert!(svg.contains("Stoped"));
+}
+
+#[test]
+fn a_note_stays_on_the_right_when_the_flow_runs_across() {
+    let (root, scene) =
+        laid("@startuml\nleft to right direction\nstate A\nnote right of A : here\n@enduml\n");
+    let (_, node) = at(&root.nodes, &scene, "A");
+    assert_eq!(scene.notes.len(), 1);
+    assert!(scene.notes[0].x > right(node.rect));
+}
+
+#[test]
+fn a_note_clears_the_self_loop_beside_its_state() {
+    let (root, scene) =
+        laid("@startuml\nstate A\nA --> A : loop\nnote right of A : here\n@enduml\n");
+    let index = root.nodes.iter().position(|node| node.key == "A").unwrap();
+    let looped = root
+        .edges
+        .iter()
+        .zip(&scene.edges)
+        .find(|(edge, _)| edge.from == edge.to && edge.from == index)
+        .unwrap()
+        .1;
+    let note = &scene.notes[0];
+    let label_right = looped.label_at.0 + looped.label.width;
+    assert!(note.x + 0.1 >= label_right);
+    let text = note_text_box(note);
+    assert!(!boxes_overlap(
+        text,
+        (
+            looped.label_at.0,
+            looped.label_at.1,
+            looped.label.width,
+            looped.label.height,
+        ),
+    ));
+}
+
+#[test]
+fn a_note_under_a_state_keeps_off_the_lines_into_it() {
+    let (_, scene) = laid(
+        "@startuml\n[*] --> Docked\nDocked --> Cleaning : schedule\nCleaning --> Returning : battery low\nReturning --> Docked : arrived\nCleaning --> Stuck : wheel blocked\nStuck --> Docked : human lifts it\nCleaning --> Docked : done\nnote bottom of Docked : Where it spends most of its life\n@enduml\n",
+    );
+    let note = &scene.notes[0];
+    let area = (note.x, note.y, note.w, note.h);
+    for edge in &scene.edges {
+        for pair in edge.points.windows(2) {
+            assert!(
+                !segment_meets(pair[0], pair[1], area),
+                "{pair:?} through the note at {area:?}"
+            );
+        }
+        if !edge.label.is_empty() {
+            assert!(!boxes_overlap(area, label_box(edge)), "{area:?}");
+        }
+    }
+    // Moved off its state, it is tied to it.
+    assert!(note.tether.is_some());
+    assert!(segment_meets(
+        (0.0, 5.0),
+        (10.0, 5.0),
+        (4.0, 0.0, 2.0, 10.0)
+    ));
+    assert!(!segment_meets(
+        (0.0, 5.0),
+        (3.0, 5.0),
+        (4.0, 0.0, 2.0, 10.0)
+    ));
+}
+
+#[test]
+fn a_note_keeps_off_the_label_on_the_edge_beside_it() {
+    let (root, scene) = laid(include_str!("../../../tests/state/sideways.puml"));
+    let (_, busy) = at(&root.nodes, &scene, "Busy");
+    let (_, done) = at(&root.nodes, &scene, "Done");
+    assert_eq!(scene.notes.len(), 1);
+    let note = &scene.notes[0];
+    assert!(note.x + 0.1 >= right(busy.rect));
+    // The sheet must not sit on Done: in the room kept for it between
+    // the two.
+    let sheet = (note.x, note.y, note.w, note.h);
+    let done_box = (done.rect.x, done.rect.y, done.rect.w, done.rect.h);
+    assert!(
+        !boxes_overlap(sheet, done_box),
+        "{sheet:?} on Done {done_box:?}"
+    );
+    assert!(note.x + note.w <= done.rect.x, "{sheet:?} before Done");
+    let text = note_text_box(note);
+    for edge in &scene.edges {
+        if edge.label.is_empty() {
+            continue;
+        }
+        assert!(
+            !boxes_overlap(text, label_box(edge)),
+            "note covers {:?}",
+            label_box(edge)
+        );
+    }
+}
+
+#[test]
+fn a_nested_state_keeps_its_own_direction() {
+    let (root, scene) = laid(
+        "@startuml\n[*] --> Box\nstate Box {\n  left to right direction\n  [*] --> A\n  A --> B\n}\n@enduml\n",
+    );
+    let start = by_kind(&scene, Kind::Start);
+    let (boxed, placed) = at(&root.nodes, &scene, "Box");
+    assert!(placed.rect.y + 0.5 >= bottom(start.rect));
+    let (_, a) = at(&boxed.children.nodes, &placed.children, "A");
+    let (_, b) = at(&boxed.children.nodes, &placed.children, "B");
+    assert!(b.rect.x > right(a.rect) - 0.1);
+}
+
+#[test]
+fn regions_stack_inside_their_state_with_a_line_between() {
+    let (root, scene) = laid(include_str!("../../../tests/state/regions.puml"));
+    let (active, placed) = at(&root.nodes, &scene, "Active");
+    assert_eq!(active.children.split, Some(Split::Stacked));
+    let regions = &placed.children.nodes;
+    assert_eq!(regions.len(), 2);
+    assert_eq!(separators(placed).len(), 1);
+    let holds = |outer: Rect, inner: Rect| {
+        inner.x >= outer.x - 0.5
+            && right(inner) <= right(outer) + 0.5
+            && inner.y >= outer.y - 0.5
+            && bottom(inner) <= bottom(outer) + 0.5
+    };
+    for region in regions {
+        assert!(holds(placed.rect, region.rect), "{:?}", region.rect);
+        for state in &region.children.nodes {
+            assert!(holds(region.rect, state.rect), "{:?}", state.rect);
+        }
+    }
+    assert!(regions[1].rect.y >= bottom(regions[0].rect) - 0.5);
+    let mut rects = Vec::new();
+    collect(&scene, &mut rects);
+    let boxes: Vec<Rect> = rects.into_iter().filter(|r| r.w > 0.0).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(!overlaps(*a, *b), "{a:?} overlaps {b:?}");
+        }
+    }
+}
+
+#[test]
+fn regions_side_by_side_split_across() {
+    let (root, scene) = laid("@startuml\nstate A {\n  [*] --> B\n  ||\n  [*] --> C\n}\n@enduml\n");
+    let (_, placed) = at(&root.nodes, &scene, "A");
+    let regions = &placed.children.nodes;
+    assert!(regions[1].rect.x >= right(regions[0].rect) - 0.5);
+    let (a, b) = separators(placed)[0];
+    assert_eq!(a.0, b.0, "an upright line");
+}
+
+fn linked(source: &str) -> (Container, Scene) {
+    let (_, lines) = crate::source::body(source).unwrap();
+    let diagram = parse(&lines).unwrap_or_else(|err| panic!("{err:?}"));
+    let skin = Skin::default();
+    let canvas = Canvas::new(&skin.font_name, false);
+    let mut scene = layout_container(&diagram.root, &skin, canvas.family(), true).unwrap();
+    link_crossings(&diagram.root, &mut scene, &skin, canvas.family()).unwrap();
+    (diagram.root, scene)
+}
+
+fn touches(rect: Rect, (x, y): (f32, f32)) -> bool {
+    let near = |a: f32, b: f32| (a - b).abs() < 0.1;
+    let within_x = x >= rect.x - 0.1 && x <= right(rect) + 0.1;
+    let within_y = y >= rect.y - 0.1 && y <= bottom(rect) + 0.1;
+    (within_x && (near(y, rect.y) || near(y, bottom(rect))))
+        || (within_y && (near(x, rect.x) || near(x, right(rect))))
+}
+
+#[test]
+fn a_transition_into_a_nested_state_goes_around_the_rest() {
+    let (root, scene) = linked(include_str!("../../../tests/state/crossings.puml"));
+    assert_eq!(root.crossings.len(), 2);
+    let (_, off) = at(&root.nodes, &scene, "Off");
+    let (on, placed) = at(&root.nodes, &scene, "On");
+    let (_, idle) = at(&on.children.nodes, &placed.children, "Idle");
+    let wake = scene
+        .edges
+        .iter()
+        .find(|edge| block_text(&edge.label) == "wake")
+        .expect("the crossing is drawn at the top");
+    let points = &wake.points;
+    assert!(touches(off.rect, points[0]), "{points:?}");
+    assert!(touches(idle.rect, *points.last().unwrap()), "{points:?}");
+    let mut rects = Vec::new();
+    collect(&scene, &mut rects);
+    for rect in rects {
+        if rect == off.rect || rect == idle.rect || rect == placed.rect || rect.w == 0.0 {
+            continue;
+        }
+        for pair in points.windows(2) {
+            assert!(
+                !graph::route::cuts(rect, pair[0], pair[1]),
+                "{points:?} cuts {rect:?}"
+            );
+        }
+    }
+    for pair in points.windows(2) {
+        assert!(
+            pair[0].0 == pair[1].0 || pair[0].1 == pair[1].1,
+            "{points:?}"
+        );
+    }
+}
+
+/// Laid out with the states around it, a nested state is entered from
+/// above, beside its name, and a transition to the nested state itself
+/// ends on its border, apart from the one that passes into it.
+#[test]
+fn a_transition_into_a_nested_state_comes_down_through_its_top() {
+    let (root, scene) = laid(include_str!("../../../tests/state/crossings.puml"));
+    let (on, placed) = at(&root.nodes, &scene, "On");
+    assert!(placed.opened);
+    let (_, idle) = at(&on.children.nodes, &placed.children, "Idle");
+    let line = |word: &str| {
+        scene
+            .edges
+            .iter()
+            .find(|edge| block_text(&edge.label) == word)
+            .unwrap_or_else(|| panic!("{word}"))
+    };
+    let wake = &line("wake").points;
+    let tip = *wake.last().unwrap();
+    assert!((tip.1 - idle.rect.y).abs() < 0.1, "{wake:?}");
+    let name = Rect {
+        x: placed.rect.x + (placed.rect.w - placed.item.title.width) / 2.0,
+        w: placed.item.title.width,
+        h: placed.item.band(),
+        ..placed.rect
+    };
+    for pair in wake.windows(2) {
+        assert!(!graph::route::cuts(name, pair[0], pair[1]), "{wake:?}");
+    }
+    let power = &line("power").points;
+    let border = *power.last().unwrap();
+    assert!((border.1 - placed.rect.y).abs() < 0.1, "{power:?}");
+    // Where the other comes in through the same border.
+    let through = wake
+        .windows(2)
+        .find(|pair| pair[0].1.min(pair[1].1) < border.1 && pair[0].1.max(pair[1].1) > border.1)
+        .map(|pair| pair[0].0)
+        .expect("wake crosses the border");
+    assert!((through - border.0).abs() >= 8.0, "{power:?} {wake:?}");
+}
+
+fn block_text(block: &Block) -> String {
+    block
+        .lines
+        .iter()
+        .flat_map(|line| &line.runs)
+        .map(|run| run.text.as_str())
+        .collect()
+}
+
+#[test]
+fn json_among_the_states_is_a_table_under_its_name() {
+    let source = "@startuml\nstate A\njson data {\n   \"fruit\":\"Apple\",\n   \"color\": [\"Red\", \"Green\"],\n   \"note\": \"a } in words\"\n}\nA --> B\n@enduml\n";
+    let svg = crate::render(source).unwrap();
+    for words in [
+        ">data</tspan>",
+        ">fruit</tspan>",
+        ">Apple</tspan>",
+        ">Green</tspan>",
+        ">a } in words</tspan>",
+    ] {
+        assert!(svg.contains(words), "{words}: {svg}");
+    }
+    // No state of the machine, and no line to it.
+    let (_, lines) = crate::source::body(source).unwrap();
+    let d = parse(&lines).unwrap();
+    assert_eq!(d.root.nodes[1].kind, Kind::Data);
+    assert_eq!(d.root.nodes[1].key, "data");
+    let err =
+        crate::render("@startuml\n[*] --> A\njson data {\n \"a\": 1\n}\nA --> data\n@enduml\n")
+            .unwrap_err();
+    assert_eq!(err.line, Some(5));
+    assert!(err.reason.contains("is data"), "{}", err.reason);
+    let err = crate::render("@startuml\n[*] --> A\njson data {\n \"a\": 1\n@enduml\n").unwrap_err();
+    assert!(err.reason.contains("closes it"), "{}", err.reason);
+    // Found in review (2026-11-24): data that does not read declines on
+    // its line; objects closed on one line draw; a state named `json`
+    // keeps its words; the table takes the state's look; the name is
+    // kept as written.
+    let err =
+        crate::render("@startuml\n[*] --> A\njson data {\n \"a\": ,\n}\n@enduml\n").unwrap_err();
+    assert_eq!(err.line, Some(2));
+    assert!(err.reason.contains("the data of `data`"), "{}", err.reason);
+    let svg = crate::render(
+        "@startuml\n[*] --> A\njson data {\n  \"a\": {\"b\": {\n    \"c\": 1\n  }}\n}\n@enduml\n",
+    )
+    .unwrap();
+    assert!(
+        svg.contains(">c</tspan>") && !svg.contains("{{json"),
+        "{svg}"
+    );
+    let svg = crate::render("@startuml\n[*] --> json\njson : parses JSON\n@enduml\n").unwrap();
+    assert!(svg.contains(">parses JSON</tspan>"), "{svg}");
+    let svg = crate::render(
+        "@startuml\nskinparam stateBackgroundColor #123456\nskinparam stateFontColor #FEDCBA\n[*] --> A\njson data {\n \"fruit\": \"Apple\"\n}\n@enduml\n",
+    )
+    .unwrap();
+    assert!(!svg.contains("#F1F1F1"), "{svg}");
+    assert!(svg.contains(">Apple</tspan>"), "{svg}");
+    // In gray under `monochrome`, its table as its box.
+    let svg = crate::render(
+        "@startuml\nskinparam monochrome true\nskinparam stateBackgroundColor pink\n[*] --> A\njson data {\n \"fruit\": \"Apple\"\n}\n@enduml\n",
+    )
+    .unwrap();
+    assert!(!svg.contains("#FFC0CB") && svg.contains("#D4D4D4"), "{svg}");
+    let (_, lines) = crate::source::body(source).unwrap();
+    let d = parse(&lines).unwrap();
+    assert!(
+        d.names.iter().any(|m| m.name == "data" && m.declares),
+        "{:?}",
+        d.names
+    );
+    let err = crate::render(
+        "@startuml\n[*] --> A\njson data {\n \"a\": 1\n}\nnote left of data : hi\n@enduml\n",
+    )
+    .unwrap_err();
+    assert!(
+        err.reason.contains("is data, not a state"),
+        "{}",
+        err.reason
+    );
+}
+
+#[test]
+fn a_gradient_fills_a_state_and_names_its_line() {
+    let drawn = |source: &str| {
+        let (_, lines) = crate::source::body(source).unwrap();
+        draw(&parse(&lines).unwrap())
+    };
+    // Defined once, in the picture's own definitions, and filled with;
+    // the border keeps its color, a composite takes one too.
+    let svg = drawn(
+        "@startuml\nstate A #red/blue\nstate B #red/blue\nstate C #red-green;line:00FFFF {\n  state D\n}\n@enduml\n",
+    )
+    .unwrap();
+    assert_eq!(svg.matches("<linearGradient").count(), 2, "{svg}");
+    let id = "omaspec-gradient-ff0000-0000ff-falling";
+    assert_eq!(
+        svg.matches(&format!("fill=\"url(#{id})\"")).count(),
+        2,
+        "{svg}"
+    );
+    assert!(
+        svg.contains("x1=\"0.5\" y1=\"0\" x2=\"0.5\" y2=\"1\""),
+        "{svg}"
+    );
+    assert!(svg.contains("stroke=\"#00FFFF\""), "{svg}");
+    let err = drawn("@startuml\nstate A #red/nocolor\n@enduml\n").unwrap_err();
+    assert_eq!(err.line, Some(1));
+    assert!(err.reason.contains("nocolor"), "{}", err.reason);
+    let err = crate::render("@startuml\nstate A #red|nocolor;line:blue\n@enduml\n").unwrap_err();
+    assert!(
+        err.reason.contains("`nocolor` in the gradient"),
+        "{}",
+        err.reason
+    );
+    // Inside a note's picture the gradient is defined, and the inner
+    // picture's paper is left out (found in review).
+    let svg = crate::render(
+        "@startuml\nskinparam backgroundColor #EEEEEE\nAlice -> Bob : hi\nnote over Alice\n{{\nstate A #red-green\n}}\nend note\n@enduml\n",
+    )
+    .unwrap();
+    let id = "omaspec-gradient-ff0000-008000-down";
+    assert!(svg.contains(&format!("id=\"{id}\"")), "{svg}");
+    assert!(svg.contains(&format!("url(#{id})")), "{svg}");
+    let inner = &svg[svg.find("<svg x=").unwrap()..];
+    assert!(!inner.contains("fill=\"#EEEEEE\""), "{inner}");
+}
+
+#[test]
+fn note_colors_and_gradients_work_across_state_sequence_and_activity() {
+    // State diagram: note colors, note gradient, and page/skinparam gradients.
+    let svg = crate::render(
+        "@startuml\nskinparam backgroundColor #ffffff-eeeeee\nskinparam stateBackgroundColor #ddeeff-aaccff\nstate A\nnote left of A #pink : pink note\nnote right of A #red-green : grad note\n@enduml\n",
+    )
+    .unwrap();
+    assert!(svg.contains("#FFC0CB"), "state note #pink missing: {svg}");
+    assert!(
+        svg.contains("omaspec-gradient-ff0000-008000-down"),
+        "state note gradient missing: {svg}"
+    );
+    assert!(
+        svg.contains("omaspec-gradient-ffffff-eeeeee-down-page"),
+        "state page gradient missing: {svg}"
+    );
+    assert!(
+        svg.contains("omaspec-gradient-ddeeff-aaccff-down"),
+        "state skinparam gradient missing: {svg}"
+    );
+
+    // Sequence diagram: page, participant, and note gradients.
+    let svg = crate::render(
+        "@startuml\nskinparam backgroundColor #ffffff/eeeeee\nparticipant A #red/blue\nA -> B : hi\nnote left #red-green : shaded\n@enduml\n",
+    )
+    .unwrap();
+    assert!(
+        svg.contains("omaspec-gradient-ffffff-eeeeee-falling-page"),
+        "sequence page gradient missing: {svg}"
+    );
+    assert!(
+        svg.contains("omaspec-gradient-ff0000-0000ff-falling"),
+        "sequence participant gradient missing: {svg}"
+    );
+    assert!(
+        svg.contains("omaspec-gradient-ff0000-008000-down"),
+        "sequence note gradient missing: {svg}"
+    );
+
+    // Activity diagram: page, skinparam, and inline action gradients.
+    let svg = crate::render(
+        "@startuml\nskinparam backgroundColor #ffffff|eeeeee\nskinparam activityBackgroundColor #eeeeee-cccccc\nstart\n#red-green:step one;\n:step two;\nstop\n@enduml\n",
+    )
+    .unwrap();
+    assert!(
+        svg.contains("omaspec-gradient-ffffff-eeeeee-across-page"),
+        "activity page gradient missing: {svg}"
+    );
+    assert!(
+        svg.contains("omaspec-gradient-ff0000-008000-down"),
+        "activity action gradient missing: {svg}"
+    );
+    assert!(
+        svg.contains("omaspec-gradient-eeeeee-cccccc-down"),
+        "activity skinparam gradient missing: {svg}"
+    );
+}
