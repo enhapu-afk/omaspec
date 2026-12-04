@@ -3885,6 +3885,13 @@ is open and the reasoning around it.
       lines) into `text/{creole,tests}.rs`, and `omaspec-app/src/editor/moving.rs`
       (2,816 → 1,072 lines) into `editor/moving/{script,tests}.rs`, with zero
       behavior change.
+- [x] Refactoring pass on `structure/mermaid`, `preprocess`, `activity/parse`
+      and `omaspec-render/mermaid` (2026-12-04): split `structure/mermaid.rs`
+      (2,316 → 1,187 lines) into `structure/mermaid/{syntax,tests}.rs`,
+      `preprocess/mod.rs` (2,251 → 1,326 lines) into `preprocess/{syntax,tests}.rs`,
+      `activity/parse.rs` (2,192 → 1,535 lines) into `activity/parse/tests.rs`,
+      and `omaspec-render/src/mermaid.rs` (2,020 → 1,205 lines) into
+      `mermaid/tests.rs`, with zero behavior change.
 
 ## Next
 
