@@ -336,9 +336,8 @@ lint refusals, Windows debug stack fixes, and a major workspace module
 refactoring pass.
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
-      announcement. Both PKGBUILDs are at 1.5.0 with their checksums and
-      build (to be updated to 1.6.0 once the GitHub release archives land);
-      they wait for an AUR account to be pushed with.
+      announcement. Both PKGBUILDs are at 1.6.0 with their checksums and
+      build; they wait for an AUR account to be pushed with.
 
 ## After 1.0
 
