@@ -163,6 +163,9 @@ struct Previous {
     /// Its links and folds, whose marks stay on it.
     links: Vec<Link>,
     spots: Vec<fold::Spot>,
+    /// Its folded boxes, whether or not their marks showed: these ride
+    /// on them through a glide ([`fold::riding`]).
+    folded: Vec<fold::Spot>,
     /// What its sheet of parts is drawn from ([`sheet::Sheet::of`]), the plan
     /// its overview was drawn to, and its map: its boxes and lines glide
     /// from these.
@@ -207,6 +210,29 @@ pub struct Fade {
     /// boxes ([`arrive::MOST_GLIDING`]) or one without a sheet of parts:
     /// it stands in for the glide.
     stands_in: bool,
+    /// The marks of the boxes folded before or after, which ride on them
+    /// ([`fold::Riding`]).
+    riding: Vec<fold::Riding>,
+}
+
+impl Fade {
+    /// Its glide as it is drawn at `now`, the view on its way along
+    /// `glide`: for a mark laid on one of its boxes ([`morph::box_at`]).
+    /// None for a fade without boxes that glide.
+    fn paint_at(&self, now: Instant, glide: Option<view::Glide>) -> Option<morph::Paint<'_>> {
+        let (old, new) = self.bare.as_ref()?;
+        Some(morph::Paint {
+            t: self.shown.interpolate(0.0, 1.0, now).clamp(0.0, 1.0),
+            morph: self.morph.as_ref()?,
+            old_view: self.old_view,
+            old_size: self.old_size,
+            old,
+            new_view: glide.map_or(self.new_view, |glide| glide.at(now)),
+            new_size: self.new_size,
+            new,
+            background: iced::Color::TRANSPARENT,
+        })
+    }
 }
 
 /// The diagram on screen.
@@ -217,6 +243,8 @@ pub struct Diagram {
     pub language: Language,
     /// A large map shown by its cards: when its pictures show, and them.
     pictures: cards::Pictures,
+    /// Where the mark of each box folded in it sits ([`fold::seats`]).
+    seats: std::collections::HashMap<String, Point>,
 }
 
 pub enum Status {

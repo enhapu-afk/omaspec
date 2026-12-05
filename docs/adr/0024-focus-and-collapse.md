@@ -136,3 +136,7 @@ snapshots `glide-start` and `glide` show a fold on its way.
 
 Not now: the words on the lines, which fade with the pictures; the sketch
 look, whose lines are drawn straight while they glide.
+
+Since 2026-12-05 a line into a box inside a folding container is cut where
+it enters the container, and the mark of a fold rides on its box
+([0029](0029-a-glide-by-parts.md), addendum).

@@ -14,6 +14,13 @@
 //! column of pixels fills the rest, as a box's own padding would. Only a
 //! box is drawn so: a diamond, a circle, a box whose corners bend further
 //! than its rim, or one whose boxes reach into its rim, is stretched.
+//!
+//! A box that stays and changes its shape has its words apart from its
+//! shapes ([`super::sheet::Words`]), and its shapes are drawn along rails
+//! ([`railed`]): stiff where they do not run straight, a corner, a
+//! package's tab, a node's slanted side, and longer or shorter between,
+//! where they do. The two pictures of it are cut alike ([`rails`]), so
+//! what they share lies on itself the whole way.
 
 use iced::widget::canvas::{self, Frame};
 use iced::widget::image;
@@ -22,6 +29,10 @@ use iced::{Point, Rectangle, Size, Vector};
 use omaspec_render::pick::Bend;
 
 use super::raster::Raster;
+
+mod rail;
+
+pub(super) use rail::{Rail, railed, rails};
 
 /// Strips thinner than this are the same edge. Wide enough to miss a
 /// hairline gap, narrow enough that two boxes still meet.

@@ -109,6 +109,11 @@ impl Paper {
                         .unwrap_or_default(),
                     links: self.followable().to_vec(),
                     spots: self.fold_spots(),
+                    folded: self
+                        .containers_to_fold()
+                        .into_iter()
+                        .filter(|spot| spot.folded)
+                        .collect(),
                     sheet: self.diagram.as_ref().and_then(|d| Sheet::of(&d.drawn)),
                     plan: self.overview.asked,
                     map: self
@@ -133,6 +138,7 @@ impl Paper {
                 self.diagram = Some(Diagram {
                     size: Size::new(size.width(), size.height()),
                     pictures: cards::Pictures::of(&drawn),
+                    seats: super::fold::seats(&drawn, &self.folds),
                     drawn,
                     source: answer.source,
                     language: answer.language,
@@ -268,8 +274,10 @@ impl Paper {
             _ => None,
         };
         let sheets_missing = self.bare_old.shown.is_none() || self.bare_new.shown.is_none();
-        let asked = match &previous {
-            Some(before) if morph.is_some() && !failed && sheets_missing => self.ask_bare(before),
+        let asked = match (&previous, &morph) {
+            (Some(before), Some(morph)) if !failed && sheets_missing => {
+                self.ask_bare(before, morph)
+            }
             _ => None,
         };
         if let Some(asked) = asked
@@ -288,6 +296,14 @@ impl Paper {
             self.change = Change::Edit;
         }
         let fold = fold.unwrap_or(false);
+        // The marks of the folded boxes, before and now: they ride on
+        // their boxes through a glide.
+        let riding = match (&morph, &previous) {
+            (Some(morph), Some(previous)) => {
+                super::fold::riding(morph, &previous.folded, &self.containers_to_fold())
+            }
+            _ => Vec::new(),
+        };
         let seen = self.glide.map_or(self.view, |glide| glide.at(now));
         let (old, old_view, old_size, old_map) = match previous {
             Some(previous) => {
@@ -325,12 +341,13 @@ impl Paper {
         } else {
             (DIAGRAM_FADE, Easing::EaseOut)
         };
-        let lines = match (&morph, &bare, &old_map, &self.diagram) {
-            (Some(morph), Some(_), Some(old_map), Some(diagram)) => {
-                Some(wires::plan(old_map, &diagram.drawn.map, &morph.moves))
-            }
-            _ => None,
-        };
+        let lines =
+            match (&morph, &bare, &old_map, &self.diagram) {
+                (Some(morph), Some((old, new)), Some(old_map), Some(diagram)) => Some(
+                    wires::plan_on(old_map, &diagram.drawn.map, &morph.moves, (old, new)),
+                ),
+                _ => None,
+            };
         self.bare_old.clear();
         self.bare_new.clear();
         if let (Some(morph), Some((old, new)), Some(old_map), Some(diagram)) =
@@ -361,6 +378,7 @@ impl Paper {
             lines,
             bare,
             stands_in,
+            riding,
             shown: Animation::new(false)
                 .duration(duration)
                 .easing(easing)
@@ -377,17 +395,19 @@ impl Paper {
 
     /// Asks for the sheets of the old picture and of the new one, at the
     /// plans their overviews were drawn to: each picture's ground, and
-    /// each of its parts on its own. `None` when one of them has no
-    /// sheet, so they fade.
-    fn ask_bare(&mut self, previous: &Previous) -> Option<Task<Message>> {
+    /// each of its parts on its own, the words of a box that changes its
+    /// shape in `morph` apart from it ([`morph::Morph::reshaped`]). `None`
+    /// when one of them has no sheet, so they fade.
+    fn ask_bare(&mut self, previous: &Previous, morph: &morph::Morph) -> Option<Task<Message>> {
         let (old_sheet, old_plan) = (previous.sheet.clone()?, previous.plan?);
         let new_sheet = Sheet::of(&self.diagram.as_ref()?.drawn)?;
         let new_plan = self.overview.asked?;
+        let [old_apart, new_apart] = morph.reshaped();
         Some(Task::batch([
             self.bare_old
-                .ask_sheet(Some(old_plan), old_sheet, Duration::ZERO, Message::BareOld),
+                .ask_sheet(Some(old_plan), old_sheet, old_apart, Message::BareOld),
             self.bare_new
-                .ask_sheet(Some(new_plan), new_sheet, Duration::ZERO, Message::BareNew),
+                .ask_sheet(Some(new_plan), new_sheet, new_apart, Message::BareNew),
         ]))
     }
 

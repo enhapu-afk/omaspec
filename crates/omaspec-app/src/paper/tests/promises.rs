@@ -248,8 +248,10 @@ fn a_box_is_drawn_inside_its_place_and_each_pixel_once() {
                 }
                 // A card drawn at its size from its top left wipes what
                 // it gains; every other box is filled.
+                // And the words of a box that changes its shape are
+                // drawn over it as large as they are, each in its place.
                 let first = picture.fit.pieces[0].dest;
-                let stretched = picture.fit.pieces.len() > 1
+                let stretched = (!picture.words && picture.fit.pieces.len() > 1)
                     || ((first.x - dest.x).abs() < hair
                         && (first.y - dest.y).abs() < hair
                         && (first.width - dest.width).abs() < hair
@@ -306,5 +308,154 @@ fn a_mark_lies_on_its_box_at_both_ends_of_the_glide() {
                 }
             }
         }
+    }
+}
+
+/// The words of a box that changes its shape are drawn as large as they
+/// are all the way, not as high as the open container and as flat as the
+/// folded one: a package's name, a state's.
+#[test]
+fn the_words_of_a_box_that_changes_its_shape_keep_their_size() {
+    for (file, paper) in folds() {
+        if file == "recipe.puml" {
+            // A card: its rows stay where they are, and it wipes.
+            continue;
+        }
+        let size_at = |t: f32| -> Vec<(f32, f32)> {
+            let (grid, local, paint) = frame_at(&paper, t);
+            morph::box_pictures_of(grid, local, &paint)
+                .into_iter()
+                .filter(|picture| picture.words)
+                .map(|picture| {
+                    let piece = &picture.fit.pieces[0];
+                    (
+                        piece.dest.width / piece.src.width,
+                        piece.dest.height / piece.src.height,
+                    )
+                })
+                .collect()
+        };
+        let whole = paper.arrival.fade().unwrap();
+        let unit = |view: View, size: Size| {
+            view.diagram_rect(size, Rectangle::with_size(PANE)).width / size.width
+        };
+        let (was, is) = (
+            unit(whole.old_view, whole.old_size),
+            unit(whole.new_view, whole.new_size),
+        );
+        let mut seen = 0;
+        for tenth in 0..=10 {
+            let t = tenth as f32 / 10.0;
+            let natural = was + (is - was) * t;
+            for (across, down) in size_at(t) {
+                seen += 1;
+                assert!(
+                    (across / natural - 1.0).abs() < 0.03 && (down / natural - 1.0).abs() < 0.03,
+                    "{file} at {t}: words drawn {across} by {down} to a unit, the picture {natural}"
+                );
+            }
+        }
+        assert!(seen > 0, "{file}: the folding box draws its words apart");
+    }
+}
+
+/// The mark of a fold rides on its box: it is not there when a fold
+/// begins, and when the glide ends it sits where the picture that stands
+/// then has it, on the box's own line. A package's sits on its body, not
+/// beside its tab.
+#[test]
+fn the_mark_of_a_fold_comes_with_its_box() {
+    for (file, paper) in folds() {
+        let fade = paper.arrival.fade().unwrap();
+        let spots = paper.containers_to_fold();
+        let folded: Vec<_> = spots.iter().filter(|spot| spot.folded).collect();
+        if file == "recipe.puml" {
+            continue;
+        }
+        assert_eq!(folded.len(), 1, "{file}: one box is folded");
+        let spot = folded[0];
+        assert_eq!(fade.riding.len(), 1, "{file}: its mark rides");
+        let riding = &fade.riding[0];
+        assert!(riding.seats[0].is_none() && riding.seats[1].is_some());
+        let at = |t: f32| {
+            let (grid, local, paint) = frame_at(&paper, t);
+            morph::mark_at(grid, local, &paint, riding.index, riding.seats).unwrap()
+        };
+        let (_, _, first) = at(0.0);
+        assert!(first < 0.01, "{file}: no mark before the box folds");
+        let (mark, _, last) = at(1.0);
+        assert!(last > 0.99, "{file}: the mark is there at the end");
+        let local = Rectangle::with_size(PANE);
+        let stands = fade
+            .new_view
+            .on_screen(Rectangle::new(spot.mark, Size::ZERO), local)
+            .position();
+        assert!(
+            (mark.x - stands.x).abs() < 1.5 && (mark.y - stands.y).abs() < 1.5,
+            "{file}: the mark ends at {mark:?}, and stands at {stands:?}"
+        );
+        if file == "library.puml" {
+            let right = spot.rect.x + spot.rect.width;
+            assert!(
+                (spot.mark.x - right).abs() < 4.0 && spot.mark.y > spot.rect.y + 8.0,
+                "a package's mark sits on its body: {:?} of {:?}",
+                spot.mark,
+                spot.rect
+            );
+        }
+    }
+}
+
+/// A line into a box inside a container that folds is cut where it
+/// enters the container: what lies outside ends on the container's rim
+/// all the way, and nothing of it crosses the closing box.
+#[test]
+fn a_line_into_a_folding_container_ends_on_its_rim() {
+    let (_, paper) = folds()
+        .into_iter()
+        .find(|(file, _)| *file == "library.puml")
+        .unwrap();
+    let fade = paper.arrival.fade().unwrap();
+    let lines = fade.lines.as_ref().unwrap();
+    let morph = fade.morph.as_ref().unwrap();
+    let lending = morph
+        .moves
+        .iter()
+        .find(|step| step.name == "Lending")
+        .unwrap();
+    let cut: Vec<_> = lines
+        .lines
+        .iter()
+        .filter(|line| !line.tails.is_empty())
+        .collect();
+    assert!(cut.len() >= 3, "{} lines into Lending are cut", cut.len());
+    // Inside the package before, with a hair for the stroke of its rim.
+    let inside = |(x, y): (f32, f32)| {
+        let r = lending.from;
+        x > r.x + 2.0 && x < r.x + r.width - 2.0 && y > r.y + 2.0 && y < r.y + r.height - 2.0
+    };
+    for line in cut {
+        let route = &line.from.as_ref().unwrap().points;
+        let ends_inside = [route.first(), route.last()]
+            .into_iter()
+            .flatten()
+            .filter(|p| inside(**p))
+            .count();
+        // Its end on the rim lies on the body's line: under the tab's
+        // height at the top, else on the rectangle.
+        let deep = route
+            .iter()
+            .filter(|p| {
+                let r = lending.from;
+                p.0 > r.x + 30.0
+                    && p.0 < r.x + r.width - 30.0
+                    && p.1 > r.y + 60.0
+                    && p.1 < r.y + r.height - 30.0
+            })
+            .count();
+        assert!(
+            ends_inside <= 1 && deep == 0,
+            "what is left of a cut line lies outside the package: {route:?}"
+        );
     }
 }

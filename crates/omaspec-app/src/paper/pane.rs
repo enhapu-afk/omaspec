@@ -178,9 +178,15 @@ impl Paper {
             .height(Length::Fill)
             .into()
         });
-        let folds = (!spots.is_empty()).then(|| {
+        // On a glide the marks of its folded boxes ride on them.
+        let riding = self
+            .arrival
+            .fade()
+            .filter(|fade| held.is_none() && !fade.riding.is_empty());
+        let folds = (!spots.is_empty() || riding.is_some()).then(|| {
             Canvas::new(Timed::new(fold::FoldMarks {
                 spots,
+                fade: riding,
                 view: mark_view,
                 glide: mark_glide,
                 color: ui::color(p.accent),

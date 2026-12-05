@@ -97,3 +97,70 @@ background, once a glide.
 ## Not now
 
 The sketch look keeps drawing its lines straight while they glide.
+
+## Addendum (2026-12-05): a box that changes its shape
+
+A container that folds to its box was the glide's weakest picture. Its
+box was drawn in nine parts, corners kept, only where its outline is a
+box (point 3): a package, with its tab, and a node, with its slanted
+sides, are none, and were stretched whole, their words with them, as
+high as the open package and as flat as the folded one within the same
+glide. The two pictures faded one into the other, each half there in the
+middle, so the rim paled and what lay under the box showed through. The
+mark of a fold appeared when the glide was over, and a line into a box
+inside kept its end there while the container closed around it.
+
+1. **Shapes along rails.** A part says where its shapes do not run
+   straight, across and down (`pick::Fills::stiff`): a corner, a slant,
+   the end of a tab, a rule as thick as it is. Between two such
+   stretches every shape of the part runs straight, so the picture drawn
+   longer or shorter there is the same shape. A box that changes its size
+   is drawn so (`paper::sprite::railed`): stiff stretches as they are,
+   the longest of the others taking what the box gains, or giving what it
+   loses until it is as short as the next. Stiff stretches the picture
+   before and the new one share from the start, or from the end, are
+   stiff in both with all between them, so a tab stays as wide as it is
+   though its top runs straight. Any outline glides so, not only a box's.
+   A side drawn by hand bows, and ends a little off its corner, in each
+   picture another way: it runs straight all the same, two stretches a
+   few units apart are the same one in both pictures, and of more
+   stretches than a glide draws (`MOST_STRETCHES`) the shortest that
+   give are stiff with what lies beside them. A picture that runs
+   straight nowhere along one way, as the low box of a folded package
+   whose short sides lean, beside one that does, is stiff where that one
+   is at its ends: the two are one shape.
+2. **Words apart.** For such a box the sheet holds its shapes without its
+   words, and each run of its words, and the mark of its kind, as a
+   picture of its own (`paper::sheet`, `Run`); a text of several lines
+   is a run for each. A run keeps its size and travels from where it
+   stood to where it stands. A run that says the
+   same in both pictures is one word; one before and one after on the
+   same row of the box are one word that changes; what is left goes or
+   comes beside the word of both pictures nearest to it, as a folded
+   package's count under its name.
+3. **Over, then out.** The new picture of such a box comes over the old
+   one, which stays as it is under it, and only then the old one goes
+   (`over_then_out`). Where both cover the box, nothing under it shows on
+   the way, and its rim keeps its strength.
+4. **A line into a folding container is cut where it enters it**
+   (`paper::wires::tail`, by the container's own outline,
+   `pick::Fills::crossing`). What lies outside travels to the line that
+   ends on the folded box and ends on the container's rim all the way;
+   what lies inside goes with the boxes inside, the mark at its end and
+   the words beside that end with it, while those on the rim come. The other way round as it
+   unfolds.
+5. **The mark of a fold rides on its box** (`paper::fold::Riding`): it
+   comes with a box that folds, goes with one that unfolds, and stays on
+   one that only moves. It sits where the box's own line comes nearest
+   to the corner of the rectangle around it (`pick::Fills::rim_near`): on
+   a package's body, not in the air beside its tab.
+6. **No part across two tiles.** The GPU keeps a picture larger than
+   2048 pixels as tiles and draws them one beside the other; where two
+   met on the middle of a pixel, as they did in a glide's first frame,
+   that pixel was left out, a hair across a box for one frame. A sheet
+   lays each part within one tile (`paper::sheet::TILE`).
+
+A card whose rows are laid from its top left (point 6 above) is drawn as
+before. The page that plays a fold in vectors (`export::folding`) draws
+its lines whole and stretches a box that changes its size; that is left
+in the ROADMAP.

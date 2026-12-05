@@ -387,15 +387,18 @@ impl Layer {
         self.request(plan, delay, done, move |plan| render(&tree, plan))
     }
 
-    /// [`Self::ask`] for the [`Sheet`] `sheet`.
+    /// [`Self::ask`] for the [`Sheet`] `sheet`, the words of its parts
+    /// `apart` on pictures of their own.
     pub fn ask_sheet(
         &mut self,
         plan: Option<Plan>,
         sheet: Sheet,
-        delay: Duration,
+        apart: std::collections::HashSet<String>,
         done: fn(u64, Option<Raster>) -> Message,
     ) -> Task<Message> {
-        self.request(plan, delay, done, move |plan| sheet.draw(plan))
+        self.request(plan, Duration::ZERO, done, move |plan| {
+            sheet.draw(plan, &apart)
+        })
     }
 
     fn request(

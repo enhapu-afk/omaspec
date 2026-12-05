@@ -3,6 +3,8 @@
 
 use crate::export::usvg::{self, Node, Rect, Tree};
 
+mod stiff;
+
 /// A label of the diagram.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
@@ -232,7 +234,15 @@ fn fits(shape: &Rect, label: &Rect) -> bool {
 /// The shapes of a part of a picture, read once, to ask [`Fills::of`]
 /// and [`Fills::bend`] for its boxes ([`fills_of`]).
 #[derive(Debug, Clone, Default)]
-pub struct Fills(Vec<Outline>);
+pub struct Fills {
+    outlines: Vec<Outline>,
+    /// Where its shapes do not run straight ([`Fills::stiff`]): across,
+    /// then down.
+    stiff: [Vec<(f32, f32)>; 2],
+    /// The lines its shapes are drawn along, each a run of points
+    /// ([`Fills::rim_near`]).
+    rims: Vec<Vec<(f32, f32)>>,
+}
 
 /// A shape as [`Fills`] knows it.
 #[derive(Debug, Clone)]
@@ -259,25 +269,36 @@ pub struct Bend {
 /// of a box is answered by its own outline and never by another's
 /// (docs/adr/0029).
 pub fn fills_of<'a>(groups: impl IntoIterator<Item = &'a usvg::Group>) -> Fills {
-    let mut outlines = Vec::new();
+    let mut fills = Fills::default();
     for group in groups {
-        collect_outlines(group, &mut outlines);
+        collect_outlines(group, &mut fills, true);
     }
-    Fills(outlines)
+    for stiff in &mut fills.stiff {
+        *stiff = stiff::merged(std::mem::take(stiff));
+    }
+    fills
 }
 
-fn collect_outlines(group: &usvg::Group, outlines: &mut Vec<Outline>) {
+/// `shape`: what is found is of the part's own shape. The mark of its
+/// kind, a class's circle, is not ([`omaspec_uml::SPOT`]): it is filled as
+/// the part's shapes are, and travels with its words.
+fn collect_outlines(group: &usvg::Group, fills: &mut Fills, shape: bool) {
+    let shape = shape && !group.id().starts_with(omaspec_uml::SPOT);
     for node in group.children() {
         match node {
-            Node::Group(g) => collect_outlines(g, outlines),
+            Node::Group(g) => collect_outlines(g, fills, shape),
             Node::Path(path) => {
                 let filled = path.fill().filter(|fill| fill.opacity().get() > 0.0);
                 let stroked = path.stroke().is_some_and(|s| s.opacity().get() > 0.0);
                 if !path.is_visible() || (filled.is_none() && !stroked) {
                     continue;
                 }
+                if shape {
+                    stiff::of(path, &mut fills.stiff);
+                    stiff::trace(path, &mut fills.rims);
+                }
                 if let Some(rect) = path.abs_bounding_box().to_non_zero_rect() {
-                    outlines.push(Outline {
+                    fills.outlines.push(Outline {
                         rect: rect.to_rect(),
                         fill: filled.and_then(|fill| paint_rgb(fill.paint())),
                         bend: bend_of(path),
@@ -293,7 +314,32 @@ impl Fills {
     /// The plain colors its shapes are filled with, each as often as a
     /// shape has it.
     pub fn colors(&self) -> impl Iterator<Item = [f32; 3]> + '_ {
-        self.0.iter().filter_map(|outline| outline.fill)
+        self.outlines.iter().filter_map(|outline| outline.fill)
+    }
+
+    /// Where its shapes do not run straight, across (from the left) and
+    /// down (from the top), in diagram units, in order and apart: a
+    /// corner, a slant, a tab's end, the end of a line, and a line as
+    /// thick as it is. Between two of them every shape runs straight
+    /// along that way, so a picture of the part drawn longer or shorter
+    /// there keeps its shape: its sides only grow or shrink.
+    pub fn stiff(&self) -> [&[(f32, f32)]; 2] {
+        [&self.stiff[0], &self.stiff[1]]
+    }
+
+    /// The point of its shapes' own lines nearest to `(x, y)`, in diagram
+    /// units: where a mark laid on its box's corner sits on the box
+    /// itself, a package's body and not the air beside its tab. None
+    /// for a part without shapes.
+    pub fn rim_near(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        stiff::nearest(&self.rims, (x, y))
+    }
+
+    /// Where the way from `a` to `b` first crosses one of its shapes' own
+    /// lines, as a share of the way: where a line into what a container
+    /// holds enters the container.
+    pub fn crossing(&self, a: (f32, f32), b: (f32, f32)) -> Option<f32> {
+        stiff::crossing(&self.rims, a, b)
     }
 
     /// The fill of the shape drawn on the box `(x, y, w, h)`, when one
@@ -332,7 +378,7 @@ impl Fills {
         counts: impl Fn(&Outline) -> bool,
     ) -> Option<&Outline> {
         let mut best: Option<(&Outline, f32)> = None;
-        for outline in self.0.iter().filter(|outline| counts(outline)) {
+        for outline in self.outlines.iter().filter(|outline| counts(outline)) {
             let rect = &outline.rect;
             let delta = (rect.left() - x).abs()
                 + (rect.top() - y).abs()

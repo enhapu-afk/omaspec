@@ -4,7 +4,7 @@
 //! whole (docs/adr/0029); with a patch of each color its boxes are filled
 //! with.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use iced::widget::image;
@@ -13,6 +13,10 @@ use omaspec_render::export::{self, tiny_skia::IntRect, usvg};
 use omaspec_render::pick;
 
 use super::raster::{Plan, Raster};
+
+mod words;
+
+use words::Loose;
 
 /// Where each part of a picture lies on its sheet ([`sheet`]), by the
 /// part's name (docs/adr/0029), and the colors its boxes are filled with.
@@ -49,6 +53,25 @@ pub struct Cutout {
     pub at: Rectangle,
     /// Its own outlines, which say how its box bends and how it is filled.
     pub outlines: pick::Fills,
+    /// Its words apart, where a glide asked for them so ([`sheet`]), each
+    /// run of them a picture of its own, in the order drawn: `sheet` then
+    /// shows its shapes alone. With them the mark of its kind (a class's
+    /// circle and letter): what keeps its size and travels as it is while
+    /// the box around it changes its shape ([`super::morph`]).
+    pub words: Option<Vec<Run>>,
+}
+
+/// One run of a part's words: a line of its title, a row, its mark.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    /// What it says: the same run in the picture before and in the new
+    /// one says the same.
+    pub text: String,
+    /// Where its picture lies on the sheet, in the sheet's units.
+    pub sheet: Rectangle,
+    /// Where it is drawn in the diagram, in diagram units: as large as
+    /// `sheet`, with what its letters reach past their line.
+    pub at: Rectangle,
 }
 
 impl Raster {
@@ -90,25 +113,70 @@ impl Raster {
 
     /// The picture of the part `name` of a sheet, as a picture of its own:
     /// the sheet, placed so that the part lies at its place in the diagram.
+    /// Its shapes alone where its words were asked for apart
+    /// ([`Self::words`]).
     pub fn part(&self, name: &str) -> Option<(Raster, Rectangle)> {
         let cutout = self.parts.as_ref()?.parts.get(name)?;
-        // The sheet placed so that the part's pixels lie on its place in
-        // the diagram, at the scale the part was drawn at.
-        let k = cutout.at.width / cutout.sheet.width.max(f32::EPSILON);
-        Some((
-            {
-                let mut part = self.clone();
-                part.region = Rectangle::new(
-                    Point::new(
-                        cutout.at.x + (self.region.x - cutout.sheet.x) * k,
-                        cutout.at.y + (self.region.y - cutout.sheet.y) * k,
-                    ),
-                    Size::new(self.region.width * k, self.region.height * k),
-                );
-                part
-            },
-            cutout.at,
-        ))
+        Some((self.placed(cutout.sheet, cutout.at), cutout.at))
+    }
+
+    /// The words of the part `name`, run by run: none where no glide
+    /// asked for them apart.
+    pub fn words(&self, name: &str) -> Option<&[Run]> {
+        self.parts.as_ref()?.parts.get(name)?.words.as_deref()
+    }
+
+    /// The picture of `run`, one of [`Self::words`], as a picture of its
+    /// own: the sheet, placed so that the run lies at its place in the
+    /// diagram.
+    pub fn run(&self, run: &Run) -> Raster {
+        self.placed(run.sheet, run.at)
+    }
+
+    /// Where the part `name` does not run straight, across and down, as
+    /// far from the left and the top of `rect` and no further than it
+    /// ([`pick::Fills::stiff`]).
+    pub fn stiff(&self, name: &str, rect: Rectangle) -> Option<[Vec<(f32, f32)>; 2]> {
+        let cutout = self.parts.as_ref()?.parts.get(name)?;
+        let within = |stiff: &[(f32, f32)], start: f32, length: f32| -> Vec<(f32, f32)> {
+            stiff
+                .iter()
+                .map(|(from, to)| ((from - start).max(0.0), (to - start).min(length)))
+                .filter(|(from, to)| to > from)
+                .collect()
+        };
+        let [across, down] = cutout.outlines.stiff();
+        Some([
+            within(across, rect.x, rect.width),
+            within(down, rect.y, rect.height),
+        ])
+    }
+
+    /// Where the route `points` first crosses the own lines of the part
+    /// `name`, walked from its first point: the point, and the one of
+    /// `points` it comes after ([`pick::Fills::crossing`]).
+    pub fn crossing(&self, name: &str, points: &[(f32, f32)]) -> Option<(usize, (f32, f32))> {
+        let cutout = self.parts.as_ref()?.parts.get(name)?;
+        points.windows(2).enumerate().find_map(|(at, pair)| {
+            let (a, b) = (pair[0], pair[1]);
+            let share = cutout.outlines.crossing(a, b)?;
+            Some((at, (a.0 + (b.0 - a.0) * share, a.1 + (b.1 - a.1) * share)))
+        })
+    }
+
+    /// The sheet placed so that its pixels at `sheet` lie on `at` in the
+    /// diagram, at the scale they were drawn at.
+    fn placed(&self, sheet: Rectangle, at: Rectangle) -> Raster {
+        let k = at.width / sheet.width.max(f32::EPSILON);
+        let mut part = self.clone();
+        part.region = Rectangle::new(
+            Point::new(
+                at.x + (self.region.x - sheet.x) * k,
+                at.y + (self.region.y - sheet.y) * k,
+            ),
+            Size::new(self.region.width * k, self.region.height * k),
+        );
+        part
     }
 }
 
@@ -123,6 +191,15 @@ const SHEET_REACH: f32 = 2.0;
 fn sheet_gap(scale: f32) -> u32 {
     (SHEET_REACH * scale).ceil() as u32 + 3
 }
+
+/// How large a picture the GPU takes whole, in pixels: a larger one it
+/// keeps as tiles of this size and draws them one beside the other
+/// (`iced_wgpu`'s atlas). Where two of them meet on the middle of a
+/// pixel of the screen, as they do when a glide begins, that pixel may
+/// be left out: a hair of what lies under a box, across the box, for one
+/// frame. So no part lies across two tiles that fits into one
+/// ([`shelves`]).
+const TILE: u32 = 2048;
 
 /// What a [`sheet`] is drawn from: the ground of a picture that marks its
 /// parts, and the picture itself, whose parts are drawn each on its own
@@ -143,9 +220,10 @@ impl Sheet {
         })
     }
 
-    /// The sheet at `plan`.
-    pub fn draw(&self, plan: Plan) -> Option<Raster> {
-        sheet(&self.ground, &self.full, plan)
+    /// The sheet at `plan`, the words of the parts `apart` on pictures
+    /// of their own ([`sheet`]).
+    pub fn draw(&self, plan: Plan, apart: &HashSet<String>) -> Option<Raster> {
+        sheet(&self.ground, &self.full, plan, apart)
     }
 }
 
@@ -153,8 +231,18 @@ impl Sheet {
 /// sheet: one picture to rasterize and to upload for a glide that takes
 /// its parts whole (docs/adr/0029). The parts lie in rows as wide as the
 /// ground, each part's own pixels and nothing else, on clear pixels.
-pub fn sheet(ground: &usvg::Tree, full: &usvg::Tree, plan: Plan) -> Option<Raster> {
-    use export::tiny_skia::{Pixmap, PixmapPaint, Transform};
+///
+/// A part named in `apart` is drawn in pieces: its shapes alone, and
+/// each run of its words alone ([`Run`]). A box that changes its shape as
+/// it glides draws its shapes longer or shorter where they run straight,
+/// and its words as large as they are ([`super::sprite::railed`]).
+pub fn sheet(
+    ground: &usvg::Tree,
+    full: &usvg::Tree,
+    plan: Plan,
+    apart: &HashSet<String>,
+) -> Option<Raster> {
+    use export::tiny_skia::{Pixmap, Transform};
     let scale = plan.scale;
     let (ground_w, ground_h) = (plan.part.width(), plan.part.height());
     let mut parts: Vec<Part<'_>> = Vec::new();
@@ -180,7 +268,12 @@ pub fn sheet(ground: &usvg::Tree, full: &usvg::Tree, plan: Plan) -> Option<Raste
         })
         .collect();
     let most = 4 * super::raster::OVERVIEW_PIXELS as u64;
-    let mut layout = shelves(&bounds, scale, ground_w, ground_h);
+    // The words of each part asked for apart.
+    let apart: Vec<Option<Vec<Loose<'_>>>> = bounds
+        .iter()
+        .map(|(_, part)| apart.contains(&part.name).then(|| part.words()))
+        .collect();
+    let mut layout = shelves(&bounds, &apart, scale, ground_w, ground_h);
     // Too large at the ground's scale (packages in packages each as large as
     // all they hold): the parts drawn smaller, to be drawn larger as they
     // glide, rather than not at all.
@@ -188,7 +281,7 @@ pub fn sheet(ground: &usvg::Tree, full: &usvg::Tree, plan: Plan) -> Option<Raste
         let room = most.saturating_sub(u64::from(ground_w) * u64::from(ground_h)) as f32;
         let parts = (layout.area() - u64::from(ground_w) * u64::from(ground_h)).max(1) as f32;
         let smaller = scale * (room / parts).sqrt() * 0.9;
-        layout = shelves(&bounds, smaller, ground_w, ground_h);
+        layout = shelves(&bounds, &apart, smaller, ground_w, ground_h);
         if layout.area() > most {
             return None;
         }
@@ -197,6 +290,7 @@ pub fn sheet(ground: &usvg::Tree, full: &usvg::Tree, plan: Plan) -> Option<Raste
         part_scale,
         boxes,
         slots,
+        words,
         width,
         height,
     } = layout;
@@ -229,7 +323,7 @@ pub fn sheet(ground: &usvg::Tree, full: &usvg::Tree, plan: Plan) -> Option<Raste
         0,
         0,
         base.as_ref(),
-        &PixmapPaint::default(),
+        &export::tiny_skia::PixmapPaint::default(),
         Transform::identity(),
         None,
     );
@@ -257,61 +351,64 @@ pub fn sheet(ground: &usvg::Tree, full: &usvg::Tree, plan: Plan) -> Option<Raste
         );
     }
     let mut cutouts = HashMap::with_capacity(boxes.len());
-    for (((pixels, part), (sx, sy)), outlines) in boxes.iter().zip(&slots).zip(outlines) {
-        // Diagram units onto the part's slot of the sheet.
-        let onto = Transform::from_translate(*sx as f32, *sy as f32)
-            .pre_translate(-pixels.x() as f32, -pixels.y() as f32)
-            .pre_scale(part_scale, part_scale);
-        for (node, opacity) in &part.nodes {
-            // resvg draws a node from where its box begins: start there.
-            let Some(bounds) = node.abs_layer_bounding_box() else {
-                continue;
-            };
-            let at = onto
-                .pre_concat(node.abs_transform())
-                .pre_translate(bounds.x(), bounds.y());
-            if *opacity >= 0.999 {
-                let _ = export::render_node(node, at, &mut pixmap.as_mut());
-                continue;
+    let on_sheet = |(sx, sy): (u32, u32), pixels: &IntRect| {
+        Rectangle::new(
+            Point::new(region.x + sx as f32 / scale, region.y + sy as f32 / scale),
+            Size::new(
+                pixels.width() as f32 / scale,
+                pixels.height() as f32 / scale,
+            ),
+        )
+    };
+    let in_diagram = |pixels: &IntRect| {
+        Rectangle::new(
+            Point::new(
+                pixels.x() as f32 / part_scale,
+                pixels.y() as f32 / part_scale,
+            ),
+            Size::new(
+                pixels.width() as f32 / part_scale,
+                pixels.height() as f32 / part_scale,
+            ),
+        )
+    };
+    let whole = export::tiny_skia::Transform::identity();
+    for ((((pixels, part), slot), words), outlines) in
+        boxes.iter().zip(&slots).zip(words).zip(outlines)
+    {
+        let words = match words {
+            None => {
+                draw(&mut pixmap, &part.nodes, whole, *pixels, part_scale, *slot);
+                None
             }
-            // Seen through a group around it (a shadow's): drawn alone on
-            // a picture of the part's size, then laid on at that strength.
-            let Some(mut alone) = Pixmap::new(pixels.width(), pixels.height()) else {
-                continue;
-            };
-            let local = Transform::from_translate(-pixels.x() as f32, -pixels.y() as f32)
-                .pre_scale(part_scale, part_scale)
-                .pre_concat(node.abs_transform())
-                .pre_translate(bounds.x(), bounds.y());
-            let _ = export::render_node(node, local, &mut alone.as_mut());
-            pixmap.draw_pixmap(
-                *sx as i32,
-                *sy as i32,
-                alone.as_ref(),
-                &PixmapPaint {
-                    opacity: *opacity,
-                    ..PixmapPaint::default()
-                },
-                Transform::identity(),
-                None,
-            );
-        }
-        let (w, h) = (pixels.width() as f32, pixels.height() as f32);
+            Some(runs) => {
+                draw(
+                    &mut pixmap,
+                    &part.shapes(),
+                    whole,
+                    *pixels,
+                    part_scale,
+                    *slot,
+                );
+                let runs = runs.into_iter().map(|(loose, pixels, slot)| {
+                    let inside = loose.inside;
+                    draw(&mut pixmap, &loose.nodes, inside, pixels, part_scale, slot);
+                    Run {
+                        text: loose.text,
+                        sheet: on_sheet(slot, &pixels),
+                        at: in_diagram(&pixels),
+                    }
+                });
+                Some(runs.collect())
+            }
+        };
         cutouts.insert(
             part.name.clone(),
             Cutout {
-                sheet: Rectangle::new(
-                    Point::new(region.x + *sx as f32 / scale, region.y + *sy as f32 / scale),
-                    Size::new(w / scale, h / scale),
-                ),
-                at: Rectangle::new(
-                    Point::new(
-                        pixels.x() as f32 / part_scale,
-                        pixels.y() as f32 / part_scale,
-                    ),
-                    Size::new(w / part_scale, h / part_scale),
-                ),
+                sheet: on_sheet(*slot, pixels),
+                at: in_diagram(pixels),
                 outlines,
+                words,
             },
         );
     }
@@ -345,6 +442,111 @@ struct Part<'a> {
     nodes: Vec<(&'a usvg::Node, f32)>,
 }
 
+/// Draws `nodes`, each with how much of it is seen, at `slot` of
+/// `pixmap`: the pixels `pixels` of the diagram at `part_scale`. `inside`
+/// is what lies around them and they do not tell themselves
+/// ([`Loose::inside`]).
+fn draw(
+    pixmap: &mut export::tiny_skia::Pixmap,
+    nodes: &[(&usvg::Node, f32)],
+    inside: export::tiny_skia::Transform,
+    pixels: IntRect,
+    part_scale: f32,
+    (sx, sy): (u32, u32),
+) {
+    use export::tiny_skia::{Pixmap, PixmapPaint, Transform};
+    // Diagram units onto those pixels, from their top left.
+    let local = Transform::from_translate(-pixels.x() as f32, -pixels.y() as f32)
+        .pre_scale(part_scale, part_scale)
+        .pre_concat(inside);
+    for (node, opacity) in nodes {
+        // resvg draws a node from where its box begins: start there.
+        let Some(bounds) = node.abs_layer_bounding_box() else {
+            if let usvg::Node::Path(path) = node {
+                let onto = local.post_translate(sx as f32, sy as f32);
+                stroke_alone(pixmap, path, onto, *opacity);
+            }
+            continue;
+        };
+        let at = |onto: Transform| {
+            onto.pre_concat(around(node))
+                .pre_translate(bounds.x(), bounds.y())
+        };
+        if *opacity >= 0.999 {
+            let onto = local.post_translate(sx as f32, sy as f32);
+            let _ = export::render_node(node, at(onto), &mut pixmap.as_mut());
+            continue;
+        }
+        // Seen through a group around it (a shadow's): drawn alone on a
+        // picture of that size, then laid on at that strength.
+        let Some(mut alone) = Pixmap::new(pixels.width(), pixels.height()) else {
+            continue;
+        };
+        let _ = export::render_node(node, at(local), &mut alone.as_mut());
+        pixmap.draw_pixmap(
+            sx as i32,
+            sy as i32,
+            alone.as_ref(),
+            &PixmapPaint {
+                opacity: *opacity,
+                ..PixmapPaint::default()
+            },
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
+/// Draws the stroke of `path`, a line straight across or straight down,
+/// drawn alone: one that covers no area, so resvg, which draws a node
+/// into its box, has none to draw it in. Among others in its group it is
+/// drawn with them; alone, as the rule under a title is when the words
+/// of its box lie apart, it is drawn here, in the one color it has.
+fn stroke_alone(
+    pixmap: &mut export::tiny_skia::Pixmap,
+    path: &usvg::Path,
+    onto: export::tiny_skia::Transform,
+    opacity: f32,
+) {
+    let Some(stroke) = path.stroke().filter(|_| path.is_visible()) else {
+        return;
+    };
+    let usvg::Paint::Color(color) = stroke.paint() else {
+        return;
+    };
+    let mut paint = export::tiny_skia::Paint::default();
+    let alpha = (stroke.opacity().get() * opacity).clamp(0.0, 1.0);
+    paint.set_color_rgba8(
+        color.red,
+        color.green,
+        color.blue,
+        (alpha * 255.0).round() as u8,
+    );
+    paint.anti_alias = true;
+    pixmap.stroke_path(
+        path.data(),
+        &paint,
+        &stroke.to_tiny_skia(),
+        onto.pre_concat(path.abs_transform()),
+        None,
+    );
+}
+
+/// The transform of what lies around `node`: resvg draws a group with
+/// the group's own transform, anything else as it lies in the picture.
+fn around(node: &usvg::Node) -> export::tiny_skia::Transform {
+    match node {
+        usvg::Node::Group(group) => match group.transform().invert() {
+            Some(back) => group.abs_transform().pre_concat(back),
+            None => group.abs_transform(),
+        },
+        other => other.abs_transform(),
+    }
+}
+
+/// A run of words on a sheet: its pixels, and where they lie.
+type Placed<'a> = (Loose<'a>, IntRect, (u32, u32));
+
 /// The parts laid out on a sheet below its ground, drawn at `part_scale`.
 struct Shelves<'a, 'b> {
     part_scale: f32,
@@ -352,6 +554,9 @@ struct Shelves<'a, 'b> {
     boxes: Vec<(IntRect, &'b Part<'a>)>,
     /// Where each lies on the sheet, in pixels.
     slots: Vec<(u32, u32)>,
+    /// For a part whose words lie apart, each run of them: its pixels at
+    /// that scale, and where they lie on the sheet.
+    words: Vec<Option<Vec<Placed<'a>>>>,
     width: u32,
     height: u32,
 }
@@ -364,9 +569,11 @@ impl Shelves<'_, '_> {
 
 /// The parts of `bounds` at `part_scale`, in rows as wide as the ground
 /// below it, each `sheet_gap` from the next and from the edges, so nothing
-/// a glide takes past a part reaches another.
+/// a glide takes past a part reaches another. A part whose words lie
+/// `apart` has a place for each run of them too.
 fn shelves<'a, 'b>(
     bounds: &[(usvg::NonZeroRect, &'b Part<'a>)],
+    apart: &[Option<Vec<Loose<'a>>>],
     part_scale: f32,
     ground_w: u32,
     ground_h: u32,
@@ -374,37 +581,81 @@ fn shelves<'a, 'b>(
     let gap = sheet_gap(part_scale);
     // From the pixel its left edge lies in to the one its right edge lies
     // in, a pixel more on each side for its blur.
-    let boxes: Vec<(IntRect, &Part<'_>)> = bounds
+    let pixels = |left: f32, top: f32, right: f32, bottom: f32| {
+        IntRect::from_ltrb(
+            (left * part_scale).floor() as i32 - 1,
+            (top * part_scale).floor() as i32 - 1,
+            (right * part_scale).ceil() as i32 + 1,
+            (bottom * part_scale).ceil() as i32 + 1,
+        )
+    };
+    let (boxes, loose): (Vec<(IntRect, &Part<'_>)>, Vec<_>) = bounds
         .iter()
-        .filter_map(|(bounds, part)| {
-            let left = (bounds.left() * part_scale).floor() as i32 - 1;
-            let top = (bounds.top() * part_scale).floor() as i32 - 1;
-            let right = (bounds.right() * part_scale).ceil() as i32 + 1;
-            let bottom = (bounds.bottom() * part_scale).ceil() as i32 + 1;
-            Some((IntRect::from_ltrb(left, top, right, bottom)?, *part))
+        .zip(apart)
+        .filter_map(|((bounds, part), apart)| {
+            let at = pixels(bounds.left(), bounds.top(), bounds.right(), bounds.bottom())?;
+            let runs = apart.as_ref().map(|runs| {
+                runs.iter()
+                    .filter_map(|run| {
+                        let (left, top, right, bottom) = run.bounds;
+                        Some((run.clone(), pixels(left, top, right, bottom)?))
+                    })
+                    .collect::<Vec<_>>()
+            });
+            Some(((at, *part), runs))
         })
-        .collect();
-    let width = ground_w.max(
-        boxes
-            .iter()
-            .map(|(b, _)| b.width() + 2 * gap)
-            .max()
-            .unwrap_or(0),
-    );
+        .unzip();
+    let widest = boxes
+        .iter()
+        .map(|(b, _)| b.width())
+        .chain(loose.iter().flatten().flatten().map(|(_, b)| b.width()))
+        .max()
+        .unwrap_or(0);
+    let width = ground_w.max(widest + 2 * gap);
     let mut slots = Vec::with_capacity(boxes.len());
+    let mut words = Vec::with_capacity(boxes.len());
     let (mut x, mut y, mut row) = (gap, ground_h + gap, 0u32);
-    for (pixels, _) in &boxes {
-        if x > gap && x + pixels.width() + gap > width {
-            (x, y, row) = (gap, y + row + gap, 0);
+    let mut place = |pixels: &IntRect| {
+        let (w, h) = (pixels.width(), pixels.height());
+        // Each turn takes it to the next row or the next tile: within
+        // one tile ([`TILE`]) with the gap around it, where it fits.
+        for _ in 0..6 {
+            if x > gap && x + w + gap > width {
+                (x, y, row) = (gap, y + row + gap, 0);
+            }
+            let (right, below) = ((x / TILE + 1) * TILE, (y / TILE + 1) * TILE);
+            if h + 2 * gap <= TILE && y + h + gap > below {
+                let free = if row > 0 { y + row + gap } else { y };
+                (x, y, row) = (gap, free.max(below + gap), 0);
+            } else if w + 2 * gap <= TILE && x + w + gap > right && right + gap + w + gap <= width {
+                x = right + gap;
+            } else if w + 2 * gap <= TILE && x + w + gap > right && x > gap {
+                (x, y, row) = (gap, y + row + gap, 0);
+            } else {
+                break;
+            }
         }
-        slots.push((x, y));
-        x += pixels.width() + gap;
-        row = row.max(pixels.height());
+        let at = (x, y);
+        x += w + gap;
+        row = row.max(h);
+        at
+    };
+    for ((pixels, _), runs) in boxes.iter().zip(loose) {
+        slots.push(place(pixels));
+        words.push(runs.map(|runs| {
+            runs.into_iter()
+                .map(|(run, pixels)| {
+                    let at = place(&pixels);
+                    (run, pixels, at)
+                })
+                .collect()
+        }));
     }
     Shelves {
         part_scale,
         boxes,
         slots,
+        words,
         width,
         height: y + row + gap,
     }
@@ -459,6 +710,26 @@ fn straight(pixmap: export::tiny_skia::Pixmap, ground: u32) -> Vec<u8> {
     rgba
 }
 
+/// The own outlines of the parts `names` of the picture `tree`, each by
+/// its name: what a mark laid on a box asks its shape, without a sheet
+/// ([`super::fold::seats`]).
+pub fn outlines_of(tree: &usvg::Tree, names: &HashSet<String>) -> HashMap<String, pick::Fills> {
+    let mut parts: Vec<Part<'_>> = Vec::new();
+    gather_parts(tree.root(), 1.0, &mut parts);
+    parts
+        .into_iter()
+        .filter(|part| names.contains(&part.name))
+        .map(|part| {
+            let groups = part.nodes.iter().filter_map(|(node, _)| match node {
+                usvg::Node::Group(group) => Some(group.as_ref()),
+                _ => None,
+            });
+            let fills = pick::fills_of(groups);
+            (part.name, fills)
+        })
+        .collect()
+}
+
 /// The groups of each part of the picture under `group`, by the part's
 /// name, in the order drawn, each with how much of it `seen`, the groups
 /// around it, let be seen: a shadow's 0.22.
@@ -495,7 +766,8 @@ mod tests {
         let size = drawn.tree.size();
         let size = Size::new(size.width(), size.height());
         let plan = Plan::overview(size, 7.0).unwrap();
-        let sheet = sheet(drawn.bare.as_ref().unwrap(), &drawn.tree, plan).unwrap();
+        let none = HashSet::new();
+        let sheet = sheet(drawn.bare.as_ref().unwrap(), &drawn.tree, plan, &none).unwrap();
         let parts = sheet.parts.as_ref().unwrap();
         assert!(parts.parts.contains_key("state-Idle") && parts.parts.contains_key("state-Busy"));
         let reach = |r: Rectangle| {
@@ -519,6 +791,50 @@ mod tests {
         }
     }
 
+    /// The GPU keeps a sheet larger than its atlas in tiles, each drawn
+    /// as a picture of its own, and a part across two of them can lose a
+    /// row of pixels where they meet: no part lies across two, and no run
+    /// of a part's words.
+    #[test]
+    fn no_part_lies_across_two_tiles() {
+        let mut source = String::from("@startuml\nleft to right direction\n");
+        for at in 0..16 {
+            source.push_str(&format!(
+                "state \"State number {at}\" as S{at}\nS{at} --> S{}\n",
+                at + 1
+            ));
+        }
+        source.push_str("@enduml\n");
+        let drawn = super::super::testing::drawn(&source, omaspec_core::Language::PlantUml);
+        let size = drawn.tree.size();
+        let plan = Plan::overview(Size::new(size.width(), size.height()), 4.0).unwrap();
+        let apart: HashSet<String> = (0..17).map(|at| format!("state-S{at}")).collect();
+        let sheet = sheet(drawn.bare.as_ref().unwrap(), &drawn.tree, plan, &apart).unwrap();
+        let image::Handle::Rgba { width, .. } = &sheet.handle else {
+            panic!("a sheet is pixels");
+        };
+        assert!(*width > 2 * TILE, "a sheet of several tiles: {width}");
+        let tiles = |rect: Rectangle| {
+            let pixel = |at: f32, from: f32| ((at - from) * plan.scale).round() as u32;
+            let (left, top) = (pixel(rect.x, sheet.region.x), pixel(rect.y, sheet.region.y));
+            let right = pixel(rect.x + rect.width, sheet.region.x) - 1;
+            let bottom = pixel(rect.y + rect.height, sheet.region.y) - 1;
+            ((left / TILE, top / TILE), (right / TILE, bottom / TILE))
+        };
+        let (mut past_the_first, mut runs) = (0, 0);
+        for (name, cutout) in &sheet.parts.as_ref().unwrap().parts {
+            let (from, to) = tiles(cutout.sheet);
+            assert_eq!(from, to, "{name} at {:?}", cutout.sheet);
+            past_the_first += usize::from(from.0 > 0);
+            for run in cutout.words.iter().flatten() {
+                let (from, to) = tiles(run.sheet);
+                assert_eq!(from, to, "{} of {name} at {:?}", run.text, run.sheet);
+                runs += 1;
+            }
+        }
+        assert!(past_the_first > 0 && runs >= 17, "{past_the_first} {runs}");
+    }
+
     /// A sheet carries a patch of each color its parts' shapes are filled
     /// with, the color itself in its middle: a glide fills a box's room
     /// from it, and it is on the GPU with the sheet.
@@ -529,7 +845,10 @@ mod tests {
         let drawn = super::super::testing::drawn(source, omaspec_core::Language::PlantUml);
         let size = drawn.tree.size();
         let plan = Plan::overview(Size::new(size.width(), size.height()), 2.0).unwrap();
-        let sheet = Sheet::of(&drawn).unwrap().draw(plan).unwrap();
+        let sheet = Sheet::of(&drawn)
+            .unwrap()
+            .draw(plan, &HashSet::new())
+            .unwrap();
         let image::Handle::Rgba { width, pixels, .. } = &sheet.handle else {
             panic!("a sheet is pixels");
         };
@@ -560,7 +879,8 @@ mod tests {
         let drawn = super::super::testing::drawn(source, omaspec_core::Language::PlantUml);
         let size = drawn.tree.size();
         let plan = Plan::overview(Size::new(size.width(), size.height()), 2.0).unwrap();
-        let sheet = sheet(drawn.bare.as_ref().unwrap(), &drawn.tree, plan).unwrap();
+        let none = HashSet::new();
+        let sheet = sheet(drawn.bare.as_ref().unwrap(), &drawn.tree, plan, &none).unwrap();
         let cutout = sheet
             .parts
             .as_ref()

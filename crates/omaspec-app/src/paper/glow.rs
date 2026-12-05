@@ -179,20 +179,7 @@ impl GlowMarks<'_> {
         local: Rectangle,
         now: Instant,
     ) -> Option<Rectangle> {
-        let fade = self.fade?;
-        let morph = fade.morph.as_ref()?;
-        let (old, new) = fade.bare.as_ref()?;
-        let paint = super::morph::Paint {
-            t: fade.shown.interpolate(0.0, 1.0, now).clamp(0.0, 1.0),
-            morph,
-            old_view: fade.old_view,
-            old_size: fade.old_size,
-            old,
-            new_view: self.glide.map_or(fade.new_view, |glide| glide.at(now)),
-            new_size: fade.new_size,
-            new,
-            background: Color::TRANSPARENT,
-        };
+        let paint = self.fade?.paint_at(now, self.glide)?;
         super::morph::box_at(grid, local, &paint, index)
     }
 }

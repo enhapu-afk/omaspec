@@ -5610,6 +5610,60 @@ is open and the reasoning around it.
       a pixel down the picture, a card's lower rows were blurred for the
       whole glide. A glide maps by the ground's own size now, and a card
       laid from its top left keeps its scale each way.
+- [x] A box that changes its shape as it glides (2026-12-05,
+      [0029](adr/0029-a-glide-by-parts.md), addendum): a container that
+      folds to its box, or opens again. Its picture was stretched from
+      the one shape to the other, its words, its corners and a package's
+      tab with it, the old picture and the new one each half there on
+      the way; a line into a box inside ended in the closing box, and the
+      fold's mark stood where the box was not yet.
+      - Its shapes are drawn along rails (`paper/sprite/rail.rs`). Where
+        its outline does not run straight it keeps its size: a corner, a
+        package's tab with its slant, a node's depth, the rule under a
+        state's name (`pick::Fills::stiff`, read from the paths in
+        `omaspec-render/src/pick/stiff.rs`). Between, the longest
+        straight stretch takes what the box gains and gives what it
+        loses. What the two pictures share from an end, as the tab, is
+        stiff in both. A side drawn by hand bows and ends a little off
+        its corner: it still runs straight, of too many stretches the
+        shortest are stiff with what lies beside them, and a low box
+        whose short sides lean is stiff where the open one is, at its
+        ends.
+      - Its words lie apart on the sheet (`paper/sheet/words.rs`): each
+        line of them and the mark of a class's kind is a picture of its
+        own, and glides as large as it is. A name both pictures say goes
+        from its old place to its new one; what one picture alone says,
+        as a folded box's count, comes or goes beside the word nearest
+        to it. A text of several lines, as a folded subgraph's name over
+        its count, is a run for each line, cut as a line alone is.
+      - The new picture comes over the old one, and only then the old
+        one goes (`over_then_out` in `paper/morph/paint/reshape.rs`):
+        nothing under the box shows through on the way.
+      - A line into a box inside is cut where it enters the container's
+        own outline (`paper/wires/tail.rs`, `Fills::crossing`). What
+        lies outside glides to the line onto the folded box. What lies
+        inside goes with the boxes there, and its arrowhead and the
+        words beside that end with it, while those on the rim come.
+      - The fold's mark rides on its box (`fold::Riding`,
+        `morph::mark_at`) and comes with the folded picture. It sits
+        where the box's own line comes nearest to the top right corner
+        (`Fills::rim_near`): on a package's body, not in the air beside
+        its tab.
+      - A sheet larger than the GPU's atlas is kept there in tiles of
+        2048 pixels, each drawn as a picture of its own, and a part
+        across two of them lost a column of pixels in a glide's first
+        frame: the sheet lays each part within one (`sheet::TILE`).
+      - A line straight across or down, drawn alone, covers no area, and
+        resvg, which draws a node into its box, draws none: the sheet
+        strokes the rule under a state's name itself.
+      Tests hold each of these: the rails and the pieces they cut
+      (`sprite/rail.rs`), a line cut where it enters (`wires/tail.rs`),
+      the words laid over the shapes against the part drawn whole, to
+      the pixel (`sheet/words.rs`), no part across two tiles, and in
+      `tests/promises.rs` the words' size all the way, the mark with its
+      box, a line's end on the rim. The page of a fold (`play --fold -o
+      fold.html`) keeps whole lines and stretches its boxes, as the
+      roadmap says.
 
 ### Presenting, animating, and diagrams only Omaspec draws (2026-11-13)
 

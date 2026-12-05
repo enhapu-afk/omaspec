@@ -5,9 +5,11 @@
 //! corner of a container under the pointer folds it; a click on a folded
 //! box unfolds it and glides to what it holds.
 
+use std::collections::{HashMap, HashSet};
+
 use iced::mouse::{self, Cursor};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke};
-use iced::{Color, Point, Rectangle, Renderer, Size, Theme, window};
+use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector, window};
 
 use omaspec_render::pick;
 
@@ -28,6 +30,73 @@ pub struct Spot {
     /// Where it is, in the diagram's units.
     pub rect: Rectangle,
     pub folded: bool,
+    /// Where the mark of a folded one sits, in the diagram's units: on
+    /// its box's top right corner, or where its own line comes nearest
+    /// to that ([`seats`]).
+    pub mark: Point,
+}
+
+/// Where the mark of each box folded in `drawn` sits, by the box's name:
+/// where the box's own line comes nearest to the top right corner of the
+/// rectangle around it. That is the corner for a box; a package's has
+/// nothing there, beside its tab, and its mark sits on its body's.
+pub fn seats(drawn: &crate::worker::Drawn, folds: &[String]) -> HashMap<String, Point> {
+    let folded: Vec<(&omaspec_uml::map::Place, String)> = drawn
+        .map
+        .places
+        .iter()
+        .filter(|place| !place.frame && folds.contains(&place.name))
+        .map(|place| (place, super::morph::map_part(&drawn.map, place)))
+        .collect();
+    if folded.is_empty() || !drawn.parts {
+        return HashMap::new();
+    }
+    let names: HashSet<String> = folded.iter().map(|(_, part)| part.clone()).collect();
+    let outlines = super::sheet::outlines_of(&drawn.tree, &names);
+    folded
+        .into_iter()
+        .filter_map(|(place, part)| {
+            let corner = (place.rect.x + place.rect.w, place.rect.y);
+            let (x, y) = outlines.get(&part)?.rim_near(corner.0, corner.1)?;
+            // Its own line and no other's: one that far off is none of
+            // this box.
+            let near = (x - corner.0).abs() <= place.rect.w && (y - corner.1).abs() <= place.rect.h;
+            near.then(|| (place.name.clone(), Point::new(x, y)))
+        })
+        .collect()
+}
+
+/// The mark of a folded box on a glide: it rides on its box, and comes
+/// with a box that folds and goes with one that unfolds, so none stands
+/// where its box is not yet, and none appears when the glide is over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Riding {
+    /// The box, among the glide's ([`super::morph::Morph::moves`]).
+    pub index: usize,
+    /// How far from the box's top right corner the mark sits, in the
+    /// diagram's units, in the picture before and in the new one; none
+    /// where the box is not folded.
+    pub seats: [Option<Vector>; 2],
+}
+
+/// The marks that ride on the glide `morph`: of the boxes folded in the
+/// picture before (`was`) and in the new one (`is`).
+pub fn riding(morph: &super::morph::Morph, was: &[Spot], is: &[Spot]) -> Vec<Riding> {
+    let seat = |spots: &[Spot], name: &str| {
+        spots
+            .iter()
+            .find(|spot| spot.folded && spot.name == name)
+            .map(|spot| spot.mark - Point::new(spot.rect.x + spot.rect.width, spot.rect.y))
+    };
+    morph
+        .moves
+        .iter()
+        .enumerate()
+        .filter_map(|(index, step)| {
+            let seats = [seat(was, &step.name), seat(is, &step.name)];
+            (seats != [None, None]).then_some(Riding { index, seats })
+        })
+        .collect()
 }
 
 /// The fold button of a container whose box is `on_screen`: in its top
@@ -168,6 +237,11 @@ impl Paper {
                         Size::new(place.rect.w, place.rect.h),
                     ),
                     folded: folded && !place.frame,
+                    mark: diagram
+                        .seats
+                        .get(&place.name)
+                        .copied()
+                        .unwrap_or(Point::new(place.rect.x + place.rect.w, place.rect.y)),
                 })
             })
             .collect()
@@ -299,8 +373,10 @@ impl Paper {
 /// The marks of the folds, in a layer of their own: the two small squares
 /// on a folded box, and on the container under the pointer the button
 /// that folds it.
-pub struct FoldMarks {
+pub struct FoldMarks<'a> {
     pub spots: Vec<Spot>,
+    /// The glide whose folded boxes carry their marks ([`Riding`]).
+    pub fade: Option<&'a super::Fade>,
     pub view: View,
     pub glide: Option<Glide>,
     pub color: Color,
@@ -314,7 +390,7 @@ pub struct MarkState {
     over: Option<(usize, bool)>,
 }
 
-impl FoldMarks {
+impl FoldMarks<'_> {
     fn under(&self, cursor: Cursor, bounds: Rectangle) -> Option<(usize, bool)> {
         let at = cursor.position_in(bounds)?;
         let index = spot_under(&self.spots, self.view.to_diagram(at, bounds.size()))?;
@@ -325,7 +401,7 @@ impl FoldMarks {
     }
 }
 
-impl canvas::Program<Message> for FoldMarks {
+impl canvas::Program<Message> for FoldMarks<'_> {
     type State = MarkState;
 
     fn update(
@@ -339,7 +415,11 @@ impl canvas::Program<Message> for FoldMarks {
             Event::Window(window::Event::RedrawRequested(now)) => self
                 .glide
                 .filter(|g| !g.done(*now))
-                .map(|_| Action::request_redraw()),
+                .map(|_| Action::request_redraw())
+                .or_else(|| {
+                    let riding = self.fade.is_some_and(|fade| !fade.riding.is_empty());
+                    riding.then(Action::request_redraw)
+                }),
             Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => {
                 let over = self.under(cursor, bounds);
                 (over != state.over).then(|| {
@@ -364,6 +444,23 @@ impl canvas::Program<Message> for FoldMarks {
         let view = self.glide.map_or(self.view, |glide| glide.at(now));
         let grid = Grid::of(bounds, self.scale);
         let local = Rectangle::with_size(bounds.size());
+        // On a glide, each folded box's mark where the box is by now.
+        if let Some(fade) = self.fade
+            && let Some(paint) = fade.paint_at(now, self.glide)
+        {
+            for riding in &fade.riding {
+                let Some((at, height, alpha)) =
+                    super::morph::mark_at(grid, local, &paint, riding.index, riding.seats)
+                else {
+                    continue;
+                };
+                let color = Color {
+                    a: self.color.a * alpha,
+                    ..self.color
+                };
+                squares(&mut frame, at, height, color);
+            }
+        }
         for (index, spot) in self.spots.iter().enumerate() {
             let on_screen = grid.snap(view.on_screen(spot.rect, local));
             if on_screen.width <= 1.0 || on_screen.height <= 1.0 {
@@ -386,7 +483,19 @@ impl canvas::Program<Message> for FoldMarks {
                         Stroke::default().with_color(self.color).with_width(2.0),
                     );
                 }
-                squares(&mut frame, on_screen, self.color);
+                // The mark where the box has it, as far from the corner
+                // of the box as drawn here.
+                let seat = view.on_screen(Rectangle::new(spot.mark, Size::ZERO), local);
+                let corner = view.on_screen(
+                    Rectangle::new(
+                        Point::new(spot.rect.x + spot.rect.width, spot.rect.y),
+                        Size::ZERO,
+                    ),
+                    local,
+                );
+                let at = Point::new(on_screen.x + on_screen.width, on_screen.y)
+                    + (seat.position() - corner.position());
+                squares(&mut frame, at, on_screen.height, self.color);
             } else if let (Some((_, on_button)), Some(b)) = (over, button(on_screen)) {
                 let path = rounded(b, 4.0);
                 let (fill, ink) = if on_button {
@@ -420,14 +529,15 @@ impl canvas::Program<Message> for FoldMarks {
     }
 }
 
-/// Two small squares, one behind the other, on the box's top right
-/// corner: there is more inside, as on a state with a diagram of its own.
-pub fn squares(frame: &mut Frame, on_screen: Rectangle, color: Color) {
-    let size = (on_screen.height * 0.22).clamp(5.0, 9.0);
-    let at = Point::new(
-        on_screen.x + on_screen.width - size * 0.5,
-        on_screen.y - size * 0.5,
-    );
+/// Two small squares, one behind the other, on `corner`, the top right
+/// corner of a box `height` high on screen: there is more inside, as on
+/// a state with a diagram of its own.
+pub fn squares(frame: &mut Frame, corner: Point, height: f32, color: Color) {
+    if color.a <= 0.02 {
+        return;
+    }
+    let size = (height * 0.22).clamp(5.0, 9.0);
+    let at = Point::new(corner.x - size * 0.5, corner.y - size * 0.5);
     let back = Path::rectangle(Point::new(at.x - 2.5, at.y + 2.5), Size::new(size, size));
     let front = Path::rectangle(at, Size::new(size, size));
     frame.stroke(&back, Stroke::default().with_color(color).with_width(1.2));
@@ -443,6 +553,7 @@ mod tests {
             name: name.into(),
             rect: Rectangle::new(Point::new(x, y), Size::new(w, h)),
             folded,
+            mark: Point::new(x + w, y),
         }
     }
 

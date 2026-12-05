@@ -13,6 +13,11 @@ use super::super::sprite;
 use super::super::view::View;
 use super::*;
 
+mod reshape;
+
+pub use reshape::mark_at;
+use reshape::{reshaped, reshaped_pictures};
+
 /// What one frame of the glide draws.
 pub struct Paint<'a> {
     pub t: f32,
@@ -299,6 +304,10 @@ pub(in crate::paper) struct BoxPicture {
     /// The picture before, not the new one.
     pub old: bool,
     pub alpha: f32,
+    /// A run of the box's words, drawn as large as it is over the box's
+    /// shapes ([`Looks::words`]): it fills its own place, not the box's.
+    #[cfg(test)]
+    pub words: bool,
 }
 
 /// The pictures box `index` is drawn from in a frame: the old one and the
@@ -314,6 +323,9 @@ fn box_pictures(paint: &Paint<'_>, index: usize, placed: &Placed) -> Vec<BoxPict
     let dest = sprite_dest(step, placed);
     if dest.width < 1.0 || dest.height < 1.0 {
         return Vec::new();
+    }
+    if let Some(rails) = &step.looks.rails {
+        return reshaped_pictures(paint, step, rails, placed, dest);
     }
     let keeps = step.looks.solid || same_size(step.from, step.to);
     // Choreograph a container's own content transition so its folded summary
@@ -429,6 +441,8 @@ fn box_picture(
         swatch: looks.fill[side].and_then(|fill| sheet.swatch(fill)),
         old,
         alpha,
+        #[cfg(test)]
+        words: false,
     })
 }
 
@@ -469,11 +483,18 @@ pub fn prepare(
             old.outline(&step.parts[0], step.from),
             new.outline(&step.parts[1], step.to),
         ];
+        let titled = !held[0].is_empty() || !held[1].is_empty();
+        let (rails, words) = match reshaped(step, old, new, titled) {
+            Some((rails, words)) => (Some(rails), words),
+            None => (None, Vec::new()),
+        };
         step.looks = Looks {
             fill: [from_looks.0, to_looks.0],
             bend: [from_looks.1, to_looks.1],
             held,
             solid: covers(new, &step.parts[1]),
+            rails,
+            words,
         };
     }
     let mut names: [Vec<String>; 2] = Default::default();

@@ -9,6 +9,12 @@
 //! its picture. The lines glide along ([`super::wires`]), their words with
 //! them. The first frame is the old picture and the last frame is the new
 //! one, so nothing pops at either end. A picture without parts fades.
+//!
+//! A box that stays and changes its shape, as a container that folds to
+//! its box, is drawn from its shapes and its words apart
+//! ([`Morph::reshaped`]): the shapes longer or shorter where they run
+//! straight, their corners and a package's tab as they are; each run of
+//! words as large as it is, from where it stood to where it stands.
 
 use iced::{Point, Rectangle, Size};
 
@@ -21,7 +27,7 @@ mod paint;
 #[cfg(test)]
 pub(in crate::paper) use paint::box_pictures_of;
 pub(in crate::paper) use paint::container_xform;
-pub use paint::{Paint, box_at, paint, prepare, sheets};
+pub use paint::{Paint, box_at, mark_at, paint, prepare, sheets};
 
 /// One named box of a picture, in that picture's units.
 #[derive(Clone, Debug)]
@@ -90,6 +96,30 @@ pub struct Looks {
     /// Its new picture covers its box (a card with a fill), so the old one
     /// may stay opaque under it to the end.
     pub solid: bool,
+    /// How its shapes give as it changes its size, in each picture, across
+    /// and down ([`super::sprite::rails`]). None for a box drawn whole: it
+    /// keeps its size, or its words are not apart from its shapes
+    /// ([`Morph::reshaped`]).
+    pub rails: Option<[[super::sprite::Rail; 2]; 2]>,
+    /// Its words, run by run, where its shapes are drawn along rails.
+    pub words: Vec<Word>,
+}
+
+/// A run of the words of a box that changes its shape ([`Looks::words`]):
+/// a line of its title, a row, the mark of its kind. It keeps its size
+/// and travels from where it stood to where it stands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    /// Its run in each picture ([`super::sheet::Run`]); none in one that
+    /// has it not.
+    pub runs: [Option<super::sheet::Run>; 2],
+    /// Where its middle is in each picture; in one that has it not, where
+    /// it would be: beside the run of the same box it stands nearest to.
+    pub middle: [Point; 2],
+    /// It says the same before and after: the new one comes over the old
+    /// one, which goes under it, and nothing is seen of either. Other
+    /// words in the same place fade one into the other.
+    pub same: bool,
 }
 
 /// The boxes of one glide.
@@ -127,6 +157,34 @@ pub struct Loose {
     pub name: String,
     /// The box it lies inside, drawn over it ([`Kept::over`]).
     pub over: Option<usize>,
+}
+
+impl Move {
+    /// Whether it stays and changes its shape: its size is another, and
+    /// its rows are not laid from its top left ([`Move::anchored`]), which
+    /// wipes what it gains.
+    pub fn reshapes(&self) -> bool {
+        self.role == Role::Stay
+            && !self.anchored
+            && ((self.from.width - self.to.width).abs() >= 0.5
+                || (self.from.height - self.to.height).abs() >= 0.5)
+    }
+}
+
+impl Morph {
+    /// The parts of the boxes that change their shape, in the picture
+    /// before and in the new one ([`Move::reshapes`]): a sheet draws their
+    /// words apart from their shapes ([`super::sheet::sheet`]).
+    pub fn reshaped(&self) -> [std::collections::HashSet<String>; 2] {
+        let side = |side: usize| {
+            self.moves
+                .iter()
+                .filter(|step| step.reshapes())
+                .map(|step| step.parts[side].clone())
+                .collect()
+        };
+        [side(0), side(1)]
+    }
 }
 
 /// How far a box may sit, as a share of the picture, and still count as

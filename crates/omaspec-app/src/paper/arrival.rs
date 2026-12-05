@@ -6,7 +6,10 @@
 
 use super::{Fade, Paper, Previous};
 
-/// Where the arrival of a new picture is.
+/// Where the arrival of a new picture is. A pane holds one, so that a
+/// glide with a newer diagram waiting is much larger than a fade costs
+/// nothing.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Arrival {
     /// The picture on screen stands.
     Still,
@@ -358,10 +361,11 @@ pub(super) mod tests {
                     paper.bare_new.asked.unwrap(),
                 )
             };
+            let whole = Default::default();
             let message = if old {
-                Message::BareOld(paper.bare_old.seq(), sheet.draw(plan))
+                Message::BareOld(paper.bare_old.seq(), sheet.draw(plan, &whole))
             } else {
-                Message::BareNew(paper.bare_new.seq(), sheet.draw(plan))
+                Message::BareNew(paper.bare_new.seq(), sheet.draw(plan, &whole))
             };
             let _ = paper.update(message);
         }
