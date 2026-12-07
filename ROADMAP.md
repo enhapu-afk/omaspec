@@ -333,7 +333,13 @@ timing diagram playback along the time axis, collapsed Mermaid subgraphs
 (`view: collapsed`), floating pill headers across column diagrams, smoother
 container fold glides, robust timing Y-axis label placement, activity note
 lint refusals, Windows debug stack fixes, and a major workspace module
-refactoring pass.
+refactoring pass. 1.7.0 followed on 2026-12-07 with timing diagram playback
+polish (synchronized playhead and play bar, lane state readouts, clean final
+frames, `--events` timestamps, dense axis tick and highlight caption layout,
+CLI/doc coverage), Salt multiline pipe groups and inline `} | {` parsing,
+shape-preserving container fold glides, and Windows 11 desktop polish (native
+Win32 file dialogs, embedded icon and PerMonitorV2/UTF-8 manifest, quiet
+background `git`, AV-resilient atomic saves, and portable ZIP docs).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and

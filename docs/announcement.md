@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.6: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,22 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7
+
+- **Polished for Windows 11 (portable, zero-install).** Native Windows 10/11 COM file
+  open/save/folder dialogs (no PowerShell), embedded multi-size app icon, `PerMonitorV2`
+  HiDPI / `UTF-8` / `longPathAware` / `asInvoker` manifest, quiet background `git`
+  (`CREATE_NO_WINDOW`), Defender-resilient atomic saves, and a portable `README-WINDOWS.txt`
+  in the Windows ZIP.
+- **Timing diagram playback & layout polish.** Playhead and play bar stay locked in sync
+  on every moment, the play bar and HTML presentation show each lane's active state, the
+  final frame clears all residual glow, `omaspec play --events 20,26` jumps to named
+  timestamps, dense axis ticks stay visible (even under tight `scale`), and highlight
+  captions stay inside their zone.
+- **Salt columns & shape-preserving folds.** Multiline Salt groups joined with `|` render
+  side by side as columns as Java PlantUML does, inline `} | {` combinations parse cleanly,
+  and folding containers glide smoothly by their shape.
 
 ## New in 1.6
 
