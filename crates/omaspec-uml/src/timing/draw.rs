@@ -104,30 +104,82 @@ fn play_steps(diagram: &Diagram, place: &Place) -> Vec<crate::map::Step> {
         moments.push((t, line));
     }
     let x_of = |t: f64| place.axis_x + ((t - place.t0) * place.px) as f32;
-    let axis_right = x_of(place.t1);
     let band_top = place.band_top;
     let band_h = (place.axis_y - band_top).max(1.0);
     moments
         .iter()
         .enumerate()
         .map(|(i, &(t, line))| {
-            let x0 = x_of(t);
-            let x1 = moments
-                .get(i + 1)
-                .map_or(axis_right, |&(next, _)| x_of(next));
-            let left = x0.min(x1);
-            let right = x0.max(x1);
+            // Each step arrives AT moment `t` from the previous moment (REQ-163),
+            // so the playhead stands directly on `t` when the bar displays `@t`,
+            // and the final moment never lights the trailing region past the
+            // last timestamp (REQ-164).
+            let curr_x = x_of(t);
+            let (points, left, right) =
+                if let Some(&(prev_t, _)) = i.checked_sub(1).and_then(|p| moments.get(p)) {
+                    let prev_x = x_of(prev_t);
+                    (
+                        vec![(prev_x, place.axis_y), (curr_x, place.axis_y)],
+                        prev_x.min(curr_x),
+                        prev_x.max(curr_x),
+                    )
+                } else {
+                    (vec![(curr_x, place.axis_y)], curr_x, curr_x)
+                };
             let label = time::format_tick(t, diagram.time_kind, diagram.date_format.as_deref());
+            let states = lane_states_at(diagram, t);
             crate::map::Step {
                 line,
-                points: vec![(x0, place.axis_y), (x1, place.axis_y)],
+                points,
                 top: left,
                 bottom: right,
                 also: vec![[left, band_top, (right - left).max(1.0), band_h]],
                 label: Some(label),
+                states,
             }
         })
         .collect()
+}
+
+/// Active `(lane, state)` pairs across all visible rows at instant `t`
+/// (REQ-162).
+fn lane_states_at(diagram: &Diagram, t: f64) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for row in &diagram.rows {
+        let lane = row.label.split_whitespace().collect::<Vec<_>>().join(" ");
+        if row.kind == RowKind::Clock {
+            if let Some(clock) = row.clock {
+                let state = if clock_high(t + 1e-6, clock) {
+                    "high"
+                } else {
+                    "low"
+                };
+                out.push((lane, state.to_owned()));
+            }
+            continue;
+        }
+        let active = row
+            .states
+            .iter()
+            .rev()
+            .find(|s| s.time <= t + 1e-6)
+            .map(|s| &s.mark)
+            .or(row.initial.as_ref());
+        let Some(mark) = active else {
+            continue;
+        };
+        let state = match &mark.kind {
+            StateKind::Normal if !mark.name.is_empty() => {
+                mark.name.split_whitespace().collect::<Vec<_>>().join(" ")
+            }
+            StateKind::Simultaneous(items) if !items.is_empty() => items.join(" / "),
+            StateKind::HighZ => "-".to_owned(),
+            StateKind::Unknown => "?".to_owned(),
+            _ => continue,
+        };
+        out.push((lane, state));
+    }
+    out
 }
 
 struct Lane {
@@ -153,7 +205,9 @@ fn place(diagram: &Diagram, skin: &Skin, family: Family, top: f32) -> Result<Pla
     let (t0, t1, mut px) = axis_of(diagram);
     if diagram.scale.is_none() {
         let most = MOST_AXIS / (t1 - t0).max(1e-6);
-        px = px.max(names_fit(diagram, skin, family, t1)?.min(most));
+        let fit =
+            names_fit(diagram, skin, family, t1)?.max(ticks_fit(diagram, skin, family, t0, t1)?);
+        px = px.max(fit.min(most));
     }
     let mut name_w: f32 = 0.0;
     let mut preamble: f32 = 0.0;
@@ -200,13 +254,16 @@ fn place(diagram: &Diagram, skin: &Skin, family: Family, top: f32) -> Result<Pla
     let mut captions: f32 = 0.0;
     for highlight in &diagram.highlights {
         if !highlight.caption.is_empty() {
-            let caption = block(
+            let width = ((highlight.end - highlight.start).abs() * px) as f32;
+            if let Some(caption) = highlight_caption(
                 &highlight.caption,
+                width - 2.0 * NAME_AIR,
                 skin.highlight_font,
                 family,
                 highlight.line,
-            )?;
-            captions = captions.max(caption.height + 6.0);
+            )? {
+                captions = captions.max(caption.height + 6.0);
+            }
         }
     }
     let band_top = top;
@@ -280,7 +337,119 @@ fn names_fit(diagram: &Diagram, skin: &Skin, family: Family, t1: f64) -> Result<
             }
         }
     }
+    for highlight in &diagram.highlights {
+        let span = (highlight.end - highlight.start).abs();
+        if !highlight.caption.is_empty() && span > 0.0 {
+            let caption = block(
+                &highlight.caption,
+                skin.highlight_font,
+                family,
+                highlight.line,
+            )?;
+            px = px.max(f64::from(caption.width + 2.0 * NAME_AIR + 1.0) / span);
+        }
+    }
     Ok(px)
+}
+
+/// Ensures adjacent axis ticks have room for their labels without colliding
+/// when no explicit `scale` is set (REQ-165).
+fn ticks_fit(
+    diagram: &Diagram,
+    skin: &Skin,
+    family: Family,
+    t0: f64,
+    t1: f64,
+) -> Result<f64, Declined> {
+    if diagram.hide_axis {
+        return Ok(0.0);
+    }
+    let font = skin.timeline_font.unwrap_or(skin.header);
+    let ticks = axis_ticks(diagram, t0, t1);
+    let mut px: f64 = 0.0;
+    let mut prev: Option<(f64, f32)> = None;
+    for t in ticks {
+        let text = time::format_tick(t, diagram.time_kind, diagram.date_format.as_deref());
+        let label = block(&text, font, family, crate::NO_LINE)?;
+        if let Some((pt, pw)) = prev {
+            let span = t - pt;
+            if span > 1e-6 {
+                px = px.max(f64::from((pw + label.width) / 2.0 + 4.0) / span);
+            }
+        }
+        prev = Some((t, label.width));
+    }
+    Ok(px)
+}
+
+/// Lays out a highlight zone's caption so it stays within `room` horizontally:
+/// wrapping at spaces onto multiple lines where needed, and truncating with
+/// an ellipsis if a single word still exceeds the zone (REQ-166).
+fn highlight_caption(
+    text: &str,
+    room: f32,
+    font: Font,
+    family: Family,
+    line: usize,
+) -> Result<Option<Block>, Declined> {
+    let whole = block(text, font, family, line)?;
+    if whole.width <= room + 0.5 {
+        return Ok(Some(whole));
+    }
+    if room <= 0.0 {
+        return Ok(None);
+    }
+    let mut wrapped: Vec<String> = Vec::new();
+    for raw_line in text.split('\n') {
+        let mut current = String::new();
+        for word in raw_line.split_whitespace() {
+            let candidate = if current.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{current} {word}")
+            };
+            let fits =
+                block(&candidate, font, family, line).is_ok_and(|measured| measured.width <= room);
+            if fits {
+                current = candidate;
+            } else {
+                if !current.is_empty() {
+                    wrapped.push(std::mem::take(&mut current));
+                }
+                if block(word, font, family, line).is_ok_and(|measured| measured.width <= room) {
+                    current = word.to_owned();
+                } else {
+                    // Single word wider than the highlight zone: trim to fit.
+                    let letters: Vec<char> = word.chars().collect();
+                    let mut shortened = None;
+                    for keep in (1..letters.len()).rev() {
+                        let s: String = letters[..keep].iter().collect();
+                        let s = format!("{}…", s.trim_end());
+                        if block(&s, font, family, line)
+                            .is_ok_and(|measured| measured.width <= room)
+                        {
+                            shortened = Some(s);
+                            break;
+                        }
+                    }
+                    if let Some(s) = shortened {
+                        wrapped.push(s);
+                    }
+                }
+            }
+        }
+        if !current.is_empty() {
+            wrapped.push(current);
+        }
+    }
+    if wrapped.is_empty() {
+        return fitted(text, room, font, family, line);
+    }
+    let joined = wrapped.join("\n");
+    match block(&joined, font, family, line) {
+        Ok(b) if b.width <= room + 0.5 => Ok(Some(b)),
+        _ => fitted(text, room, font, family, line),
+    }
 }
 
 fn body_height(row: &Row) -> f32 {
@@ -426,14 +595,16 @@ fn paint(
                     skin.highlight_border,
                 );
             });
-            if !highlight.caption.is_empty() {
-                let caption = block(
+            if !highlight.caption.is_empty()
+                && let Some(caption) = highlight_caption(
                     &highlight.caption,
+                    width - 2.0 * NAME_AIR,
                     skin.highlight_font,
                     family,
                     highlight.line,
                 )?
-                .written_on(highlight.line);
+            {
+                let caption = caption.written_on(highlight.line);
                 canvas.text(
                     Layer::Front,
                     &caption,
@@ -453,9 +624,11 @@ fn paint(
         })?;
         paint_notes(canvas, (diagram, &part), skin, family, row, lane)?;
     }
-    if !diagram.hide_axis {
-        paint_axis(canvas, diagram, skin, family, place, &axis)?;
-    }
+    let axis_extra = if !diagram.hide_axis {
+        paint_axis(canvas, diagram, skin, family, place, &axis)?
+    } else {
+        0.0
+    };
     let mut loose = 0.0;
     for constraint in &diagram.constraints {
         let y = if let Some(name) = &constraint.row {
@@ -467,7 +640,7 @@ fn paint(
             let lane = &place.lanes[index];
             lane.body + lane.height - lane.constraints + loose_index(diagram, constraint) * 16.0
         } else {
-            let y = place.axis_y + 22.0 + loose;
+            let y = place.axis_y + 22.0 + axis_extra + loose;
             loose += 18.0;
             y
         };
@@ -1363,6 +1536,22 @@ fn paint_notes(
     Ok(())
 }
 
+fn axis_ticks(diagram: &Diagram, t0: f64, t1: f64) -> Vec<f64> {
+    let mut ticks = if diagram.manual_axis {
+        diagram.visited.clone()
+    } else if let Some((step, _)) = diagram.scale {
+        time::scaled_ticks(t0, t1, step)
+    } else {
+        event_times(diagram)
+    };
+    if ticks.is_empty() {
+        ticks.push(t0);
+    }
+    ticks.sort_by(|a, b| a.total_cmp(b));
+    ticks.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    ticks
+}
+
 fn paint_axis(
     canvas: &mut Canvas,
     diagram: &Diagram,
@@ -1370,7 +1559,7 @@ fn paint_axis(
     family: Family,
     place: &Place,
     axis: &Axis<'_>,
-) -> Result<(), Declined> {
+) -> Result<f32, Declined> {
     let y = place.axis_y;
     let font = skin.timeline_font.unwrap_or(skin.header);
     let stroke = Stroke::new(
@@ -1378,18 +1567,7 @@ fn paint_axis(
         skin.timeline_width,
     );
     canvas.line(Layer::Lifelines, (place.axis_x, y), (axis.right, y), stroke);
-    let mut ticks = if diagram.manual_axis {
-        diagram.visited.clone()
-    } else if let Some((step, _)) = diagram.scale {
-        time::scaled_ticks(place.t0, place.t1, step)
-    } else {
-        event_times(diagram)
-    };
-    if ticks.is_empty() {
-        ticks.push(place.t0);
-    }
-    ticks.sort_by(|a, b| a.total_cmp(b));
-    ticks.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let ticks = axis_ticks(diagram, place.t0, place.t1);
     if let Some(grid_color) = skin.grid_color {
         let grid = Stroke::new(grid_color, 0.75).dashed(2.0, 2.0);
         for &t in &ticks {
@@ -1397,19 +1575,36 @@ fn paint_axis(
             canvas.line(Layer::Background, (x, place.band_top), (x, y), grid);
         }
     }
-    let mut free = f32::NEG_INFINITY;
+    // Keep close ticks readable without silently dropping important instants
+    // like the start of a highlight zone (REQ-165): tighten the gap and drop
+    // colliding labels onto a second staggered row before giving up.
+    let mut free_top = f32::NEG_INFINITY;
+    let mut free_bot = f32::NEG_INFINITY;
+    let mut extra: f32 = 0.0;
     for t in ticks {
         let x = at(axis, t);
-        canvas.line(Layer::Lifelines, (x, y), (x, y + 4.0), stroke);
         let text = time::format_tick(t, diagram.time_kind, diagram.date_format.as_deref());
         let label = block(&text, font, family, crate::NO_LINE)?;
-        if x - label.width / 2.0 < free {
-            continue;
+        if x - label.width / 2.0 >= free_top {
+            canvas.line(Layer::Lifelines, (x, y), (x, y + 4.0), stroke);
+            canvas.text(Layer::Front, &label, (x, y + 5.0), Align::Center);
+            free_top = x + label.width / 2.0 + 2.0;
+        } else if x - label.width / 2.0 >= free_bot {
+            let row_offset = label.height + 1.0;
+            canvas.line(Layer::Lifelines, (x, y), (x, y + 4.0 + row_offset), stroke);
+            canvas.text(
+                Layer::Front,
+                &label,
+                (x, y + 5.0 + row_offset),
+                Align::Center,
+            );
+            free_bot = x + label.width / 2.0 + 2.0;
+            extra = extra.max(row_offset);
+        } else {
+            canvas.line(Layer::Lifelines, (x, y), (x, y + 4.0), stroke);
         }
-        canvas.text(Layer::Front, &label, (x, y + 5.0), Align::Center);
-        free = x + label.width / 2.0 + 4.0;
     }
-    Ok(())
+    Ok(extra)
 }
 
 fn event_times(diagram: &Diagram) -> Vec<f64> {

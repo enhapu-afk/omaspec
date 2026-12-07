@@ -180,6 +180,7 @@ impl ScenarioPlay {
     pub(super) fn ask(&mut self, ask: Ask, now: Instant) {
         let to = match ask {
             Ask::Next | Ask::Take(_) => (self.at + 1).min(self.steps.len()),
+            Ask::Step(n) => n.clamp(1, self.steps.len()),
             Ask::Back => self.at.saturating_sub(1),
             Ask::Restart => 0,
             Ask::Hover(_) => return,
@@ -192,7 +193,11 @@ impl ScenarioPlay {
         self.leave = self.leaving(now);
         self.veil_from = self.left_standing(now);
         self.from_y = self.edge(now);
-        self.onward = matches!(ask, Ask::Next | Ask::Take(_));
+        self.onward = match ask {
+            Ask::Next | Ask::Take(_) => true,
+            Ask::Step(_) => to > self.at,
+            _ => false,
+        };
         self.moved = now;
         self.at = to;
         self.jump = to.checked_sub(1).map(|i| self.steps[i].line);
@@ -212,22 +217,62 @@ impl ScenarioPlay {
         })
     }
 
+    /// The axis segment a timing diagram's active step travels from `from_y`
+    /// to its target timestamp, or `None` when the step does not move along
+    /// the axis (such as the opening moment `@t0`).
+    fn timing_run(&self, index: usize) -> Option<[(f32, f32); 2]> {
+        if self.kind != ScenarioKind::Timing {
+            return None;
+        }
+        let axis_y = self.steps.get(index)?.points.first()?.1;
+        let target = self.target();
+        if (target - self.from_y).abs() > 0.5 {
+            Some([(self.from_y, axis_y), (target, axis_y)])
+        } else {
+            None
+        }
+    }
+
+    /// Fades out the highlight band and axis glow along with the veil and
+    /// playhead once a timing diagram reaches its final moment, so no residual
+    /// blue glow lingers on the final frame (REQ-164).
+    fn timing_end_fade(&self, now: Instant) -> f32 {
+        if self.kind == ScenarioKind::Timing && self.at >= self.steps.len() {
+            self.standing(now)
+        } else {
+            1.0
+        }
+    }
+
     /// The light of the message on screen at `now`.
     pub(super) fn light_now(&self, now: Instant) -> Option<Light> {
         let index = self.at.checked_sub(1)?;
         let since = now.saturating_duration_since(self.moved);
-        let took = travel_time(&self.steps[index].points);
+        let took = if self.kind == ScenarioKind::Timing {
+            self.travel()
+        } else {
+            travel_time(&self.steps[index].points)
+        };
         let presence = ease_out(fraction(since, REVEAL));
-        Some(appearance(since, took, self.onward, presence, SCENARIO))
+        let mut light = appearance(since, took, self.onward, presence, SCENARIO);
+        let end_fade = self.timing_end_fade(now);
+        light.rest *= end_fade;
+        light.extra *= end_fade;
+        Some(light)
     }
 
     /// Where the highlight sits at reveal progress `k`, gliding from the
     /// message left to the one shown.
     pub(super) fn band_span(&self, k: f32) -> Option<Spot4> {
-        let to = self
-            .at
-            .checked_sub(1)
-            .map(|i| spot_of(&self.steps[i], self.run, self.kind));
+        let to = self.at.checked_sub(1).map(|i| {
+            let mut spot = spot_of(&self.steps[i], self.run, self.kind);
+            if self.kind == ScenarioKind::Timing && self.onward {
+                let target = self.target();
+                spot.2 = self.from_y.min(target);
+                spot.3 = self.from_y.max(target);
+            }
+            spot
+        });
         let from = self.leave.as_ref().map(|left| left.spot);
         match (from, to) {
             (Some(a), Some(b)) => Some((
@@ -253,10 +298,20 @@ impl ScenarioPlay {
 
     /// Where the veil's edge is at `now`, in diagram units, along the way
     /// the steps run: its upper edge, its left one to the right, its lower
-    /// one up.
+    /// one up. For timing diagrams moving onward, the playhead and veil edge
+    /// share the exact travel curve of the axis light so they move in lockstep
+    /// with the bar (REQ-163).
     pub(super) fn edge(&self, now: Instant) -> f32 {
         let target = self.target();
-        let k = ease_out(fraction(now.saturating_duration_since(self.moved), REVEAL));
+        let since = now.saturating_duration_since(self.moved);
+        if self.kind == ScenarioKind::Timing && self.onward {
+            let took = self.travel();
+            if !took.is_zero() {
+                let k = super::super::light::ease_in_out(fraction(since, took));
+                return self.from_y + (target - self.from_y) * k;
+            }
+        }
+        let k = ease_out(fraction(since, REVEAL));
         self.from_y + (target - self.from_y) * k
     }
 
@@ -269,21 +324,28 @@ impl ScenarioPlay {
     }
 
     pub(super) fn travel(&self) -> Duration {
-        self.at
-            .checked_sub(1)
-            .map_or(Duration::ZERO, |i| travel_time(&self.steps[i].points))
+        let Some(i) = self.at.checked_sub(1) else {
+            return Duration::ZERO;
+        };
+        if self.kind == ScenarioKind::Timing {
+            return if self.onward {
+                self.timing_run(i)
+                    .map_or(Duration::ZERO, |pts| travel_time(&pts))
+            } else {
+                Duration::ZERO
+            };
+        }
+        travel_time(&self.steps[i].points)
     }
 
     pub(super) fn offer(&self) -> Offer {
+        let active = self.at.checked_sub(1).and_then(|i| self.steps.get(i));
         Offer::Scenario {
             at: self.at,
             of: self.steps.len(),
             kind: self.kind,
-            moment: self
-                .at
-                .checked_sub(1)
-                .and_then(|i| self.steps.get(i))
-                .and_then(|step| step.label.clone()),
+            moment: active.and_then(|step| step.label.clone()),
+            states: active.map_or_else(Vec::new, |step| step.states.clone()),
         }
     }
 
@@ -467,7 +529,7 @@ impl ScenarioPlay {
 
     pub(super) fn draw_over(&self, frame: &mut Frame, look: &Look, view: &Viewer, now: Instant) {
         let k = ease_out(fraction(now.saturating_duration_since(self.moved), REVEAL));
-        self.draw_band(frame, look, view, k);
+        self.draw_band(frame, look, view, k, now);
         if k < 1.0
             && let Some(left) = &self.leave
         {
@@ -511,11 +573,18 @@ impl ScenarioPlay {
     /// The light around the message, gliding from the one before. It
     /// fades out on every side, so it has no hard line of its own, also
     /// where the paper's shadow begins.
-    pub(super) fn draw_band(&self, frame: &mut Frame, look: &Look, view: &Viewer, k: f32) {
+    pub(super) fn draw_band(
+        &self,
+        frame: &mut Frame,
+        look: &Look,
+        view: &Viewer,
+        k: f32,
+        now: Instant,
+    ) {
         let Some((top, bottom, left, right)) = self.band_span(k) else {
             return;
         };
-        let alpha = self.band_alpha(k);
+        let alpha = self.band_alpha(k) * self.timing_end_fade(now);
         if alpha <= 0.01 {
             return;
         }
@@ -568,16 +637,30 @@ impl ScenarioPlay {
         index: usize,
         now: Instant,
     ) {
-        let step = &self.steps[index];
-        // A note has no arrow for a light: its band alone lights it.
-        if step.points.len() < 2 {
+        let timing_pts = if self.kind == ScenarioKind::Timing && self.onward {
+            self.timing_run(index)
+        } else {
+            None
+        };
+        let points: &[(f32, f32)] = match &timing_pts {
+            Some(pts) => pts.as_slice(),
+            None => &self.steps[index].points,
+        };
+        // A note (or the opening moment of a timing diagram) has no arrow for a light.
+        if points.len() < 2 {
             return;
         }
-        let screen: Vec<Point> = step.points.iter().map(|&p| view.point(p)).collect();
+        let end_fade = self.timing_end_fade(now);
+        if end_fade <= 0.01 {
+            return;
+        }
+        let screen: Vec<Point> = points.iter().map(|&p| view.point(p)).collect();
         let since = now.saturating_duration_since(self.moved);
-        let took = travel_time(&step.points);
+        let took = travel_time(points);
         let presence = ease_out(fraction(since, REVEAL));
-        let light = appearance(since, took, self.onward, presence, SCENARIO);
+        let mut light = appearance(since, took, self.onward, presence, SCENARIO);
+        light.rest *= end_fade;
+        light.extra *= end_fade;
         // The message is drawn under the light: what the head has not
         // reached yet waits in shade, so the run reads as it lights it.
         let color = self.color(index, look);
@@ -587,7 +670,7 @@ impl ScenarioPlay {
             color,
             look.light,
             light,
-            Some(with_alpha(look.veil, AHEAD)),
+            Some(with_alpha(look.veil, AHEAD * end_fade)),
         );
         if self.onward && since >= took && since < took + RIPPLE {
             let ripple = ease_out(fraction(since - took, RIPPLE));
@@ -596,7 +679,7 @@ impl ScenarioPlay {
             {
                 frame.stroke(
                     &Path::circle(tip, 4.0 + 16.0 * ripple),
-                    soft(color, 2.0, 0.6 * (1.0 - ripple) * presence),
+                    soft(color, 2.0, 0.6 * (1.0 - ripple) * presence * end_fade),
                 );
             }
         }

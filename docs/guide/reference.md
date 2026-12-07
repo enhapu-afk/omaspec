@@ -29,7 +29,7 @@ omaspec ~/diagrams           # with that folder in the sidebar
 | Ctrl+Shift+P | every command, as a list; type to filter it |
 | Ctrl+P | find a file in the folder by a few letters |
 | Ctrl+Shift+E | the examples, as tiles; Enter opens a copy, F5 plays it, Ctrl+Enter puts it in at the caret |
-| F5 | play the diagram (a state machine, a scenario or a git graph) |
+| F5 | play the diagram (a state machine, a scenario, a timing diagram or a git graph) |
 | Shift+F5 | present the diagram: full screen in its own window, played, the speaker's notes in this one; Esc ends |
 | Ctrl+O, Ctrl+Shift+O | open a diagram, document or image; open a folder in the sidebar (in the desktop's own dialog) |
 | Ctrl+F in the source | find in this file |
@@ -831,7 +831,7 @@ omaspec render door.puml --id-prefix door-                # its ids, and every r
 omaspec render odyssey.puml -o odyssey.png --min-font 10  # its words at least 10 px high: too large for one file, it is cut into tiles between lines of words, odyssey-tiles/1.png, …
 omaspec render door.puml -o door.html --look dark   # a presentation: one page that plays it, offline
 omaspec render door.puml -o -  --format text   # its behavior, one fact a line, for an agent or a terminal; or -o door.txt
-omaspec play door.puml -o door.gif --events open,close   # the play as a GIF that moves, drawn as the window draws it; an event with a comma in its name as `--events 'hello\, world'` or `--events '"hello, world"'`; the first may be the label of the start's way (`[*] --> Idle : power`, `--events power,open`); --steps (a machine takes 8 without it, a scenario every message and note, up to 50 messages), --width, --fps, --theme built-in; --colors 32 --lossy 15 a third smaller; --duration 8 lasts 8 seconds (its holds stretched or shortened, then its motions quicker) and --hold 2 holds its last state 2 seconds, for every film
+omaspec play door.puml -o door.gif --events open,close   # the play as a GIF that moves, drawn as the window draws it; an event with a comma in its name as `--events 'hello\, world'` or `--events '"hello, world"'`; the first may be the label of the start's way (`[*] --> Idle : power`, `--events power,open`); on a timing diagram, plays left to right along the time axis showing each lane's state in the bar, and `--events 20,26` jumps to named timestamps; --steps (a machine takes 8 without it, a scenario every message and note, a timing diagram every moment, up to 50), --width, --fps, --theme built-in; --colors 32 --lossy 15 a third smaller; --duration 8 lasts 8 seconds (its holds stretched or shortened, then its motions quicker) and --hold 2 holds its last state 2 seconds, for every film
 omaspec play door.puml -o door.gif --look light          # in Omaspec's light palette, the diagram in its light look: for a page or a phone; dark, plain, vivid, sketch or file too, for every film
 omaspec play coffee.puml -o fold.gif --fold Brewing      # a container folding to its box and unfolding again
 omaspec play coffee.puml -o fold.html --fold Brewing,Ready   # the folds as one page in vectors, played by a browser: sharp at any size, some 120 KB

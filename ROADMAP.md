@@ -396,6 +396,12 @@ done (docs/DONE.md).
 All items from this run (REQ-154, REQ-054's follow-up, activity `note top`/
 `note bottom` lint refusal, REQ-157 and REQ-156) are done (docs/DONE.md).
 
+## From the tester's run of 2026-12-07
+
+All items from this run (REQ-161, REQ-162, REQ-163, REQ-164, REQ-165, REQ-166,
+REQ-167, REQ-168 and the Salt `} | {` follow-up to REQ-152) are done
+(docs/DONE.md).
+
 ## Next
 
 What comes after 0.4, announced in the README. Lines by hand, projects and

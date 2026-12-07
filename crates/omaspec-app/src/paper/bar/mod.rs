@@ -59,6 +59,10 @@ pub fn height(offer: &Offer, pane: f32, tools: bool) -> f32 {
             );
             rows_height(machine.rows + usize::from(machine.layout.stacked))
         }
+        Offer::Scenario {
+            kind: super::ScenarioKind::Timing,
+            ..
+        } => ROW + 6.0 + timing_state_lines(inside_of(pane)) as f32 * NOTE,
         Offer::Scenario { .. } => ROW,
         // Beside a scenario, what went wrong may take two lines.
         Offer::Trace { beside: true, .. } => ROW + 6.0 + 2.0 * NOTE,
@@ -154,6 +158,7 @@ pub fn play_bar<'a>(
             of,
             kind,
             moment,
+            states,
         } => {
             let head = match (kind, moment) {
                 (super::ScenarioKind::Timing, Some(label)) => {
@@ -170,6 +175,14 @@ pub fn play_bar<'a>(
                 _ => format!("● {at} / {of}"),
             };
             items.push(words(head, accent).into());
+            if *kind == super::ScenarioKind::Timing {
+                let summary = states
+                    .iter()
+                    .map(|(lane, state)| format!("{lane}: {state}"))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                note = Some((None, summary));
+            }
             if tools {
                 pressed.push(tool("‹ back", (*at > 0).then_some(Ask::Back), p, font));
                 pressed.push(chip_next((*at < *of).then_some(Ask::Next), p, font));
@@ -334,14 +347,28 @@ pub fn play_bar<'a>(
     };
     let content: Element<'a, Message> = match note {
         Some((severity, message)) => {
-            let color = match severity {
-                Some(Severity::Error) => ui::color(p.red),
-                Some(_) | None => muted,
+            let is_timing = matches!(
+                offer,
+                Offer::Scenario {
+                    kind: super::ScenarioKind::Timing,
+                    ..
+                }
+            );
+            let color = if is_timing {
+                ui::color(p.bright_foreground)
+            } else {
+                match severity {
+                    Some(Severity::Error) => ui::color(p.red),
+                    Some(_) | None => muted,
+                }
             };
             let room = (inside / (13.0 * CHAR)) as usize;
             // Beside a scenario the bar has nothing to press, and room for
-            // the whole of what went wrong.
-            let lines = if matches!(offer, Offer::Trace { beside: true, .. }) {
+            // the whole of what went wrong; timing lane states take a second
+            // line on narrow panes so every lane stays readable (REQ-162).
+            let lines = if is_timing {
+                timing_state_lines(inside)
+            } else if matches!(offer, Offer::Trace { beside: true, .. }) {
                 2
             } else {
                 1
@@ -378,10 +405,20 @@ pub fn play_bar<'a>(
         .into()
 }
 
+/// How many lines the timing lane-state readout uses for a bar `inside`
+/// pixels wide: one on typical windows, two on narrow panes so every lane
+/// stays visible without changing bar height mid-play (REQ-162).
+fn timing_state_lines(inside: f32) -> usize {
+    if inside < 560.0 { 2 } else { 1 }
+}
+
 /// How much higher than a row the bar of a film of `source` is in a pane
 /// `pane` pixels wide, without its tools: the rows its options will need,
 /// as the play finds them, so a recording leaves the room.
 pub fn extra_height(source: &str, language: omaspec_core::Language, pane: f32) -> f32 {
+    if omaspec_core::classify(source, language).kind == omaspec_core::Kind::Timing {
+        return 6.0 + timing_state_lines(inside_of(pane)) as f32 * NOTE;
+    }
     let Some(every) = super::play::every_offer_of(source, language) else {
         return 0.0;
     };

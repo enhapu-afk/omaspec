@@ -448,9 +448,9 @@ enum Command {
     /// Open a window that shows a diagram and follows every save.
     ///
     /// Keys: +/- zoom, 0 100 %, f fit, h j k l pan, c copy PNG, C copy SVG,
-    /// r render again, p play a state machine or scenario (1-9 a step, Space
-    /// the next, Backspace back, Esc stops), q quit. Mouse wheel zooms,
-    /// dragging pans.
+    /// r render again, p play a state machine, scenario, timing diagram or git
+    /// graph (1-9 a step, Space the next, Backspace back, Esc stops), q quit.
+    /// Mouse wheel zooms, dragging pans.
     Preview {
         file: PathBuf,
         #[command(flatten)]
@@ -462,9 +462,9 @@ enum Command {
         #[arg(long, value_name = "TRACE")]
         follow: Option<PathBuf>,
     },
-    /// Write a play of a state machine or a scenario, a fold or a zoom into
-    /// a project's map as a picture that moves: a GIF, or in full color an
-    /// animated WebP or PNG, by the output's ending.
+    /// Write a play of a state machine, a scenario, a timing diagram or a git
+    /// graph, a fold or a zoom into a project's map as a picture that moves: a
+    /// GIF, or in full color an animated WebP or PNG, by the output's ending.
     ///
     /// A play, a fold, a dive, a lockstep, a history and a time travel
     /// (`--from`) are drawn as the window draws the diagram's pane, on the GPU without a window (by
@@ -474,29 +474,32 @@ enum Command {
     /// and so does every page (`.html`). The events are taken by name
     /// (`--events open,close`), else the first the machine offers at each
     /// state, for `--steps` steps; a scenario plays its messages and its
-    /// notes of their own in order,
-    /// a git graph its commits, the veil going back as its time runs.
-    /// For a presentation or a pull request.
+    /// notes of their own in order, a timing diagram sweeps left to right
+    /// along its time axis moment by moment (`--events 20,26` jumps to named
+    /// timestamps), and a git graph plays its commits, the veil going back as
+    /// its time runs. For a presentation or a pull request.
     Play {
         file: PathBuf,
         /// The picture to write: `.gif`; `.webp` or `.png` (an animated
         /// PNG) in full color and without loss, some twice a GIF's size.
         #[arg(short, long)]
         output: PathBuf,
-        /// The events to take, in order, with commas between them. An
-        /// event with a comma in its name takes `\,` or double quotes round
-        /// it: `--events 'start,"hello, world"'`. A state's way without an
-        /// event is `go on`, or `go on B` where several lead on; where it is
-        /// the one way on to the next event named, it is taken by itself.
-        /// The first may be the label of the start's way (`[*] --> Idle :
-        /// power`, `--events power,…`), which the machine takes as it starts.
+        /// The events to take, in order, with commas between them. On a timing
+        /// diagram, timestamps to step to (`--events 20,26` or `--events
+        /// @20,@26`). An event with a comma in its name takes `\,` or double
+        /// quotes round it: `--events 'start,"hello, world"'`. A state's way
+        /// without an event is `go on`, or `go on B` where several lead on;
+        /// where it is the one way on to the next event named, it is taken by
+        /// itself. The first may be the label of the start's way (`[*] -->
+        /// Idle : power`, `--events power,…`), which the machine takes as it
+        /// starts.
         #[arg(long)]
         events: Vec<String>,
         /// How many steps at most, a scenario's notes of their own counted.
         /// Without it a state machine takes 8, or what `--events` names and
         /// the ways without an event on the way; a scenario every message
-        /// and note and a git graph every commit, up to 50 messages or
-        /// commits, and says where it stopped.
+        /// and note, a timing diagram every moment, and a git graph every
+        /// commit, up to 50, and says where it stopped.
         #[arg(long)]
         steps: Option<usize>,
         /// The picture's width in pixels; its height follows the diagram.

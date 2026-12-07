@@ -401,6 +401,7 @@ fn a_scenario_s_note_is_a_step_of_its_own() {
             of: 3,
             kind: ScenarioKind::Messages,
             moment: None,
+            states: Vec::new(),
         }
     );
     play.ask(Ask::Next, t0);
@@ -422,6 +423,7 @@ fn a_scenario_unfolds_message_by_message() {
             of: 2,
             kind: ScenarioKind::Messages,
             moment: None,
+            states: Vec::new(),
         }
     );
     play.ask(Ask::Next, t0);
@@ -434,6 +436,7 @@ fn a_scenario_unfolds_message_by_message() {
             of: 2,
             kind: ScenarioKind::Messages,
             moment: None,
+            states: Vec::new(),
         }
     );
     assert_eq!(play.take_jump(t0), Some(2));
@@ -445,6 +448,7 @@ fn a_scenario_unfolds_message_by_message() {
             of: 2,
             kind: ScenarioKind::Messages,
             moment: None,
+            states: Vec::new(),
         }
     );
     let flow = Play::new(
@@ -659,6 +663,7 @@ fn a_git_graph_plays_commit_by_commit_along_its_time() {
                 of: 3,
                 kind: ScenarioKind::Commits,
                 moment: None,
+                states: Vec::new(),
             }
         );
         let mut edges = Vec::new();
@@ -1022,7 +1027,9 @@ fn the_veil_goes_once_the_last_message_is_shown() {
 
 /// A timing diagram plays left to right along its time axis, one step per
 /// distinct chronological moment, keeping the title and left row labels clear
-/// of the veil and reporting each moment's formatted timestamp (REQ-157).
+/// of the veil, reporting each moment's formatted timestamp and active lane
+/// states (REQ-157, REQ-162), keeping playhead and bar synchronized on every
+/// moment (REQ-163), and fading out all blue glow cleanly at the end (REQ-164).
 #[test]
 fn a_timing_diagram_plays_along_its_time_axis() {
     let source = include_str!("../../../../../examples/gallery/washing-machine.puml");
@@ -1038,10 +1045,12 @@ fn a_timing_diagram_plays_along_its_time_axis() {
             of: 6,
             kind: ScenarioKind::Timing,
             moment: None,
+            states: Vec::new(),
         }
     );
     let mut edges = Vec::new();
     let mut moments = Vec::new();
+    let mut all_states = Vec::new();
     let mut jumps = Vec::new();
     for step in 0..=6 {
         let Play::Scenario(scenario) = &play else {
@@ -1050,23 +1059,69 @@ fn a_timing_diagram_plays_along_its_time_axis() {
         assert!(scenario.clear.is_some(), "title stays clear of the veil");
         edges.push(scenario.target());
         if step > 0 {
-            if let Offer::Scenario { moment, .. } = play.offer() {
+            if let Offer::Scenario { moment, states, .. } = play.offer() {
                 moments.push(moment.expect("timestamp"));
+                all_states.push(states);
             }
             jumps.push(play.take_jump(t0).expect("line jump"));
         }
         play.ask(Ask::Next, t0);
     }
     assert_eq!(moments, ["0", "5", "15", "40", "55", "70"]);
+    // REQ-163: playhead starts at `@0` and strictly advances from each moment
+    // to the next, standing directly on each moment's own tick coordinate.
+    assert!((edges[0] - edges[1]).abs() < 0.01, "at=0 and @0 sit on t0");
     assert!(
-        edges.windows(2).all(|pair| pair[1] > pair[0]),
-        "playhead advances left to right: {edges:?}"
+        edges[1..].windows(2).all(|pair| pair[1] > pair[0]),
+        "playhead advances left to right across moments: {edges:?}"
+    );
+    for (i, step) in map.messages.iter().enumerate() {
+        assert!(
+            (edges[i + 1] - step.bottom).abs() < 0.01,
+            "step {} target {} must match its own moment x {}",
+            i + 1,
+            edges[i + 1],
+            step.bottom
+        );
+    }
+    // REQ-162: bar reports each lane's active state at every moment.
+    assert_eq!(
+        all_states[1],
+        vec![
+            ("Program".into(), "Wash".into()),
+            ("Water".into(), "Filling".into()),
+            ("Door lock".into(), "high".into()),
+            ("Drum speed".into(), "0".into()),
+        ]
+    );
+    assert_eq!(
+        all_states[4],
+        vec![
+            ("Program".into(), "Spin".into()),
+            ("Water".into(), "Empty".into()),
+            ("Door lock".into(), "high".into()),
+            ("Drum speed".into(), "1400".into()),
+        ]
     );
     assert!(
         jumps.windows(2).all(|pair| pair[1] > pair[0]),
         "source jumps advance in order: {jumps:?}"
     );
-    // Back and restart work as expected.
+    // REQ-164: once the final moment has settled, veil, playhead, band and
+    // axis light have all faded completely away.
+    {
+        let Play::Scenario(scenario) = &play else {
+            panic!("a timing play");
+        };
+        let done = scenario.settled() + Duration::from_millis(10);
+        assert!(scenario.standing(done) < 0.01, "veil gone on final frame");
+        let light = scenario.light_now(done).unwrap();
+        assert!(
+            light.rest < 0.01 && light.extra < 0.01,
+            "axis glow gone on final frame: {light:?}"
+        );
+    }
+    // Back, direct jump (Ask::Step, REQ-167), and restart work as expected.
     play.ask(Ask::Back, t0);
     assert_eq!(
         play.offer(),
@@ -1075,6 +1130,18 @@ fn a_timing_diagram_plays_along_its_time_axis() {
             of: 6,
             kind: ScenarioKind::Timing,
             moment: Some("55".into()),
+            states: all_states[4].clone(),
+        }
+    );
+    play.ask(Ask::Step(3), t0);
+    assert_eq!(
+        play.offer(),
+        Offer::Scenario {
+            at: 3,
+            of: 6,
+            kind: ScenarioKind::Timing,
+            moment: Some("15".into()),
+            states: all_states[2].clone(),
         }
     );
     play.ask(Ask::Restart, t0);
@@ -1085,6 +1152,7 @@ fn a_timing_diagram_plays_along_its_time_axis() {
             of: 6,
             kind: ScenarioKind::Timing,
             moment: None,
+            states: Vec::new(),
         }
     );
 }

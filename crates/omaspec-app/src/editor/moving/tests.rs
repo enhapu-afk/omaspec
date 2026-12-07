@@ -1141,3 +1141,80 @@ fn an_event_is_its_label_without_guard_and_action() {
     assert_eq!(event_of("start [tank empty]"), "start");
     assert_eq!(event_of("pay / beep"), "pay");
 }
+
+/// REQ-167: `--events 20,26` (or `@20,@26`) selects specific timestamps on a
+/// timing diagram instead of being silently ignored, and rejects unknown
+/// timestamps with the available moments before drawing frames.
+#[test]
+fn timing_play_events_select_named_timestamps_and_reject_unknown() {
+    let work = std::env::temp_dir().join(format!("omaspec-timing-events-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    let file = work.join("hotdog.puml");
+    std::fs::write(
+        &file,
+        "@startuml\n\
+         robust \"Hot dog\" as H\n\
+         robust \"Clock\" as T\n\
+         @0\nH is A\nT is 30s\n\
+         @10\nT is 20s\n\
+         @20\nH is B\nT is 10s\n\
+         @26\nH is Bun\n\
+         @30\nT is 0s\n\
+         @enduml\n",
+    )
+    .unwrap();
+    let make = |ev: Vec<String>, out: &str| Moving {
+        file: file.clone(),
+        text: None,
+        output: work.join(out),
+        events: ev,
+        steps: None,
+        width: Some(320),
+        size: None,
+        fps: Some(4),
+        folds: Vec::new(),
+        dives: Vec::new(),
+        builds: false,
+        bare: false,
+        no_bar: false,
+        lockstep: false,
+        history: false,
+        travel: None,
+        traffic: Vec::new(),
+        themes: None,
+        ink: false,
+        look: None,
+        timing: Default::default(),
+        whole: false,
+        theme: Some("built-in".into()),
+        file_colors: false,
+        root: None,
+        forced: None,
+        renderer: Some("tiny-skia"),
+        quality: super::super::gifs::Quality::default(),
+    };
+    let bad = rehearse(&make(events(&["20,99".into()]).unwrap(), "bad.gif")).unwrap_err();
+    let msg = format!("{bad:#}");
+    assert!(
+        msg.contains("moment 99 is not in this timing diagram"),
+        "{msg}"
+    );
+    assert!(msg.contains("@20") && msg.contains("@26"), "{msg}");
+
+    let told = play(&make(events(&["20,@26".into()]).unwrap(), "pick.gif")).unwrap();
+    assert!(told.ends_with(", @20, @26)"), "{told}");
+    let all = play(&make(Vec::new(), "all.gif")).unwrap();
+    let count_of = |s: &str| -> usize {
+        s.split('(')
+            .nth(1)
+            .and_then(|r| r.split(' ').next())
+            .and_then(|n| n.parse().ok())
+            .unwrap()
+    };
+    assert!(
+        count_of(&told) < count_of(&all),
+        "2 chosen moments ({told}) should take fewer frames than all 5 ({all})"
+    );
+    let _ = std::fs::remove_dir_all(&work);
+}

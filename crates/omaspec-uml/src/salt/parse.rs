@@ -226,6 +226,24 @@ fn cut(text: &str, no: usize, col: usize, units: &mut Vec<Unit>) -> Result<(), D
             for _ in 0..count {
                 units.push(Unit::Closes(no));
             }
+            if let Some(pos) = unmatched_close_before_pipe(probe) {
+                let before = probe[..pos].trim_end();
+                if !before.is_empty() {
+                    row_text(before, (whole, no, col), units, true)?;
+                }
+                let tail = &probe[pos..];
+                return cut(tail, no, col + offset_in(whole, tail), units);
+            }
+            if let Some((before, trailing)) = closing_many(probe) {
+                let before = before.trim_end();
+                if !before.is_empty() {
+                    row_text(before, (whole, no, col), units, true)?;
+                }
+                for _ in 0..trailing {
+                    units.push(Unit::Closes(no));
+                }
+                return Ok(());
+            }
             return row_text(probe, (whole, no, col), units, true);
         }
     }
@@ -242,6 +260,20 @@ fn cut(text: &str, no: usize, col: usize, units: &mut Vec<Unit>) -> Result<(), D
     let rest = rest.trim();
     if rest.is_empty() {
         return Ok(());
+    }
+    // A row with content before an unmatched `}` that continues with `|` on
+    // the same line (`A1 } | { B1`, REQ-152 follow-up).
+    if let Some(pos) = unmatched_close_before_pipe(rest) {
+        let before = rest[..pos].trim();
+        if !before.is_empty() {
+            for sub in slash_rows(before) {
+                if !sub.is_empty() {
+                    units.push(Unit::Row(piece(whole, col, no, sub)));
+                }
+            }
+        }
+        let tail = &rest[pos..];
+        return cut(tail, no, col + offset_in(whole, tail), units);
     }
     match closing_many(rest) {
         Some((before, count)) => {
@@ -260,6 +292,31 @@ fn cut(text: &str, no: usize, col: usize, units: &mut Vec<Unit>) -> Result<(), D
         }
         None => row_text(rest, (whole, no, col), units, false),
     }
+}
+
+/// Byte index of the first unmatched `}` outside quotes that is followed
+/// (after optional additional `}` and spaces) by `|`: e.g. `A1 } | { B1`.
+fn unmatched_close_before_pipe(text: &str) -> Option<usize> {
+    let mut quoted = false;
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '{' if !quoted => depth += 1,
+            '}' if !quoted => {
+                if depth == 0 {
+                    let mut probe = &text[i..];
+                    while let Some(after) = probe.strip_prefix('}') {
+                        probe = after.trim_start();
+                    }
+                    return probe.starts_with('|').then_some(i);
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The block that opens after a `{`: its kind, a tree's lines or scroll
@@ -343,7 +400,7 @@ fn row_text(
     if let Some(last) = opens {
         let rest = opener(&last.trim_start()[1..], no, units)?.trim();
         if !rest.is_empty() {
-            row_text(rest, (whole, no, col), units, false)?;
+            cut(rest, no, col + offset_in(whole, rest), units)?;
         }
     }
     Ok(())
@@ -433,6 +490,14 @@ fn whole_block(text: &str) -> Option<usize> {
     None
 }
 
+/// Whether `row` ends with a trailing column separator `|` waiting for the
+/// next line's cell or block (excluding a bare `|` line, which Java treats as
+/// its own row).
+fn continues_row(row: &RowText) -> bool {
+    let trimmed = row.text.trim();
+    trimmed != "|" && trimmed.ends_with('|')
+}
+
 /// The block that opens at `units[*at]`, read up to its close.
 fn block(units: &[Unit], at: &mut usize, depth: usize) -> Result<Widget, Declined> {
     let Some(Unit::Opens {
@@ -465,8 +530,21 @@ fn block(units: &[Unit], at: &mut usize, depth: usize) -> Result<Widget, Decline
                 break;
             }
             Some(Unit::Row(piece)) => {
-                open_slots = piece.text.matches(SLOT).count();
-                rows.push(RowText::new(piece));
+                // A row ending with a trailing `|` continues onto the next
+                // line as its next column, matching Java PlantUML (REQ-168).
+                if rows.last().is_some_and(continues_row) {
+                    let row = rows.last_mut().unwrap();
+                    open_slots += piece.text.matches(SLOT).count();
+                    let spot = Written {
+                        line: piece.line,
+                        col: Some(piece.col),
+                    };
+                    row.pieces.push((row.text.len(), spot));
+                    row.text.push_str(&piece.text);
+                } else {
+                    open_slots = piece.text.matches(SLOT).count();
+                    rows.push(RowText::new(piece));
+                }
                 *at += 1;
             }
             Some(Unit::More(piece)) => {
@@ -487,13 +565,25 @@ fn block(units: &[Unit], at: &mut usize, depth: usize) -> Result<Widget, Decline
                 *at += 1;
             }
             Some(Unit::Opens { no: opened, .. }) => {
-                // A block on a line of its own is a row of that line.
+                // A block on a line of its own starts a new row, unless the
+                // previous row ended with a trailing `|` waiting for the next
+                // column's block (REQ-168).
                 if open_slots == 0 {
-                    rows.push(RowText::new(Piece {
-                        text: SLOT.to_owned(),
-                        line: opened,
-                        col: 0,
-                    }));
+                    if rows.last().is_some_and(continues_row) {
+                        let row = rows.last_mut().unwrap();
+                        let spot = Written {
+                            line: opened,
+                            col: Some(0),
+                        };
+                        row.pieces.push((row.text.len(), spot));
+                        row.text.push_str(SLOT);
+                    } else {
+                        rows.push(RowText::new(Piece {
+                            text: SLOT.to_owned(),
+                            line: opened,
+                            col: 0,
+                        }));
+                    }
                     open_slots = 1;
                 }
                 let inner = block(units, at, depth + 1)?;
@@ -1135,5 +1225,84 @@ Notes | 12 KB
             assert_eq!(err.line, Some(line), "{text}");
             assert!(err.reason.contains(part), "{text}: {}", err.reason);
         }
+    }
+
+    /// REQ-168: multiline groups connected with a trailing `|` (`} |\n{^"..."`
+    /// or `Left |\n{^"..."`) sit side by side as columns in one row, matching
+    /// Java PlantUML instead of stacking vertically.
+    #[test]
+    fn multiline_groups_connected_by_pipe_sit_side_by_side() {
+        let d = parse(&lines(
+            "{\n{^\"Left\"\nA1\n} |\n{^\"Middle\"\nB1\n} |\n{^\"Right\"\nC1\n}\n}",
+        ))
+        .unwrap();
+        let Widget::Grid { rows, .. } = d.root else {
+            panic!("a grid");
+        };
+        assert_eq!(
+            rows.len(),
+            1,
+            "all three groups belong to one row: {rows:?}"
+        );
+        let Row::Cells(cols) = &rows[0] else {
+            panic!("a row of cells");
+        };
+        assert_eq!(cols.len(), 3, "{cols:?}");
+        assert!(matches!(&cols[0], Widget::Group { title, .. } if title == "Left"));
+        assert!(matches!(&cols[1], Widget::Group { title, .. } if title == "Middle"));
+        assert!(matches!(&cols[2], Widget::Group { title, .. } if title == "Right"));
+
+        // Plain cell ending with `|` also places the following multiline group
+        // in the next column of the same row.
+        let d = parse(&lines("{\nLeft |\n{^\"Right\"\nB1\n}\n}")).unwrap();
+        let Widget::Grid { rows, .. } = d.root else {
+            panic!("a grid");
+        };
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let Row::Cells(cols) = &rows[0] else {
+            panic!("a row of cells");
+        };
+        assert_eq!(cols.len(), 2, "{cols:?}");
+        assert_eq!(cols[0], Widget::Text("Left".into()));
+        assert!(matches!(&cols[1], Widget::Group { title, .. } if title == "Right"));
+    }
+
+    /// REQ-152 follow-up: `} | {` on one line — including content before `}`,
+    /// trailing `}` closing outer blocks, and nested `{` opening after `|` —
+    /// parses cleanly instead of failing with a misleading missing-`}` error.
+    #[test]
+    fn inline_close_pipe_open_parses_cleanly() {
+        // Content before `} | {` on the same line (`a2 } | { b1`).
+        let d = parse(&lines("{\n{ a1\na2 } | { b1\nb2 }\n}")).unwrap();
+        let Widget::Grid { rows, .. } = d.root else {
+            panic!("a grid");
+        };
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let Row::Cells(cols) = &rows[0] else {
+            panic!("cells");
+        };
+        assert_eq!(cols.len(), 2, "{cols:?}");
+
+        // Trailing `}` closing the outer block on the same line (`} | { [OK] } }`).
+        let d = parse(&lines("{\n{\na1\n} | { [OK] } }")).unwrap();
+        let Widget::Grid { rows, .. } = d.root else {
+            panic!("a grid");
+        };
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let Row::Cells(cols) = &rows[0] else {
+            panic!("cells");
+        };
+        assert_eq!(cols.len(), 2, "{cols:?}");
+
+        // Nested `{` opening after `} | {` (`} | { {^"B"`).
+        let d = parse(&lines("{\n{^\"A\"\na1\n} | { {^\"B\"\nb1\n}\n}\n}")).unwrap();
+        let Widget::Grid { rows, .. } = d.root else {
+            panic!("a grid");
+        };
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let Row::Cells(cols) = &rows[0] else {
+            panic!("cells");
+        };
+        assert_eq!(cols.len(), 2, "{cols:?}");
     }
 }

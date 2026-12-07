@@ -241,6 +241,7 @@ impl MachinePlay {
                 }
             }
             Ask::Hover(n) => writer.hover = n.and_then(|n| options.get(n).copied()),
+            Ask::Step(_) => {}
             Ask::Back => {
                 if let Some(run) = writer.before.pop() {
                     writer.steps = writer.steps.saturating_sub(1);
@@ -293,7 +294,7 @@ impl MachinePlay {
                 self.flashes.clear();
                 self.show(&lit, now);
             }
-            Ask::Take(_) | Ask::Hover(_) => {}
+            Ask::Take(_) | Ask::Hover(_) | Ask::Step(_) => {}
         }
     }
 

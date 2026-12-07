@@ -160,6 +160,9 @@ fn scenario_data(map: &Map) -> Value {
             if let Some(label) = &step.label {
                 obj["label"] = json!(label);
             }
+            if !step.states.is_empty() {
+                obj["states"] = json!(step.states);
+            }
             obj
         })
         .collect();
@@ -632,5 +635,26 @@ console.log("stepped");
             .map(|s| s["label"].as_str().unwrap())
             .collect();
         assert_eq!(labels, ["0", "10", "30"]);
+        let states: Vec<Vec<(&str, &str)>> = data["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                s["states"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|pair| (pair[0].as_str().unwrap(), pair[1].as_str().unwrap()))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            states,
+            vec![
+                vec![("Bus", "Idle")],
+                vec![("Bus", "Busy")],
+                vec![("Bus", "Done")],
+            ]
+        );
     }
 }

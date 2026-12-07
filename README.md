@@ -79,8 +79,10 @@ message, the message runs red, the machine's state flashes, and its bar says why
 
 F5 runs the diagram on screen. The states the machine is in light up, you pick what
 happens next, and a light runs along each transition. A scenario unfolds message by
-message. `omaspec play door.puml -o door.gif --events open,close` writes such a play as
-a GIF (or in full color as `.webp` or an animated `.png`), for a presentation or a pull
+message, a timing diagram sweeps left to right along its time axis with each lane's
+state in the bar, and a git graph steps commit by commit. `omaspec play door.puml -o door.gif --events open,close` writes such a play as
+a GIF (or in full color as `.webp` or an animated `.png`, and on a timing diagram
+`--events 20,26` jumps to named timestamps), for a presentation or a pull
 request. Shift+F5 presents it: the diagram full screen, played with a presenter's remote,
 and the comments above each step's line as speaker notes in the editor's window.
 

@@ -317,7 +317,7 @@ impl App {
                     }
                 }
             }
-            Ask::Hover(_) => {}
+            Ask::Hover(_) | Ask::Step(_) => {}
         }
     }
 }

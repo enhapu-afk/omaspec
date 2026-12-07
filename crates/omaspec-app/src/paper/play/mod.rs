@@ -80,6 +80,9 @@ pub enum Ask {
     /// The next message (a scenario) or line (a trace), or the first
     /// option (a machine).
     Next,
+    /// Jump to a specific 1-based step in a scenario or timing diagram
+    /// (`play --events` on a timing diagram, REQ-167).
+    Step(usize),
 }
 
 impl Play {
@@ -577,6 +580,8 @@ pub enum Offer {
         kind: ScenarioKind,
         /// Formatted timestamp of the active moment in a timing diagram.
         moment: Option<String>,
+        /// Active `(lane, state)` pairs at the active timing moment (REQ-162).
+        states: Vec<(String, String)>,
     },
     Trace {
         /// The trace's file name.

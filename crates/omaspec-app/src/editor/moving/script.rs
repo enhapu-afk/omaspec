@@ -215,6 +215,9 @@ pub(super) fn rehearse(args: &Moving) -> Result<()> {
     let text = args.read()?;
     let (_, language) = args.named(&text);
     let Some(machine) = omaspec_model::Machine::read(&text, language) else {
+        if let Some(moments) = timing_moments(&text, language) {
+            resolve_timing_events(&moments, &args.events)?;
+        }
         return Ok(());
     };
     let Some((mut run, _)) = omaspec_model::Run::start(&machine) else {
@@ -396,6 +399,62 @@ fn cut_at_comma<'a>(labels: impl Iterator<Item = &'a str>, wanted: &str) -> Opti
 
 pub(super) fn event_of(label: &str) -> &str {
     label.split(['[', '/']).next().unwrap_or(label).trim()
+}
+
+/// Formatted timestamps of a timing diagram's chronological moments, in order;
+/// `None` for any other diagram kind (REQ-167).
+pub(super) fn timing_moments(text: &str, language: Language) -> Option<Vec<String>> {
+    if omaspec_core::classify(text, language).kind != omaspec_core::Kind::Timing {
+        return None;
+    }
+    let (_, map) = omaspec_uml::render_mapped(text, None).ok()?;
+    let labels: Vec<String> = map
+        .messages
+        .iter()
+        .filter_map(|step| step.label.clone())
+        .collect();
+    (!labels.is_empty()).then_some(labels)
+}
+
+/// Formats a timing moment label for CLI messages (`@20`, `01:05`, `2020/07/04`).
+fn format_moment(label: &str) -> String {
+    if label.starts_with(|c: char| c.is_ascii_digit() || c == '-')
+        && !label.contains(':')
+        && !label.contains('/')
+    {
+        format!("@{label}")
+    } else {
+        label.to_owned()
+    }
+}
+
+/// Resolves `--events` timestamps (with or without a leading `@`, such as
+/// `20,26` or `@20,@26`) against a timing diagram's `moments` into 1-based
+/// step indices and formatted display labels (REQ-167).
+pub(super) fn resolve_timing_events(
+    moments: &[String],
+    events: &[String],
+) -> Result<Vec<(usize, String)>> {
+    let mut plan = Vec::with_capacity(events.len());
+    for raw in events {
+        let trimmed = raw.trim();
+        let wanted = trimmed.strip_prefix('@').unwrap_or(trimmed).trim();
+        let wanted_num = wanted.parse::<f64>().ok();
+        let found = moments.iter().position(|label| {
+            label == wanted
+                || wanted_num
+                    .is_some_and(|w| label.parse::<f64>().is_ok_and(|m| (m - w).abs() <= 1e-6))
+        });
+        let Some(index) = found else {
+            let available: Vec<String> = moments.iter().map(|m| format_moment(m)).collect();
+            bail!(
+                "moment {trimmed} is not in this timing diagram; it has {}",
+                available.join(", ")
+            );
+        };
+        plan.push((index + 1, format_moment(&moments[index])));
+    }
+    Ok(plan)
 }
 
 /// The app a film draws its diagram in, from `start`: in the theme and

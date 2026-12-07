@@ -189,8 +189,20 @@ fn where_at(offer: &paper::Offer, notes: bool) -> String {
             of,
             kind,
             moment,
+            states,
         } => match (kind, moment) {
-            (paper::ScenarioKind::Timing, Some(label)) => format!("{label} ({at} of {of})"),
+            (paper::ScenarioKind::Timing, Some(label)) => {
+                if states.is_empty() {
+                    format!("{label} ({at} of {of})")
+                } else {
+                    let summary = states
+                        .iter()
+                        .map(|(lane, state)| format!("{lane}: {state}"))
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    format!("{label} ({at} of {of}) · {summary}")
+                }
+            }
             (paper::ScenarioKind::Timing, None) => format!("moment {at} of {of}"),
             (paper::ScenarioKind::Commits, _) => format!("commit {at} of {of}"),
             (paper::ScenarioKind::Messages, _) if notes => format!("step {at} of {of}"),

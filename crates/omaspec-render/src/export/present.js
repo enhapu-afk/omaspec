@@ -474,20 +474,23 @@ if (typeof document !== "undefined") {
           }
         }
         const step = play.lit();
-        if (step) {
+        if (step && !(timing && play.at >= play.count)) {
           if (right) {
-            const ys = step.points.map((p) => p[1])
-              .concat((step.also || []).flatMap(([, y, , h]) => [y, y + h]));
-            make("rect", {
-              x: step.top,
-              y: Math.min(...ys) - 8,
-              width: Math.max(1, step.bottom - step.top),
-              height: Math.max(...ys) - Math.min(...ys) + 16,
-              rx: 8,
-              fill: accent,
-              "fill-opacity": 0.09,
-              filter: "url(#omaspec-soft)",
-            }, layer);
+            const width = step.bottom - step.top;
+            if (width >= 1) {
+              const ys = step.points.map((p) => p[1])
+                .concat((step.also || []).flatMap(([, y, , h]) => [y, y + h]));
+              make("rect", {
+                x: step.top,
+                y: Math.min(...ys) - 8,
+                width,
+                height: Math.max(...ys) - Math.min(...ys) + 16,
+                rx: 8,
+                fill: accent,
+                "fill-opacity": 0.09,
+                filter: "url(#omaspec-soft)",
+              }, layer);
+            }
           } else {
             // Across its arrow and the boxes lit with it: a note beside it,
             // or the note that is the step.
@@ -522,10 +525,14 @@ if (typeof document !== "undefined") {
           const pre = /^[0-9-]/.test(step.label) && !/[:/]/.test(step.label) ? "@" : "";
           counter = `${pre}${step.label} · ${counter}`;
         }
-        say(
-          span("at", counter),
-          span("help", "→ next · ← back · Home start · F full screen"),
-        );
+        const parts = [span("at", counter)];
+        if (timing && step && step.states && step.states.length > 0) {
+          parts.push(
+            span("states", step.states.map(([lane, state]) => `${lane}: ${state}`).join(" · ")),
+          );
+        }
+        parts.push(span("help", "→ next · ← back · Home start · F full screen"));
+        say(...parts);
       };
       go = () => play.next() && draw();
       back = () => play.back() && draw();

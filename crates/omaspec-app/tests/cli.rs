@@ -1648,6 +1648,18 @@ fn play_plays_a_timing_diagram_along_its_time_axis() {
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains("\"run\":\"right\""), "horizontal timing play");
     assert!(page.contains("\"label\":\"10\""), "timestamp labels");
+    assert!(
+        page.contains("[\"Program\",\"Wash\"]"),
+        "lane states (REQ-162)"
+    );
+    // `play --help` mentions timing diagrams and `--events` timestamps (REQ-161).
+    let help = omaspec(&["play", "--help"]);
+    assert_eq!(help.status.code(), Some(0));
+    let help_out = String::from_utf8_lossy(&help.stdout);
+    assert!(
+        help_out.contains("timing diagram"),
+        "play --help should mention timing diagrams:\n{help_out}"
+    );
     // Animated GIF plays through the GPU path when a GPU is available.
     let gif = dir.join("wash.gif");
     let out = omaspec(&[

@@ -363,6 +363,7 @@ impl<'a> Drawer<'a> {
             bottom: after,
             also,
             label: None,
+            states: Vec::new(),
         });
     }
 

@@ -83,6 +83,7 @@ impl<'a> Drawer<'a> {
             },
             also: vec![[x, y, width, height]],
             label: None,
+            states: Vec::new(),
         });
         if let Some((column, right)) = beside {
             self.drawn.notes.push(room::Note {

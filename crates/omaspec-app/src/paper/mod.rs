@@ -762,7 +762,7 @@ impl Paper {
                 let focus = play.focus();
                 match ask {
                     _ if !self.follow_play => Task::none(),
-                    Ask::Next | Ask::Take(_) => {
+                    Ask::Next | Ask::Take(_) | Ask::Step(_) => {
                         focus.map_or_else(Task::none, |area| self.camera(Some(area), now))
                     }
                     Ask::Back | Ask::Restart => self.camera(None, now),

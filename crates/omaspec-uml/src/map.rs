@@ -394,6 +394,8 @@ pub struct Step {
     /// Optional label shown in the play bar for this step (a timing diagram's
     /// formatted timestamp).
     pub label: Option<String>,
+    /// Active `(lane, state)` pairs at this step for a timing diagram (REQ-162).
+    pub states: Vec<(String, String)>,
 }
 
 impl Map {

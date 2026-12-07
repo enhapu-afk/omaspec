@@ -3873,6 +3873,42 @@ is open and the reasoning around it.
       (4,492 → 3,216 lines) into `sequence/draw/{shapes,tests}.rs`, and
       `state/draw.rs` (3,578 → 1,991 lines) into `state/draw/tests.rs`, with
       zero behavior change.
+- [x] Timing diagram playback & axis polish (REQ-161–REQ-167, 2026-12-07):
+      - **REQ-165**: `timing/draw.rs` widens unscaled axes via `ticks_fit` so
+        adjacent event timestamps (like `@25`, `@26`, `@27`) fit cleanly without
+        colliding, tightens the axis overlap margin, and staggers genuinely
+        overlapping ticks under tight explicit `scale` onto a second row instead
+        of dropping them.
+      - **REQ-166**: `timing/draw.rs` widens unscaled axes for highlight
+        captions (`names_fit`) and wraps or trims captions (`highlight_caption`)
+        under tight scales so labels like `"In the bun!"` never overflow their
+        highlight zone.
+      - **REQ-163 & REQ-164**: `timing/draw.rs` (`play_steps`) now ends each
+        step directly at its own timestamp `t_i` (instead of the following
+        timestamp or the trailing axis end), `ScenarioPlay` locks the playhead
+        and veil edge to the axis light's `ease_in_out` travel curve so bar and
+        playhead stay synchronized on every frame, and fades out the highlight
+        band and axis glow alongside the veil and playhead at the final moment
+        (and in `present.js`) so no residual blue glow remains on the final
+        frame.
+      - **REQ-162**: `omaspec_uml::map::Step` carries active `(lane, state)`
+        pairs per timing moment, shown in the play bar (`paper/bar/mod.rs`),
+        presenter view (`editor/present.rs`) and HTML presentations
+        (`present.rs` / `present.js`).
+      - **REQ-167**: `omaspec play --events 20,26` (or `@20,@26`) steps directly
+        to the named timestamps on a timing diagram (`Ask::Step`,
+        `editor/moving.rs`, `editor/moving/script.rs`) and rejects unknown
+        timestamps upfront with the available moments.
+      - **REQ-161**: documented timing diagram playback and `--events`
+        timestamps in `omaspec play --help`, `omaspec preview --help`,
+        `README.md`, `docs/guide/reference.md`, and `docs/guide/pdf/guide.html`.
+- [x] Salt multiline pipe columns & inline `} | {` (REQ-168 & REQ-152
+      follow-up, 2026-12-07): `salt/parse.rs` continues a row across a trailing
+      `|` (`} |\n{^"..."`, `Left |\n{^"..."`) so multiline groups connected by
+      `|` sit side by side as columns as Java PlantUML lays them out, and
+      handles inline `} | {` with preceding content (`a2 } | { b1`), trailing
+      closing braces (`} | { [OK] } }`), and nested openings (`} | { {^"B"`)
+      without a misleading missing-`}` error.
 - [x] Refactoring pass on `omaspec-uml` `svg`, `sequence/parse` and
       `state/parse` (2026-12-04): split `svg.rs` (2,968 → 1,230 lines) into
       `svg/{text,parts,tests}.rs`, `sequence/parse.rs` (3,051 → 1,601 lines)

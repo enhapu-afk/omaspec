@@ -532,3 +532,172 @@ fn robust_state_names_sit_left_of_the_y_axis_never_on_the_line() {
         );
     }
 }
+
+/// REQ-165: close event instants (such as `@25` and `@26`, where a highlight
+/// zone begins) must both appear on the time axis instead of being dropped by
+/// the overlap filter, both without and with an explicit `scale`.
+#[test]
+fn close_axis_ticks_are_not_dropped() {
+    let src = "@startuml\n\
+        robust \"Bun\" as B\n\
+        robust \"Sausage\" as S\n\
+        @0\n\
+        B is Cold\n\
+        S is Raw\n\
+        @25\n\
+        S is Ready\n\
+        @26\n\
+        B is Open\n\
+        S is Placed\n\
+        @28\n\
+        B is Eaten\n\
+        highlight 26 to 28 #LightBlue : Bun!\n\
+        @enduml\n";
+    let svg = crate::render(src).unwrap();
+    for tick in [">0</tspan>", ">25</tspan>", ">26</tspan>", ">28</tspan>"] {
+        assert!(svg.contains(tick), "missing tick {tick} in:\n{svg}");
+    }
+
+    // Even under a tight manual scale, close ticks stagger onto a second row
+    // instead of disappearing.
+    let tight = "@startuml\n\
+        manual time-axis\n\
+        scale 10 as 40 pixels\n\
+        robust \"Sausage\" as S\n\
+        @0\n\
+        S is Raw\n\
+        @25\n\
+        S is Ready\n\
+        @26\n\
+        S is Placed\n\
+        @30\n\
+        S is Done\n\
+        @enduml\n";
+    let svg = crate::render(tight).unwrap();
+    for tick in [">0</tspan>", ">25</tspan>", ">26</tspan>", ">30</tspan>"] {
+        assert!(
+            svg.contains(tick),
+            "missing staggered tick {tick} in:\n{svg}"
+        );
+    }
+}
+
+/// REQ-166: a highlight zone's caption stays inside its zone horizontally,
+/// widening the axis when unscaled and wrapping (or trimming) under an
+/// explicit `scale`.
+#[test]
+fn highlight_caption_stays_within_its_zone() {
+    let rect_bounds = |svg: &str, fill: &str| -> (f32, f32) {
+        let lower = svg.to_ascii_lowercase();
+        let needle = format!("fill=\"{}\"", fill.to_ascii_lowercase());
+        let at = lower.find(&needle).unwrap();
+        let open = svg[..at].rfind("<rect ").unwrap();
+        let end = svg[open..].find('>').unwrap() + open;
+        let tag = &svg[open..end];
+        let x = svg_attr(tag, "x");
+        let w = svg_attr(tag, "width");
+        (x, x + w)
+    };
+    let tspan_bounds = |svg: &str, text: &str| -> (f32, f32) {
+        let needle = format!(">{text}</tspan>");
+        let end = svg.find(&needle).unwrap();
+        let open = svg[..end].rfind("<tspan ").unwrap();
+        let tag = &svg[open..end];
+        let x = svg_attr(tag, "x");
+        let w = svg_attr(tag, "textLength");
+        (x, x + w)
+    };
+
+    // Unscaled: axis widens so "In the bun!" fits inside the highlight zone.
+    let unscaled = "@startuml\n\
+        concise \"Bun\" as B\n\
+        @0\n\
+        B is Cold\n\
+        @26\n\
+        B is Open\n\
+        @28\n\
+        B is Done\n\
+        highlight 26 to 28 #ADD8E6 : In the bun!\n\
+        @enduml\n";
+    let svg = crate::render(unscaled).unwrap();
+    let (zone_l, zone_r) = rect_bounds(&svg, "#ADD8E6");
+    let (cap_l, cap_r) = tspan_bounds(&svg, "In the bun!");
+    assert!(
+        cap_l >= zone_l && cap_r <= zone_r,
+        "caption [{cap_l}, {cap_r}] overflows highlight zone [{zone_l}, {zone_r}]"
+    );
+
+    // Explicitly scaled: caption wraps so every line stays inside the zone.
+    let scaled = "@startuml\n\
+        scale 2 as 40 pixels\n\
+        concise \"Bun\" as B\n\
+        @0\n\
+        B is Cold\n\
+        @26\n\
+        B is Open\n\
+        @28\n\
+        B is Done\n\
+        highlight 26 to 28 #ADD8E6 : In the bun!\n\
+        @enduml\n";
+    let svg = crate::render(scaled).unwrap();
+    let (zone_l, zone_r) = rect_bounds(&svg, "#ADD8E6");
+    assert!(
+        !svg.contains(">In the bun!</tspan>"),
+        "expected wrapped caption under narrow scale:\n{svg}"
+    );
+    assert!(
+        svg.contains("bun!</tspan>"),
+        "expected wrapped words:\n{svg}"
+    );
+    let (cap_l, cap_r) = tspan_bounds(&svg, "bun!");
+    assert!(
+        cap_l >= zone_l && cap_r <= zone_r,
+        "wrapped caption [{cap_l}, {cap_r}] overflows highlight zone [{zone_l}, {zone_r}]"
+    );
+
+    // Large font (20 pt) with close ticks 25, 26, 27 and a longer highlight caption.
+    let hotdog = "@startuml\n\
+        skinparam defaultFontSize 20\n\
+        skinparam titleFontSize 24\n\
+        robust \"Hot dog\" as H\n\
+        robust \"Crowd hype\" as C\n\
+        robust \"Clock\" as T\n\
+        H has \"Section A\", \"Section B\", \"Section C\", \"Bun\"\n\
+        C has Calm, Rising, Loud, Erupts\n\
+        T has \"30 s\", \"25 s\", \"20 s\", \"15 s\", \"10 s\", \"5 s\", \"0 s\"\n\
+        @0\nH is \"Section A\"\nC is Calm\nT is \"30 s\"\n\
+        @5\nT is \"25 s\"\n\
+        @8\nH is \"Section B\"\nC is Rising\n\
+        @10\nT is \"20 s\"\n\
+        @15\nT is \"15 s\"\n\
+        @17\nH is \"Section C\"\nC is Loud\n\
+        @20\nT is \"10 s\"\n\
+        @25\nT is \"5 s\"\n\
+        @26\nH is \"Bun\"\n\
+        @27\nC is Erupts\n\
+        @30\nT is \"0 s\"\n\
+        highlight 26 to 30 #Wheat : In the bun!\n\
+        @enduml\n";
+    let svg = crate::render(hotdog).unwrap();
+    for tick in [
+        ">0</tspan>",
+        ">5</tspan>",
+        ">8</tspan>",
+        ">10</tspan>",
+        ">15</tspan>",
+        ">17</tspan>",
+        ">20</tspan>",
+        ">25</tspan>",
+        ">26</tspan>",
+        ">27</tspan>",
+        ">30</tspan>",
+    ] {
+        assert!(svg.contains(tick), "missing tick {tick} in hotdog SVG");
+    }
+    let (zone_l, zone_r) = rect_bounds(&svg, "#f5deb3");
+    let (cap_l, cap_r) = tspan_bounds(&svg, "In the bun!");
+    assert!(
+        cap_l >= zone_l && cap_r <= zone_r,
+        "hotdog caption [{cap_l}, {cap_r}] overflows highlight zone [{zone_l}, {zone_r}]"
+    );
+}

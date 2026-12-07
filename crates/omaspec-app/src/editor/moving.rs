@@ -803,6 +803,13 @@ impl Stage {
         // its notes of their own are steps too, and the default counts
         // its messages (REQ-106).
         let mut scenario = None;
+        let timing_plan = if !args.events.is_empty() {
+            script::timing_moments(&self.text, self.language)
+                .map(|moments| script::resolve_timing_events(&moments, &args.events))
+                .transpose()?
+        } else {
+            None
+        };
         let notes = {
             let paper = &self.app.doc().paper;
             paper
@@ -813,6 +820,22 @@ impl Stage {
         for step in 0.. {
             let offer = self.app.doc().paper.offer();
             let Some(paper::Offer::Machine { options, ended, .. }) = offer else {
+                // Timing diagram with `--events 20,26`: visit each named
+                // timestamp in order (REQ-167).
+                if let Some(plan) = &timing_plan {
+                    let limit = args.steps.map_or(plan.len(), |s| s.min(plan.len()));
+                    if step >= limit {
+                        break;
+                    }
+                    let (target_at, label) = &plan[step];
+                    taken.push(label.clone());
+                    self.send(Message::Command(Command::PlayAsk(Ask::Step(*target_at))));
+                    if !self.app.doc().paper.playing() {
+                        break;
+                    }
+                    self.step(moving);
+                    continue;
+                }
                 // A scenario or a git graph: its next message or commit,
                 // every one up to `SCENARIO_STEPS` without `--steps`, none
                 // past its end.
@@ -875,7 +898,7 @@ impl Stage {
             self.step(moving);
         }
         Ok(match scenario {
-            Some((at, of, kind)) if at < of => {
+            Some((at, of, kind)) if at < of && taken.is_empty() => {
                 stopped(at, of, kind, notes > 0, args.steps.is_some())
             }
             _ if taken.is_empty() => "played".to_owned(),
