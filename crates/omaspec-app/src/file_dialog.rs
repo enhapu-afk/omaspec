@@ -129,8 +129,32 @@ pub async fn save(asked: Asked) -> Answer {
     }
 }
 
+/// Opens the native Windows 10/11 save dialog (Win32 COM `IFileSaveDialog`,
+/// no subprocesses or PowerShell) and waits for its answer.
+#[cfg(windows)]
+pub async fn save(asked: Asked) -> Answer {
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title(&asked.title)
+        .set_file_name(&asked.name);
+    if asked.folder.is_dir() {
+        dialog = dialog.set_directory(&asked.folder);
+    }
+    let (label, _, pattern) = &asked.kind;
+    let exts = glob_extensions(pattern);
+    if !exts.is_empty() {
+        dialog = dialog.add_filter(label, &exts);
+    }
+    match dialog.save_file().await {
+        Some(handle) => Answer::Chosen {
+            path: handle.path().to_path_buf(),
+            choices: Vec::new(),
+        },
+        None => Answer::Cancelled,
+    }
+}
+
 /// Opens the dialog and waits for its answer: here there is none.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub async fn save(_asked: Asked) -> Answer {
     Answer::Unavailable("no save dialog on this system yet".into())
 }
@@ -181,10 +205,54 @@ pub async fn open(asked: Opening) -> Answer {
     }
 }
 
+/// Opens the native Windows 10/11 open/folder dialog (Win32 COM
+/// `IFileOpenDialog`, no subprocesses or PowerShell) and waits for its answer.
+#[cfg(windows)]
+pub async fn open(asked: Opening) -> Answer {
+    let mut dialog = rfd::AsyncFileDialog::new().set_title(&asked.title);
+    if asked.folder.is_dir() {
+        dialog = dialog.set_directory(&asked.folder);
+    }
+    if asked.directory {
+        return match dialog.pick_folder().await {
+            Some(handle) => Answer::Chosen {
+                path: handle.path().to_path_buf(),
+                choices: Vec::new(),
+            },
+            None => Answer::Cancelled,
+        };
+    }
+    for (label, patterns) in &asked.kinds {
+        let joined = patterns.join(" ");
+        let exts = glob_extensions(&joined);
+        if !exts.is_empty() {
+            dialog = dialog.add_filter(label, &exts);
+        }
+    }
+    match dialog.pick_file().await {
+        Some(handle) => Answer::Chosen {
+            path: handle.path().to_path_buf(),
+            choices: Vec::new(),
+        },
+        None => Answer::Cancelled,
+    }
+}
+
 /// Opens the dialog to open and waits for its answer: here there is none.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub async fn open(_asked: Opening) -> Answer {
     Answer::Unavailable("no open dialog on this system yet".into())
+}
+
+/// Extracts bare file extensions from whitespace-separated glob patterns
+/// (`"*.puml *.mmd"` -> `["puml", "mmd"]`) for native Windows file filters.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn glob_extensions(pattern: &str) -> Vec<&str> {
+    pattern
+        .split_whitespace()
+        .filter_map(|one| one.strip_prefix("*."))
+        .filter(|ext| !ext.is_empty() && *ext != "*")
+        .collect()
 }
 
 /// The local path of a `file://` URI, its `%XX` escapes undone; `None`
@@ -261,5 +329,15 @@ mod tests {
         assert_eq!(answer.choice("look"), Some("dark"));
         assert_eq!(answer.choice("other"), None);
         assert_eq!(Answer::Cancelled.choice("look"), None);
+    }
+
+    #[test]
+    fn glob_extensions_extracts_bare_extensions_for_windows_filters() {
+        assert_eq!(
+            glob_extensions("*.puml *.plantuml *.mmd"),
+            vec!["puml", "plantuml", "mmd"]
+        );
+        assert_eq!(glob_extensions("*.svg"), vec!["svg"]);
+        assert!(glob_extensions("*.* *").is_empty());
     }
 }

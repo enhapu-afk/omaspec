@@ -129,13 +129,46 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
         if let Ok(meta) = fs::metadata(path) {
             fs::set_permissions(&tmp, meta.permissions())?;
         }
-        fs::rename(&tmp, path)?;
+        rename_replacing(&tmp, path)?;
         Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     result.with_context(|| format!("writing {}", path.display()))
+}
+
+/// Renames `tmp` over `path`. On Windows, real-time antivirus / Defender or
+/// Search indexing can briefly hold a handle right after a write, so retry a
+/// few short intervals on transient access/sharing errors.
+fn rename_replacing(tmp: &Path, path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        for delay_ms in [15u64, 30, 60, 120, 200, 300] {
+            match fs::rename(tmp, path) {
+                Ok(()) => return Ok(()),
+                Err(err)
+                    if err.kind() == io::ErrorKind::PermissionDenied
+                        || matches!(err.raw_os_error(), Some(5 | 32)) =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+    }
+    fs::rename(tmp, path)
+}
+
+/// Prevents a background child process (such as `git`) from flashing a
+/// console window on Windows 11 (`CREATE_NO_WINDOW`).
+pub fn no_window(command: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
 }
 
 /// The user's home directory (`HOME`, or `USERPROFILE` on Windows).
@@ -256,17 +289,17 @@ fn png_to_cf_dib(png_bytes: &[u8]) -> Option<Vec<u8>> {
     dib.extend_from_slice(&0u32.to_le_bytes());
     match info.color_type {
         png::ColorType::Rgba => {
-            for px in pixels.chunks_exact(4) {
+            for px in pixels.as_chunks::<4>().0 {
                 dib.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
             }
         }
         png::ColorType::Rgb => {
-            for px in pixels.chunks_exact(3) {
+            for px in pixels.as_chunks::<3>().0 {
                 dib.extend_from_slice(&[px[2], px[1], px[0], 255]);
             }
         }
         png::ColorType::GrayscaleAlpha => {
-            for px in pixels.chunks_exact(2) {
+            for px in pixels.as_chunks::<2>().0 {
                 dib.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
             }
         }

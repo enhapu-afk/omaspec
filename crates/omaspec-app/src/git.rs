@@ -24,6 +24,7 @@ const MAX_COMMITS: usize = 30;
 /// missing: Omaspec goes to no network.
 fn git(dir: &Path) -> Command {
     let mut command = Command::new("git");
+    crate::files::no_window(&mut command);
     command.arg("-C").arg(dir);
     for setting in [
         "log.showSignature=false",

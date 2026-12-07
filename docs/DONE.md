@@ -3909,6 +3909,18 @@ is open and the reasoning around it.
       handles inline `} | {` with preceding content (`a2 } | { b1`), trailing
       closing braces (`} | { [OK] } }`), and nested openings (`} | { {^"B"`)
       without a misleading missing-`}` error.
+- [x] Windows 11 desktop & portable polish (2026-12-07):
+      - Native Windows 10/11 COM Open/Save/Folder dialogs (`file_dialog.rs` via
+        `rfd`, zero `unsafe` and zero PowerShell subprocesses).
+      - Multi-size application icon (`packaging/windows/omaspec.ico`),
+        version info, and Windows 11 `PerMonitorV2` HiDPI / `UTF-8` /
+        `longPathAware` / `asInvoker` manifest (`packaging/windows/omaspec.manifest`)
+        embedded automatically by `build.rs` on Windows builds.
+      - `CREATE_NO_WINDOW` on background `git` calls (`files::no_window`) so
+        no console window flashes from the GUI, and short retries on transient
+        AV/Defender locks during atomic saves (`files::write_atomic`).
+      - Portable `README-WINDOWS.txt` and expanded PlantUML + Mermaid + lint
+        smoke tests in `.github/workflows/release.yml`.
 - [x] Refactoring pass on `omaspec-uml` `svg`, `sequence/parse` and
       `state/parse` (2026-12-04): split `svg.rs` (2,968 → 1,230 lines) into
       `svg/{text,parts,tests}.rs`, `sequence/parse.rs` (3,051 → 1,601 lines)

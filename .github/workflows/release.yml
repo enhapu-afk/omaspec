@@ -171,6 +171,12 @@ jobs:
           "$bin" example crossing.mmd > crossing.mmd
           "$bin" render crossing.mmd -o crossing.svg
           grep -q "<svg" crossing.svg
+          "$bin" lint crossing.mmd
+          "$bin" example washing-machine.puml > wash.puml
+          "$bin" render wash.puml -o wash.svg
+          grep -q "<svg" wash.svg
+          "$bin" render wash.puml -o wash.html
+          grep -q '"run":"right"' wash.html
       - name: Package
         shell: bash
         run: |
@@ -178,7 +184,7 @@ jobs:
           dir="omaspec-$version-x86_64-windows"
           mkdir -p "$dir"
           cp "target/x86_64-pc-windows-msvc/release/omaspec.exe" "$dir/"
-          cp LICENSE README.md "$dir/"
+          cp LICENSE README.md packaging/windows/README-WINDOWS.txt "$dir/"
           if [ -f crates/omaspec-render/fonts/OFL.txt ]; then
             cp crates/omaspec-render/fonts/OFL.txt "$dir/"
           fi

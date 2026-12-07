@@ -181,7 +181,9 @@ or build it with Rust 1.89 or newer. The binary runs on glibc 2.35 or newer (Ubu
 cargo build --release -p omaspec-app   # the binary is target/release/omaspec
 ```
 
-The release has a binary for ARM (aarch64) too; on Arch Linux ARM, `makepkg -si` in
+The release also ships a portable Windows 11 `x86_64` `.zip` (`omaspec.exe`, no
+installer or administrator rights needed, native file dialogs, clipboard, PerMonitorV2
+HiDPI, and automatic Light/Dark mode). On ARM Linux (`aarch64`), `makepkg -si` in
 `packaging/aur/omaspec-bin` installs it. ARM is best effort: Omaspec has not been run on ARM hardware yet,
 and reports are welcome as issues.
 

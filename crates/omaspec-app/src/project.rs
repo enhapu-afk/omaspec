@@ -226,7 +226,9 @@ fn init_git(root: &Path) -> Git {
     if let Some(repo) = root.ancestors().find(|dir| dir.join(".git").exists()) {
         return Git::Inside(repo.to_path_buf());
     }
-    let out = Command::new("git")
+    let mut command = Command::new("git");
+    crate::files::no_window(&mut command);
+    let out = command
         .arg("-C")
         .arg(root)
         .args(["-c", "core.hooksPath=/dev/null", "init", "--quiet"])
