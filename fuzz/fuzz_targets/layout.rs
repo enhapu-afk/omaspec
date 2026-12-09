@@ -88,10 +88,10 @@ fuzz_target!(|bytes: &[u8]| {
                 level: (kind % 13 == 0).then_some(kind % 2 == 0),
                 // Now and then a line of a tree, as subclasses under one
                 // triangle.
-                tree: (kind % 4 == 0).then(|| Tree {
-                    key: kind % 3,
-                    at_from: kind % 8 == 0,
-                }),
+                tree: (kind % 4 == 0)
+                    .then(|| Tree::new(kind % 3, kind % 8 == 0))
+                    .flatten(),
+                ranks: 0,
             }
         })
         .collect();
@@ -128,6 +128,7 @@ fuzz_target!(|bytes: &[u8]| {
                 label_before: None,
                 level: None,
                 tree: None,
+                ranks: 0,
             }));
         }
     }
