@@ -165,6 +165,11 @@ pub struct LabelRoom<'a> {
     pub on_line: bool,
 }
 
+/// A foreign line this near a label's words counts as crossing it: its
+/// background pill reaches 2 units past the words, and a line brushing the
+/// pill reads as the label's own (REQ-175).
+const FOREIGN_LINE_AIR: f32 = 4.0;
+
 /// The center of the best place along `points` for a label of `size`:
 /// near the middle, covering nothing, crossing no other line. `keep` is
 /// where it is now, which wins a tie.
@@ -190,8 +195,10 @@ pub fn label_spot(
     let dot = |p: Point| Bounds::around(p, (0.0, 0.0));
     let reach = points
         .iter()
-        .fold(dot(first), |r, &p| r.union(dot(p)))
-        .grow(size.0.max(size.1));
+        .copied()
+        .chain(keep)
+        .fold(dot(first), |r, p| r.union(dot(p)))
+        .grow(size.0.max(size.1) + 8.0 + FOREIGN_LINE_AIR);
     let lines: Vec<(Point, Point)> = room
         .lines
         .iter()
@@ -205,9 +212,10 @@ pub fn label_spot(
     let score = |(at, along, beside): (Point, f32, bool)| {
         let rect = Bounds::around(at, size);
         let covered = covered(rect);
-        // Beside a line and across another, a label seems to belong to
-        // the other.
-        let crossed = lines.iter().filter(|&&(a, b)| rect.cut(a, b)).count() as f32
+        // Beside a line and across or brushing another, a label seems to
+        // belong to the other.
+        let wide = rect.grow(FOREIGN_LINE_AIR);
+        let crossed = lines.iter().filter(|&&(a, b)| wide.cut(a, b)).count() as f32
             * if beside { 5.0 } else { 1.0 };
         let struck = segments(own).filter(|&(a, b)| rect.cut(a, b)).count() as f32 + bordered(rect);
         // Clear of the arrowhead and the start; inside the picture if that
@@ -217,20 +225,40 @@ pub fn label_spot(
         // Near where it is, if that is as good: a label that has to move
         // stays on its side of the line.
         let moved = keep.map_or(0.0, |k| (at.0 - k.0).hypot(at.1 - k.1));
-        covered * 20.0
+        let cost = covered * 20.0
             + (crossed + struck) * CROSSING
             + if ends { 2.0 * CROSSING } else { 0.0 }
             + if outside { CROSSING / 2.0 } else { 0.0 }
             + (along - total / 2.0).abs() * 0.5
             + if beside { 15.0 } else { 0.0 }
-            + moved * 0.1
+            + moved * 0.1;
+        // When `room.on_line` is false (no background pill), a clean beside
+        // spot always outranks an on-line spot (which would strike through the
+        // text), while a clear on-line spot still serves as a fallback when
+        // every beside spot would cross a foreign line or cover a box.
+        let tier = if room.on_line {
+            0u8
+        } else if beside {
+            if covered > 0.0 || crossed > 0.0 || struck > 0.0 {
+                2
+            } else {
+                0
+            }
+        } else if covered > 0.0 || crossed > 0.0 {
+            2
+        } else {
+            1
+        };
+        (tier, cost)
     };
-    // Where a label may not sit on its line, it is beside it now as well.
     let current = keep.map(|at| (at, total / 2.0, !room.on_line));
     spots(points, size)
-        .filter(|&(_, _, beside)| beside || room.on_line)
         .chain(current)
-        .min_by(|&a, &b| score(a).total_cmp(&score(b)))
+        .min_by(|&a, &b| {
+            let (ta, ca) = score(a);
+            let (tb, cb) = score(b);
+            ta.cmp(&tb).then_with(|| ca.total_cmp(&cb))
+        })
         .map(|(at, ..)| at)
 }
 
@@ -261,17 +289,15 @@ pub fn place_labels(
             .flat_map(|(_, line)| segments(line).collect::<Vec<_>>())
             .collect();
         let rect = Rect { x, y, w, h };
-        // A little air around boxes and labels.
+        // A little air around boxes, labels and foreign lines.
         let near = Bounds::of(rect).grow(2.0);
+        let wide = Bounds::of(rect).grow(FOREIGN_LINE_AIR);
         let clash = placed
             .iter()
             .chain(boxes)
             .any(|&other| near.overlap(Bounds::of(other)) > 0.0)
-            || others
-                .iter()
-                .copied()
-                .chain(segments(&lines[index]))
-                .any(|(a, b)| cuts(rect, a, b))
+            || others.iter().any(|&(a, b)| wide.cut(a, b))
+            || segments(&lines[index]).any(|(a, b)| cuts(rect, a, b))
             || frames.iter().any(|&frame| {
                 let (frame, rect) = (Bounds::of(frame), Bounds::of(rect));
                 !frame.encloses(rect) && frame.overlap(rect) > 0.0
@@ -1439,5 +1465,25 @@ mod tests {
         let at = label_spot(&points, (20.0, 10.0), &room, None).unwrap();
         let label = Bounds::around(at, (20.0, 10.0));
         assert_eq!(Bounds::of(block).grow(2.0).overlap(label), 0.0, "{at:?}");
+    }
+
+    /// REQ-175: a label whose right edge brushes a foreign line moves to the
+    /// free side of its own line instead of covering the foreign line.
+    #[test]
+    fn a_label_moves_off_a_foreign_line_that_brushes_it() {
+        let lines = vec![
+            vec![(100.0, 0.0), (100.0, 120.0)],
+            vec![(125.0, 0.0), (125.0, 120.0)],
+        ];
+        // Placed on the right of line 0, its right edge sits at 125.0 — right
+        // on top of line 1.
+        let mut labels = vec![((106.0, 50.0), (19.0, 16.0)), ((0.0, 0.0), (0.0, 0.0))];
+        let _ = place_labels(&lines, &mut labels, &[], &[], (200.0, 120.0));
+        let (x, w) = (labels[0].0.0, labels[0].1.0);
+        assert!(
+            x + w + 2.0 < 125.0,
+            "label at {x}..{} still reaches foreign line at 125.0",
+            x + w
+        );
     }
 }

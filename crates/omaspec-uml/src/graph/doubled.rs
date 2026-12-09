@@ -27,10 +27,11 @@ pub(super) fn label_room(edge: &Edge, direction: Direction) -> (f32, f32) {
 /// of a line running down, above one running across. But where the label
 /// would lie between its line and a neighbor that comes from the same slot
 /// or goes on to the same one (lines side by side), it goes to the other
-/// side, outside the pair (docs/adr/0012, rule 4); unless a neighbor there
-/// shares a box as narrow or narrower, where the two lines run closer
-/// still. Decided once the ranks are ordered, before anything is placed.
-/// A side the writer chose ([`Edge::label_before`]) stands.
+/// side, outside the pair (docs/adr/0012, rule 4); lines arriving at the
+/// same slot (`succs`) pull together onto that box and count closer than
+/// lines that only leave the same slot (`preds`), and a narrower shared box
+/// counts closer still. Decided once the ranks are ordered, before anything
+/// is placed. A side the writer chose ([`Edge::label_before`]) stands.
 pub(super) fn label_sides(
     slots: &mut [Slot],
     rows: &[Vec<usize>],
@@ -47,21 +48,25 @@ pub(super) fn label_sides(
             None => slot,
         })
     };
-    // How wide the narrowest slot is that `a` and `b` both come from or
-    // both go on to; a frame's border counts as wide, and none as no end.
-    let together = |a: usize, b: usize| {
+    // How closely `a` and `b` run side by side: points in an odd rank pull
+    // toward the slot after them (`point_wants`), so two lines arriving at
+    // the same slot (`succs`) run right beside each other, whereas two that
+    // only leave the same slot (`preds`) have already split toward different
+    // targets. Lower tier and narrower shared box run closer.
+    let together = |a: usize, b: usize| -> (u8, f32) {
         let (a, b) = (&slots[a], &slots[b]);
-        [
-            (a.preds.first(), b.preds.first()),
-            (a.succs.first(), b.succs.first()),
-        ]
-        .into_iter()
-        .filter_map(|(x, y)| (x.is_some() && key(x) == key(y)).then_some(x).flatten())
-        .map(|&slot| match slots[slot].real {
+        let same_pred = !a.preds.is_empty() && key(a.preds.first()) == key(b.preds.first());
+        let same_succ = !a.succs.is_empty() && key(a.succs.first()) == key(b.succs.first());
+        let width = |slot: usize| match slots[slot].real {
             Some(_) => slots[slot].box_cross,
             None => f32::MAX,
-        })
-        .fold(f32::INFINITY, f32::min)
+        };
+        match (same_pred, same_succ) {
+            (true, true) => (0, width(a.preds[0]).min(width(a.succs[0]))),
+            (false, true) => (1, width(a.succs[0])),
+            (true, false) => (2, width(a.preds[0])),
+            (false, false) => (3, f32::INFINITY),
+        }
     };
     let mut label_of = vec![None; slots.len()];
     for (index, at) in labels.iter().enumerate() {
@@ -81,7 +86,7 @@ pub(super) fn label_sides(
                 Direction::Down => (after, before),
                 Direction::Right => (before, after),
             };
-            let paired = |n: Option<usize>| n.map_or(f32::INFINITY, |n| together(point, n));
+            let paired = |n: Option<usize>| n.map_or((3, f32::INFINITY), |n| together(point, n));
             flips[index] = match edges.get(index).and_then(|edge| edge.label_before) {
                 // The usual side lies after a line running down, before
                 // one running across.
@@ -337,11 +342,11 @@ pub(super) fn order_ranks(
                     } else {
                         nest::By::Succs
                     };
-                    nest::sort_row(&mut rows[rank], slots, &pos, by, frames, keys);
+                    nest::sort_row(&mut rows[rank], slots, &pos, by, frames, keys, false);
                 }
                 _ => {
                     let pos = super::positions(rows, slots.len());
-                    super::sort_row(&mut rows[rank], slots, &pos, by_preds);
+                    super::sort_row(&mut rows[rank], slots, &pos, by_preds, false);
                 }
             }
         }
@@ -537,6 +542,7 @@ mod tests {
             label_before: None,
             level: None,
             tree: None,
+            ranks: 1,
         }
     }
 

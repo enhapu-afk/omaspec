@@ -666,3 +666,312 @@ fn a_flowchart_s_parts_are_named_as_its_map_names_them() {
         );
     }
 }
+
+/// REQ-175 (mermaid #9075): every edge label lies along its own edge and its
+/// background pill stays clear of every foreign edge, both straight and curved.
+#[test]
+fn edge_labels_stay_clear_of_foreign_lines() {
+    let source = "---\nconfig:\n  layout: dagre\n  look: classic\n---\nflowchart TB\n  n0 --> n1\n  n0 -->|No| n2\n  n0 --> n3\n  n0 -->|Yes| n5\n  n1 -->|No| n3\n  n1 -->|Yes| n4\n  n3 -->|Yes| n4\n  n5 -->|Yes| n4\n";
+    let scene = laid(source);
+    let pill = |edge: &super::super::PlacedEdge| super::Rect {
+        x: edge.label_at.0 - 2.0,
+        y: edge.label_at.1 - 2.0,
+        w: edge.label.width + 4.0,
+        h: edge.label.height + 4.0,
+    };
+    let dist_seg = |p: (f32, f32), a: (f32, f32), b: (f32, f32)| -> f32 {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 == 0.0 {
+            0.0
+        } else {
+            (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
+        };
+        (p.0 - (a.0 + t * dx)).hypot(p.1 - (a.1 + t * dy))
+    };
+    let dist_path = |p: (f32, f32), pts: &[(f32, f32)]| -> f32 {
+        pts.windows(2)
+            .map(|s| dist_seg(p, s[0], s[1]))
+            .fold(f32::INFINITY, f32::min)
+    };
+    for (i, edge) in scene.edges.iter().enumerate() {
+        if edge.label.is_empty() {
+            continue;
+        }
+        let box_rect = pill(edge);
+        let center = (box_rect.x + box_rect.w / 2.0, box_rect.y + box_rect.h / 2.0);
+        let own_flat = omaspec_uml::curve::flatten(&edge.points, omaspec_uml::curve::RADIUS);
+        let own_dist = dist_path(center, &own_flat);
+        for (j, other) in scene.edges.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            for pair in other.points.windows(2) {
+                assert!(
+                    !segment_cuts(pair[0], pair[1], box_rect),
+                    "edge {j} {:?} cuts label pill {box_rect:?} of edge {i}",
+                    other.points
+                );
+            }
+            let other_flat = omaspec_uml::curve::flatten(&other.points, omaspec_uml::curve::RADIUS);
+            for pair in other_flat.windows(2) {
+                assert!(
+                    !omaspec_uml::graph::route::cuts(box_rect, pair[0], pair[1]),
+                    "curved edge {j} cuts label pill {box_rect:?} of edge {i}"
+                );
+            }
+            let other_dist = dist_path(center, &other_flat);
+            assert!(
+                own_dist < other_dist,
+                "label of edge {i} at {box_rect:?} is closer to edge {j} ({other_dist:.1}) than own ({own_dist:.1})"
+            );
+        }
+    }
+    // Even when a labelled edge sits between two other converging edges, its
+    // label text stays clear of both neighbors (and its pill clears both once
+    // the target box leaves room between incoming ports).
+    let sandwiched = "flowchart TD\n  a --> d[Target]\n  b -->|No| d\n  c --> d\n";
+    let scene = laid(sandwiched);
+    for (i, edge) in scene.edges.iter().enumerate() {
+        if edge.label.is_empty() {
+            continue;
+        }
+        let box_rect = pill(edge);
+        for (j, other) in scene.edges.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            for pair in other.points.windows(2) {
+                assert!(
+                    !segment_cuts(pair[0], pair[1], box_rect),
+                    "sandwiched edge {j} {:?} cuts label pill {box_rect:?}",
+                    other.points
+                );
+            }
+        }
+    }
+}
+
+/// REQ-174 (mermaid #9087): extra dashes, equals, dots or tildes increase the
+/// minimum rank span between connected nodes, with and without `layout: elk`.
+#[test]
+fn extra_dashes_increase_rank_distance() {
+    let body = "flowchart TD\n  A[Start] --> B{Is it?}\n  B -->|Yes| C[OK]\n  C --> D[Rethink]\n  D --> B\n  B ---->|No| E[End]\n";
+    for source in [
+        body.to_owned(),
+        format!("---\nconfig:\n  layout: elk\n---\n{body}"),
+        body.replace("B ---->|No| E[End]", "B -- No ----> E[End]"),
+        body.replace("B ---->|No| E[End]", "B ====>|No| E[End]"),
+        body.replace("B ---->|No| E[End]", "B -...->|No| E[End]"),
+        body.replace("B ---->|No| E[End]", "B ~~~~~ E[End]"),
+    ] {
+        let scene = laid(&source);
+        let ok = find(&scene, "OK").rect;
+        let rethink = find(&scene, "Rethink").rect;
+        let end = find(&scene, "End").rect;
+        assert!(
+            rethink.y > ok.y + ok.h - 0.5,
+            "Rethink {rethink:?} should stand below OK {ok:?}"
+        );
+        assert!(
+            end.y > rethink.y + rethink.h - 0.5,
+            "End {end:?} should stand below Rethink {rethink:?} for:\n{source}"
+        );
+    }
+    // Chains and `&`-groups preserve each link's own length.
+    let chain = "flowchart TD\n  A --> B --> C\n  A ----> D & E\n";
+    let scene = laid(chain);
+    let c = find(&scene, "C").rect;
+    for name in ["D", "E"] {
+        let n = find(&scene, name).rect;
+        assert!(
+            n.y > c.y + c.h - 0.5,
+            "{name} {n:?} should stand below C {c:?}"
+        );
+    }
+    // Works inside an opened subgraph too.
+    let sub = "flowchart TD\n  subgraph S[Loop]\n    A[Start] --> B{Is it?}\n    B -->|Yes| C[OK]\n    C --> D[Rethink]\n    D --> B\n    B ---->|No| E[End]\n  end\n  F[Done]\n  E --> F\n";
+    let scene = laid(sub);
+    let rethink = find(&scene, "Rethink").rect;
+    let end = find(&scene, "End").rect;
+    assert!(
+        end.y > rethink.y + rethink.h - 0.5,
+        "subgraph End {end:?} should stand below Rethink {rethink:?}"
+    );
+}
+
+/// REQ-027 addendum: an invisible edge `~~~` to or between subgraphs draws
+/// natively instead of falling back to mmdr.
+#[test]
+fn invisible_edge_to_subgraph_draws_natively() {
+    let to_sub = "flowchart TD\n  A[Start] ~~~ S\n  subgraph S[Box]\n    B[Inner]\n  end\n";
+    assert!(crate::mermaid::fallback(to_sub).is_none());
+    let scene = laid(to_sub);
+    let a = find(&scene, "Start").rect;
+    let s = find(&scene, "Box").rect;
+    assert!(s.y > a.y + a.h - 0.5, "S {s:?} should rank below A {a:?}");
+
+    let between_subs = "flowchart TD\n  subgraph S1[First]\n    A[Alpha]\n  end\n  subgraph S2[Second]\n    B[Beta]\n  end\n  S1 ~~~ S2\n";
+    assert!(crate::mermaid::fallback(between_subs).is_none());
+    let scene = laid(between_subs);
+    let s1 = find(&scene, "First").rect;
+    let s2 = find(&scene, "Second").rect;
+    assert!(
+        s2.y > s1.y + s1.h - 0.5,
+        "S2 {s2:?} should rank below S1 {s1:?}"
+    );
+}
+
+/// REQ-027 addendum: `fill:none,stroke:none` in a `classDef` draws natively
+/// with neither fill nor border stroke instead of falling back to mmdr.
+#[test]
+fn classdef_fill_none_stroke_none_draws_natively() {
+    let source =
+        "flowchart TD\n  classDef ghost fill:none,stroke:none\n  A[Ghost]:::ghost --> B[Solid]\n";
+    assert!(crate::mermaid::fallback(source).is_none());
+    let svg = draw(source).expect("draws natively");
+    assert!(svg.contains(">Ghost<"));
+    let ghost_group = svg.split("id=\"node-A\"").nth(1).unwrap();
+    let rect = ghost_group.split("</g>").next().unwrap();
+    assert!(rect.contains("fill=\"none\""), "no fill: {rect}");
+    assert!(!rect.contains("stroke="), "no stroke: {rect}");
+}
+
+/// REQ-181: outer double quotes in `-->|"..."|` are stripped when rendering
+/// the edge label, while inner quoted phrases stay intact.
+#[test]
+fn quoted_pipe_edge_labels_strip_outer_quotes() {
+    let source = "flowchart LR\n  A -->|\"hello\"| B\n  B -->|\"a\" or \"b\"| C\n";
+    let svg = draw(source).expect("draws natively");
+    assert!(svg.contains(">hello<"), "quotes stripped: {svg}");
+    assert!(!svg.contains(">\"hello\"<"), "no outer quotes: {svg}");
+    assert!(
+        svg.contains(">\"a\" or \"b\"<") || svg.contains(">&quot;a&quot; or &quot;b&quot;<"),
+        "inner quotes kept: {svg}"
+    );
+}
+
+/// REQ-182: frontmatter titles with `<br/>` are centered line by line, and
+/// `<small>` reduces the font size of the subtitle.
+#[test]
+fn title_br_is_centered_and_small_shrinks_font() {
+    let source = "---\ntitle: \"Main Heading<br/><small>sub</small>\"\n---\nflowchart LR\n  A[Start] --> B[End]\n";
+    let svg = draw(source).expect("draws natively");
+    let title_group = svg
+        .split("class=\"title\"")
+        .nth(1)
+        .expect("title group")
+        .split("</g>")
+        .next()
+        .unwrap();
+    let extract = |needle: &str| -> (f32, f32) {
+        let tag = title_group
+            .split("<tspan ")
+            .find(|part| part.contains(needle))
+            .unwrap_or_else(|| panic!("missing {needle} in {title_group}"));
+        let attr = |name: &str| -> f32 {
+            let after = tag.split(&format!("{name}=\"")).nth(1).unwrap();
+            after.split('"').next().unwrap().parse().unwrap()
+        };
+        (attr("x"), attr("font-size"))
+    };
+    let (main_x, main_size) = extract(">Main Heading<");
+    let (sub_x, sub_size) = extract(">sub<");
+    assert!(
+        sub_size < main_size,
+        "small ({sub_size}) should be smaller than main ({main_size})"
+    );
+    assert!(
+        sub_x > main_x + 5.0,
+        "shorter subtitle at x={sub_x} should be centered relative to main x={main_x}"
+    );
+}
+
+/// REQ-183: `flowchart.wrappingWidth` controls label wrapping and emits no
+/// `unheeded-setting` warning.
+#[test]
+fn flowchart_wrapping_width_controls_label_wrapping() {
+    let narrow = "---\nconfig:\n  flowchart:\n    wrappingWidth: 70\n---\nflowchart LR\n  A[Alpha Beta Gamma Delta] --> B\n";
+    let wide = "---\nconfig:\n  flowchart:\n    wrappingWidth: 400\n---\nflowchart LR\n  A[Alpha Beta Gamma Delta] --> B\n";
+    assert!(
+        omaspec_core::lint::lint(narrow, omaspec_core::Language::Mermaid).is_empty(),
+        "wrappingWidth should be heeded"
+    );
+    let svg_narrow = crate::mermaid::render(narrow).unwrap();
+    let svg_wide = crate::mermaid::render(wide).unwrap();
+    let node_tspans = |svg: &str| {
+        svg.split("class=\"node-A\"")
+            .nth(2)
+            .unwrap()
+            .split("</g>")
+            .next()
+            .unwrap()
+            .matches("<tspan ")
+            .count()
+    };
+    assert!(
+        node_tspans(&svg_narrow) > node_tspans(&svg_wide),
+        "narrow wrappingWidth should produce more lines than wide"
+    );
+}
+
+/// REQ-184: `direction LR` inside a disconnected subgraph with no internal
+/// edges arranges its members horizontally left-to-right.
+#[test]
+fn direction_lr_in_disconnected_subgraph_lays_out_horizontally() {
+    let source = "flowchart TB\n  subgraph S[Tools]\n    direction LR\n    A[One]\n    B[Two]\n    C[Three]\n  end\n  X --> Y\n";
+    let scene = laid(source);
+    let one = find(&scene, "One").rect;
+    let two = find(&scene, "Two").rect;
+    let three = find(&scene, "Three").rect;
+    assert!(
+        one.x < two.x && two.x < three.x,
+        "expected LR order: one={one:?}, two={two:?}, three={three:?}"
+    );
+    assert!(
+        (one.y - two.y).abs() < 1.0 && (two.y - three.y).abs() < 1.0,
+        "expected same row: one={one:?}, two={two:?}, three={three:?}"
+    );
+}
+
+/// REQ-186: an edge from the last sibling down to a deeper rank must keep
+/// sibling order (`proven | assumed | wrong`), whether the edge is invisible
+/// (`~~~`) or visible (`-->`, `---`, `-.->`), and with subgraphs present.
+#[test]
+fn edge_from_last_sibling_keeps_sibling_order() {
+    for link in ["~~~", "-->", "---", "-.->"] {
+        let source = format!(
+            "flowchart TD\n  root --> proven\n  root --> assumed\n  root --> wrong\n  wrong {link} alpha\n"
+        );
+        let scene = laid(&source);
+        let proven = find(&scene, "proven").rect;
+        let assumed = find(&scene, "assumed").rect;
+        let wrong = find(&scene, "wrong").rect;
+        assert!(
+            proven.x < assumed.x && assumed.x < wrong.x,
+            "{link}: expected proven < assumed < wrong, got proven={proven:?} assumed={assumed:?} wrong={wrong:?}"
+        );
+    }
+    let framed = "\
+flowchart TD
+  subgraph Legend
+    L1 --> L2
+  end
+  root --> proven
+  root --> assumed
+  root --> wrong
+  subgraph Next
+    alpha
+    beta
+  end
+  wrong ~~~ alpha
+";
+    let scene = laid(framed);
+    let proven = find(&scene, "proven").rect;
+    let assumed = find(&scene, "assumed").rect;
+    let wrong = find(&scene, "wrong").rect;
+    assert!(
+        proven.x < assumed.x && assumed.x < wrong.x,
+        "framed: expected proven < assumed < wrong, got proven={proven:?} assumed={assumed:?} wrong={wrong:?}"
+    );
+}

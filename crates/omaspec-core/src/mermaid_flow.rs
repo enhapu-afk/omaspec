@@ -40,12 +40,18 @@ pub fn statements(line: &str) -> Vec<(usize, usize)> {
     found
 }
 
-/// A link of a statement: where it starts and ends, its label with it.
+/// Cap on how many ranks a single link may span, so a pathological run of
+/// dashes cannot allocate unbounded dummy ranks.
+pub const MAX_RANKS: u8 = 16;
+
+/// A link of a statement: where it starts and ends, its label with it, and
+/// how many ranks along the flow it spans at least (REQ-174).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Link {
     pub start: usize,
     pub end: usize,
     pub labelled: bool,
+    pub ranks: u8,
 }
 
 /// The links of the statement `text`, outside quotes and boxes, each with
@@ -80,7 +86,7 @@ pub fn links(text: &str) -> Vec<Link> {
             // words of a link (`-- n>0 -->`).
             depth += 1;
         } else if depth == 0
-            && let Some((len, opens)) = link_at(&chars, index)
+            && let Some((len, opens, ranks)) = link_at(&chars, index)
         {
             let mut end = index + len;
             let start = byte(index);
@@ -97,6 +103,7 @@ pub fn links(text: &str) -> Vec<Link> {
                         start: first,
                         end: byte(end),
                         labelled: true,
+                        ranks,
                     });
                     index = end;
                     continue;
@@ -106,6 +113,7 @@ pub fn links(text: &str) -> Vec<Link> {
                     start: first,
                     end: byte(last),
                     labelled: false,
+                    ranks: 1,
                 });
             }
             let spaced = chars.get(end).is_some_and(|&(_, ch)| ch.is_whitespace());
@@ -133,6 +141,7 @@ pub fn links(text: &str) -> Vec<Link> {
                 start,
                 end: byte(end),
                 labelled,
+                ranks,
             });
             index = end;
             continue;
@@ -148,6 +157,7 @@ pub fn links(text: &str) -> Vec<Link> {
                 start,
                 end: byte(last),
                 labelled: false,
+                ranks: 1,
             },
         );
     }
@@ -172,26 +182,31 @@ fn named(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 
-/// How many characters the link at `index` runs, and whether it is the
-/// opening `--`, `==` or `-.` of a link with words; `None` when no link
-/// starts there. A circle or a cross starts one only where no name runs
-/// into it (`A o--o B`), so `box-->c` is the box `box`; a link has two
-/// dashes, or one with a dot or an arrow (`-.`, `.->`, `->`). An invisible
-/// link is three tildes or more, `~~~`.
-fn link_at(chars: &[(usize, char)], index: usize) -> Option<(usize, bool)> {
+/// How many characters the link at `index` runs, whether it is the opening
+/// `--`, `==` or `-.` of a link with words, and how many ranks along the
+/// flow it spans at least; `None` when no link starts there. A circle or a
+/// cross starts one only where no name runs into it (`A o--o B`), so
+/// `box-->c` is the box `box`; a link has two dashes, or one with a dot or
+/// an arrow (`-.`, `.->`, `->`). An invisible link is three tildes or more,
+/// `~~~`.
+fn link_at(chars: &[(usize, char)], index: usize) -> Option<(usize, bool, u8)> {
     let at = |k: usize| chars.get(k).map(|&(_, ch)| ch);
     let mut k = index;
     let mut marked = false;
+    let mut capped = false;
     match at(k)? {
         '~' => {
             while at(k) == Some('~') {
                 k += 1;
             }
-            return (k - index >= 3).then_some((k - index, false));
+            let count = k - index;
+            let ranks = count.saturating_sub(2).clamp(1, usize::from(MAX_RANKS)) as u8;
+            return (count >= 3).then_some((count, false, ranks));
         }
         '<' => {
             k += 1;
             marked = true;
+            capped = true;
         }
         'o' | 'x' => {
             let after_name = index > 0 && at(index - 1).is_some_and(named);
@@ -199,6 +214,7 @@ fn link_at(chars: &[(usize, char)], index: usize) -> Option<(usize, bool)> {
                 return None;
             }
             k += 1;
+            capped = true;
         }
         '-' | '=' | '.' => {}
         _ => return None,
@@ -209,18 +225,31 @@ fn link_at(chars: &[(usize, char)], index: usize) -> Option<(usize, bool)> {
     }
     let run: String = chars[body..k].iter().map(|&(_, ch)| ch).collect();
     let lines = run.chars().filter(|ch| matches!(ch, '-' | '=')).count();
-    marked |= run.contains('.');
+    let dots = run.chars().filter(|&ch| ch == '.').count();
+    marked |= dots > 0;
     let opens = matches!(run.as_str(), "--" | "==" | "-.");
     match at(k) {
         Some('>') => {
             k += 1;
             marked = true;
+            capped = true;
         }
-        Some('o' | 'x') if k > body => k += 1,
+        Some('o' | 'x') if k > body => {
+            k += 1;
+            capped = true;
+        }
         _ => {}
     }
     let opens = opens && k == body + run.len();
-    (lines >= 2 || (lines == 1 && marked)).then_some((k - index, opens))
+    let ranks = if dots > 0 {
+        dots
+    } else if capped {
+        lines.saturating_sub(1)
+    } else {
+        lines.saturating_sub(2)
+    }
+    .clamp(1, usize::from(MAX_RANKS)) as u8;
+    (lines >= 2 || (lines == 1 && marked)).then_some((k - index, opens, ranks))
 }
 
 /// Words that start a statement about parts, not about boxes: what
@@ -694,5 +723,46 @@ mod tests {
         let text = "A -- yes --> B -.-> C";
         let found: Vec<&str> = links(text).iter().map(|l| &text[l.start..l.end]).collect();
         assert_eq!(found, ["-- yes -->", "-.->"]);
+    }
+
+    #[test]
+    fn link_ranks_follow_mermaid_length_rules() {
+        let rank = |text: &str| {
+            let found = links(text);
+            assert_eq!(found.len(), 1, "{text}: {found:?}");
+            found[0].ranks
+        };
+        assert_eq!(rank("A --> B"), 1);
+        assert_eq!(rank("A ---> B"), 2);
+        assert_eq!(rank("A ----> B"), 3);
+        assert_eq!(rank("A --- B"), 1);
+        assert_eq!(rank("A ---- B"), 2);
+        assert_eq!(rank("A ----- B"), 3);
+        assert_eq!(rank("A ==> B"), 1);
+        assert_eq!(rank("A ===> B"), 2);
+        assert_eq!(rank("A ====> B"), 3);
+        assert_eq!(rank("A === B"), 1);
+        assert_eq!(rank("A ==== B"), 2);
+        assert_eq!(rank("A -.-> B"), 1);
+        assert_eq!(rank("A -..-> B"), 2);
+        assert_eq!(rank("A -...-> B"), 3);
+        assert_eq!(rank("A -.- B"), 1);
+        assert_eq!(rank("A -..- B"), 2);
+        assert_eq!(rank("A <--> B"), 1);
+        assert_eq!(rank("A <---> B"), 2);
+        assert_eq!(rank("A o--o B"), 1);
+        assert_eq!(rank("A o---o B"), 2);
+        assert_eq!(rank("A x--x B"), 1);
+        assert_eq!(rank("A x---x B"), 2);
+        assert_eq!(rank("A ~~~ B"), 1);
+        assert_eq!(rank("A ~~~~ B"), 2);
+        assert_eq!(rank("A ~~~~~ B"), 3);
+        assert_eq!(rank("B ---->|No| E"), 3);
+        assert_eq!(rank("B -- No ----> E"), 3);
+        assert_eq!(rank("B == No ===> E"), 2);
+        assert_eq!(rank("B -. No ..-> E"), 2);
+        assert_eq!(rank("B -- No ---- E"), 2);
+        let huge = format!("A {}> B", "-".repeat(100));
+        assert_eq!(rank(&huge), MAX_RANKS);
     }
 }

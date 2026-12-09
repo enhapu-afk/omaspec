@@ -86,6 +86,8 @@ struct Branch {
     label: Label,
     /// What the map calls the box, and whether boxes hang below it.
     key: String,
+    /// Zero-based line that writes this box.
+    line: usize,
     /// Optional WBS alias (`(code)` or `"label" as code`).
     alias: Option<String>,
     frame: bool,
@@ -145,6 +147,7 @@ impl Branch {
         Ok(Branch {
             label,
             key: e.node.key.clone(),
+            line: e.node.text.line,
             alias: e.node.alias.clone(),
             frame: !e.left.is_empty() || !e.right.is_empty(),
             main,
@@ -235,6 +238,7 @@ impl Drawer<'_> {
             (&to.0.key, to.1),
             points,
             self.skin.link,
+            Some(from.0.line.max(to.0.line)),
         ));
     }
 
@@ -242,7 +246,7 @@ impl Drawer<'_> {
     fn label(&mut self, b: &Branch, (x, y): (f32, f32)) {
         // Each box in its part (docs/adr/0029), by its key.
         let skin = self.skin;
-        self.canvas.part(&super::part(&b.key), |canvas| {
+        self.canvas.part_on(&super::part(&b.key), b.line, |canvas| {
             b.label.draw(canvas, skin, (x, y), 0.0);
         });
         let rect = Rect {
@@ -308,7 +312,8 @@ impl Drawer<'_> {
             );
             if let Some(text) = &link.label {
                 let block = crate::text::block(text, self.skin.font, family)
-                    .map_err(|e| Declined::at(link.line, e))?;
+                    .map_err(|e| Declined::at(link.line, e))?
+                    .written_on(link.line);
                 let mid = (
                     (from.0 + to.0) / 2.0,
                     (from.1 + to.1) / 2.0 - block.height - 2.0,

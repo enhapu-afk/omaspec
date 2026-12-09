@@ -208,6 +208,7 @@ fn wire(
     (to, to_rect): (&str, crate::graph::Rect),
     points: Vec<(f32, f32)>,
     stroke: Stroke,
+    line: Option<usize>,
 ) -> Option<crate::map::Wire> {
     let end = |rect| crate::hand::End { rect, flat: false };
     (!from.is_empty() && !to.is_empty()).then(|| crate::map::Wire {
@@ -216,7 +217,7 @@ fn wire(
             to: to.to_owned(),
             nth: 0,
         },
-        line: None,
+        line,
         path: points.clone(),
         points,
         from: end(from_rect),
@@ -386,8 +387,9 @@ impl Label {
                 }
             };
         }
-        let block =
-            text::block(&node.text.value, font, family).map_err(|e| Declined::at(line, e))?;
+        let block = text::block(&node.text.value, font, family)
+            .map_err(|e| Declined::at(line, e))?
+            .written_on(line);
         let fill = match &node.color {
             Some(c) => color::parse(c).map_err(|e| Declined::at(line, e))?,
             None => look.fill,

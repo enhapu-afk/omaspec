@@ -29,6 +29,9 @@ use crate::mermaid::head;
 pub(super) struct Written {
     /// For each edge of the graph, by index, where its label is written.
     pub edges: Vec<Option<At>>,
+    /// For each edge of the graph, by index, how many ranks along the flow
+    /// its arrow asks to span at least (`---->`, REQ-174).
+    pub ranks: Vec<u8>,
     /// Where the label a node shows is written, by its id. A node that
     /// shows its id, which every line naming it writes, has none.
     pub nodes: HashMap<String, At>,
@@ -43,6 +46,7 @@ struct Edge {
     to: String,
     label: Option<String>,
     at: At,
+    ranks: u8,
 }
 
 /// Where in `source`, the flowchart mmdr read as `graph`, its parts are
@@ -90,19 +94,41 @@ pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Writte
                 format!("flowchart TD\n{text}")
             }
         };
-        let Some(read) = parsed(&alone(raw)) else {
+        let alone_text = alone(raw);
+        let Some(read) = parsed(&alone_text) else {
             continue;
         };
-        let places = places(raw, &read, alone);
-        edges.extend(read.edges.iter().enumerate().map(|(index, edge)| Edge {
-            from: edge.from.clone(),
-            to: edge.to.clone(),
-            label: edge.label.clone(),
-            at: At {
-                line: row,
-                col: places.edges[index],
-            },
-        }));
+        let mut repaired = None;
+        let (read, invisible) = if raw.contains("@{") {
+            match super::flowchart::apply(&read, &alone_text, &mut repaired) {
+                Ok((g, fix)) => (g, fix.invisible),
+                Err(_) => (&read, HashSet::new()),
+            }
+        } else {
+            (&read, HashSet::new())
+        };
+        let places = places(raw, read, alone);
+        let visible_edges = read.edges.len().saturating_sub(invisible.len());
+        let ranks = line_ranks(raw, visible_edges);
+        let has_ranks = ranks.len() == visible_edges;
+        let mut visible_index = 0usize;
+        for (index, edge) in read.edges.iter().enumerate() {
+            if invisible.contains(&index) {
+                continue;
+            }
+            let rank = if has_ranks { ranks[visible_index] } else { 1 };
+            visible_index += 1;
+            edges.push(Edge {
+                from: edge.from.clone(),
+                to: edge.to.clone(),
+                label: edge.label.clone(),
+                at: At {
+                    line: row,
+                    col: places.edges[index],
+                },
+                ranks: rank,
+            });
+        }
         for (id, node) in &read.nodes {
             if node.label != *id {
                 let col = places.nodes.get(id).copied().flatten();
@@ -113,8 +139,10 @@ pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Writte
             }
         }
     }
+    let (edges, ranks) = matched(graph, &edges, skip);
     Written {
-        edges: matched(graph, &edges, skip),
+        edges,
+        ranks,
         nodes: labels
             .into_iter()
             .filter_map(|(id, given)| {
@@ -293,28 +321,113 @@ fn parsed(text: &str) -> Option<Graph> {
     Some(graph)
 }
 
-/// For each edge of `graph`, where the first edge in `found` not taken
-/// yet that joins the same two and reads the same is written.
-fn matched(graph: &Graph, found: &[Edge], skip: &HashSet<usize>) -> Vec<Option<At>> {
-    let mut taken = vec![false; found.len()];
-    graph
-        .edges
-        .iter()
-        .enumerate()
-        .map(|(index, edge)| {
-            if skip.contains(&index) {
-                return None;
+/// Minimum rank span for each visible edge written on `raw`, in the order
+/// mmdr emits them (including chains and `&`-groups). Returns empty if the
+/// expanded edge count exceeds `limit`, avoiding quadratic allocations on
+/// malformed inputs.
+fn line_ranks(raw: &str, limit: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (start, end) in omaspec_core::mermaid_flow::statements(raw) {
+        let stmt = &raw[start..end];
+        let links = omaspec_core::mermaid_flow::links(stmt);
+        if links.is_empty() {
+            continue;
+        }
+        let mut counts = Vec::with_capacity(links.len() + 1);
+        let mut from = 0;
+        for link in &links {
+            counts.push(operand_count(&stmt[from..link.start]));
+            from = link.end;
+        }
+        counts.push(operand_count(&stmt[from..]));
+        for (index, link) in links.iter().enumerate() {
+            if stmt[link.start..link.end].starts_with('~') {
+                continue;
             }
-            let at = found.iter().enumerate().position(|(at, written)| {
-                !taken[at]
-                    && written.from == edge.from
-                    && written.to == edge.to
-                    && written.label == edge.label
-            })?;
-            taken[at] = true;
-            Some(found[at].at)
-        })
-        .collect()
+            let Some(copies) = counts[index].checked_mul(counts[index + 1]) else {
+                return Vec::new();
+            };
+            if out.len().saturating_add(copies) > limit {
+                return Vec::new();
+            }
+            out.resize(out.len() + copies, link.ranks);
+        }
+    }
+    out
+}
+
+/// How many `&`-separated node operands `piece` holds outside quotes and
+/// shape brackets (including asymmetric `id>text]`).
+fn operand_count(piece: &str) -> usize {
+    if piece.trim().is_empty() {
+        return 0;
+    }
+    let bytes = piece.as_bytes();
+    let mut count = 1usize;
+    let mut depth = 0usize;
+    let mut quote = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if quote {
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                quote = false;
+            }
+        } else if b == b'"' {
+            quote = true;
+        } else if matches!(b, b'[' | b'(' | b'{')
+            || (b == b'>'
+                && depth == 0
+                && i > 0
+                && (bytes[i - 1].is_ascii_alphanumeric() || matches!(bytes[i - 1], b'_' | b'-')))
+        {
+            depth += 1;
+        } else if matches!(b, b']' | b')' | b'}') {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0 && b == b'&' {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+/// For each edge of `graph`, where the first edge in `found` not taken
+/// yet that joins the same two and reads the same is written, and its
+/// minimum rank span.
+fn matched(graph: &Graph, found: &[Edge], skip: &HashSet<usize>) -> (Vec<Option<At>>, Vec<u8>) {
+    let mut taken = vec![false; found.len()];
+    let mut ats = Vec::with_capacity(graph.edges.len());
+    let mut ranks = Vec::with_capacity(graph.edges.len());
+    for (index, edge) in graph.edges.iter().enumerate() {
+        if skip.contains(&index) {
+            ats.push(None);
+            ranks.push(1);
+            continue;
+        }
+        let found_at = found.iter().enumerate().position(|(at, written)| {
+            !taken[at]
+                && written.from == edge.from
+                && written.to == edge.to
+                && written.label == edge.label
+        });
+        match found_at {
+            Some(at) => {
+                taken[at] = true;
+                ats.push(Some(found[at].at));
+                ranks.push(found[at].ranks);
+            }
+            None => {
+                ats.push(None);
+                ranks.push(1);
+            }
+        }
+    }
+    (ats, ranks)
 }
 
 /// For each subgraph of `graph`, where the first title in `found` not
@@ -467,5 +580,29 @@ mod tests {
         let mut lines: Vec<usize> = found.edges.iter().flatten().map(|at| at.line).collect();
         lines.sort_unstable();
         assert_eq!(lines, [5, 6]);
+    }
+
+    #[test]
+    fn edge_ranks_track_extra_dashes_in_chains_and_groups() {
+        let text = "flowchart TD\n  A --> B ----> C\n  A & B ===> D\n  C -..-> E\n";
+        let graph = parse_mermaid_strict(text).unwrap().graph;
+        let found = read(&graph, text, &HashSet::new());
+        let mut pairs: Vec<(&str, &str, u8)> = graph
+            .edges
+            .iter()
+            .zip(&found.ranks)
+            .map(|(edge, &r)| (edge.from.as_str(), edge.to.as_str(), r))
+            .collect();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            [
+                ("A", "B", 1),
+                ("A", "D", 2),
+                ("B", "C", 3),
+                ("B", "D", 2),
+                ("C", "E", 2),
+            ]
+        );
     }
 }

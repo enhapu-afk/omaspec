@@ -127,6 +127,7 @@ impl Picture {
                 None => nearest_line(&parts, &known, at).unwrap_or(0),
             };
         }
+        let root = root_of(svg, size);
         let wires: Vec<WireAt> = map
             .wires
             .iter()
@@ -140,7 +141,7 @@ impl Picture {
                 let ends = [wire.points.first(), wire.points.last()]
                     .into_iter()
                     .flatten()
-                    .filter_map(|&end| line_at(&parts, end))
+                    .filter_map(|&end| line_at(&parts, &bounds, end))
                     .max();
                 WireAt {
                     line: wire.line.or(words).or(ends).unwrap_or(0),
@@ -199,7 +200,7 @@ impl Picture {
             untied,
             glides,
             lines_group,
-            root: root_of(svg, size),
+            root,
         })
     }
 
@@ -393,43 +394,152 @@ pub(super) fn nearest_line(parts: &[Part], known: &[Option<usize>], at: usize) -
 
 /// The first line of `source` that names `name` as a word of its own.
 pub(super) fn named_at(name: &str, source: &[&str]) -> Option<usize> {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    // Words about the diagram, not a box of it: a title, a caption, a
-    // header or a footer, a legend, a note, a comment.
-    let about = |line: &str| {
-        let line = line.trim_start().to_ascii_lowercase();
-        [
-            "title", "caption", "header", "footer", "legend", "note", "'", "%%", "@start",
-        ]
-        .iter()
-        .any(|start| line.starts_with(start))
-    };
     if name.is_empty() {
         return None;
     }
-    source.iter().position(|line| {
-        !about(line)
-            && line.match_indices(name).any(|(at, _)| {
-                let before = line[..at].chars().next_back().is_none_or(|c| !word(c));
-                let after = line[at + name.len()..]
-                    .chars()
-                    .next()
-                    .is_none_or(|c| !word(c));
-                before && after
-            })
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let starts_word = |line: &str, kw: &str| {
+        line.strip_prefix(kw)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t', ':']))
+    };
+    // Words about the diagram, not a box of it: a title, a caption, a
+    // header or a footer, a legend, a note, a comment, or a Mermaid style
+    // declaration (`classDef`, `style`, `linkStyle`, `click`, REQ-180).
+    let about = |line: &str| {
+        let line = line.trim().to_ascii_lowercase();
+        ["'", "%%", "@start"]
+            .iter()
+            .any(|start| line.starts_with(start))
+            || [
+                "title",
+                "caption",
+                "header",
+                "footer",
+                "legend",
+                "note",
+                "classdef",
+                "style",
+                "linkstyle",
+                "skinparam",
+                "direction",
+                "click",
+                "acctitle",
+                "accdescr",
+            ]
+            .iter()
+            .any(|kw| starts_word(&line, kw))
+    };
+    // Class names declared with `classDef` in this source (supporting
+    // comma-separated names like `classDef a,b fill:#eee`): `class A, B cls`
+    // styles nodes with `cls` and does not declare a box named `cls`.
+    let class_defs: Vec<&str> = source
+        .iter()
+        .flat_map(|line| {
+            let trimmed = line.trim_start();
+            let rest = trimmed
+                .get(..8)
+                .filter(|head| head.eq_ignore_ascii_case("classdef"))
+                .map(|_| &trimmed[8..])
+                .filter(|rest| rest.starts_with(char::is_whitespace));
+            rest.and_then(|r| r.split_whitespace().next())
+                .into_iter()
+                .flat_map(|names| names.split(','))
+                .filter(|name| !name.is_empty())
+        })
+        .collect();
+    let is_class_assign = |line: &str| {
+        let trimmed = line.split("%%").next().unwrap_or(line).trim();
+        let Some(rest) = trimmed
+            .get(..5)
+            .filter(|head| head.eq_ignore_ascii_case("class"))
+            .map(|_| &trimmed[5..])
+            .filter(|rest| rest.starts_with(char::is_whitespace))
+        else {
+            return false;
+        };
+        if rest.contains('{') || rest.contains("<<") {
+            return false;
+        }
+        let rest = rest.trim().trim_end_matches(';').trim_end();
+        let tokens: Vec<&str> = rest.split_whitespace().collect();
+        if tokens.len() < 2 {
+            return false;
+        }
+        let cls = tokens[tokens.len() - 1];
+        if !class_defs.contains(&cls) {
+            return false;
+        }
+        // Every node token before `cls` must form a comma-separated list.
+        tokens[..tokens.len() - 1]
+            .windows(2)
+            .all(|pair| pair[0].ends_with(',') || pair[1].starts_with(','))
+    };
+    let mut front = false;
+    let first_non_empty = source.iter().position(|line| !line.trim().is_empty());
+    source.iter().enumerate().position(|(no, line)| {
+        let trimmed = line.trim();
+        if trimmed == "---" && (front || Some(no) == first_non_empty) {
+            front = !front;
+            return false;
+        }
+        if front || about(line) || is_class_assign(line) {
+            return false;
+        }
+        line.match_indices(name).any(|(at, _)| {
+            // Skip Mermaid inline class attachment (`Node:::className`, REQ-180).
+            if line[..at].ends_with(":::") {
+                return false;
+            }
+            let before = line[..at].chars().next_back().is_none_or(|c| !word(c));
+            let after = line[at + name.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !word(c));
+            before && after
+        })
     })
 }
 
-/// The line of the box a line's end at `at` meets: the nearest one.
-pub(super) fn line_at(parts: &[Part], at: (f32, f32)) -> Option<usize> {
+/// The line of the box a line's end at `at` meets: the nearest bounding box
+/// (tie-broken by smallest area so an inner box beats its enclosing frame, then
+/// center distance, REQ-188).
+pub(super) fn line_at(parts: &[Part], bounds: &[usvg::Rect], at: (f32, f32)) -> Option<usize> {
+    let dist = |rect: usvg::Rect| {
+        let dx = if at.0 < rect.left() {
+            rect.left() - at.0
+        } else if at.0 > rect.right() {
+            at.0 - rect.right()
+        } else {
+            0.0
+        };
+        let dy = if at.1 < rect.top() {
+            rect.top() - at.1
+        } else if at.1 > rect.bottom() {
+            at.1 - rect.bottom()
+        } else {
+            0.0
+        };
+        dx.hypot(dy)
+    };
     parts
         .iter()
-        .filter(|part| part.of_wire.is_none())
-        .min_by(|a, b| {
-            let d = |p: &Part| (p.middle.0 - at.0).hypot(p.middle.1 - at.1);
-            d(a).total_cmp(&d(b))
+        .zip(bounds)
+        .filter(|(part, _)| part.of_wire.is_none())
+        .min_by(|(pa, ra), (pb, rb)| {
+            // Treat points within 2 px of a box's border (stroke/arrow gap) as
+            // touching so an inner box beats an enclosing container.
+            let near = |d: f32| if d <= 2.0 { 0.0 } else { d };
+            let da = near(dist(**ra));
+            let db = near(dist(**rb));
+            da.total_cmp(&db)
+                .then_with(|| (ra.width() * ra.height()).total_cmp(&(rb.width() * rb.height())))
+                .then_with(|| {
+                    let ca = (pa.middle.0 - at.0).hypot(pa.middle.1 - at.1);
+                    let cb = (pb.middle.0 - at.0).hypot(pb.middle.1 - at.1);
+                    ca.total_cmp(&cb)
+                })
         })
-        .map(|part| part.line)
+        .map(|(part, _)| part.line)
 }
 
 /// The zero-based line that closes the diagram of `text`: its first
@@ -446,4 +556,72 @@ fn closing_line(text: &str) -> usize {
         })
     })
     .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-180: a node whose id matches a `classDef` name is not attributed to
+    /// the `classDef`, `:::` class attachment, `class`, or `style` line.
+    #[test]
+    fn named_at_skips_classdef_and_inline_class_attachment() {
+        let source = [
+            "---",
+            "title: tool overview",
+            "---",
+            "flowchart TD",
+            "  classDef tool fill:#eee,stroke:#333",
+            "  A[Alpha]:::tool --> B[Beta]",
+            "  class B tool",
+            "  style tool fill:#fff",
+            "  B --> tool[The Tool]:::tool",
+        ];
+        assert_eq!(named_at("tool", &source), Some(8));
+        // A PlantUML/Mermaid class declaration still matches its `class` line.
+        let class_diag = ["classDiagram", "  class tool {", "    +run()", "  }"];
+        assert_eq!(named_at("tool", &class_diag), Some(1));
+        // Comma-separated `classDef`, spaces after commas in `class`, trailing
+        // comments, and CRLF line endings.
+        let crlf_and_multi = [
+            "flowchart TD\r",
+            "  classDef alpha,tool fill:#eee\r",
+            "  class A, B tool %% style\r",
+            "title\r",
+            "  A --> tool[Actual]\r",
+        ];
+        assert_eq!(named_at("tool", &crlf_and_multi), Some(4));
+        assert_eq!(named_at("title", &crlf_and_multi), None);
+    }
+
+    /// REQ-188: `line_at` measures distance to each part's bounding box rather
+    /// than its center so a wire ending on the edge of a wide box matches that
+    /// box instead of a nearer sibling whose center happens to be closer.
+    #[test]
+    fn line_at_matches_bounding_box_edge_over_nearer_sibling_center() {
+        let short_rect = usvg::Rect::from_xywh(0.0, 0.0, 40.0, 20.0).unwrap();
+        let wide_rect = usvg::Rect::from_xywh(60.0, 0.0, 300.0, 20.0).unwrap();
+        let parts = vec![
+            Part {
+                name: "short".into(),
+                line: 2,
+                middle: (20.0, 10.0),
+                groups: Vec::new(),
+                of_wire: None,
+            },
+            Part {
+                name: "wide".into(),
+                line: 9,
+                middle: (210.0, 10.0),
+                groups: Vec::new(),
+                of_wire: None,
+            },
+        ];
+        // Point right on the left edge of `wide`: 40 px from `short`'s center,
+        // 150 px from `wide`'s center, but 0 px from `wide`'s rectangle.
+        assert_eq!(
+            line_at(&parts, &[short_rect, wide_rect], (60.0, 10.0)),
+            Some(9)
+        );
+    }
 }

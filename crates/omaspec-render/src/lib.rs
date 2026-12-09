@@ -241,6 +241,12 @@ pub fn by_hand_misses(source: &str, language: Language) -> Vec<(usize, String)> 
     map.map(|map| map.misses).unwrap_or_default()
 }
 
+/// Whether Omaspec's native Mermaid engine declines `source` and falls
+/// back to mmdr: the zero-based line and reason (REQ-027).
+pub fn mermaid_fallback(source: &str) -> Option<(usize, String)> {
+    mermaid::fallback(source)
+}
+
 /// The state machine `source`, drawn by Omaspec's own engines with
 /// `marks` over it: what a trace took and what it never took. Only a state
 /// diagram Omaspec draws itself takes marks; the Java PlantUML and mmdr

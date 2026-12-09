@@ -19,6 +19,7 @@ use omaspec_uml::hand::{self, Key};
 use omaspec_uml::map::Map;
 use omaspec_uml::{Block, Canvas, Family, Font, Link, Paint, Stroke};
 
+pub(super) use flowchart::Decline;
 pub(in crate::mermaid) use flowchart::collapsed_ids;
 use look::{Palette, edge_look, look_for, palette, styled_node};
 pub(super) use reading::{read, readable, restore, unmasked};
@@ -62,6 +63,7 @@ const WRAP: f32 = 200.0;
 /// (docs/adr/0021). `None` when this drawer leaves the diagram to mmdr.
 /// `source` is what mmdr parsed, for what its graph does not keep;
 /// `asked` what its configuration asks of the drawing.
+#[cfg(test)]
 pub fn try_draw(
     graph: &Graph,
     theme: &Theme,
@@ -70,6 +72,19 @@ pub fn try_draw(
     held: &[(usize, hand::Hold)],
     asked: Asked,
 ) -> Option<(String, Map)> {
+    draw(graph, theme, source, hands, held, asked, None).ok()
+}
+
+/// Like [`try_draw`], returning the line and reason when the drawer leaves
+/// the diagram to mmdr.
+pub(super) fn try_draw_or_decline(
+    graph: &Graph,
+    theme: &Theme,
+    source: &str,
+    hands: &[(usize, hand::Line)],
+    held: &[(usize, hand::Hold)],
+    asked: Asked,
+) -> Result<(String, Map), Decline> {
     draw(graph, theme, source, hands, held, asked, None)
 }
 
@@ -90,6 +105,9 @@ pub struct Asked {
     /// `layout: onion` asked explicitly in the diagram's configuration
     /// (REQ-147, docs/adr/0039).
     pub onion: bool,
+    /// Maximum line width for wrapping flowchart labels
+    /// (`flowchart.wrappingWidth`, REQ-183).
+    pub wrap: Option<f32>,
 }
 
 #[cfg(test)]
@@ -103,6 +121,7 @@ impl Asked {
             margin: None,
             spacing: omaspec_uml::graph::Spacing::default(),
             onion: false,
+            wrap: None,
         }
     }
 }
@@ -120,7 +139,14 @@ pub(super) fn try_draw_lanes(
     asked: Asked,
     lanes: &super::swimlane::Lanes,
 ) -> Option<(String, Map)> {
-    draw(graph, theme, source, hands, &[], asked, Some(lanes))
+    draw(graph, theme, source, hands, &[], asked, Some(lanes)).ok()
+}
+
+fn decline(line: Option<usize>, reason: impl Into<String>) -> Decline {
+    Decline {
+        line,
+        reason: reason.into(),
+    }
 }
 
 fn draw(
@@ -131,7 +157,7 @@ fn draw(
     held: &[(usize, hand::Hold)],
     asked: Asked,
     swimlanes: Option<&super::swimlane::Lanes>,
-) -> Option<(String, Map)> {
+) -> Result<(String, Map), Decline> {
     let curve = asked.curve;
     let mut repaired = None;
     let (graph, fix) = flowchart::apply(graph, source, &mut repaired)?;
@@ -172,24 +198,31 @@ fn draw(
     let palette = Palette {
         padding: asked.padding,
         spacing: asked.spacing,
-        ..palette(theme, source)?
+        wrap: asked.wrap,
+        ..palette(theme, source)
+            .ok_or_else(|| decline(None, "a theme color is not drawn by Omaspec; mmdr draws it"))?
     };
     let family = Family::of(&theme.font_family);
+    let layout_decline = || {
+        style_decline(graph, &palette, source)
+            .unwrap_or_else(|| decline(None, "Omaspec does not draw this flowchart; mmdr does"))
+    };
     let mut scene = if swimlanes.is_none()
         && let Some(scene) = onion::try_layout(&tree, &palette, family, asked.onion)
     {
         scene
     } else {
-        layout_spot(&tree, Spot::Root, &palette, family)?
+        layout_spot(&tree, Spot::Root, &palette, family).ok_or_else(layout_decline)?
     };
     let bands = match swimlanes {
-        Some(swimlanes) => Some(lanes::place(
-            &tree, &mut scene, swimlanes, &palette, family, curve,
-        )?),
+        Some(swimlanes) => Some(
+            lanes::place(&tree, &mut scene, swimlanes, &palette, family, curve)
+                .ok_or_else(layout_decline)?,
+        ),
         None => None,
     };
-    nest::link_crossings(&tree, &mut scene, &palette, family)?;
-    nest::link_inward(&tree, &mut scene, &palette, family)?;
+    nest::link_crossings(&tree, &mut scene, &palette, family).ok_or_else(layout_decline)?;
+    nest::link_inward(&tree, &mut scene, &palette, family).ok_or_else(layout_decline)?;
     let arrows = arrows(&tree);
     // Lines by hand move no box: one look at where they are does for both.
     let top = nest::placements(&scene.nodes);
@@ -261,7 +294,117 @@ fn draw(
     map.misses.sort();
     let margin = asked.margin.unwrap_or(MARGIN);
     let map = canvas.place(map, margin);
-    Some((canvas.finish(margin, Some(palette.background)), map))
+    Ok((canvas.finish(margin, Some(palette.background)), map))
+}
+
+/// Checks whether a node, subgraph or edge style holds a color or stroke
+/// Omaspec cannot read, reporting the source line that writes that style.
+fn style_decline(graph: &Graph, palette: &Palette, source: &str) -> Option<Decline> {
+    let find_line = |prefix: &str, target: Option<&str>| {
+        source.lines().enumerate().find_map(|(no, raw)| {
+            let trimmed = raw.trim_start();
+            let rest = trimmed.strip_prefix(prefix)?;
+            if !rest.starts_with(char::is_whitespace) {
+                return None;
+            }
+            let first = rest.split_whitespace().next()?;
+            let ok =
+                target.is_none_or(|t| first.trim_end_matches(';').split(',').any(|part| part == t));
+            ok.then_some(no)
+        })
+    };
+    let bad_class_line = |id: &str, fill: omaspec_uml::Paint, border: omaspec_uml::Color| {
+        let mut classes: Vec<&str> = Vec::new();
+        if let Some(list) = graph.node_classes.get(id) {
+            classes.extend(list.iter().map(String::as_str));
+        }
+        if let Some(list) = graph.subgraph_classes.get(id) {
+            classes.extend(list.iter().map(String::as_str));
+        }
+        classes.push("default");
+        for class in classes {
+            if let Some(def) = graph.class_defs.get(class)
+                && look_for(def, fill, border, palette.text).is_none()
+            {
+                return find_line("classDef", Some(class));
+            }
+        }
+        None
+    };
+    for id in graph.nodes.keys() {
+        let style = styled_node(graph, id);
+        if look_for(&style, palette.fill, palette.border, palette.text).is_none() {
+            let own_bad = graph
+                .node_styles
+                .get(id)
+                .is_some_and(|s| look_for(s, palette.fill, palette.border, palette.text).is_none());
+            let line = if own_bad {
+                find_line("style", Some(id))
+            } else {
+                bad_class_line(id, palette.fill, palette.border)
+                    .or_else(|| find_line("style", Some(id)))
+                    .or_else(|| find_line("classDef", None))
+            };
+            return Some(decline(
+                line,
+                format!("a style on `{id}` is not drawn by Omaspec; mmdr draws it"),
+            ));
+        }
+    }
+    for sub in &graph.subgraphs {
+        let id = sub.id.as_deref().unwrap_or("");
+        let style = styled_node(graph, id);
+        if look_for(
+            &style,
+            palette.cluster_fill,
+            palette.cluster_border,
+            palette.text,
+        )
+        .is_none()
+        {
+            let own_bad = graph
+                .subgraph_styles
+                .get(id)
+                .or_else(|| graph.node_styles.get(id))
+                .is_some_and(|s| {
+                    look_for(
+                        s,
+                        palette.cluster_fill,
+                        palette.cluster_border,
+                        palette.text,
+                    )
+                    .is_none()
+                });
+            let line = if own_bad {
+                find_line("style", Some(id))
+            } else {
+                bad_class_line(id, palette.cluster_fill, palette.cluster_border)
+                    .or_else(|| find_line("style", Some(id)))
+                    .or_else(|| find_line("classDef", None))
+            };
+            return Some(decline(
+                line,
+                format!("a style on subgraph `{id}` is not drawn by Omaspec; mmdr draws it"),
+            ));
+        }
+    }
+    for index in 0..graph.edges.len() {
+        if edge_look(graph, index, palette).is_none() {
+            let idx = index.to_string();
+            let line = if graph.edge_styles.contains_key(&index) {
+                find_line("linkStyle", Some(&idx))
+            } else {
+                None
+            }
+            .or_else(|| find_line("linkStyle", Some("default")))
+            .or_else(|| find_line("linkStyle", None));
+            return Some(decline(
+                line,
+                "a `linkStyle` color or width is not drawn by Omaspec; mmdr draws it",
+            ));
+        }
+    }
+    None
 }
 
 /// Every box a writer may hold in place, for the map (docs/adr/0021): a
@@ -562,6 +705,8 @@ struct Tree<'a> {
     /// The lines that write each edge and each label of their own: their
     /// words are tied to them as they are drawn.
     written: written::Written,
+    /// Minimum rank span for each edge of `graph` (`---->`, REQ-174).
+    ranks: Vec<u8>,
 }
 
 /// Where a transition is laid out: the container that holds both ends,
@@ -583,43 +728,88 @@ fn prepare<'a>(
     source: &str,
     fix: &flowchart::Fix,
     written: written::Written,
-) -> Option<Tree<'a>> {
+) -> Result<Tree<'a>, Decline> {
     if graph.kind != DiagramKind::Flowchart {
-        return None;
+        return Err(decline(
+            None,
+            "Omaspec does not draw this flowchart; mmdr does",
+        ));
     }
-    if graph.subgraphs.iter().any(|sub| sub.icon.is_some()) {
-        return None;
+    if let Some((index, _)) = graph
+        .subgraphs
+        .iter()
+        .enumerate()
+        .find(|(_, sub)| sub.icon.is_some())
+    {
+        return Err(decline(
+            written
+                .subgraphs
+                .get(index)
+                .copied()
+                .flatten()
+                .map(|w| w.line),
+            "a subgraph icon is not drawn by Omaspec; mmdr draws it",
+        ));
     }
     let mut doubles = flowchart::double_circles(source);
     doubles.extend(fix.doubles.iter().cloned());
     let mut kinds = HashMap::with_capacity(graph.nodes.len());
     for (id, node) in &graph.nodes {
         if node.icon.is_some() {
-            return None;
+            return Err(decline(
+                written.nodes.get(id).map(|w| w.line),
+                format!("an icon on `{id}` is not drawn by Omaspec; mmdr draws it"),
+            ));
         }
         let kind = if fix.bare.contains(id) {
             Kind::Node(Shape::Label)
         } else if let Some(form) = fix.forms.get(id) {
             Kind::Node(Shape::Form(*form))
         } else {
-            Kind::Node(Shape::of(node.shape, doubles.contains(id))?)
+            let shape = Shape::of(node.shape, doubles.contains(id)).ok_or_else(|| {
+                decline(
+                    written.nodes.get(id).map(|w| w.line),
+                    format!("the shape of `{id}` is not drawn by Omaspec; mmdr draws it"),
+                )
+            })?;
+            Kind::Node(shape)
         };
         kinds.insert(id.clone(), kind);
     }
-    if graph.edges.iter().any(edge_unsupported) {
-        return None;
-    }
-    for edge in &graph.edges {
-        if !graph.nodes.contains_key(&edge.from) || !graph.nodes.contains_key(&edge.to) {
-            return None;
-        }
+    if let Some((index, _)) = graph
+        .edges
+        .iter()
+        .enumerate()
+        .find(|(_, edge)| edge_unsupported(edge))
+    {
+        return Err(decline(
+            written.edges.get(index).copied().flatten().map(|w| w.line),
+            "this arrow decoration is not drawn by Omaspec; mmdr draws it",
+        ));
     }
     let mut composite_of = HashMap::new();
     for (index, sub) in graph.subgraphs.iter().enumerate() {
         if let Some(id) = &sub.id
             && composite_of.insert(id.clone(), index).is_some()
         {
-            return None;
+            return Err(decline(
+                written
+                    .subgraphs
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .map(|w| w.line),
+                format!("duplicate subgraph id `{id}` is not drawn by Omaspec; mmdr draws it"),
+            ));
+        }
+    }
+    for (index, edge) in graph.edges.iter().enumerate() {
+        let known = |id: &str| graph.nodes.contains_key(id) || composite_of.contains_key(id);
+        if !known(&edge.from) || !known(&edge.to) {
+            return Err(decline(
+                written.edges.get(index).copied().flatten().map(|w| w.line),
+                "this flowchart edge is not drawn by Omaspec; mmdr draws it",
+            ));
         }
     }
     let mut parent = parents(graph);
@@ -631,6 +821,13 @@ fn prepare<'a>(
             if graph.subgraphs[index].nodes.is_empty() {
                 parent[index] = up;
             }
+        }
+    }
+    let mut ranks = written.ranks.clone();
+    ranks.resize(graph.edges.len(), 1);
+    for (&index, &span) in &fix.ranks {
+        if let Some(slot) = ranks.get_mut(index) {
+            *slot = span;
         }
     }
     let mut tree = Tree {
@@ -652,26 +849,41 @@ fn prepare<'a>(
             .filter_map(|click| Some((click.id, click.link?)))
             .collect(),
         written,
+        ranks,
     };
     tree.walk(Spot::Root, &mut Vec::new());
     let mut meets = Vec::with_capacity(graph.edges.len());
+    let miss = |index: usize| {
+        decline(
+            tree.written
+                .edges
+                .get(index)
+                .copied()
+                .flatten()
+                .map(|w| w.line),
+            "this flowchart edge is not drawn by Omaspec; mmdr draws it",
+        )
+    };
     for (index, edge) in graph.edges.iter().enumerate() {
-        let from = tree.paths.get(&edge.from)?;
-        let to = tree.paths.get(&edge.to)?;
+        let from = tree.paths.get(&edge.from).ok_or_else(|| miss(index))?;
+        let to = tree.paths.get(&edge.to).ok_or_else(|| miss(index))?;
         let hidden = fix.invisible.contains(&index);
         let (from_home, to_home) = (&from[..from.len() - 1], &to[..to.len() - 1]);
         meets.push(if from_home == to_home {
             Meet {
-                spot: *tree.spots.get(from_home)?,
-                from: *from.last()?,
-                to: *to.last()?,
+                spot: *tree.spots.get(from_home).ok_or_else(|| miss(index))?,
+                from: *from.last().ok_or_else(|| miss(index))?,
+                to: *to.last().ok_or_else(|| miss(index))?,
                 crossing: false,
                 hidden,
                 inward: false,
             }
         } else if let Some((depth, from_at, to_at)) = meeting(from, to) {
             Meet {
-                spot: *tree.spots.get(&tree.paths[&edge.from][..depth])?,
+                spot: *tree
+                    .spots
+                    .get(&tree.paths[&edge.from][..depth])
+                    .ok_or_else(|| miss(index))?,
                 from: from_at,
                 to: to_at,
                 crossing: true,
@@ -680,10 +892,13 @@ fn prepare<'a>(
             }
         } else {
             // A line between a subgraph and a node inside it.
-            let outer = held_by(from, to)?;
-            let member = *outer.last()?;
+            let outer = held_by(from, to).ok_or_else(|| miss(index))?;
+            let member = *outer.last().ok_or_else(|| miss(index))?;
             Meet {
-                spot: *tree.spots.get(&outer[..outer.len() - 1])?,
+                spot: *tree
+                    .spots
+                    .get(&outer[..outer.len() - 1])
+                    .ok_or_else(|| miss(index))?,
                 from: member,
                 to: member,
                 crossing: false,
@@ -693,7 +908,7 @@ fn prepare<'a>(
         });
     }
     tree.meets = meets;
-    Some(tree)
+    Ok(tree)
 }
 
 /// The path of the end that contains the other, when one is a strict
@@ -930,7 +1145,7 @@ struct Item {
     name: String,
     kind: Kind,
     fill: Paint,
-    border: Stroke,
+    border: Option<Stroke>,
     title: Block,
     description: Vec<Block>,
     header_h: f32,
@@ -1042,7 +1257,7 @@ fn measure_group(
         })
         .map(|(index, _)| {
             let color = edge_look(tree.graph, index, palette).map_or(palette.text, |(_, c)| c);
-            measure_edge(tree, index, Font::new(palette.size, color), family).height
+            measure_edge(tree, index, Font::new(palette.size, color), family, palette).height
         })
         .fold(None, |most: Option<f32>, height| {
             Some(most.unwrap_or(0.0).max(height))
@@ -1158,16 +1373,49 @@ fn measure_leaf(tree: &Tree, id: &str, palette: &Palette, family: Family) -> Opt
     })
 }
 
-/// Where a flowchart label wraps, in proportion to the font.
+/// Where a flowchart label wraps, from `flowchart.wrappingWidth` (REQ-183)
+/// or in proportion to the font.
 fn wrap(palette: &Palette) -> f32 {
-    WRAP * palette.size / 16.0
+    palette.wrap.unwrap_or(WRAP * palette.size / 16.0)
+}
+
+/// Strips surrounding double quotes from a Mermaid edge label
+/// (`-->|"text"|`, REQ-181) when the whole label is one quoted string,
+/// unescaping `\"` inside it.
+fn unquote_edge(raw: &str) -> std::borrow::Cow<'_, str> {
+    let trimmed = raw.trim();
+    let Some(inner) = trimmed
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    else {
+        return std::borrow::Cow::Borrowed(raw);
+    };
+    let bytes = inner.as_bytes();
+    let mut escaped = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'"' {
+            escaped = true;
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'"' {
+            return std::borrow::Cow::Borrowed(raw);
+        }
+        i += 1;
+    }
+    if escaped {
+        std::borrow::Cow::Owned(inner.replace("\\\"", "\""))
+    } else {
+        std::borrow::Cow::Borrowed(inner)
+    }
 }
 
 /// The label of the edge `index`, which wraps as the nodes' do: the
 /// words of the line that writes the edge.
-fn measure_edge(tree: &Tree, index: usize, font: Font, family: Family) -> Block {
+fn measure_edge(tree: &Tree, index: usize, font: Font, family: Family, palette: &Palette) -> Block {
     let block = match &tree.graph.edges[index].label {
-        Some(text) => label::measure(text, font, family, Some(WRAP * font.size / 16.0)),
+        Some(text) => label::measure(&unquote_edge(text), font, family, Some(wrap(palette))),
         None => Block::empty(),
     };
     tied(block, tree.written.edges.get(index).copied().flatten())

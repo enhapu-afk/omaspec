@@ -3921,6 +3921,98 @@ is open and the reasoning around it.
         AV/Defender locks during atomic saves (`files::write_atomic`).
       - Portable `README-WINDOWS.txt` and expanded PlantUML + Mermaid + lint
         smoke tests in `.github/workflows/release.yml`.
+- [x] Flowchart edge label clearance & link rank lengths (REQ-174, REQ-175,
+      2026-12-09):
+      - **REQ-175**: `graph/doubled.rs` (`label_sides`) prioritizes neighbors
+        arriving at the same target box (`succs`) over diverging neighbors
+        (`preds`) so converging edges flip labels onto their open side,
+        `graph/straight.rs` (`snap`, `absorb`) keeps a moving edge's own label
+        clear of foreign lines by `MARGIN`, and `graph/route.rs`
+        (`place_labels`, `label_spot`) keeps labels clear of foreign lines by
+        `FOREIGN_LINE_AIR` (covering the painted background pill) and includes
+        `keep` in the nearby-line reach. Fixes the mermaid #9075 overlap and
+        clears the last remaining label collision in `tests/lines.txt`
+        (`points.puml`: `words 1 → 0`, `crossings 10 → 9`).
+      - **REQ-174**: `mermaid_flow::links` computes each arrow's minimum rank
+        span (`---->`, `-----`, `====>`, `-...->`, `~~~~~`, inline text
+        `-- No ---->`, bidirectional `<--->`, capped at `MAX_RANKS`),
+        `mermaid/layered/{written,flowchart,fold,open}.rs` preserves per-edge
+        spans across chains, `&`-groups, invisible links and folded subgraphs,
+        and `graph::ranks` + `graph::nest::ranks` honor `Edge::ranks` so longer
+        links push their targets across intermediate ranks (mermaid #9087, with
+        and without `layout: elk`).
+- [x] Silent mmdr fallback diagnostics, gitGraph frontmatter & playback/Mermaid
+      fixes (REQ-027 addendum, REQ-176..REQ-184, 2026-12-09):
+      - **REQ-027 addendum**: Added `mmdr-only` lint rule (`omaspec_core::lint`,
+        `omaspec_render::mermaid_fallback`, `omaspec-app`) reporting every
+        Mermaid fallback to mmdr with its zero-based line and reason, failing
+        `lint --strict` / `check --strict` alongside `java-only`; gave
+        `mermaid/layered` structured line+reason declines; fixed flowchart
+        `~~~` edges to/between subgraphs (`layered/mod.rs`) and
+        `fill:none,stroke:none` in `classDef`/`style` (`layered/{look,paint,forms}.rs`)
+        to render natively.
+      - **REQ-176**: `omaspec-uml/src/source.rs` (`Front::drawn`) now accepts
+        frontmatter `config:` settings carried out by `apply_init` (`fontSize`,
+        `fontFamily`, `theme`, `themeVariables`, no-picture flags, and flow
+        maps), so `gitGraph` (and other native drawers) apply `fontSize` and
+        theme settings natively instead of falling back to mmdr.
+      - **REQ-177**: `gitgraph.rs` attaches each commit's mark, id, and tag
+        boxes to `Step::also` and emits sticky `Band` headings for branch
+        plates (`Edge::Left` in `LR`, `Edge::Top` in `TB`); `ScenarioPlay::focus`
+        includes `Step::also` along the run axis and spans all lanes/tags on
+        vertical git graphs so `play` without `--whole` clips neither left
+        lanes nor right tags.
+      - **REQ-178**: `gitgraph.rs` wraps long cherry-pick labels onto multiple
+        lines (preserving the full id while keeping diagram width bounded) and
+        grows vertical step height when wrapped labels need room.
+      - **REQ-179**: `MachinePlay` (`paper/play/{machine,mod}.rs`, `focus.rs`)
+        and HTML presentations (`export/present.js`) keep the diagram's title
+        (plus header/caption/footer) clear of the veil during state machine
+        playback.
+      - **REQ-180**: `editor/building/picture.rs` (`named_at`) skips YAML
+        frontmatter, `classDef`/`style`/`linkStyle`/`click` lines, `class`
+        assignments referencing declared `classDef`s, and inline `:::class`
+        attachments so a node sharing a name with a `classDef` appears on its
+        own line during `--build`.
+      - **REQ-181**: `layered/mod.rs` (`unquote_edge`) strips outer double
+        quotes on `-->|"..."|` edge labels while preserving inner quotes.
+      - **REQ-182**: `layered/paint.rs` centers multi-line `<br/>` titles,
+        `layered/label.rs` and `omaspec-uml/src/text/{mod,creole}.rs` support
+        `<small>` and Mermaid `<br/>` line breaks with proportional line height.
+      - **REQ-183**: `flowchart.wrappingWidth` is heeded in `settings.rs`,
+        parsed in `mermaid.rs` (`flowchart_asked`), and applied to node and
+        edge label wrapping in `layered/{mod,look}.rs`.
+      - **REQ-184**: `layered/open.rs` chains members of an explicit-`direction`
+        subgraph with no internal edges using hidden ranking edges so
+        `direction LR` lays out disconnected subgraphs horizontally.
+- [x] Sibling ordering & `--build` playback fixes (REQ-186..REQ-188,
+      2026-12-09):
+      - **REQ-186**: `graph/{mod,nest,order}.rs` clamps dead-end real boxes
+        between their connected real siblings' barycenters during crossing-free
+        up passes (`between_ranks == 0` above and below) and ignores unanchored
+        single-parent successors in `By::Both`, so an edge (`~~~`, `-->`, `---`,
+        `-.->`) from the last sibling down to a deeper rank preserves sibling
+        order (`proven | assumed | wrong`) both unframed and with subgraphs
+        (also fixing `examples/gallery/agent-platform.puml` and cutting total
+        `moved` in `tests/lines.txt` from `1529.1` to `1336.1`).
+      - **REQ-187**: `editor/building.rs` (`Script::of`) drops the `BEFORE`
+        wait and `PASS` pauses for non-drawing lines when `--no-code` (`bare`)
+        is set, and shifts `starts` by `-lead` so frame 0 opens with the first
+        drawn element already visible in both raster films and HTML pages.
+      - **REQ-188**: `tree/{mod,mindmap,wbs}.rs` records each mindmap and WBS
+        box via `Canvas::part_on`, ties its label via `Block::written_on`, and
+        sets `Wire::line = Some(parent.line.max(child.line))`, and
+        `editor/building/picture.rs` (`line_at`) measures distance to each
+        part's bounding rectangle rather than its center, so mindmap and WBS
+        build edges never appear before their target nodes.
+- [x] Windows DirectX 12 default backend (2026-12-09):
+      `vendor/iced_wgpu/src/{settings,lib}.rs` defaults to
+      `wgpu::Backends::DX12` on Windows instead of `wgpu::Backends::all()`,
+      preventing startup `0xC0000005` crashes in AMD Radeon OpenGL drivers
+      (`atio6axx.dll`) when probed alongside Vulkan (`amdvlk64.dll`);
+      `WGPU_BACKEND` still overrides the backend and `tiny-skia` remains the
+      fallback. Documented in `vendor/README.md` and
+      `packaging/windows/README-WINDOWS.txt`.
 - [x] Refactoring pass on `omaspec-uml` `svg`, `sequence/parse` and
       `state/parse` (2026-12-04): split `svg.rs` (2,968 → 1,230 lines) into
       `svg/{text,parts,tests}.rs`, `sequence/parse.rs` (3,051 → 1,601 lines)

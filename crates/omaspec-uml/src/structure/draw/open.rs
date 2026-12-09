@@ -255,10 +255,9 @@ impl<'a> Nested for Elements<'a> {
             }
         }
         let key = looks.iter().position(|seen| *seen == look(edge))?;
-        (count >= least.max(2)).then_some(graph::Tree {
-            key: u8::try_from(key).ok()?,
-            at_from,
-        })
+        (count >= least.max(2))
+            .then(|| graph::Tree::new(u8::try_from(key).ok()?, at_from))
+            .flatten()
     }
 
     /// A qualifier's box, along the line: its width where the line runs

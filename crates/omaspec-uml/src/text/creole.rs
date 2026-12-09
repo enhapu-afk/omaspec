@@ -560,6 +560,7 @@ fn tag_change(tag: &str, style: Style) -> Result<Option<Tag>, String> {
         return Ok(match name {
             "b" | "i" | "u" | "s" | "strike" | "del" | "color" | "size" | "font" | "back" | "w"
             | "sub" | "sup" | "code" | "plain" => Some(Tag::Close(canonical(name).into())),
+            "small" if READING.get() == Reading::Mermaid => Some(Tag::Close("small".into())),
             _ => None,
         });
     }
@@ -600,6 +601,9 @@ fn tag_change(tag: &str, style: Style) -> Result<Option<Tag>, String> {
             new.size = (style.size * 0.72).max(5.0);
         }
         ("code", None) => new.mono = true,
+        ("small", None) if READING.get() == Reading::Mermaid => {
+            new.size = (style.size * 0.8).max(5.0);
+        }
         ("plain", None) => {}
         ("u" | "s" | "strike" | "del" | "w", Some(_)) => {
             match name {
@@ -767,7 +771,7 @@ fn undo(name: &str, before: Style, now: Style) -> Style {
         "code" => style.mono = before.mono,
         "plain" => {}
         "color" => style.color = before.color,
-        "size" => style.size = before.size,
+        "size" | "small" => style.size = before.size,
         "back" => style.back = before.back,
         "font" => {
             (style.color, style.size, style.face) = (before.color, before.size, before.face);

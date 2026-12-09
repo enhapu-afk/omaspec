@@ -489,7 +489,7 @@ fn heeded(path: &[String]) -> bool {
         [
             "flowchart",
             "curve" | "padding" | "diagramPadding" | "defaultRenderer" | "nodeSpacing"
-            | "rankSpacing",
+            | "rankSpacing" | "wrappingWidth",
         ] => true,
         [
             "sequence",
@@ -693,8 +693,13 @@ mod tests {
             "    showBranches: 0\n    parallelCommits: true\n",
         );
         assert_eq!(unheeded(&front).len(), 7, "{:?}", unheeded(&front));
+        // Flow-style `gitGraph: { mainBranchName: trunk }` is now drawn
+        // natively too (REQ-027); a front matter setting the drawer does
+        // not carry out (`look: neo`) still falls back to mmdr.
         let flow = "---\nconfig:\n  gitGraph: { mainBranchName: trunk }\n---\ngitGraph\n  commit\n";
-        let said: Vec<String> = unheeded(flow).into_iter().map(|f| f.message).collect();
+        assert!(unheeded(flow).is_empty(), "{:?}", unheeded(flow));
+        let fallback = "---\nconfig:\n  look: neo\n  gitGraph:\n    mainBranchName: trunk\n---\ngitGraph\n  commit\n";
+        let said: Vec<String> = unheeded(fallback).into_iter().map(|f| f.message).collect();
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].starts_with("`gitGraph.mainBranchName` is not carried out"));
         // Nor a name that is no text, nor an order that is no number.

@@ -52,6 +52,10 @@ pub const RULES: &[Rule] = &[
         Never("the line is right as PlantUML reads it; Omaspec's own engine lacks it"),
     ),
     rule(
+        "mmdr-only",
+        Never("the line is right as Mermaid reads it; Omaspec's own engine lacks it"),
+    ),
+    rule(
         "not-read",
         Never("Omaspec's readers lack something, not the diagram"),
     ),

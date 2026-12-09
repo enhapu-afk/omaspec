@@ -289,6 +289,11 @@ pub trait Nested {
     fn level(&self, _container: Self::Container, _index: usize) -> Option<bool> {
         None
     }
+    /// Minimum number of ranks line `index` spans along the flow (Mermaid's
+    /// extra dashes `---->`, REQ-174); 1 by default.
+    fn min_ranks(&self, _container: Self::Container, _index: usize) -> u8 {
+        1
+    }
     /// The tree line `index` belongs to ([`super::Tree`]): the lines of
     /// one key that meet one box share their stem into it.
     fn tree(&self, _container: Self::Container, _index: usize) -> Option<super::Tree> {
@@ -984,6 +989,7 @@ impl<C: Nested> Flat<C> {
                 // ([`Nested::holds`]).
                 level: level_of,
                 tree: cx.tree(container, index).filter(|_| drawn),
+                ranks: cx.min_ranks(container, index),
             });
             level.push(Pending {
                 at: self.edges.len() - 1,

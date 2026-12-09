@@ -564,4 +564,27 @@ mod wrap_tests {
         // Words without markup break as before.
         assert!(wrap("one two three four five six").lines.len() > 1);
     }
+
+    #[test]
+    fn closing_small_restores_only_size_not_outer_bold() {
+        let b = crate::as_mermaid(|| {
+            block(
+                "**a <small>b** c</small> d",
+                Font::new(14.0, Color::BLACK),
+                Family::Sans,
+            )
+            .unwrap()
+        });
+        let runs: Vec<(&str, bool, f32)> = b.lines[0]
+            .runs
+            .iter()
+            .map(|r| (r.text.as_str(), r.style.bold, r.style.size))
+            .collect();
+        let d = runs.iter().find(|(t, _, _)| t.contains('d')).unwrap();
+        assert!(!d.1, "`</small>` must not turn bold back on: {runs:?}");
+        assert!(
+            (d.2 - 14.0).abs() < 0.01,
+            "size should restore to 14: {runs:?}"
+        );
+    }
 }

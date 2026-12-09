@@ -300,11 +300,15 @@ impl Form {
     }
 
     /// Paints it in `fill` and `border`.
-    pub(super) fn paint(self, canvas: &mut Canvas, r: Rect, fill: Paint, border: Stroke) {
+    pub(super) fn paint(self, canvas: &mut Canvas, r: Rect, fill: Paint, border: Option<Stroke>) {
         let layer = Layer::Frames;
         let (x, y, w, h) = (r.x, r.y, r.w, r.h);
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-        let mut line = |points: &[(f32, f32)]| canvas.polyline(layer, points, border);
+        let mut line = |points: &[(f32, f32)]| {
+            if let Some(stroke) = border {
+                canvas.polyline(layer, points, stroke);
+            }
+        };
         match self {
             Form::BraceLeft => line(&brace(x, (y, h), 1.0)),
             Form::BraceRight => line(&brace(x + w, (y, h), -1.0)),
@@ -323,20 +327,23 @@ impl Form {
                     (left, y + GLASS),
                     waist,
                 ];
-                canvas.polygon(layer, &glass, fill, Some(border));
+                canvas.polygon(layer, &glass, fill, border);
             }
             Form::Junction | Form::Fork => {
-                canvas.polygon(layer, &self.outline(r), Some(border.color), Some(border));
+                let solid = border.map(|s| s.color).or(fill);
+                canvas.polygon(layer, &self.outline(r), solid, border);
             }
             Form::Stop => {
-                canvas.polygon(layer, &self.outline(r), fill, Some(border));
-                canvas.ellipse(
-                    layer,
-                    (cx, cy),
-                    (w / 4.0, h / 4.0),
-                    Some(border.color),
-                    None,
-                );
+                canvas.polygon(layer, &self.outline(r), fill, border);
+                if let Some(stroke) = border {
+                    canvas.ellipse(
+                        layer,
+                        (cx, cy),
+                        (w / 4.0, h / 4.0),
+                        Some(stroke.color),
+                        None,
+                    );
+                }
             }
             Form::Documents | Form::Processes => {
                 for step in [2.0, 1.0, 0.0] {
@@ -350,12 +357,15 @@ impl Form {
                     } else {
                         box_of(behind)
                     };
-                    canvas.polygon(layer, &outline, fill, Some(border));
+                    canvas.polygon(layer, &outline, fill, border);
                 }
             }
-            _ => canvas.polygon(layer, &self.outline(r), fill, Some(border)),
+            _ => canvas.polygon(layer, &self.outline(r), fill, border),
         }
         // What lies on the outline's face.
+        let Some(border) = border else {
+            return;
+        };
         let mut line = |points: &[(f32, f32)]| canvas.polyline(layer, points, border);
         match self {
             Form::LinedRect => line(&[(x + INSET, y), (x + INSET, y + h)]),

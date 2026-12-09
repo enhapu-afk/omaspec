@@ -15,6 +15,9 @@ pub(super) struct Palette {
     /// How far apart the boxes stand (`flowchart.nodeSpacing` and
     /// `rankSpacing`, REQ-110).
     pub spacing: omaspec_uml::graph::Spacing,
+    /// Where a flowchart label wraps (`flowchart.wrappingWidth`, REQ-183);
+    /// none for the default [`super::WRAP`] scaled to the font.
+    pub wrap: Option<f32>,
     pub fill: Paint,
     pub text: Color,
     pub border: Color,
@@ -73,6 +76,7 @@ pub(super) fn palette(theme: &Theme, source: &str) -> Option<Palette> {
         size: theme.font_size.clamp(4.0, 96.0),
         padding: 1.0,
         spacing: omaspec_uml::graph::Spacing::default(),
+        wrap: None,
         fill: Some(fill),
         text,
         border,
@@ -124,7 +128,7 @@ fn must_color(value: &str) -> Option<Color> {
 
 pub(super) struct Look {
     pub fill: Paint,
-    pub border: Stroke,
+    pub border: Option<Stroke>,
     pub text: Color,
 }
 
@@ -138,10 +142,10 @@ pub(super) fn look_for(style: &NodeStyle, fill: Paint, border: Color, text: Colo
     };
     let fill = if style.fill.is_some() { own } else { fill };
     let border_color = match style.stroke.as_ref().or(style.line_color.as_ref()) {
-        None => border,
+        None => Some(border),
         Some(value) => match ink(value)? {
-            Ink::Color(color) => color,
-            Ink::Clear => return None,
+            Ink::Color(color) => Some(color),
+            Ink::Clear => None,
         },
     };
     let text = match &style.text_color {
@@ -160,8 +164,11 @@ pub(super) fn look_for(style: &NodeStyle, fill: Paint, border: Color, text: Colo
         None => None,
         Some(value) => dash_of(value)?,
     };
-    let mut border = Stroke::new(border_color, width);
-    border.dash = dash;
+    let border = border_color.filter(|_| width > 0.0).map(|color| {
+        let mut stroke = Stroke::new(color, width);
+        stroke.dash = dash;
+        stroke
+    });
     Some(Look { fill, border, text })
 }
 

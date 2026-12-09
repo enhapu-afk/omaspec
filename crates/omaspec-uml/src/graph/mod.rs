@@ -182,6 +182,9 @@ pub struct Edge {
     /// box (a class diagram's qualifier): the gap there, or the run
     /// within a rank, keeps it besides its own.
     pub ends: [f32; 2],
+    /// Minimum number of ranks the line spans along the flow (Mermaid's
+    /// extra dashes `---->`, REQ-174). 0 and 1 both mean one rank.
+    pub ranks: u8,
 }
 
 /// Widens each gap a line leaves or reaches a box across by the room its
@@ -517,6 +520,7 @@ pub fn spaced(
                     label_before: None,
                     level: None,
                     tree: None,
+                    ranks: 1,
                 });
                 along.push((index, upper, lower));
                 continue;
@@ -1366,21 +1370,22 @@ fn ranks(n: usize, edges: &[Edge]) -> (Vec<usize>, Vec<bool>) {
         }
     }
 
-    let mut succ = vec![Vec::new(); n];
+    let mut succ: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n];
     let mut indeg = vec![0usize; n];
     for (index, edge) in edges.iter().enumerate() {
         if edge.from == edge.to || back[index] || edge.from >= n || edge.to >= n {
             continue;
         }
-        succ[edge.from].push(edge.to);
+        let step = usize::from(edge.ranks.max(1));
+        succ[edge.from].push((edge.to, step));
         indeg[edge.to] += 1;
     }
     let mut rank = vec![0usize; n];
     let mut queue: std::collections::VecDeque<usize> =
         (0..n).filter(|&node| indeg[node] == 0).collect();
     while let Some(node) = queue.pop_front() {
-        for &next in &succ[node] {
-            rank[next] = rank[next].max(rank[node] + 1);
+        for &(next, step) in &succ[node] {
+            rank[next] = rank[next].max(rank[node] + step);
             indeg[next] -= 1;
             if indeg[next] == 0 {
                 queue.push_back(next);
@@ -1612,18 +1617,23 @@ fn link(slots: &mut [Slot], from: usize, to: usize) {
     slots[to].preds.push(from);
 }
 
-/// A few down and up passes. A node with no neighbor keeps its place.
-/// The order that crosses least stays ([`order`]).
+/// A few down and up passes. A node with no neighbor keeps its place, and
+/// during an up pass on a rank with no crossings below, dead-end real boxes
+/// stay between the barycenters of their real siblings so a lone edge on a
+/// sibling does not pull it past dead-end siblings (REQ-186). The order that
+/// crosses least stays ([`order`]).
 fn sweep(rows: &mut [Vec<usize>], slots: &[Slot]) {
     let mut best = (order::crossings(rows, slots), rows.to_vec());
     for _ in 0..4 {
         for rank in 1..rows.len() {
             let pos = positions(rows, slots.len());
-            sort_row(&mut rows[rank], slots, &pos, true);
+            sort_row(&mut rows[rank], slots, &pos, true, false);
         }
         for rank in (0..rows.len().saturating_sub(1)).rev() {
             let pos = positions(rows, slots.len());
-            sort_row(&mut rows[rank], slots, &pos, false);
+            let clamp_dead = order::between_ranks(&rows[rank], &rows[rank + 1], slots) == 0
+                && (rank == 0 || order::between_ranks(&rows[rank - 1], &rows[rank], slots) == 0);
+            sort_row(&mut rows[rank], slots, &pos, false, clamp_dead);
         }
         order::transpose(rows, slots, |_, _| true);
         let now = order::crossings(rows, slots);
@@ -1642,7 +1652,7 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
     let pos = nest::positions(rows, slots);
     let keys = nest::keys(rows, &pos, frames, count);
     for row in rows.iter_mut() {
-        nest::sort_row(row, slots, &pos, nest::By::Place, frames, &keys);
+        nest::sort_row(row, slots, &pos, nest::By::Place, frames, &keys, false);
     }
     let mut best = (order::crossings(rows, slots), rows.to_vec());
     for _ in 0..4 {
@@ -1651,22 +1661,40 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
         if let Some(first) = rows.first_mut()
             && nest::frames_disagree(first, frames, &keys)
         {
-            nest::sort_row(first, slots, &pos, nest::By::Place, frames, &keys);
+            nest::sort_row(first, slots, &pos, nest::By::Place, frames, &keys, false);
         }
         for rank in 1..rows.len() {
             let pos = nest::positions(rows, slots);
-            nest::sort_row(&mut rows[rank], slots, &pos, nest::By::Preds, frames, &keys);
+            nest::sort_row(
+                &mut rows[rank],
+                slots,
+                &pos,
+                nest::By::Preds,
+                frames,
+                &keys,
+                false,
+            );
         }
         let pos = nest::positions(rows, slots);
         let keys = nest::keys(rows, &pos, frames, count);
         if let Some(last) = rows.last_mut()
             && nest::frames_disagree(last, frames, &keys)
         {
-            nest::sort_row(last, slots, &pos, nest::By::Place, frames, &keys);
+            nest::sort_row(last, slots, &pos, nest::By::Place, frames, &keys, false);
         }
         for rank in (0..rows.len().saturating_sub(1)).rev() {
             let pos = nest::positions(rows, slots);
-            nest::sort_row(&mut rows[rank], slots, &pos, nest::By::Succs, frames, &keys);
+            let clamp_dead = order::between_ranks(&rows[rank], &rows[rank + 1], slots) == 0
+                && (rank == 0 || order::between_ranks(&rows[rank - 1], &rows[rank], slots) == 0);
+            nest::sort_row(
+                &mut rows[rank],
+                slots,
+                &pos,
+                nest::By::Succs,
+                frames,
+                &keys,
+                clamp_dead,
+            );
         }
         order::transpose(rows, slots, |a, b| frames[a] == frames[b]);
         let now = order::crossings(rows, slots);
@@ -1680,7 +1708,19 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
     let keys = nest::keys(rows, &pos, frames, count);
     for rank in 0..rows.len() {
         let pos = nest::positions(rows, slots);
-        nest::sort_row(&mut rows[rank], slots, &pos, nest::By::Both, frames, &keys);
+        let clamp_dead = (rank == 0
+            || order::between_ranks(&rows[rank - 1], &rows[rank], slots) == 0)
+            && (rank + 1 >= rows.len()
+                || order::between_ranks(&rows[rank], &rows[rank + 1], slots) == 0);
+        nest::sort_row(
+            &mut rows[rank],
+            slots,
+            &pos,
+            nest::By::Both,
+            frames,
+            &keys,
+            clamp_dead,
+        );
     }
     // The order that crosses least stays, and two neighbors in the same
     // frames swap where that crosses less ([`order`]).
@@ -1699,8 +1739,8 @@ fn positions(rows: &[Vec<usize>], n: usize) -> Vec<f32> {
     pos
 }
 
-fn sort_row(row: &mut [usize], slots: &[Slot], pos: &[f32], by_preds: bool) {
-    let mut keyed: Vec<(f32, usize, usize)> = row
+fn sort_row(row: &mut [usize], slots: &[Slot], pos: &[f32], by_preds: bool, clamp_dead: bool) {
+    let mut bary: Vec<(f32, bool)> = row
         .iter()
         .enumerate()
         .map(|(index, &slot)| {
@@ -1709,13 +1749,40 @@ fn sort_row(row: &mut [usize], slots: &[Slot], pos: &[f32], by_preds: bool) {
             } else {
                 &slots[slot].succs
             };
-            let bary = if neighbors.is_empty() {
-                index as f32
+            if neighbors.is_empty() {
+                (index as f32, false)
             } else {
-                neighbors.iter().map(|&n| pos[n]).sum::<f32>() / neighbors.len() as f32
-            };
-            (bary, index, slot)
+                let mean = neighbors.iter().map(|&n| pos[n]).sum::<f32>() / neighbors.len() as f32;
+                (mean, true)
+            }
         })
+        .collect();
+    if clamp_dead && !by_preds {
+        let mut lo = f32::NEG_INFINITY;
+        for (i, &slot) in row.iter().enumerate() {
+            if slots[slot].real.is_some() {
+                if bary[i].1 {
+                    lo = lo.max(bary[i].0);
+                } else {
+                    bary[i].0 = bary[i].0.max(lo);
+                }
+            }
+        }
+        let mut hi = f32::INFINITY;
+        for (i, &slot) in row.iter().enumerate().rev() {
+            if slots[slot].real.is_some() {
+                if bary[i].1 {
+                    hi = hi.min(bary[i].0);
+                } else {
+                    bary[i].0 = bary[i].0.min(hi);
+                }
+            }
+        }
+    }
+    let mut keyed: Vec<(f32, usize, usize)> = row
+        .iter()
+        .enumerate()
+        .map(|(index, &slot)| (bary[index].0, index, slot))
         .collect();
     keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     for (index, (_, _, slot)) in keyed.into_iter().enumerate() {

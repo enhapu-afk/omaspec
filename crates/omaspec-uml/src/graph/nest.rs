@@ -303,7 +303,12 @@ pub(super) fn ranks(
             } else {
                 (a, b, from, to)
             };
-            let length = reach(top).1 - reach(bottom).0 + 1;
+            let step = if back[index] {
+                1
+            } else {
+                i64::from(edge.ranks.max(1))
+            };
+            let length = reach(top).1 - reach(bottom).0 + step;
             dag_edges.push((upper, lower, length));
         }
         let mut comp: Vec<usize> = (0..m).collect();
@@ -673,7 +678,7 @@ pub(super) fn order_cross_holds(
         for row in boxes.iter_mut() {
             if frames_disagree(row, frames, &keys) {
                 let row_pos = positions(std::slice::from_ref(row), slots);
-                sort_row(row, slots, &row_pos, By::Place, frames, &keys);
+                sort_row(row, slots, &row_pos, By::Place, frames, &keys, false);
             }
         }
     }
@@ -782,24 +787,71 @@ pub(super) fn sort_row(
     by: By,
     frames: &[Vec<usize>],
     keys: &[f32],
+    clamp_dead: bool,
 ) {
-    let bary: Vec<f32> = row
+    let mut bary: Vec<(f32, bool)> = row
         .iter()
         .map(|&slot| {
             let s = &slots[slot];
             let neighbors: Vec<usize> = match by {
                 By::Preds => s.preds.clone(),
                 By::Succs => s.succs.clone(),
-                By::Both => s.preds.iter().chain(&s.succs).copied().collect(),
+                By::Both => {
+                    // When a real box's successors hang exclusively from it (no
+                    // other parent anchors them), pulling the box toward their
+                    // rank-normalized position in `By::Both` would swap it past
+                    // dead-end siblings (REQ-186).
+                    let unanchored = clamp_dead
+                        && s.real.is_some()
+                        && !s.preds.is_empty()
+                        && !s.succs.is_empty()
+                        && s.succs
+                            .iter()
+                            .all(|&t| slots[t].preds.iter().all(|&p| p == slot));
+                    if unanchored {
+                        s.preds.clone()
+                    } else {
+                        s.preds.iter().chain(&s.succs).copied().collect()
+                    }
+                }
                 By::Place => Vec::new(),
             };
             if neighbors.is_empty() {
-                pos[slot]
+                (pos[slot], false)
             } else {
-                neighbors.iter().map(|&n| pos[n]).sum::<f32>() / neighbors.len() as f32
+                let mean = neighbors.iter().map(|&n| pos[n]).sum::<f32>() / neighbors.len() as f32;
+                (mean, true)
             }
         })
         .collect();
+    if clamp_dead && by == By::Succs {
+        let mut lo: std::collections::BTreeMap<&[usize], f32> = std::collections::BTreeMap::new();
+        for (i, &slot) in row.iter().enumerate() {
+            if slots[slot].real.is_some() {
+                let chain = frames[slot].as_slice();
+                if bary[i].1 {
+                    lo.entry(chain)
+                        .and_modify(|v| *v = v.max(bary[i].0))
+                        .or_insert(bary[i].0);
+                } else if let Some(&bound) = lo.get(chain) {
+                    bary[i].0 = bary[i].0.max(bound);
+                }
+            }
+        }
+        let mut hi: std::collections::BTreeMap<&[usize], f32> = std::collections::BTreeMap::new();
+        for (i, &slot) in row.iter().enumerate().rev() {
+            if slots[slot].real.is_some() {
+                let chain = frames[slot].as_slice();
+                if bary[i].1 {
+                    hi.entry(chain)
+                        .and_modify(|v| *v = v.min(bary[i].0))
+                        .or_insert(bary[i].0);
+                } else if let Some(&bound) = hi.get(chain) {
+                    bary[i].0 = bary[i].0.min(bound);
+                }
+            }
+        }
+    }
     // The first place in the rank each frame holds, which breaks a tie
     // between two of them, or between one and a slot.
     let mut first = vec![usize::MAX; keys.len()];
@@ -813,7 +865,7 @@ pub(super) fn sort_row(
         frames[slot]
             .iter()
             .map(|&f| (keys[f], first[f]))
-            .chain([(bary[index], index)])
+            .chain([(bary[index].0, index)])
             .collect()
     };
     let mut keyed: Vec<(Vec<(f32, usize)>, usize)> = (0..row.len())
@@ -1530,6 +1582,7 @@ mod tests {
             label_before: None,
             level: None,
             tree: None,
+            ranks: 1,
         }
     }
 

@@ -23,8 +23,8 @@ struct Item {
     line: Option<usize>,
     severity: Severity,
     message: String,
-    /// Only the Java PlantUML draws the diagram (`--strict` fails on it).
-    java_only: bool,
+    /// Only the Java PlantUML or mmdr draws the diagram (`--strict` fails on it).
+    external_only: bool,
 }
 
 #[derive(Serialize)]
@@ -66,12 +66,14 @@ pub fn check(dir: &Path, json: bool, strict: bool, github: bool) -> Result<ExitC
         let input = read_input(Some(&dir.join(relative)))?;
         let file = crate::specs::file_name(relative);
         for finding in projects.findings(&input, None, Some(dir)) {
+            let external_only =
+                omaspec_core::lint::only_java(&finding) || omaspec_core::lint::only_mmdr(&finding);
             items.push(Item {
                 file: file.clone(),
                 code: finding.code,
                 line: Some(finding.line + 1),
                 severity: finding.severity,
-                java_only: finding.java_only,
+                external_only,
                 message: finding.message,
             });
         }
@@ -88,7 +90,7 @@ pub fn check(dir: &Path, json: bool, strict: bool, github: bool) -> Result<ExitC
                     line: held.line,
                     severity: Severity::Error,
                     message,
-                    java_only: false,
+                    external_only: false,
                 });
             }
             continue;
@@ -104,9 +106,9 @@ pub fn check(dir: &Path, json: bool, strict: bool, github: bool) -> Result<ExitC
 
     let (errors, warnings, infos) = counts(&items);
     let differ = pictures.iter().filter(|p| !p.same).count();
-    // A diagram only the Java PlantUML draws is drawn nowhere else.
-    let java = items.iter().any(|item| item.java_only);
-    let failed = errors > 0 || (strict && (warnings > 0 || java)) || differ > 0;
+    // A diagram only the Java PlantUML or mmdr draws fails under `--strict`.
+    let external = items.iter().any(|item| item.external_only);
+    let failed = errors > 0 || (strict && (warnings > 0 || external)) || differ > 0;
     let annotate = github || in_actions();
 
     if json {

@@ -161,6 +161,7 @@ fn paint(
             label_before: None,
             level: None,
             tree: None,
+            ranks: 1,
         });
     }
     let layout = graph::layout(&nodes, &edges, Direction::Right);
@@ -416,6 +417,7 @@ fn measure_subsystem(block: &Block, skin: &Skin, family: Family) -> Result<Block
             label_before: None,
             level: None,
             tree: None,
+            ranks: 1,
         });
     }
     let laid = graph::layout(&nodes, &edges, Direction::Right);

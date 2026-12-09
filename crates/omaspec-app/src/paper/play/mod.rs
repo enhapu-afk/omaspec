@@ -315,6 +315,10 @@ impl Play {
                         .map(move |outline| (state, outline))
                 })
                 .collect();
+            play.chrome = [omaspec_uml::TITLE_PART, "header", "caption", "footer"]
+                .into_iter()
+                .filter_map(|part| Outline::part_bounds(tree, part))
+                .collect();
         }
     }
 

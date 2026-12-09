@@ -305,11 +305,13 @@ pub fn front_title(source: &str) -> Option<(usize, &str)> {
 }
 
 /// The lines of a Mermaid front matter that every drawer draws as they
-/// ask, past its `title`: a `config:` that holds only a `look`, `classic`
-/// or `handDrawn`, which the drawer reads itself (docs/adr/0023), and the
-/// settings of a diagram's own section its drawer carries out
-/// ([`Front::with`]). Any other setting may change the picture, so a
-/// reader that does not know it leaves the diagram to mmdr.
+/// ask, past its `title`: a `config:` that holds settings the renderer
+/// applies to its theme (`theme`, `fontFamily`, `fontSize`,
+/// `themeVariables`), a `look` (`classic` or `handDrawn`, docs/adr/0023),
+/// settings that change no picture, and the settings of a diagram's own
+/// section its drawer carries out ([`Front::with`]). Any other setting
+/// may change the picture, so a reader that does not know it leaves the
+/// diagram to mmdr.
 #[derive(Debug, Default)]
 pub(crate) struct Front {
     /// How far `config:` is indented, while its keys follow.
@@ -317,8 +319,193 @@ pub(crate) struct Front {
     /// The diagram's own section (`gitGraph`) and the keys of it its
     /// drawer carries out.
     section: Option<(&'static str, &'static [&'static str])>,
-    /// How far that section is indented, while its keys follow.
-    inside: Option<usize>,
+    /// The nested block currently open under `config:`, and its indent.
+    inside: Option<(usize, FrontBlock)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrontBlock {
+    Section,
+    ThemeVariables,
+    NoPictureList,
+}
+
+/// The themes `omaspec-render`'s `apply_init` applies from front matter.
+const FRONT_THEMES: [&str; 7] = [
+    "default", "base", "dark", "forest", "neutral", "mermaid", "modern",
+];
+
+/// Settings that change no picture (mirroring `omaspec_core::settings::NO_PICTURE`).
+const FRONT_NO_PICTURE: [&str; 11] = [
+    "securityLevel",
+    "startOnLoad",
+    "logLevel",
+    "maxTextSize",
+    "maxEdges",
+    "deterministicIds",
+    "deterministicIDSeed",
+    "secure",
+    "suppressErrorRendering",
+    "legacyMathML",
+    "forceLegacyMathML",
+];
+
+/// `themeVariables` keys that `omaspec-render`'s `apply_init` carries out.
+const FRONT_THEME_VARS: [&str; 31] = [
+    "primaryColor",
+    "primaryTextColor",
+    "primaryBorderColor",
+    "lineColor",
+    "secondaryColor",
+    "tertiaryColor",
+    "textColor",
+    "background",
+    "edgeLabelBackground",
+    "clusterBkg",
+    "clusterBorder",
+    "actorBkg",
+    "actorBorder",
+    "actorLine",
+    "noteBkg",
+    "noteBorderColor",
+    "activationBkgColor",
+    "activationBorderColor",
+    "fontFamily",
+    "fontSize",
+    "pieTitleTextColor",
+    "pieTitleTextSize",
+    "pieSectionTextColor",
+    "pieSectionTextSize",
+    "pieLegendTextColor",
+    "pieLegendTextSize",
+    "pieStrokeColor",
+    "pieOuterStrokeColor",
+    "pieStrokeWidth",
+    "pieOuterStrokeWidth",
+    "pieOpacity",
+];
+
+fn is_front_theme_var(key: &str) -> bool {
+    FRONT_THEME_VARS.contains(&key)
+        || key
+            .strip_prefix("pie")
+            .and_then(|n| n.parse::<u8>().ok())
+            .is_some_and(|n| (1..=12).contains(&n))
+}
+
+fn front_font_size(value: &str) -> bool {
+    let value = value.trim().trim_matches(['"', '\'']).trim();
+    let number = value
+        .strip_suffix("px")
+        .or_else(|| value.strip_suffix("PX"))
+        .unwrap_or(value)
+        .trim();
+    number
+        .parse::<f32>()
+        .ok()
+        .is_some_and(|size| (4.0..=96.0).contains(&size))
+}
+
+/// Strips a YAML trailing comment (` #…`) outside single or double quotes.
+fn strip_yaml_comment(value: &str) -> &str {
+    let bytes = value.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if q == b'"' && b == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => match b {
+                b'"' | b'\'' => quote = Some(b),
+                b'#' if i > 0 && bytes[i - 1].is_ascii_whitespace() => {
+                    return &value[..i];
+                }
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    value
+}
+
+/// Splits a YAML flow mapping body on top-level `,` outside quotes.
+fn split_yaml_flow(inner: &str) -> Vec<&str> {
+    let bytes = inner.as_bytes();
+    let mut parts = Vec::new();
+    let mut quote: Option<u8> = None;
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if q == b'"' && b == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => match b {
+                b'"' | b'\'' => quote = Some(b),
+                b',' => {
+                    parts.push(&inner[start..i]);
+                    start = i + 1;
+                }
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    parts.push(&inner[start..]);
+    parts
+}
+
+fn front_theme_var_ok(key: &str, value: &str) -> bool {
+    if !is_front_theme_var(key) {
+        return false;
+    }
+    match key {
+        "fontSize" => front_font_size(value),
+        "fontFamily" => !value.is_empty(),
+        _ => true,
+    }
+}
+
+fn front_inline_ok(value: &str, allowed: impl Fn(&str, &str) -> bool) -> bool {
+    let Some(inner) = value
+        .strip_prefix('{')
+        .and_then(|rest| rest.strip_suffix('}'))
+    else {
+        return false;
+    };
+    if inner.trim().is_empty() {
+        return true;
+    }
+    for pair in split_yaml_flow(inner) {
+        let pair = pair.trim();
+        if pair.is_empty() {
+            continue;
+        }
+        let Some((key, val)) = pair.split_once(':') else {
+            return false;
+        };
+        let key = key.trim().trim_matches(['"', '\'']);
+        let val = val.trim().trim_matches(['"', '\'']);
+        if !allowed(key, val) {
+            return false;
+        }
+    }
+    true
 }
 
 impl Front {
@@ -336,34 +523,71 @@ impl Front {
     pub(crate) fn drawn(&mut self, raw: &str) -> bool {
         let text = raw.trim();
         let indent = raw.len() - raw.trim_start().len();
-        if let Some(at) = self.inside {
+        if let Some((at, block)) = self.inside {
             if indent > at {
-                let keys = self.section.map_or(&[][..], |(_, keys)| keys);
-                return text
-                    .split_once(':')
-                    .is_some_and(|(key, _)| keys.contains(&key.trim()));
+                if block == FrontBlock::NoPictureList {
+                    return text.starts_with("- ") || text == "-";
+                }
+                return text.split_once(':').is_some_and(|(key, value)| {
+                    let key = key.trim().trim_matches(['"', '\'']);
+                    let value = strip_yaml_comment(value).trim().trim_matches(['"', '\'']);
+                    match block {
+                        FrontBlock::Section => {
+                            self.section.is_some_and(|(_, keys)| keys.contains(&key))
+                        }
+                        FrontBlock::ThemeVariables => front_theme_var_ok(key, value),
+                        FrontBlock::NoPictureList => unreachable!(),
+                    }
+                });
             }
             self.inside = None;
         }
         if let Some(at) = self.config {
             if indent > at {
-                if let Some((name, _)) = self.section
-                    && text.strip_suffix(':').is_some_and(|key| key.trim() == name)
+                let Some((key, raw_value)) = text.split_once(':') else {
+                    return false;
+                };
+                let key = key.trim().trim_matches(['"', '\'']);
+                let value = strip_yaml_comment(raw_value).trim();
+                let unquoted = value.trim_matches(['"', '\'']);
+                if let Some((name, keys)) = self.section
+                    && key == name
                 {
-                    self.inside = Some(indent);
-                    return true;
+                    if value.is_empty() {
+                        self.inside = Some((indent, FrontBlock::Section));
+                        return true;
+                    }
+                    return front_inline_ok(value, |k, _| keys.contains(&k));
                 }
-                return text.split_once(':').is_some_and(|(key, value)| {
-                    let value = value.split(" #").next().unwrap_or_default();
-                    let value = value.trim().trim_matches(['"', '\'']);
-                    key.trim() == "look"
-                        && (value.eq_ignore_ascii_case("classic")
-                            || value.eq_ignore_ascii_case("handDrawn"))
-                });
+                if key == "themeVariables" {
+                    if value.is_empty() {
+                        self.inside = Some((indent, FrontBlock::ThemeVariables));
+                        return true;
+                    }
+                    return front_inline_ok(value, front_theme_var_ok);
+                }
+                return match key {
+                    "look" => {
+                        unquoted.eq_ignore_ascii_case("classic")
+                            || unquoted.eq_ignore_ascii_case("handDrawn")
+                    }
+                    "theme" => FRONT_THEMES
+                        .iter()
+                        .any(|t| unquoted.eq_ignore_ascii_case(t)),
+                    "fontFamily" => !unquoted.is_empty(),
+                    "fontSize" => front_font_size(value),
+                    other if FRONT_NO_PICTURE.contains(&other) => {
+                        if value.is_empty() {
+                            self.inside = Some((indent, FrontBlock::NoPictureList));
+                        }
+                        true
+                    }
+                    _ => false,
+                };
             }
             self.config = None;
         }
-        if text == "config:" {
+        if strip_yaml_comment(text).trim() == "config:" {
             self.config = Some(indent);
             return true;
         }
@@ -436,8 +660,21 @@ mod tests {
             [true, true]
         );
         assert_eq!(
-            drawn(&["config:", "  theme: dark", "  look: neo"]),
-            [true, false, false]
+            drawn(&[
+                "config:",
+                "  theme: dark",
+                "  fontSize: 12",
+                "  fontFamily: Inter",
+                "  themeVariables:",
+                "    fontSize: 14px",
+                "    primaryColor: '#112233'",
+                "    unknownVar: 1",
+                "  look: neo",
+                "  theme: unknown",
+            ]),
+            [
+                true, true, true, true, true, true, true, false, false, false
+            ]
         );
         assert_eq!(drawn(&["look: handDrawn"]), [false]);
         // A section of the diagram's own, with the keys its drawer knows.
@@ -557,5 +794,26 @@ mod tests {
             texts("@startuml\n!define X 1\n@enduml\n"),
             [(1, "!define X 1")]
         );
+    }
+
+    #[test]
+    fn front_drawn_accepts_quoted_commas_hashes_empty_maps_and_pie_sizes() {
+        let ok = "\
+---
+config: # frontmatter comment
+  fontFamily: \"Inter, sans-serif\"
+  fontSize: \"14PX\"
+  themeVariables: { fontFamily: \"Font #1, sans-serif\", pieTitleTextSize: 18 }
+  secure:
+    - securityLevel
+---
+pie
+  \"A\" : 1
+";
+        assert!(front_lines(ok).is_ok(), "{:?}", front_lines(ok));
+        let mut git_front = Front::with("gitGraph", &["mainBranchName"]);
+        for line in ["config:", "  gitGraph: {}", "  themeVariables: {}"] {
+            assert!(git_front.drawn(line), "rejected `{line}`");
+        }
     }
 }

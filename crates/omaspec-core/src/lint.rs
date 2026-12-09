@@ -101,6 +101,12 @@ impl Finding {
         }
     }
 
+    /// The hint that only mmdr draws the Mermaid diagram, for `reason` on
+    /// `line`.
+    pub fn mmdr(line: usize, reason: impl Into<String>) -> Self {
+        Self::new("mmdr-only", line, Severity::Info, reason)
+    }
+
     /// The finding with what it asks of whoever puts it right.
     #[must_use]
     pub fn asking(mut self, task: Task) -> Self {
@@ -402,6 +408,13 @@ fn said(declined: omaspec_uml::Declined) -> Option<Finding> {
 /// not drawn where Java is not.
 pub fn only_java(finding: &Finding) -> bool {
     finding.java_only
+}
+
+/// Whether `finding` says that Omaspec's native Mermaid drawer declined
+/// the diagram and left it to mmdr: a hint, which `--strict` holds as a
+/// failure (REQ-027).
+pub fn only_mmdr(finding: &Finding) -> bool {
+    finding.code == "mmdr-only"
 }
 
 /// How [`engine`]'s finding ends when only Java draws the diagram.

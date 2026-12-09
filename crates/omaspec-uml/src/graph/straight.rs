@@ -191,13 +191,19 @@ fn snap(
         if !clear {
             continue;
         }
-        // The label follows its run, onto nothing else.
+        // The label follows its run, onto nothing else and clear of other lines.
         if let Some(rect) = label(&moved) {
+            let roomy = Rect {
+                x: rect.x - MARGIN,
+                y: rect.y - MARGIN,
+                w: rect.w + 2.0 * MARGIN,
+                h: rect.h + 2.0 * MARGIN,
+            };
             let lined = lines
                 .iter()
                 .enumerate()
                 .filter(|&(other, _)| other != index)
-                .any(|(_, line)| line.windows(2).any(|s| cuts(s[0], s[1], rect)));
+                .any(|(_, line)| line.windows(2).any(|s| cuts(s[0], s[1], roomy)));
             if lined || boxes.iter().any(|&solid| overlap(solid, rect)) {
                 continue;
             }
@@ -413,17 +419,17 @@ fn absorb(
             continue;
         }
         // The label follows its run, onto nothing else and not up against
-        // other words or a box.
+        // other lines, other words or a box.
         if let Some(rect) = label(&moved) {
-            let lined = others
-                .iter()
-                .any(|line| line.windows(2).any(|s| cuts(s[0], s[1], rect)));
             let roomy = Rect {
                 x: rect.x - MARGIN,
                 y: rect.y - MARGIN,
                 w: rect.w + 2.0 * MARGIN,
                 h: rect.h + 2.0 * MARGIN,
             };
+            let lined = others
+                .iter()
+                .any(|line| line.windows(2).any(|s| cuts(s[0], s[1], roomy)));
             if lined || solids.iter().any(|&solid| overlap(solid, roomy)) {
                 continue;
             }

@@ -283,8 +283,11 @@ impl Canvas {
         line: usize,
         paint: impl FnOnce(&mut Canvas) -> T,
     ) -> T {
-        if self.marks_parts && !self.written.iter().any(|(part, _)| part == name) {
-            self.written.push((name.to_owned(), line));
+        if self.marks_parts && !name.is_empty() {
+            let id = part_id(name);
+            if !self.written.iter().any(|(part, _)| part == &id) {
+                self.written.push((id, line));
+            }
         }
         self.part(name, paint)
     }

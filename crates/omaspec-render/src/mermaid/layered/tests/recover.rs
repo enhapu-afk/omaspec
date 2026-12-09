@@ -97,10 +97,7 @@ fn an_unknown_shape_or_an_image_declines() {
     ] {
         let parsed = parse_mermaid_strict(source).unwrap();
         let mut slot = None;
-        assert!(
-            apply(&parsed.graph, source, &mut slot).is_none(),
-            "{source}"
-        );
+        assert!(apply(&parsed.graph, source, &mut slot).is_err(), "{source}");
     }
 }
 

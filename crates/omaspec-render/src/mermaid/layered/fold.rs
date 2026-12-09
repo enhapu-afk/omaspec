@@ -189,6 +189,7 @@ pub(super) fn fold(
     let mut kept = HashMap::new();
     let mut moved: HashMap<String, (usize, bool)> = HashMap::new();
     let mut edges_written = Vec::with_capacity(graph.edges.len());
+    let mut edges_ranks: Vec<u8> = Vec::with_capacity(graph.edges.len());
     out.edges = Vec::with_capacity(graph.edges.len());
     for (index, edge) in graph.edges.iter().enumerate() {
         let (from, end) = (to(&edge.from), to(&edge.to));
@@ -203,20 +204,29 @@ pub(super) fn fold(
         let touches_folded = shifted
             || folded_ids.contains(edge.from.as_str())
             || folded_ids.contains(edge.to.as_str());
+        let hidden_edge = fix.invisible.contains(&index);
+        let edge_rank = fix
+            .ranks
+            .get(&index)
+            .copied()
+            .unwrap_or_else(|| written.ranks.get(index).copied().unwrap_or(1));
         // Of the lines moved onto a folded box, one of those alike, whose
-        // words then no one line writes.
+        // words then no one line writes. Keep visible (`---`) and invisible
+        // (`~~~`) edges distinct so neither swallows the other.
         if touches_folded {
-            let key = format!("{edge:?}");
+            let key = format!("{hidden_edge}:{edge:?}");
             if let Some(&(first, first_shifted)) = moved.get(&key) {
                 if shifted {
                     if first_shifted {
                         edges_written[first] = None;
+                        edges_ranks[first] = edges_ranks[first].max(edge_rank);
                     }
                     continue;
                 } else if first_shifted {
                     // An explicit line to the folded box replaces an alike
                     // redirected one and keeps its own source line.
                     edges_written[first] = written.edges.get(index).copied().flatten();
+                    edges_ranks[first] = edge_rank;
                     moved.insert(key, (first, false));
                     continue;
                 }
@@ -226,6 +236,7 @@ pub(super) fn fold(
         }
         kept.insert(index, out.edges.len());
         edges_written.push(written.edges.get(index).copied().flatten());
+        edges_ranks.push(edge_rank);
         out.edges.push(edge);
     }
     let mut nodes = written.nodes.clone();
@@ -239,6 +250,7 @@ pub(super) fn fold(
     }
     let written = Written {
         edges: edges_written,
+        ranks: edges_ranks,
         nodes,
         subgraphs: kept_subgraphs
             .iter()
@@ -251,6 +263,7 @@ pub(super) fn fold(
             .iter()
             .filter_map(|i| kept.get(i).copied())
             .collect(),
+        ranks: std::collections::HashMap::new(),
         doubles: fix
             .doubles
             .iter()

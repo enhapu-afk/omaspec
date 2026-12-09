@@ -30,6 +30,32 @@ fn places(rows: &[Vec<usize>], n: usize) -> Vec<usize> {
 }
 
 /// The crossings between the lines from `upper` to `lower`, its next rank.
+pub(super) fn between_ranks(upper: &[usize], lower: &[usize], slots: &[Slot]) -> usize {
+    let mut lower_pos = vec![usize::MAX; slots.len()];
+    for (index, &v) in lower.iter().enumerate() {
+        lower_pos[v] = index;
+    }
+    let mut ends: Vec<(usize, usize)> = Vec::new();
+    for (u_idx, &u) in upper.iter().enumerate() {
+        for &v in &slots[u].succs {
+            let v_idx = lower_pos[v];
+            if v_idx != usize::MAX {
+                ends.push((u_idx, v_idx));
+            }
+        }
+    }
+    let mut count = 0;
+    for (i, &(a1, b1)) in ends.iter().enumerate() {
+        for &(a2, b2) in &ends[i + 1..] {
+            if (a1 < a2 && b1 > b2) || (a1 > a2 && b1 < b2) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// The crossings between the lines from `upper` to `lower`, its next rank.
 fn between(upper: &[usize], lower: &[usize], slots: &[Slot], place: &[usize]) -> usize {
     let mut ends: Vec<(usize, usize)> = Vec::new();
     for &u in upper {
@@ -493,6 +519,7 @@ mod tests {
                         label_before: None,
                         level: None,
                         tree: None,
+                        ranks: 1,
                     }
                 })
                 .filter(|e| e.from != e.to)

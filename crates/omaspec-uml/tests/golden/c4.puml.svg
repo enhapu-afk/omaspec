@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1154" height="762" viewBox="0 0 1154 762" data-omaspec="parts">
+<svg xmlns="http://www.w3.org/2000/svg" width="1135" height="762" viewBox="0 0 1135 762" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
 <g class="person-rider" id="person-rider">
@@ -6,11 +6,11 @@
 <rect x="224.61" y="101.28" width="190.58" height="69.22" rx="24" ry="24" fill="#08427B" stroke="#4A8BCB" stroke-width="0.5"/>
 </g>
 <g class="person-mechanic" id="person-mechanic">
-<ellipse cx="654.17" cy="92.28" rx="13" ry="13" fill="#08427B" stroke="#4A8BCB" stroke-width="0.5"/>
-<rect x="550.11" y="101.28" width="208.12" height="69.22" rx="24" ry="24" fill="#08427B" stroke="#4A8BCB" stroke-width="0.5"/>
+<ellipse cx="635.17" cy="92.28" rx="13" ry="13" fill="#08427B" stroke="#4A8BCB" stroke-width="0.5"/>
+<rect x="531.11" y="101.28" width="208.12" height="69.22" rx="24" ry="24" fill="#08427B" stroke="#4A8BCB" stroke-width="0.5"/>
 </g>
 <g class="rectangle-rental" id="rectangle-rental">
-<rect x="207.52" y="270.61" width="670.66" height="470.66" rx="8" ry="8" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="7,5"/>
+<rect x="207.52" y="270.61" width="642.14" height="470.66" rx="8" ry="8" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="7,5"/>
 </g>
 <g class="rectangle-app" id="rectangle-app">
 <rect x="219.52" y="323.2" width="200.76" height="79.51" rx="8" ry="8" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
@@ -26,32 +26,32 @@
 <ellipse cx="611.24" cy="473.98" rx="85.13" ry="9" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
 </g>
 <g class="queue-events" id="queue-events">
-<ellipse cx="520.48" cy="689.51" rx="10" ry="39.76" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
-<rect x="520.48" y="649.76" width="202.13" height="79.51" fill="#2C76BF"/>
-<line x1="520.48" y1="649.76" x2="722.61" y2="649.76" fill="none" stroke="#4A8BCB" stroke-width="0.5"/>
-<line x1="520.48" y1="729.27" x2="722.61" y2="729.27" fill="none" stroke="#4A8BCB" stroke-width="0.5"/>
-<ellipse cx="722.61" cy="689.51" rx="10" ry="39.76" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
+<ellipse cx="514.34" cy="689.51" rx="10" ry="39.76" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
+<rect x="514.34" y="649.76" width="202.13" height="79.51" fill="#2C76BF"/>
+<line x1="514.34" y1="649.76" x2="716.47" y2="649.76" fill="none" stroke="#4A8BCB" stroke-width="0.5"/>
+<line x1="514.34" y1="729.27" x2="716.47" y2="729.27" fill="none" stroke="#4A8BCB" stroke-width="0.5"/>
+<ellipse cx="716.47" cy="689.51" rx="10" ry="39.76" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
 </g>
 <g class="rectangle-workshop" id="rectangle-workshop">
-<rect x="616.16" y="323.2" width="169.87" height="79.51" rx="8" ry="8" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
+<rect x="597.15" y="323.2" width="169.87" height="79.51" rx="8" ry="8" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
 </g>
 <g class="rectangle-payments" id="rectangle-payments">
 <rect x="0" y="657.9" width="163.52" height="63.22" rx="8" ry="8" fill="#999999" stroke="#888888" stroke-width="0.5"/>
 </g>
 <g class="rectangle-locks" id="rectangle-locks">
-<rect x="802.23" y="93.28" width="149.05" height="63.22" rx="8" ry="8" fill="#999999" stroke="#888888" stroke-width="0.5"/>
+<rect x="783.23" y="93.28" width="149.05" height="63.22" rx="8" ry="8" fill="#999999" stroke="#888888" stroke-width="0.5"/>
 </g>
 <g class="rectangle-c4_legend" id="rectangle-c4_legend">
-<rect x="995.27" y="26.3" width="137.94" height="197.18" rx="8" ry="8" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="2,4"/>
+<rect x="976.28" y="26.3" width="137.94" height="197.18" rx="8" ry="8" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="2,4"/>
 </g>
 <g class="rectangle-c4_legend_0" id="rectangle-c4_legend_0">
-<rect x="1032.5" y="62.59" width="63.48" height="28.3" rx="8" ry="8" fill="#08427B" stroke="#4A8BCB" stroke-width="0.5"/>
+<rect x="1013.51" y="62.59" width="63.48" height="28.3" rx="8" ry="8" fill="#08427B" stroke="#4A8BCB" stroke-width="0.5"/>
 </g>
 <g class="rectangle-c4_legend_1" id="rectangle-c4_legend_1">
-<rect x="1007.27" y="122.89" width="113.94" height="28.3" rx="8" ry="8" fill="#999999" stroke="#888888" stroke-width="0.5"/>
+<rect x="988.28" y="122.89" width="113.94" height="28.3" rx="8" ry="8" fill="#999999" stroke="#888888" stroke-width="0.5"/>
 </g>
 <g class="rectangle-c4_legend_2" id="rectangle-c4_legend_2">
-<rect x="1025.58" y="183.18" width="77.32" height="28.3" rx="8" ry="8" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
+<rect x="1006.59" y="183.18" width="77.32" height="28.3" rx="8" ry="8" fill="#2C76BF" stroke="#4A8BCB" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
@@ -59,13 +59,13 @@
 <polyline points="319.9,170.5 319.9,317.7" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-locks-events-_3c_b_3e_Reports_3c__2f_b_3e_" id="link-locks-events-_3c_b_3e_Reports_3c__2f_b_3e_">
-<path d="M830.04,156.5 L830.04,581.76 C830.04,608.27 808.55,629.76 782.04,629.76 L735.11,629.76 C727.1,629.76 720.61,636.25 720.61,644.26 L720.61,644.26" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M811.02,156.5 L811.02,581.76 C811.02,608.27 789.53,629.76 763.02,629.76 L728.97,629.76 C720.96,629.76 714.47,636.25 714.47,644.26 L714.47,644.26" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-api-payments-_3c_b_3e_Charges_3c__2f_b_3e_" id="link-api-payments-_3c_b_3e_Charges_3c__2f_b_3e_">
 <path d="M231.52,557.99 L231.52,557.99 C231.52,572.08 220.1,583.49 206.02,583.49 L129.76,583.49 C103.25,583.49 81.76,604.98 81.76,631.49 L81.76,652.4" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-mechanic-workshop-_3c_b_3e_Uses_3c__2f_b_3e_" id="link-mechanic-workshop-_3c_b_3e_Uses_3c__2f_b_3e_">
-<polyline points="701.1,170.5 701.1,317.7" fill="none" stroke="#181818" stroke-width="1"/>
+<polyline points="682.09,170.5 682.09,317.7" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-app-api-_3c_b_3e_Calls_3c__2f_b_3e_" id="link-app-api-_3c_b_3e_Calls_3c__2f_b_3e_">
 <polyline points="298.33,402.72 298.33,472.98" fill="none" stroke="#181818" stroke-width="1"/>
@@ -74,22 +74,22 @@
 <polyline points="377.14,518.24 520.61,518.24" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-api-events-_3c_b_3e_Listens_20_to_3c__2f_b_3e_" id="link-api-events-_3c_b_3e_Listens_20_to_3c__2f_b_3e_">
-<path d="M365.14,557.99 L365.14,557.99 C365.14,572.08 376.56,583.49 390.64,583.49 L501.93,583.49 C528.44,583.49 549.93,604.98 549.93,631.49 L549.93,644.26" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M365.14,557.99 L365.14,557.99 C365.14,572.08 376.56,583.49 390.64,583.49 L547.45,583.49 C573.96,583.49 595.45,604.98 595.45,631.49 L595.45,644.26" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-workshop-events-_3c_b_3e_Low_20_battery_2c__20_flat_20_tyre_3c__2f_b_3e_" id="link-workshop-events-_3c_b_3e_Low_20_battery_2c__20_flat_20_tyre_3c__2f_b_3e_">
-<path d="M740.37,408.22 L740.37,535.49 C740.37,562 718.88,583.49 692.37,583.49 L677.77,583.49 C651.26,583.49 629.77,604.98 629.77,631.49 L629.77,649.76" fill="none" stroke="#181818" stroke-width="1"/>
+<path d="M740.37,408.22 L740.37,535.49 C740.37,562 718.88,583.49 692.37,583.49 L655.45,583.49 C628.94,583.49 607.45,604.98 607.45,631.49 L607.45,649.76" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-rider-app-_3c_b_3e_Uses_3c__2f_b_3e_">
 <polygon points="315.9,313.2 319.9,323.2 323.9,313.2 319.9,317.7" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-locks-events-_3c_b_3e_Reports_3c__2f_b_3e_">
-<polygon points="716.61,639.76 720.61,649.76 724.61,639.76 720.61,644.26" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="710.47,639.76 714.47,649.76 718.47,639.76 714.47,644.26" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-api-payments-_3c_b_3e_Charges_3c__2f_b_3e_">
 <polygon points="77.76,647.9 81.76,657.9 85.76,647.9 81.76,652.4" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-mechanic-workshop-_3c_b_3e_Uses_3c__2f_b_3e_">
-<polygon points="697.1,313.2 701.1,323.2 705.1,313.2 701.1,317.7" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="678.09,313.2 682.09,323.2 686.09,313.2 682.09,317.7" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-app-api-_3c_b_3e_Calls_3c__2f_b_3e_">
 <polygon points="294.33,468.48 298.33,478.48 302.33,468.48 298.33,472.98" fill="#181818" stroke="#181818" stroke-width="1"/>
@@ -98,7 +98,7 @@
 <polygon points="516.11,522.24 526.11,518.24 516.11,514.24 520.61,518.24" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-api-events-_3c_b_3e_Listens_20_to_3c__2f_b_3e_">
-<polygon points="545.93,639.76 549.93,649.76 553.93,639.76 549.93,644.26" fill="#181818" stroke="#181818" stroke-width="1"/>
+<polygon points="591.45,639.76 595.45,649.76 599.45,639.76 595.45,644.26" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-workshop-events-_3c_b_3e_Low_20_battery_2c__20_flat_20_tyre_3c__2f_b_3e_">
 <polygon points="744.37,412.72 740.37,402.72 736.37,412.72 740.37,408.22" fill="#181818" stroke="#181818" stroke-width="1"/>
@@ -113,14 +113,14 @@
 </g>
 <g class="person-mechanic">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="615.75" y="125.13" font-size="16" fill="#FFFFFF" font-weight="bold" textLength="76.83" lengthAdjust="spacing">Mechanic</tspan>
-<tspan x="568.11" y="158.19" font-size="13" fill="#FFFFFF" textLength="172.12" lengthAdjust="spacing">Keeps the bikes on the road</tspan>
+<tspan x="596.75" y="125.13" font-size="16" fill="#FFFFFF" font-weight="bold" textLength="76.83" lengthAdjust="spacing">Mechanic</tspan>
+<tspan x="549.11" y="158.19" font-size="13" fill="#FFFFFF" textLength="172.12" lengthAdjust="spacing">Keeps the bikes on the road</tspan>
 </text>
 </g>
 <g class="rectangle-rental">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="506.52" y="289.6" font-size="14" fill="#000000" font-weight="bold" textLength="72.66" lengthAdjust="spacing">Bike rental</tspan>
-<tspan x="516.17" y="305.9" font-size="12" fill="#000000" font-weight="bold" textLength="53.35" lengthAdjust="spacing">[System]</tspan>
+<tspan x="492.26" y="289.6" font-size="14" fill="#000000" font-weight="bold" textLength="72.66" lengthAdjust="spacing">Bike rental</tspan>
+<tspan x="501.91" y="305.9" font-size="12" fill="#000000" font-weight="bold" textLength="53.35" lengthAdjust="spacing">[System]</tspan>
 </text>
 </g>
 <g class="rectangle-app">
@@ -146,16 +146,16 @@
 </g>
 <g class="queue-events">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="571.05" y="670.6" font-size="16" fill="#FFFFFF" font-weight="bold" textLength="90.99" lengthAdjust="spacing">Bike events</tspan>
-<tspan x="564.75" y="687.37" font-size="12" fill="#FFFFFF" textLength="103.58" lengthAdjust="spacing">[Container: NATS]</tspan>
-<tspan x="532.48" y="719.96" font-size="13" fill="#FFFFFF" textLength="168.13" lengthAdjust="spacing">Where each bike is, its lock</tspan>
+<tspan x="564.91" y="670.6" font-size="16" fill="#FFFFFF" font-weight="bold" textLength="90.99" lengthAdjust="spacing">Bike events</tspan>
+<tspan x="558.61" y="687.37" font-size="12" fill="#FFFFFF" textLength="103.58" lengthAdjust="spacing">[Container: NATS]</tspan>
+<tspan x="526.34" y="719.96" font-size="13" fill="#FFFFFF" textLength="168.13" lengthAdjust="spacing">Where each bike is, its lock</tspan>
 </text>
 </g>
 <g class="rectangle-workshop">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="660.59" y="344.05" font-size="16" fill="#FFFFFF" font-weight="bold" textLength="81.02" lengthAdjust="spacing">Workshop</tspan>
-<tspan x="640.21" y="360.82" font-size="12" fill="#FFFFFF" textLength="121.78" lengthAdjust="spacing">[Container: Web app]</tspan>
-<tspan x="628.16" y="393.41" font-size="13" fill="#FFFFFF" textLength="145.87" lengthAdjust="spacing">Repairs and spare parts</tspan>
+<tspan x="641.57" y="344.05" font-size="16" fill="#FFFFFF" font-weight="bold" textLength="81.02" lengthAdjust="spacing">Workshop</tspan>
+<tspan x="621.2" y="360.82" font-size="12" fill="#FFFFFF" textLength="121.78" lengthAdjust="spacing">[Container: Web app]</tspan>
+<tspan x="609.15" y="393.41" font-size="13" fill="#FFFFFF" textLength="145.87" lengthAdjust="spacing">Repairs and spare parts</tspan>
 </text>
 </g>
 <g class="rectangle-payments">
@@ -166,28 +166,28 @@
 </g>
 <g class="rectangle-locks">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="830.58" y="114.13" font-size="16" fill="#000000" font-weight="bold" textLength="92.34" lengthAdjust="spacing">Smart locks</tspan>
-<tspan x="814.23" y="147.19" font-size="13" fill="#000000" textLength="125.05" lengthAdjust="spacing">A lock on every bike</tspan>
+<tspan x="811.58" y="114.13" font-size="16" fill="#000000" font-weight="bold" textLength="92.34" lengthAdjust="spacing">Smart locks</tspan>
+<tspan x="795.23" y="147.19" font-size="13" fill="#000000" textLength="125.05" lengthAdjust="spacing">A lock on every bike</tspan>
 </text>
 </g>
 <g class="rectangle-c4_legend">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="1038.75" y="45.29" font-size="14" fill="#000000" font-weight="bold" textLength="50.99" lengthAdjust="spacing">Legend</tspan>
+<tspan x="1019.75" y="45.29" font-size="14" fill="#000000" font-weight="bold" textLength="50.99" lengthAdjust="spacing">Legend</tspan>
 </text>
 </g>
 <g class="rectangle-c4_legend_0">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="1044.5" y="81.58" font-size="12" fill="#FFFFFF" textLength="39.48" lengthAdjust="spacing">person</tspan>
+<tspan x="1025.51" y="81.58" font-size="12" fill="#FFFFFF" textLength="39.48" lengthAdjust="spacing">person</tspan>
 </text>
 </g>
 <g class="rectangle-c4_legend_1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="1019.27" y="141.88" font-size="12" fill="#000000" textLength="89.94" lengthAdjust="spacing">external system</tspan>
+<tspan x="1000.28" y="141.88" font-size="12" fill="#000000" textLength="89.94" lengthAdjust="spacing">external system</tspan>
 </text>
 </g>
 <g class="rectangle-c4_legend_2">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="1037.58" y="202.18" font-size="12" fill="#FFFFFF" textLength="53.32" lengthAdjust="spacing">container</tspan>
+<tspan x="1018.59" y="202.18" font-size="12" fill="#FFFFFF" textLength="53.32" lengthAdjust="spacing">container</tspan>
 </text>
 </g>
 <g class="link-rider-app-_3c_b_3e_Uses_3c__2f_b_3e_">
@@ -197,8 +197,8 @@
 </g>
 <g class="link-locks-events-_3c_b_3e_Reports_3c__2f_b_3e_">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="777.26" y="449.22" font-size="13" fill="#000000" font-weight="bold" textLength="49.78" lengthAdjust="spacing">Reports</tspan>
-<tspan x="777.26" y="464.35" font-size="12" fill="#000000" font-style="italic" textLength="44.28" lengthAdjust="spacing">[MQTT]</tspan>
+<tspan x="758.25" y="449.22" font-size="13" fill="#000000" font-weight="bold" textLength="49.78" lengthAdjust="spacing">Reports</tspan>
+<tspan x="758.25" y="464.35" font-size="12" fill="#000000" font-style="italic" textLength="44.28" lengthAdjust="spacing">[MQTT]</tspan>
 </text>
 </g>
 <g class="link-api-payments-_3c_b_3e_Charges_3c__2f_b_3e_">
@@ -209,7 +209,7 @@
 </g>
 <g class="link-mechanic-workshop-_3c_b_3e_Uses_3c__2f_b_3e_">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="707.1" y="251.54" font-size="13" fill="#000000" font-weight="bold" textLength="31.82" lengthAdjust="spacing">Uses</tspan>
+<tspan x="688.09" y="251.54" font-size="13" fill="#000000" font-weight="bold" textLength="31.82" lengthAdjust="spacing">Uses</tspan>
 </text>
 </g>
 <g class="link-app-api-_3c_b_3e_Calls_3c__2f_b_3e_">
@@ -226,17 +226,17 @@
 </g>
 <g class="link-api-events-_3c_b_3e_Listens_20_to_3c__2f_b_3e_">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="555.93" y="607.12" font-size="13" fill="#000000" font-weight="bold" textLength="61.84" lengthAdjust="spacing">Listens to</tspan>
+<tspan x="527.61" y="622.23" font-size="13" fill="#000000" font-weight="bold" textLength="61.84" lengthAdjust="spacing">Listens to</tspan>
 </text>
 </g>
 <g class="link-workshop-events-_3c_b_3e_Low_20_battery_2c__20_flat_20_tyre_3c__2f_b_3e_">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="635.77" y="622.23" font-size="13" fill="#000000" font-weight="bold" textLength="132.7" lengthAdjust="spacing">Low battery, flat tyre</tspan>
+<tspan x="613.45" y="622.23" font-size="13" fill="#000000" font-weight="bold" textLength="132.7" lengthAdjust="spacing">Low battery, flat tyre</tspan>
 </text>
 </g>
 <g class="title" id="title">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="489.68" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="153.85" lengthAdjust="spacing">Bike rental: containers</tspan>
+<tspan x="480.19" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="153.85" lengthAdjust="spacing">Bike rental: containers</tspan>
 </text>
 </g>
 </g>

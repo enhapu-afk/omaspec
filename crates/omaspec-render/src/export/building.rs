@@ -173,14 +173,14 @@ fn data(b: &Building) -> Value {
     json!({
         "kind": "build",
         "size": [round(b.size.0), round(b.size.1)],
-        "starts": b.starts.iter().map(|&s| round(s)).collect::<Vec<_>>(),
-        "end": round(b.end),
+        "starts": b.starts.iter().map(|&s| round3(s)).collect::<Vec<_>>(),
+        "end": round3(b.end),
         "hold": round(b.hold),
         "grow": round(b.grow),
         "draw": round(b.draw),
         "words": round(b.words),
         "overlap": round(b.overlap),
-        "pace": round(b.pace),
+        "pace": round3(b.pace),
         "boxes": b.boxes,
         "parts": b.parts.iter().map(|part| json!({
             "class": part.class,
@@ -213,6 +213,10 @@ fn data(b: &Building) -> Value {
 
 fn round(value: f32) -> f64 {
     (f64::from(value) * 100.0).round() / 100.0
+}
+
+fn round3(value: f32) -> f64 {
+    (f64::from(value) * 1000.0).round() / 1000.0
 }
 
 /// `text` for HTML: `&`, `<`, `>` and `"` written as entities.

@@ -71,6 +71,8 @@ struct Finger {
     label: Option<Label>,
     /// What the map calls the box.
     key: String,
+    /// Zero-based line that writes this idea (or the root for its left side).
+    line: usize,
     /// Elongation and thickness of the box with its margins.
     elongation: f32,
     thickness: f32,
@@ -142,6 +144,7 @@ impl Geometry<'_> {
         Ok(Finger {
             label,
             key: node.map_or_else(String::new, |node| node.key.clone()),
+            line: node.map_or(0, |node| node.text.line),
             elongation,
             thickness,
             nail_thickness: tetris.height(),
@@ -198,6 +201,7 @@ impl Geometry<'_> {
         // still leave it.
         if let Some(left) = &mut left {
             left.key.clone_from(&map.root.key);
+            left.line = map.root.text.line;
         }
         let half = [&right, &left]
             .into_iter()
@@ -261,8 +265,8 @@ impl Geometry<'_> {
             let e0 = if dir > 0.0 { 0.0 } else { -finger.elongation };
             let corner = self.at(start, e0, margin - finger.thickness / 2.0);
             let before = if dir > 0.0 { 3.0 } else { 0.0 };
-            // Each box in its part (docs/adr/0029), by its key.
-            canvas.part(&super::part(&finger.key), |canvas| {
+            // Each box in its part (docs/adr/0029), by its key and line (REQ-188).
+            canvas.part_on(&super::part(&finger.key), finger.line, |canvas| {
                 label.draw(canvas, skin, corner, before);
             });
             let (w, h) = label.size(skin, before, 0.0);
@@ -302,6 +306,7 @@ impl Geometry<'_> {
                     (&child.key, to),
                     points,
                     skin.link,
+                    Some(finger.line.max(child.line)),
                 ));
             }
         }

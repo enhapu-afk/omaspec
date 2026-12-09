@@ -95,6 +95,7 @@ fn apply(style: &mut Style, tag: &str) {
         "u" | "ins" => style.underline = true,
         "s" | "del" | "strike" => style.strike = true,
         "code" | "tt" | "kbd" | "samp" => style.mono = true,
+        "small" => style.size = (style.size * 0.8).max(style.size.min(5.0)),
         _ => {}
     }
 }

@@ -534,6 +534,7 @@ mod tests {
             label_before: None,
             level: None,
             tree: None,
+            ranks: 1,
         }
     }
 

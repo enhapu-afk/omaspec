@@ -194,4 +194,98 @@ mod tests {
         bad.font_size = 2.0;
         assert!(try_draw(&bad, GRAPH).is_none());
     }
+
+    /// REQ-027 addendum & REQ-176: frontmatter `config:` subkeys (`fontSize`,
+    /// `theme`, `themeVariables.fontSize`) draw natively in gitGraph without
+    /// falling back to mmdr, preserving TB, `order` and cherry-picks.
+    #[test]
+    fn frontmatter_config_font_size_and_theme_draw_natively() {
+        let small = "---\nconfig:\n  fontSize: 10\n  theme: dark\n---\ngitGraph TB:\n  commit id: \"a\"\n  branch dev order: 1\n  commit id: \"b\"\n  checkout main\n  cherry-pick id: \"b\"\n";
+        let plain = "gitGraph TB:\n  commit id: \"a\"\n  branch dev order: 1\n  commit id: \"b\"\n  checkout main\n  cherry-pick id: \"b\"\n";
+        assert!(crate::mermaid::fallback(small).is_none());
+        let svg_small = crate::mermaid::render(small).unwrap();
+        let svg_plain = crate::mermaid::render(plain).unwrap();
+        assert!(svg_small.contains("cherry-pick: b"));
+        assert!(svg_small.contains("font-size=\"10\""));
+        assert!(!svg_plain.contains("font-size=\"10\""));
+
+        let vars = "---\nconfig:\n  themeVariables:\n    fontSize: 11px\n---\ngitGraph TB:\n  commit id: \"a\"\n";
+        assert!(crate::mermaid::fallback(vars).is_none());
+        let svg_vars = crate::mermaid::render(vars).unwrap();
+        assert!(svg_vars.contains("font-size=\"11\""));
+    }
+
+    /// REQ-178: long cherry-pick ids wrap across multiple lines so the full id
+    /// stays visible without exploding diagram width.
+    #[test]
+    fn long_cherry_pick_id_wraps_instead_of_exploding_width() {
+        let long_id = "fix-critical-authentication-token-refresh-race-condition-in-gateway";
+        let mut source = format!(
+            "gitGraph\n  commit id: \"init\"\n  branch hotfix\n  commit id: \"{long_id}\"\n  checkout main\n"
+        );
+        for i in 0..10 {
+            source.push_str(&format!("  commit id: \"c{i}\"\n"));
+        }
+        source.push_str(&format!("  cherry-pick id: \"{long_id}\"\n"));
+        let (svg, _) = try_draw(&Theme::mermaid_default(), &source).unwrap();
+        let width: f32 = svg
+            .split("width=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            width < 3500.0,
+            "wrapped cherry-pick should keep width reasonable, got {width}"
+        );
+        // Full id text is still preserved across wrapped lines.
+        assert!(svg.contains("cherry-pick:"));
+        assert!(svg.contains("gateway"));
+    }
+
+    /// REQ-182: `<br/>` and `<small>` in a gitGraph frontmatter title split
+    /// into centered lines with a smaller subtitle font.
+    #[test]
+    fn title_with_br_and_small_draws_centered_in_gitgraph() {
+        let source =
+            "---\ntitle: \"Release Flow<br/><small>v2</small>\"\n---\ngitGraph\n  commit\n";
+        let svg = crate::mermaid::render(source).unwrap();
+        assert!(svg.contains("class=\"title\""));
+        assert!(svg.contains(">Release Flow<"));
+        assert!(svg.contains(">v2<"));
+        assert!(!svg.contains("<br/>") && !svg.contains("&lt;small&gt;"));
+    }
+
+    /// Review fixes: `TB` sticky branch band sits below a frontmatter title
+    /// (never starting at `y = 0`), `LR` wrapped cherry-pick tag on a lower
+    /// branch widens lanes when ids are short, and uppercase `14PX` applies.
+    #[test]
+    fn tb_band_stays_below_title_and_lr_wrapped_tag_clears_upper_lane() {
+        let tb = "---\ntitle: Release History\nconfig:\n  fontSize: \"14PX\"\n---\ngitGraph TB:\n  commit id: \"a\"\n  branch dev\n  commit id: \"b\"\n";
+        assert!(crate::mermaid::fallback(tb).is_none());
+        let drawn = crate::mermaid::draw(tb).unwrap();
+        assert!(drawn.svg.contains("font-size=\"14\""));
+        let band = &drawn.map.bands[0];
+        assert!(
+            band.rect.y > 15.0,
+            "TB top band should start below the title, got {:?}",
+            band.rect
+        );
+
+        let long_tag = "cherry-pick-tag-spanning-many-words-across-multiple-lines-for-testing";
+        let lr = format!(
+            "gitGraph\n  commit id: \"a\"\n  branch dev\n  commit id: \"b\"\n  cherry-pick id: \"a\" tag: \"{long_tag}\"\n"
+        );
+        let (_, map) = try_draw(&Theme::mermaid_default(), &lr).unwrap();
+        let lane0_y = map.messages[0].also[0][1];
+        let lane1_y = map.messages[1].also[0][1];
+        assert!(
+            lane1_y - lane0_y > 70.0,
+            "wrapped cherry-pick tag on lower branch should widen lane spacing, got {}",
+            lane1_y - lane0_y
+        );
+    }
 }

@@ -94,6 +94,37 @@ impl Outline {
             .collect()
     }
 
+    /// The bounding box of every group belonging to `part` in `tree` (its
+    /// words included, e.g. `title`, `header`, `caption`, `footer`), in the
+    /// diagram's units.
+    pub fn part_bounds(tree: &usvg::Tree, part: &str) -> Option<Rect> {
+        let id = omaspec_uml::part_id(part);
+        let prefix = format!("{id}~");
+        let mut bounds: Option<(f32, f32, f32, f32)> = None;
+        each_group(tree.root(), &mut |group| {
+            if group.id() == id || group.id().starts_with(&prefix) {
+                let b = group.abs_bounding_box();
+                if b.width() > 0.0 && b.height() > 0.0 {
+                    bounds = Some(match bounds {
+                        Some((l, t, r, bot)) => (
+                            l.min(b.left()),
+                            t.min(b.top()),
+                            r.max(b.right()),
+                            bot.max(b.bottom()),
+                        ),
+                        None => (b.left(), b.top(), b.right(), b.bottom()),
+                    });
+                }
+            }
+        });
+        bounds.map(|(l, t, r, b)| Rect {
+            x: l,
+            y: t,
+            w: r - l,
+            h: b - t,
+        })
+    }
+
     /// The box it fits in, in the diagram's units.
     #[cfg(test)]
     pub(in crate::paper) fn bounds(&self) -> Rect {

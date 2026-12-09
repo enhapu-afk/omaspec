@@ -119,6 +119,59 @@ impl Nested for Charts<'_> {
     }
 
     fn lines(&self, spot: Spot) -> Vec<Line> {
+        let edges = self.edges(spot);
+        if edges.is_empty()
+            && let Spot::In(group) = spot
+            && self.tree.graph.subgraphs[group].direction.is_some()
+        {
+            // A subgraph with an explicit `direction` and no internal edges
+            // (REQ-184): chain its members in source order with hidden
+            // ranking edges so `direction LR` lays them out left-to-right
+            // instead of stacking them in rank 0. Skip if the subgraph opens
+            // into a same-direction parent and external edges already attach
+            // to its members.
+            let sub = &self.tree.graph.subgraphs[group];
+            let parent_flow =
+                self.tree.parent[group].map_or(self.tree.graph.direction, |up| self.tree.flows[up]);
+            let self_loop = sub.id.as_deref().is_some_and(|id| {
+                self.tree
+                    .graph
+                    .edges
+                    .iter()
+                    .enumerate()
+                    .any(|(i, e)| !self.tree.meets[i].hidden && e.from == id && e.to == id)
+            });
+            let opens = !self_loop && self.tree.flow(spot) == parent_flow;
+            let child_sub_ids: Vec<&str> = self
+                .members
+                .get(&spot)
+                .into_iter()
+                .flatten()
+                .filter_map(|m| match m {
+                    Member::Group(child) => self.tree.graph.subgraphs[*child].id.as_deref(),
+                    _ => None,
+                })
+                .collect();
+            let member_has_edge = opens
+                && self.tree.graph.edges.iter().enumerate().any(|(i, edge)| {
+                    !self.tree.meets[i].hidden
+                        && (sub.nodes.iter().any(|n| n == &edge.from || n == &edge.to)
+                            || child_sub_ids
+                                .iter()
+                                .any(|&id| id == edge.from || id == edge.to))
+                });
+            let count = self.members(spot);
+            if !member_has_edge && count > 1 {
+                return (0..count - 1)
+                    .map(|i| Line {
+                        from: vec![i],
+                        to: vec![i + 1],
+                        hidden: true,
+                        against: false,
+                    })
+                    .collect();
+            }
+        }
         let depth = self.depths.get(&spot).copied().unwrap_or(0);
         let below = |id: &String| {
             self.tree
@@ -127,7 +180,7 @@ impl Nested for Charts<'_> {
                 .and_then(|path| path.get(depth..))
                 .map_or_else(Vec::new, <[usize]>::to_vec)
         };
-        self.edges(spot)
+        edges
             .iter()
             .map(|&index| {
                 let meet = &self.tree.meets[index];
@@ -163,13 +216,23 @@ impl Nested for Charts<'_> {
     }
 
     fn line(&self, spot: Spot, index: usize) -> Result<(Block, Look), ()> {
-        let edge = *self.edges(spot).get(index).ok_or(())?;
+        let Some(&edge) = self.edges(spot).get(index) else {
+            return Ok((
+                Block::empty(),
+                Look {
+                    edge: usize::MAX,
+                    stroke: omaspec_uml::Stroke::new(self.palette.line, 1.0),
+                    caps: (super::Cap::None, super::Cap::None),
+                },
+            ));
+        };
         let (stroke, color) = edge_look(self.tree.graph, edge, self.palette).ok_or(())?;
         let label = measure_edge(
             self.tree,
             edge,
             Font::new(self.palette.size, color),
             self.family,
+            self.palette,
         );
         let caps = caps(&self.tree.graph.edges[edge]);
         Ok((label, Look { edge, stroke, caps }))
@@ -178,6 +241,13 @@ impl Nested for Charts<'_> {
     /// The cap at the end the line arrives at, and its stroke.
     fn arrival(&self, look: &Look) -> u32 {
         graph::arrival(look.caps.1, &look.stroke)
+    }
+
+    fn min_ranks(&self, spot: Spot, index: usize) -> u8 {
+        self.edges(spot)
+            .get(index)
+            .and_then(|&edge| self.tree.ranks.get(edge).copied())
+            .unwrap_or(1)
     }
 
     fn settle(&self, item: &mut Measured, rect: Rect) {

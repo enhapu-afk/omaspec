@@ -101,7 +101,7 @@ pub(super) fn build(args: &Moving, film: Film, fps: u32) -> Result<String> {
     .map_err(|err| anyhow::anyhow!("{err}"))?;
     let picture = Picture::of(&rendered.svg, &rendered.map, &text)?;
     let code = Code::of(&text, language, &app.palette, &tweaks);
-    let script = Script::of(&picture, code.lines.len(), &code.comments);
+    let script = Script::of(&picture, code.lines.len(), &code.comments, args.bare);
     if film == Film::Page {
         let (name, _) = args.named(&text);
         return page(
@@ -289,11 +289,14 @@ struct Script {
 
 impl Script {
     /// The script of `lines` lines; those `comments` marks, which are not
-    /// shown, take no time where they draw nothing (REQ-123).
-    fn of(picture: &Picture, lines: usize, comments: &[bool]) -> Script {
+    /// shown, take no time where they draw nothing (REQ-123). Without code
+    /// (`bare`, `--no-code`), there is no source panel to wait on: lines that
+    /// draw nothing take no time and frame 0 opens with the first step already
+    /// visible (REQ-187).
+    fn of(picture: &Picture, lines: usize, comments: &[bool], bare: bool) -> Script {
         let draws: Vec<(bool, bool)> = (0..lines).map(|line| picture.draws(line)).collect();
         let took = |line: usize| match draws[line] {
-            (false, false) if comments.get(line) == Some(&true) => 0.0,
+            (false, false) if bare || comments.get(line) == Some(&true) => 0.0,
             (false, false) => PASS,
             (true, false) => GROW + AFTER,
             (false, true) => DRAW + WORDS + AFTER,
@@ -301,7 +304,31 @@ impl Script {
         };
         let natural: f32 = (0..lines).map(took).sum();
         let pace = (natural / BUDGET).max(1.0);
-        let mut at = BEFORE;
+        let lead = if bare {
+            let first = draws.iter().position(|&(b, w)| b || w);
+            let more = first.is_some_and(|i| draws[i + 1..].iter().any(|&(b, w)| b || w));
+            if !picture.by_parts() && picture.first_reach() > 0.0 {
+                // Top-down pictures like sequences already show their header
+                // row at `first_reach()`, so start revealing step 1 at t = 0.
+                0.0
+            } else {
+                match first.map(|i| draws[i]) {
+                    // First step draws only boxes and more steps follow: open
+                    // with it already drawn at full opacity on frame 0.
+                    Some((true, false)) if more => GROW / pace,
+                    // First step draws boxes and wires (or is the sole step):
+                    // open midway through box grow-in so frame 0 is non-blank
+                    // while the wire starts drawing immediately.
+                    Some((true, _)) => (GROW * OVERLAP) / pace,
+                    // Wire-only first step: open with the wire already started.
+                    Some((false, true)) => (DRAW * 0.25) / pace,
+                    _ => 0.0,
+                }
+            }
+        } else {
+            -BEFORE
+        };
+        let mut at = -lead;
         let mut starts = Vec::with_capacity(lines);
         for line in 0..lines {
             starts.push(at);
@@ -310,7 +337,7 @@ impl Script {
         Script {
             starts,
             draws,
-            end: at,
+            end: at.max(0.0),
             pace,
         }
     }
@@ -415,7 +442,7 @@ mod tests {
             &HashMap::new(),
         );
         assert_eq!(code.shown, [0, 2, 3, 4]);
-        let script = Script::of(&door, code.lines.len(), &code.comments);
+        let script = Script::of(&door, code.lines.len(), &code.comments, false);
         // The comment takes no time: the caret does not wait on it.
         assert_eq!(script.starts[1], script.starts[2]);
         let beside = Layout::of(&code, &door, None, false).unwrap();
@@ -524,7 +551,7 @@ mod tests {
             &Palette::fallback(),
             &HashMap::new(),
         );
-        let script = Script::of(&door, code.lines.len(), &code.comments);
+        let script = Script::of(&door, code.lines.len(), &code.comments, false);
         let layout = Layout::of(&code, &door, None, false).unwrap();
         let before = layout.built(&door, &script, script.starts[2] - 0.01);
         let after = layout.built(&door, &script, script.end);
@@ -702,7 +729,7 @@ mod tests {
             &Palette::fallback(),
             &HashMap::new(),
         );
-        let script = Script::of(&sequence, code.lines.len(), &code.comments);
+        let script = Script::of(&sequence, code.lines.len(), &code.comments, false);
         let layout = Layout::of(&code, &sequence, None, false).unwrap();
         let frame = layout.frame(&code, &sequence, &script, script.end, &Palette::fallback());
         assert!(
@@ -731,7 +758,7 @@ mod tests {
             &Palette::fallback(),
             &HashMap::new(),
         );
-        let script = Script::of(&scaled, code.lines.len(), &code.comments);
+        let script = Script::of(&scaled, code.lines.len(), &code.comments, false);
         let layout = Layout::of(&code, &scaled, None, false).unwrap();
         assert!(
             layout
@@ -793,16 +820,197 @@ mod tests {
             lines_group: None,
             root: export::usvg::Transform::identity(),
         };
-        let script = Script::of(&picture, 3, &[]);
+        let script = Script::of(&picture, 3, &[], false);
         assert_eq!(script.starts[0], BEFORE);
         assert!((script.starts[1] - (BEFORE + PASS)).abs() < 1e-5);
         assert!((script.starts[2] - (BEFORE + PASS + GROW + AFTER)).abs() < 1e-5);
         // A long source goes faster, within the budget.
         let reach = (0..400).map(|line| (line, line as f32)).collect();
-        let long = Script::of(&Picture { reach, ..picture }, 400, &[]);
+        let long = Script::of(&Picture { reach, ..picture }, 400, &[], false);
         assert!(long.end - BEFORE <= BUDGET + 1e-3, "{}", long.end);
         assert!(long.pace > 1.0);
         assert_eq!(script.line(0.0), None);
         assert_eq!(script.line(script.starts[1]), Some(1));
+    }
+
+    /// REQ-187: `play --build --no-code` must not open with blank frames,
+    /// regardless of leading frontmatter, `classDef`s or blank lines.
+    #[test]
+    fn bare_build_opens_visible_on_frame_zero_without_leading_blank_pause() {
+        let simple = "flowchart TD\n  A[Start] --> B[End]\n  B --> C[Done]\n";
+        let preamble = "\
+---
+config:
+  flowchart:
+    curve: basis
+---
+flowchart TD
+  classDef tool fill:#eef,stroke:#336
+  classDef note fill:#ffe,stroke:#993
+
+  %% a comment
+  A[Start] --> B[End]
+  B --> C[Done]
+";
+        let palette = Palette::fallback();
+        let mut ends = Vec::new();
+        for source in [simple, preamble] {
+            let pic = picture(source, Language::Mermaid);
+            let code = Code::of(source, Language::Mermaid, &palette, &HashMap::new());
+            let script = Script::of(&pic, code.lines.len(), &code.comments, true);
+            let layout = Layout::of(&code, &pic, Some(600), true).unwrap();
+            // Frame 0 (`t = 0.0`) must already render non-background pixels.
+            let frame0 = layout.frame(&code, &pic, &script, 0.0, &palette);
+            let tree = export::parse(&frame0).unwrap();
+            let pixmap = export::rasterize(&tree, 1.0).unwrap();
+            let (pixels, _) = pixmap.data().as_chunks::<4>();
+            let first_px = pixels[0];
+            let non_bg = pixels.iter().filter(|&&px| px != first_px).count();
+            assert!(
+                non_bg > 50,
+                "frame 0 of --no-code build should not be blank (only {non_bg} non-bg pixels)"
+            );
+            ends.push(script.end);
+        }
+        // Leading non-drawing lines (frontmatter, classDef, blanks) add 0 s.
+        assert!(
+            (ends[0] - ends[1]).abs() < 1e-4,
+            "preamble should not add idle time to --no-code build: {ends:?}"
+        );
+    }
+
+    /// REQ-188: in a mindmap or WBS build, every box and every edge lands on
+    /// its own source line so no edge ever draws into empty space before its
+    /// target node appears — including wide labels, two-sided maps, repeated
+    /// labels, and Mermaid mindmaps.
+    #[test]
+    fn mindmap_and_wbs_wires_never_appear_before_their_target_nodes() {
+        let puml = "\
+@startmindmap
+* Omarchy
+** Apps
+*** Terminal
+*** Browser
+*** Flowtunes
+*** Notes with a very long descriptive subtitle that shifts its center far away
+** Tools
+*** Git
+*** Ripgrep
+left side
+** Hardware
+*** Framework desktop
+*** Snapdragon laptops with ARM64 Linux support
+*** Audio
+**** DAC
+** Apps
+*** Mail
+@endmindmap
+";
+        let pic = picture(puml, Language::PlantUml);
+        assert!(pic.by_parts());
+        let line_of = |substr: &str| {
+            puml.lines()
+                .position(|l| l.contains(substr))
+                .unwrap_or_else(|| panic!("missing {substr}"))
+        };
+        let part_line = |part_name: &str| {
+            pic.parts
+                .iter()
+                .find(|p| p.name == part_name)
+                .unwrap_or_else(|| panic!("missing part {part_name}"))
+                .line
+        };
+        assert_eq!(part_line("node-Omarchy"), line_of("* Omarchy"));
+        assert_eq!(part_line("node-Apps"), line_of("** Apps"));
+        assert_eq!(part_line("node-Flowtunes"), line_of("*** Flowtunes"));
+        assert_eq!(
+            part_line("node-Snapdragon_20_laptops_20_with_20_ARM64_20_Linux_20_support"),
+            line_of("Snapdragon laptops")
+        );
+        assert_eq!(
+            part_line("node-Apps-2"),
+            puml.lines()
+                .enumerate()
+                .filter(|&(_, l)| l == "** Apps")
+                .map(|(i, _)| i)
+                .last()
+                .unwrap()
+        );
+        // Every wire in the mindmap must appear no earlier than the target box
+        // (and no earlier than its source box).
+        let marked = crate::worker::folded(
+            puml,
+            Language::PlantUml,
+            &[],
+            crate::worker::Views::default(),
+        );
+        let mut renderer = Renderer::new(&crate::commands::render_config());
+        let rendered = renderer
+            .render_at(&marked, Language::PlantUml, None)
+            .unwrap();
+        assert_eq!(pic.wires.len(), rendered.map.wires.len());
+        for (wire_at, map_wire) in pic.wires.iter().zip(&rendered.map.wires) {
+            let from_part = rendered
+                .map
+                .places
+                .iter()
+                .find(|p| p.name == map_wire.key.from)
+                .and_then(|p| p.part.as_deref())
+                .unwrap();
+            let to_part = rendered
+                .map
+                .places
+                .iter()
+                .find(|p| p.name == map_wire.key.to)
+                .and_then(|p| p.part.as_deref())
+                .unwrap();
+            let from_line = part_line(from_part);
+            let to_line = part_line(to_part);
+            assert_eq!(
+                wire_at.line,
+                from_line.max(to_line),
+                "wire {} -> {} got line {}, expected max({from_line}, {to_line})",
+                map_wire.key.from,
+                map_wire.key.to,
+                wire_at.line
+            );
+        }
+
+        // Mermaid mindmap goes through the same tree engine.
+        let mmd = "\
+mindmap
+  root((Omarchy))
+    Apps
+      Flowtunes
+    Hardware
+      Snapdragon laptops with long description
+";
+        let mmd_pic = picture(mmd, Language::Mermaid);
+        assert!(mmd_pic.by_parts());
+        let flowtunes = mmd_pic
+            .parts
+            .iter()
+            .find(|p| p.name == "node-Flowtunes")
+            .unwrap()
+            .line;
+        assert_eq!(flowtunes, 3);
+        assert!(
+            mmd_pic.wires.iter().any(|w| w.line == 3),
+            "expected wire to Flowtunes on line 3: {:?}",
+            mmd_pic.wires.iter().map(|w| w.line).collect::<Vec<_>>()
+        );
+        assert!(
+            mmd_pic.wires.iter().any(|w| w.line == 5),
+            "expected wire to Snapdragon laptops on line 5"
+        );
+
+        // WBS diagram wires also track max(parent.line, child.line).
+        let wbs =
+            "@startwbs\n* Move\n** Pack\n*** Books and very wide box label\n** Clean\n@endwbs\n";
+        let wbs_pic = picture(wbs, Language::PlantUml);
+        assert!(wbs_pic.by_parts());
+        let mut wbs_wire_lines: Vec<usize> = wbs_pic.wires.iter().map(|w| w.line).collect();
+        wbs_wire_lines.sort_unstable();
+        assert_eq!(wbs_wire_lines, [2, 3, 4]);
     }
 }

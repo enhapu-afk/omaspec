@@ -210,17 +210,29 @@ mod tests {
             .map(|p| (p.name.as_str(), p.frame))
             .collect();
         assert_eq!(names, [("Root", true), ("Branch", false)]);
-        // The link between them is a line of the map, which glides.
+        // The link between them is a line of the map, which glides, and each
+        // box and link carries its source line (REQ-188).
         assert_eq!(map.wires.len(), 1);
         assert_eq!(
-            (map.wires[0].key.from.as_str(), map.wires[0].key.to.as_str()),
-            ("Root", "Branch")
+            (
+                map.wires[0].key.from.as_str(),
+                map.wires[0].key.to.as_str(),
+                map.wires[0].line,
+            ),
+            ("Root", "Branch", Some(2))
         );
+        assert_eq!(
+            map.written,
+            [("node-Root".to_owned(), 1), ("node-Branch".to_owned(), 2)]
+        );
+        assert_eq!(map.tied.iter().map(|t| t.line).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(
             Map {
                 fit: Map::default().fit,
                 places: Vec::new(),
                 wires: Vec::new(),
+                tied: Vec::new(),
+                written: Vec::new(),
                 ..map
             },
             Map::default()

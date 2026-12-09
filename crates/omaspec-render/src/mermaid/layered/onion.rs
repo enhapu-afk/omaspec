@@ -480,7 +480,7 @@ fn max_crossing_label_width(
         }
         if depth_of.get(&edge.from) != depth_of.get(&edge.to) {
             let color = edge_look(tree.graph, index, palette).map_or(palette.text, |(_, c)| c);
-            let block = measure_edge(tree, index, Font::new(palette.size, color), family);
+            let block = measure_edge(tree, index, Font::new(palette.size, color), family, palette);
             max_w = max_w.max(block.width);
         }
     }
@@ -569,7 +569,7 @@ fn route_onion_edges(
         let from = tree.paths.get(&edge.from)?;
         let to = tree.paths.get(&edge.to)?;
         let (stroke, color) = edge_look(tree.graph, index, palette)?;
-        let label = measure_edge(tree, index, Font::new(palette.size, color), family);
+        let label = measure_edge(tree, index, Font::new(palette.size, color), family, palette);
         links.push(Link {
             from: from.clone(),
             to: to.clone(),

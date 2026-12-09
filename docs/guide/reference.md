@@ -970,6 +970,7 @@ there keeps its meaning.
 |---|---|
 | `refused` | PlantUML or Mermaid does not take the diagram as written |
 | `java-only` | only the Java PlantUML draws it (`--strict` fails on it) |
+| `mmdr-only` | Omaspec's native Mermaid drawer declined it and mmdr draws it (`--strict` fails on it) |
 | `not-read` | Omaspec does not read the diagram as a specification |
 | `missing-end`, `unclosed-block`, `unknown-head` | a block or the diagram is not closed, or its first line names no diagram |
 | `declared-twice`, `undeclared-participant`, `unused-participant` | a scenario's participants |
@@ -990,7 +991,7 @@ there keeps its meaning.
 | `project-file` | the project's file does not read |
 | `not-drawn` | `check`: no engine draws the diagram |
 
-These carry their fix where it is sure, 13 of the 37 rules: `missing-end`,
+These carry their fix where it is sure, 13 of the 38 rules: `missing-end`,
 `unclosed-block` (but a `repeat`), `unknown-head`, `declared-twice`,
 `undeclared-participant`, `lane-spelling`, `dead-end`, `transition-twice`, `stale-entry`,
 `unknown-icon`, `faint-color`, `unseen-character` and `not-mermaid-js`. The others leave a

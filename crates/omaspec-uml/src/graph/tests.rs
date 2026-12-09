@@ -31,6 +31,7 @@ pub(super) fn edge(from: usize, to: usize) -> Edge {
         label_before: None,
         level: None,
         tree: None,
+        ranks: 1,
     }
 }
 
@@ -946,10 +947,10 @@ fn fuzz_layout_keeps_every_node_inside_its_frame() {
                 departure: u32::from(kind / 3 % 3),
                 label_before: None,
                 level: (kind % 13 == 0).then_some(kind % 2 == 0),
-                tree: (kind % 4 == 0).then_some(Tree {
-                    key: kind % 3,
-                    at_from: kind % 8 == 0,
-                }),
+                tree: (kind % 4 == 0)
+                    .then(|| Tree::new(kind % 3, kind % 8 == 0))
+                    .flatten(),
+                ranks: 1,
             }
         })
         .collect();
@@ -983,6 +984,7 @@ fn fuzz_layout_keeps_every_node_inside_its_frame() {
                 label_before: None,
                 level: None,
                 tree: None,
+                ranks: 1,
             }));
         }
     }
@@ -1010,4 +1012,101 @@ fn fuzz_layout_keeps_every_node_inside_its_frame() {
             );
         }
     }
+}
+
+/// REQ-174: an edge with `ranks > 1` pushes its target that many ranks past
+/// its source, both unframed and inside/across frames.
+#[test]
+fn an_edge_with_extra_ranks_pushes_its_target_down() {
+    let nodes = vec![node(60.0, 30.0); 5];
+    let long = Edge {
+        ranks: 3,
+        ..edge(1, 4)
+    };
+    let edges = [edge(0, 1), edge(1, 2), edge(2, 3), edge(3, 1), long];
+    let laid = layout(&nodes, &edges, Direction::Down);
+    assert!(
+        laid.nodes[4].y > laid.nodes[3].bottom(),
+        "End {:?} should stand below Rethink {:?}",
+        laid.nodes[4],
+        laid.nodes[3]
+    );
+    let frames = [Frame {
+        top: 16.0,
+        bottom: 10.0,
+        left: 10.0,
+        right: 10.0,
+        ..Frame::default()
+    }];
+    let within = [None, Some(0), Some(0), Some(0), None];
+    let laid = framed(&nodes, &frames, &within, &edges, &[], Direction::Down);
+    assert!(
+        laid.nodes[4].y > laid.nodes[3].bottom(),
+        "framed End {:?} should stand below Rethink {:?}",
+        laid.nodes[4],
+        laid.nodes[3]
+    );
+}
+
+/// REQ-186: an edge from the last sibling down to a deeper rank must not swap
+/// the siblings' written order, both unframed and with frames around or beside
+/// them.
+#[test]
+fn an_edge_from_the_last_sibling_keeps_sibling_order() {
+    // 0 -> {1, 2, 3}, 3 -> 4 (and hidden).
+    let nodes = vec![node(60.0, 30.0); 5];
+    for hidden in [false, true] {
+        let edges = [
+            edge(0, 1),
+            edge(0, 2),
+            edge(0, 3),
+            Edge {
+                hidden,
+                ..edge(3, 4)
+            },
+        ];
+        let laid = layout(&nodes, &edges, Direction::Down);
+        assert!(
+            laid.nodes[1].x < laid.nodes[2].x && laid.nodes[2].x < laid.nodes[3].x,
+            "hidden={hidden}: expected 1 < 2 < 3, got {:?}",
+            &laid.nodes[1..=3]
+        );
+    }
+    // Framed: unrelated frame on the left + 3 siblings + edge from last sibling
+    // down to a rank below.
+    let nodes = vec![node(60.0, 30.0); 7];
+    let frames = [
+        Frame {
+            top: 16.0,
+            bottom: 10.0,
+            left: 10.0,
+            right: 10.0,
+            ..Frame::default()
+        },
+        Frame {
+            top: 16.0,
+            bottom: 10.0,
+            left: 10.0,
+            right: 10.0,
+            ..Frame::default()
+        },
+    ];
+    let within = [Some(0), Some(0), Some(1), Some(1), Some(1), Some(1), None];
+    // Frame 0: 0 -> 1; Frame 1: 2 -> {3, 4, 5}; 5 -> 6 (bare on rank 2).
+    let edges = [
+        edge(0, 1),
+        edge(2, 3),
+        edge(2, 4),
+        edge(2, 5),
+        Edge {
+            hidden: true,
+            ..edge(5, 6)
+        },
+    ];
+    let laid = framed(&nodes, &frames, &within, &edges, &[], Direction::Down);
+    assert!(
+        laid.nodes[3].x < laid.nodes[4].x && laid.nodes[4].x < laid.nodes[5].x,
+        "framed: expected 3 < 4 < 5, got {:?}",
+        &laid.nodes[3..=5]
+    );
 }

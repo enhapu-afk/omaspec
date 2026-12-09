@@ -524,7 +524,9 @@ fn open_after(mut open: Vec<String>, text: &str, after: &str) -> Vec<String> {
                 .take_while(|c| c.is_ascii_alphabetic())
                 .collect::<String>()
                 .to_ascii_lowercase();
-            if TAGS.contains(&name.as_str()) {
+            let mermaid_small = READING.get() == Reading::Mermaid
+                && closing.unwrap_or(tag).trim().eq_ignore_ascii_case("small");
+            if TAGS.contains(&name.as_str()) || mermaid_small {
                 match closing {
                     Some(_) => {
                         let opened = |o: &String| {
@@ -777,7 +779,7 @@ pub fn styled(lines: Vec<Vec<(String, Style)>>, font: Font, family: Family) -> B
 fn line_of(pieces: Vec<Piece>, size: f32, family: Family) -> Line {
     let mut runs = Vec::new();
     let mut width: f32 = 0.0;
-    let mut size = size;
+    let mut line_size: f32 = 0.0;
     // The tallest icon stands on the baseline and lifts the line's top.
     let mut tall: f32 = 0.0;
     for Piece {
@@ -798,7 +800,7 @@ fn line_of(pieces: Vec<Piece>, size: f32, family: Family) -> Line {
             None => measure(&text, &style, family),
         };
         width += w;
-        size = size.max(style.size);
+        line_size = line_size.max(style.size);
         runs.push(Run {
             text,
             style,
@@ -807,6 +809,11 @@ fn line_of(pieces: Vec<Piece>, size: f32, family: Family) -> Line {
             icon,
         });
     }
+    let size = if line_size > 0.0 && READING.get() == Reading::Mermaid {
+        line_size
+    } else {
+        size.max(line_size)
+    };
     let ascent = (size * ASCENT).max(tall);
     Line {
         runs,
@@ -956,18 +963,65 @@ fn is_wide(code: u32) -> bool {
         | 0x20000..=0x3FFFD)
 }
 
-/// Real line breaks and the escape `\n`.
+/// Real line breaks, the escape `\n`, and in Mermaid mode HTML `<br>` /
+/// `<br/>` tags (REQ-182).
 fn split_lines(text: &str) -> Vec<&str> {
+    let mermaid = READING.get() == Reading::Mermaid;
     let mut out = Vec::new();
     for part in text.split('\n') {
         let mut rest = part;
-        while let Some(at) = find_newline_escape(rest) {
+        loop {
+            let esc = find_newline_escape(rest).map(|at| (at, 2));
+            let br = if mermaid { find_br_tag(rest) } else { None };
+            let next = match (esc, br) {
+                (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+                (a, b) => a.or(b),
+            };
+            let Some((at, len)) = next else {
+                break;
+            };
             out.push(&rest[..at]);
-            rest = &rest[at + 2..];
+            rest = &rest[at + len..];
         }
         out.push(rest);
     }
     out
+}
+
+/// Where `<br>`, `<br/>`, or `<br />` (case-insensitive) starts in `text`,
+/// and its byte length.
+fn find_br_tag(text: &str) -> Option<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if bytes[i] == b'~' {
+            i += 1;
+            if let Some(ch) = text[i..].chars().next() {
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+        if bytes[i] == b'<'
+            && bytes[i + 1].eq_ignore_ascii_case(&b'b')
+            && bytes[i + 2].eq_ignore_ascii_case(&b'r')
+        {
+            let mut j = i + 3;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'/' {
+                j += 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+            }
+            if j < bytes.len() && bytes[j] == b'>' {
+                return Some((i, j + 1 - i));
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Where `\n` starts in `text`, not counting `\\n` and `~\n`.

@@ -161,7 +161,7 @@ impl Piece<'_> {
 pub(crate) fn findings_of(code: &str, language: Language, specs: &Specs) -> Vec<Finding> {
     let mut found = omaspec_model::findings_with(code, language, specs);
     // What drawing it says beyond its reading, for the command line, where
-    // `--strict` fails on a diagram only the Java PlantUML draws.
+    // `--strict` fails on a diagram only the Java PlantUML or mmdr draws.
     if language == Language::PlantUml
         && !found
             .iter()
@@ -169,6 +169,12 @@ pub(crate) fn findings_of(code: &str, language: Language, specs: &Specs) -> Vec<
         && let Some(said) = omaspec_core::lint::drawing(code)
     {
         found.push(said);
+    }
+    if language == Language::Mermaid
+        && !found.iter().any(|f| f.severity == Severity::Error)
+        && let Some((line, reason)) = omaspec_render::mermaid_fallback(code)
+    {
+        found.push(Finding::mmdr(line, reason));
     }
     found.extend(
         omaspec_render::by_hand_misses(code, language)

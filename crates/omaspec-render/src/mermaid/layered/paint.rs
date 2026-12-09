@@ -27,13 +27,13 @@ pub(super) fn title(canvas: &mut Canvas, palette: &Palette, title: &str, family:
     let block = super::label::measure(title, font, family, None);
     let (left, right) = canvas.width_span();
     let at = (
-        (left + right - block.width) / 2.0,
+        (left + right) / 2.0,
         canvas.top() - TITLE_GAP - block.height,
     );
     // A part of its own, as a PlantUML title is (docs/adr/0029): it
     // glides from where it was to where it is.
     canvas.part(omaspec_uml::TITLE_PART, |canvas| {
-        canvas.text(Layer::Front, &block, at, Align::Left);
+        canvas.text(Layer::Front, &block, at, Align::Center);
     });
 }
 
@@ -85,7 +85,7 @@ fn paint_shape(canvas: &mut Canvas, node: &Placed) {
 fn paint_outline(canvas: &mut Canvas, node: &Placed) {
     let rect = node.rect;
     let corners = |radius: f32| radius.min(rect.w / 2.0).min(rect.h / 2.0);
-    let border = Some(node.item.border);
+    let border = node.item.border;
     match node.item.kind {
         Kind::Cluster => {
             let bounds = (rect.x, rect.y, rect.w, rect.h);
@@ -104,11 +104,11 @@ fn paint_outline(canvas: &mut Canvas, node: &Placed) {
 fn paint_node(canvas: &mut Canvas, node: &Placed, shape: Shape) {
     let rect = node.rect;
     let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
-    let border = Some(node.item.border);
+    let border = node.item.border;
     let layer = Layer::Frames;
     match shape {
         Shape::Label => {}
-        Shape::Form(form) => form.paint(canvas, rect, node.item.fill, node.item.border),
+        Shape::Form(form) => form.paint(canvas, rect, node.item.fill, border),
         Shape::Rect => canvas.rect(layer, (x, y, w, h), 0.0, node.item.fill, border),
         Shape::Rounded => {
             let radius = ROUNDED.min(w / 2.0).min(h / 2.0);
@@ -117,8 +117,10 @@ fn paint_node(canvas: &mut Canvas, node: &Placed, shape: Shape) {
         Shape::Stadium => canvas.rect(layer, (x, y, w, h), h.min(w) / 2.0, node.item.fill, border),
         Shape::Subroutine => {
             canvas.rect(layer, (x, y, w, h), 0.0, node.item.fill, border);
-            for side in [x + SUBROUTINE, x + w - SUBROUTINE] {
-                canvas.line(layer, (side, y), (side, y + h), node.item.border);
+            if let Some(stroke) = border {
+                for side in [x + SUBROUTINE, x + w - SUBROUTINE] {
+                    canvas.line(layer, (side, y), (side, y + h), stroke);
+                }
             }
         }
         Shape::Cylinder => {
@@ -150,7 +152,9 @@ fn paint_node(canvas: &mut Canvas, node: &Placed, shape: Shape) {
                 num(x + w),
                 num(y + ry),
             );
-            canvas.path(layer, &rim, bounds, None, border);
+            if border.is_some() {
+                canvas.path(layer, &rim, bounds, None, border);
+            }
         }
         Shape::Circle => {
             let center = (x + w / 2.0, y + h / 2.0);
@@ -159,8 +163,10 @@ fn paint_node(canvas: &mut Canvas, node: &Placed, shape: Shape) {
         Shape::DoubleCircle => {
             let center = (x + w / 2.0, y + h / 2.0);
             canvas.ellipse(layer, center, (w / 2.0, h / 2.0), node.item.fill, border);
-            let inner = (w / 2.0 - RING, h / 2.0 - RING);
-            canvas.ellipse(layer, center, inner, None, border);
+            if border.is_some() {
+                let inner = (w / 2.0 - RING, h / 2.0 - RING);
+                canvas.ellipse(layer, center, inner, None, border);
+            }
         }
         Shape::Diamond
         | Shape::Hexagon

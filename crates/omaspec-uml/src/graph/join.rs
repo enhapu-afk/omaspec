@@ -40,15 +40,30 @@ const INSET: f32 = 8.0;
 /// or a box is in the way there.
 const TRIES: [f32; 5] = [0.0, -6.0, 6.0, -12.0, 12.0];
 
-/// A line of a tree ([`Edge::tree`]): the lines of one key that meet one
-/// box at the end it names share their stem into it. The key tells the
-/// trees into one box apart, a byte, so an edge stays as small as it was:
-/// the layout copies its edges often.
+/// A line of a tree ([`Edge::tree`]): lines of one key (`0..=126`) that meet
+/// one box at the end `at_from` names share their stem into it, packed into
+/// one non-zero byte so `Option<Tree>` fits in one byte and `Edge` stays
+/// 48 bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Tree {
-    pub key: u8,
+pub struct Tree(std::num::NonZeroU8);
+
+impl Tree {
+    /// Packs `key` (`0..=126`) and `at_from` into a single non-zero byte.
+    pub fn new(key: u8, at_from: bool) -> Option<Self> {
+        if key > 126 {
+            return None;
+        }
+        std::num::NonZeroU8::new(((key + 1) << 1) | u8::from(at_from)).map(Self)
+    }
+
+    pub fn key(self) -> u8 {
+        (self.0.get() >> 1) - 1
+    }
+
     /// The end the stem is at: the line's first (`from`) or its last.
-    pub at_from: bool,
+    pub fn at_from(self) -> bool {
+        (self.0.get() & 1) != 0
+    }
 }
 
 /// The lines of one tree into one box: its key, the box, and whether they
@@ -98,7 +113,7 @@ pub(super) fn room(
         if edge.hidden || edge.level.is_some() || edge.from == edge.to || chain.len() < 2 {
             continue;
         }
-        let at = if tree.at_from { edge.from } else { edge.to };
+        let at = if tree.at_from() { edge.from } else { edge.to };
         if at >= boxes {
             continue;
         }
@@ -134,7 +149,7 @@ pub(super) fn trees(
     let mut order = Vec::new();
     for (index, edge) in edges.iter().enumerate() {
         let Some(tree) = edge.tree else { continue };
-        let at = if tree.at_from { edge.from } else { edge.to };
+        let at = if tree.at_from() { edge.from } else { edge.to };
         let points = &lines[index];
         // A line within a rank keeps a route of its own.
         if edge.hidden
@@ -162,7 +177,7 @@ pub(super) fn trees(
         } else {
             continue;
         };
-        let key = (tree.key, at, after);
+        let key = (tree.key(), at, after);
         if !groups.contains_key(&key) {
             order.push(key);
         }
@@ -480,10 +495,7 @@ mod tests {
             vec![(140.0, 100.0), (140.0, 30.0)],
             vec![(250.0, 100.0), (250.0, 70.0), (160.0, 70.0), (160.0, 30.0)],
         ];
-        let tree = Some(Tree {
-            key: 7,
-            at_from: false,
-        });
+        let tree = Tree::new(7, false);
         let edges: Vec<Edge> = (1..=3)
             .map(|child| Edge {
                 from: child,
@@ -529,10 +541,7 @@ mod tests {
         let mut edges: Vec<Edge> = [1, 2]
             .into_iter()
             .map(|child| Edge {
-                tree: Some(Tree {
-                    key: 1,
-                    at_from: false,
-                }),
+                tree: Tree::new(1, false),
                 ..crate::graph::tests::edge(child, 0)
             })
             .collect();

@@ -3809,3 +3809,114 @@ fn theme_from_excalidraw_extracts_and_applies_a_sketch_look() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// REQ-027 addendum: every Mermaid fallback to mmdr is reported by `lint`
+/// with its line and reason (`mmdr-only`), and `--strict` fails on it.
+#[test]
+fn lint_reports_mmdr_fallback_with_line_and_reason_and_strict_fails() {
+    let dir = std::env::temp_dir().join(format!("omaspec-mmdr-fallback-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    // gitGraph falling back due to an unsupported frontmatter key.
+    let git_bad = dir.join("git-bad.mmd");
+    fs::write(
+        &git_bad,
+        "---\nconfig:\n  gitGraph:\n    parallelCommits: true\n---\ngitGraph TB:\n  commit\n",
+    )
+    .unwrap();
+    let out = omaspec(&["lint", "--json", git_bad.to_str().unwrap()]);
+    assert!(out.status.success(), "info/warning alone exits 0");
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let items = json.as_array().unwrap();
+    let mmdr = items
+        .iter()
+        .find(|f| f["code"] == "mmdr-only")
+        .unwrap_or_else(|| panic!("expected mmdr-only finding in {items:?}"));
+    assert_eq!(mmdr["line"], 4);
+    assert_eq!(mmdr["severity"], "info");
+    assert!(!mmdr["message"].as_str().unwrap().is_empty());
+    let strict = omaspec(&["lint", "--strict", git_bad.to_str().unwrap()]);
+    assert!(!strict.status.success(), "--strict must fail on mmdr-only");
+
+    // Flowchart falling back due to an unknown `@{ shape: ... }`.
+    let flow_bad = dir.join("flow-bad.mmd");
+    fs::write(
+        &flow_bad,
+        "flowchart TD\n  A[Ok] --> B@{ shape: not-a-real-shape }\n",
+    )
+    .unwrap();
+    let out = omaspec(&["lint", "--json", flow_bad.to_str().unwrap()]);
+    assert!(out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let items = json.as_array().unwrap();
+    let mmdr = items
+        .iter()
+        .find(|f| f["code"] == "mmdr-only")
+        .unwrap_or_else(|| panic!("expected mmdr-only finding in {items:?}"));
+    assert_eq!(mmdr["line"], 2);
+    assert!(
+        mmdr["message"]
+            .as_str()
+            .unwrap()
+            .contains("not-a-real-shape"),
+        "{mmdr:?}"
+    );
+    let strict = omaspec(&["lint", "--strict", flow_bad.to_str().unwrap()]);
+    assert!(!strict.status.success(), "--strict must fail on mmdr-only");
+
+    // `omaspec check --strict DIR` must also fail on `mmdr-only`.
+    let check_strict = omaspec(&["check", "--strict", dir.to_str().unwrap()]);
+    assert!(
+        !check_strict.status.success(),
+        "check --strict must fail on mmdr-only"
+    );
+
+    // State machine HTML presentation uses `svg` (never an undefined `picture`).
+    let machine = dir.join("door.puml");
+    let html = dir.join("door.html");
+    fs::write(
+        &machine,
+        "@startuml\ntitle Door\n[*] --> Closed\nClosed --> Open : open\n@enduml\n",
+    )
+    .unwrap();
+    let rendered = omaspec(&[
+        "render",
+        machine.to_str().unwrap(),
+        "-o",
+        html.to_str().unwrap(),
+    ]);
+    assert!(rendered.status.success());
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(
+        !page.contains("picture.getCTM") && !page.contains("picture.querySelectorAll"),
+        "present.js must reference `svg`, not undefined `picture`"
+    );
+
+    // Fixed cases (REQ-027, REQ-176): now drawn natively, pass `--strict`.
+    for (name, body) in [
+        (
+            "git-ok.mmd",
+            "---\nconfig:\n  fontSize: 12\n---\ngitGraph TB:\n  commit id: \"a\"\n",
+        ),
+        (
+            "flow-tilde-sub.mmd",
+            "flowchart TD\n  A[Start] ~~~ S\n  subgraph S[Box]\n    B[Inner]\n  end\n",
+        ),
+        (
+            "flow-ghost.mmd",
+            "flowchart TD\n  classDef ghost fill:none,stroke:none\n  A[Ghost]:::ghost --> B[Solid]\n",
+        ),
+    ] {
+        let path = dir.join(name);
+        fs::write(&path, body).unwrap();
+        let strict = omaspec(&["lint", "--strict", path.to_str().unwrap()]);
+        assert!(
+            strict.status.success(),
+            "{name} should pass --strict: {}",
+            String::from_utf8_lossy(&strict.stdout)
+        );
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

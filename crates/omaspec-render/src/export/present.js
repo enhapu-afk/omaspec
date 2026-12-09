@@ -560,6 +560,27 @@ if (typeof document !== "undefined") {
           const rx = Math.min(s.radius, w / 2, h / 2);
           make("rect", { x, y, width: w, height: h, rx, fill: "#000000" }, mask);
         }
+        // The diagram's title (and header, caption, footer) stays clear of
+        // the veil (REQ-179).
+        const rootCtm = svg.getCTM && svg.getCTM();
+        const rootDet = rootCtm ? rootCtm.a * rootCtm.d - rootCtm.b * rootCtm.c : 0;
+        for (const el of svg.querySelectorAll("g.title, g.header, g.caption, g.footer")) {
+          if (!el.getBBox) continue;
+          const b = el.getBBox();
+          if (b.width <= 0 || b.height <= 0) continue;
+          let x = b.x, y = b.y, w = b.width, h = b.height;
+          if (rootCtm && rootDet !== 0 && el.getCTM) {
+            const ctm = el.getCTM();
+            if (ctm) {
+              const m = rootCtm.inverse().multiply(ctm);
+              x = m.a * b.x + m.c * b.y + m.e;
+              y = m.b * b.x + m.d * b.y + m.f;
+              w = Math.abs(m.a * b.width);
+              h = Math.abs(m.d * b.height);
+            }
+          }
+          make("rect", { x: x - 2, y: y - 2, width: w + 4, height: h + 4, fill: "#000000" }, mask);
+        }
         // The words of what can happen next come through as well.
         for (const [x, y, w, h] of words || []) {
           make("rect", { x: x - 2, y: y - 2, width: w + 4, height: h + 4, fill: "#000000" }, mask);

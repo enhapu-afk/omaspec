@@ -235,16 +235,17 @@ pub fn trace_timing(
     Ok(ExitCode::SUCCESS)
 }
 
-/// Prints the findings of each file as `lint` does; fails on an error, or
-/// with `strict` on a warning and on a diagram only the Java PlantUML
-/// draws.
 /// Whether `f` fails a check: an error, and with `--strict` a warning or
-/// a diagram only the Java PlantUML draws.
+/// a diagram only the Java PlantUML or mmdr draws.
 pub(crate) fn fails(f: &Finding, strict: bool) -> bool {
     f.severity == Severity::Error
-        || (strict && (f.severity == Severity::Warning || omaspec_core::lint::only_java(f)))
+        || (strict
+            && (f.severity == Severity::Warning
+                || omaspec_core::lint::only_java(f)
+                || omaspec_core::lint::only_mmdr(f)))
 }
 
+/// Prints the findings of each file as `lint` does; fails as [`fails`] says.
 fn report(all: &[(String, Vec<Finding>)], json: bool, strict: bool) -> Result<ExitCode> {
     let failed = all
         .iter()

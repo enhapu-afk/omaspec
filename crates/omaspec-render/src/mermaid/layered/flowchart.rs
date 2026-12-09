@@ -20,28 +20,48 @@ use super::forms::Form;
 #[derive(Default)]
 pub(super) struct Fix {
     pub invisible: HashSet<usize>,
+    pub ranks: HashMap<usize, u8>,
     pub doubles: HashSet<String>,
     pub bare: HashSet<String>,
     pub forms: HashMap<String, Form>,
     pub collapsed: Vec<String>,
 }
 
-struct Decline;
+#[derive(Debug, Clone)]
+pub(in crate::mermaid) struct Decline {
+    pub line: Option<usize>,
+    pub reason: String,
+}
+
+impl Decline {
+    fn plain(reason: impl Into<String>) -> Self {
+        Self {
+            line: None,
+            reason: reason.into(),
+        }
+    }
+
+    fn at(mut self, line: usize) -> Self {
+        if self.line.is_none() {
+            self.line = Some(line);
+        }
+        self
+    }
+}
 
 /// `graph` with what mmdr misread put back, or `graph` itself when the
-/// source needs nothing. `None` when a shape or an image here cannot be
+/// source needs nothing. `Err` when a shape or an image here cannot be
 /// drawn. `slot` keeps the repaired graph alive for the caller.
 pub(super) fn apply<'a>(
     graph: &'a Graph,
     source: &str,
     slot: &'a mut Option<Graph>,
-) -> Option<(&'a Graph, Fix)> {
+) -> Result<(&'a Graph, Fix), Decline> {
     if graph.kind != DiagramKind::Flowchart || !needs_repair(source) {
-        return Some((graph, Fix::default()));
+        return Ok((graph, Fix::default()));
     }
-    let (fixed, fix) = repair(graph, source).ok()?;
-    *slot = Some(fixed);
-    Some((slot.as_ref()?, fix))
+    let (fixed, fix) = repair(graph, source)?;
+    Ok((slot.insert(fixed), fix))
 }
 
 /// Parent of each subgraph as the source nests it. Empty subgraphs have
@@ -72,22 +92,23 @@ fn needs_repair(source: &str) -> bool {
 fn repair(graph: &Graph, source: &str) -> Result<(Graph, Fix), Decline> {
     let mut copy = graph.clone();
     let mut fix = Fix::default();
-    let stmts = statements(source);
+    let stmts = numbered_statements(source);
     let mut views: Vec<(usize, String, View)> = Vec::new();
     // Resolve subgraph headers first so a `sub@{ view: collapsed }` before
     // its `subgraph` line sees the subgraph's final id.
     let mut seen = 0usize;
-    for (stmt_index, statement) in stmts.iter().enumerate() {
+    for (stmt_index, (line_no, statement)) in stmts.iter().enumerate() {
         if let Some(rest) = subgraph_body(statement) {
             if has_at(rest) {
-                apply_subgraph(&mut copy, seen, rest, stmt_index, &mut views)?;
+                apply_subgraph(&mut copy, seen, rest, stmt_index, &mut views)
+                    .map_err(|d| d.at(*line_no))?;
             }
             seen += 1;
         }
     }
     let mut stack = Vec::new();
     let mut seen = 0usize;
-    for (stmt_index, statement) in stmts.iter().enumerate() {
+    for (stmt_index, (line_no, statement)) in stmts.iter().enumerate() {
         if statement == "end" {
             stack.pop();
             continue;
@@ -100,7 +121,8 @@ fn repair(graph: &Graph, source: &str) -> Result<(Graph, Fix), Decline> {
         if has_at(statement) || has_invisible(statement) {
             apply_statement(
                 &mut copy, statement, &stack, &mut fix, stmt_index, &mut views,
-            )?;
+            )
+            .map_err(|d| d.at(*line_no))?;
         }
     }
     views.sort_by_key(|(at, _, _)| *at);
@@ -172,9 +194,11 @@ fn apply_statement(
     stmt_index: usize,
     views: &mut Vec<(usize, String, View)>,
 ) -> Result<(), Decline> {
-    let pieces = split_top(line, tilde_sep);
+    let (pieces, tilde_ranks) = split_tildes(line);
     if pieces.is_empty() {
-        return Err(Decline);
+        return Err(Decline::plain(
+            "this flowchart line is not drawn by Omaspec; mmdr draws it",
+        ));
     }
     let mut parsed = Vec::with_capacity(pieces.len());
     for piece in &pieces {
@@ -196,11 +220,14 @@ fn apply_statement(
     if parsed.len() < 2 {
         return Ok(());
     }
-    for pair in parsed.windows(2) {
+    for (pair, &ranks) in parsed.windows(2).zip(&tilde_ranks) {
         for left in &pair[0].right {
             for right in &pair[1].left {
-                fix.invisible
-                    .insert(push_invisible(graph, &left.id, &right.id));
+                let edge_idx = push_invisible(graph, &left.id, &right.id);
+                fix.invisible.insert(edge_idx);
+                if ranks > 1 {
+                    fix.ranks.insert(edge_idx, ranks);
+                }
             }
         }
     }
@@ -226,7 +253,9 @@ fn apply_subgraph(
     if let Some(from) = &spec.from {
         rename_node(graph, from, &spec.id);
     }
-    let sub = graph.subgraphs.get_mut(index).ok_or(Decline)?;
+    let sub = graph.subgraphs.get_mut(index).ok_or_else(|| {
+        Decline::plain("this subgraph syntax is not drawn by Omaspec; mmdr draws it")
+    })?;
     if sub.id.as_deref() != Some(spec.id.as_str()) {
         sub.id = Some(spec.id.clone());
     }
@@ -354,7 +383,9 @@ fn node_shape(spec: &Spec, fix: &mut Fix) -> Result<Option<NodeShape>, Decline> 
         return Ok(spec.shorthand_shape);
     };
     if at.image {
-        return Err(Decline);
+        return Err(Decline::plain(
+            "a node image (`img:`) is not drawn by Omaspec; mmdr draws it",
+        ));
     }
     if let Some(name) = &at.shape {
         let name = name.trim().to_ascii_lowercase();
@@ -367,7 +398,11 @@ fn node_shape(spec: &Spec, fix: &mut Fix) -> Result<Option<NodeShape>, Decline> 
             fix.forms.insert(spec.id.clone(), form);
             return Ok(Some(NodeShape::Rectangle));
         }
-        let shape = map_shape(&name).ok_or(Decline)?;
+        let shape = map_shape(&name).ok_or_else(|| {
+            Decline::plain(format!(
+                "the shape `{name}` is not drawn by Omaspec; mmdr draws it"
+            ))
+        })?;
         if shape == NodeShape::DoubleCircle {
             fix.doubles.insert(spec.id.clone());
         }
@@ -442,7 +477,9 @@ fn map_form(name: &str) -> Result<NodeShape, Decline> {
         "square" => Ok(NodeShape::Rectangle),
         "circle" => Ok(NodeShape::Circle),
         "rounded" => Ok(NodeShape::RoundRect),
-        _ => Err(Decline),
+        other => Err(Decline::plain(format!(
+            "the icon form `{other}` is not drawn by Omaspec; mmdr draws it"
+        ))),
     }
 }
 
@@ -599,7 +636,9 @@ impl Piece {
 fn parse_piece(piece: &str) -> Result<Piece, Decline> {
     let segments = split_top(piece, arrow_sep);
     if segments.is_empty() {
-        return Err(Decline);
+        return Err(Decline::plain(
+            "this flowchart line is not drawn by Omaspec; mmdr draws it",
+        ));
     }
     let mut all = Vec::new();
     for (index, segment) in segments.iter().enumerate() {
@@ -630,7 +669,9 @@ fn interesting(segment: &str) -> bool {
 fn parse_nodes(segment: &str) -> Result<Vec<Spec>, Decline> {
     let parts = split_top(segment, |rest| rest.starts_with('&').then_some(1));
     if parts.is_empty() {
-        return Err(Decline);
+        return Err(Decline::plain(
+            "this flowchart line is not drawn by Omaspec; mmdr draws it",
+        ));
     }
     parts.iter().map(|part| parse_spec(part)).collect()
 }
@@ -646,10 +687,12 @@ fn parse_subgraph_spec(token: &str) -> Result<Spec, Decline> {
 }
 
 fn parse_spec_inner(token: &str, space_before_bracket: bool) -> Result<Spec, Decline> {
+    let bad =
+        || Decline::plain("this flowchart node syntax is not drawn by Omaspec; mmdr draws it");
     let (body, classes) = split_classes(token.trim());
     let body = body.trim();
     if body.is_empty() {
-        return Err(Decline);
+        return Err(bad());
     }
     let mut id_end = 0;
     for ch in body.chars() {
@@ -660,7 +703,7 @@ fn parse_spec_inner(token: &str, space_before_bracket: bool) -> Result<Spec, Dec
         }
     }
     if id_end == 0 {
-        return Err(Decline);
+        return Err(bad());
     }
     let id = body[..id_end].to_string();
     let mut rest = &body[id_end..];
@@ -673,8 +716,8 @@ fn parse_spec_inner(token: &str, space_before_bracket: bool) -> Result<Spec, Dec
     let mut shorthand_label = None;
     let mut shorthand_shape = None;
     if rest.starts_with(['[', '(', '{', '>']) {
-        let (group, after) = take_group(rest).ok_or(Decline)?;
-        let (label, shape) = shorthand(group).ok_or(Decline)?;
+        let (group, after) = take_group(rest).ok_or_else(bad)?;
+        let (label, shape) = shorthand(group).ok_or_else(bad)?;
         shorthand_label = Some(label);
         shorthand_shape = Some(shape);
         rest = after;
@@ -683,14 +726,14 @@ fn parse_spec_inner(token: &str, space_before_bracket: bool) -> Result<Spec, Dec
     let mut at = None;
     let mut from = None;
     if let Some(after_at) = rest.strip_prefix('@') {
-        let (group, trailing) = take_group_in(after_at, YAML).ok_or(Decline)?;
+        let (group, trailing) = take_group_in(after_at, YAML).ok_or_else(bad)?;
         if !group.starts_with('{') || !trailing.trim().is_empty() {
-            return Err(Decline);
+            return Err(bad());
         }
         at = Some(properties(&group[1..group.len() - 1])?);
         from = at_brace(body).map(|brace| body[..brace].trim().to_string());
     } else if !rest.is_empty() {
-        return Err(Decline);
+        return Err(bad());
     }
     Ok(Spec {
         id,
@@ -718,7 +761,11 @@ fn properties(body: &str) -> Result<AtMeta, Decline> {
                 meta.label_above = match value.to_ascii_lowercase().as_str() {
                     "t" => true,
                     "b" => false,
-                    _ => return Err(Decline),
+                    other => {
+                        return Err(Decline::plain(format!(
+                            "the icon label position `{other}` is not drawn by Omaspec; mmdr draws it"
+                        )));
+                    }
                 };
             }
             "img" | "image" => meta.image = true,
@@ -882,10 +929,17 @@ fn subgraph_body(line: &str) -> Option<&str> {
 }
 
 fn statements(source: &str) -> Vec<String> {
+    numbered_statements(source)
+        .into_iter()
+        .map(|(_, stmt)| stmt)
+        .collect()
+}
+
+fn numbered_statements(source: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut front = false;
-    let mut pending: Option<(String, i32)> = None;
-    for raw in source.lines() {
+    let mut pending: Option<(usize, String, i32)> = None;
+    for (line_no, raw) in source.lines().enumerate() {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             continue;
@@ -901,7 +955,7 @@ fn statements(source: &str) -> Vec<String> {
         if code.is_empty() {
             continue;
         }
-        if let Some((mut buf, mut depth)) = pending.take() {
+        if let Some((start_line, mut buf, mut depth)) = pending.take() {
             let needs_comma = !buf.ends_with(['{', ',']) && !code.starts_with('}');
             if needs_comma {
                 buf.push_str(", ");
@@ -911,23 +965,29 @@ fn statements(source: &str) -> Vec<String> {
             buf.push_str(code);
             depth += at_brace_delta(code);
             if depth > 0 {
-                pending = Some((buf, depth));
+                pending = Some((start_line, buf, depth));
             } else {
-                out.extend(split_top(&buf, |rest| rest.starts_with(';').then_some(1)));
+                for stmt in split_top(&buf, |rest| rest.starts_with(';').then_some(1)) {
+                    out.push((start_line, stmt));
+                }
             }
             continue;
         }
         if let Some(at) = at_brace(code) {
             let depth = at_brace_delta(&code[at..]);
             if depth > 0 {
-                pending = Some((code.to_owned(), depth));
+                pending = Some((line_no, code.to_owned(), depth));
                 continue;
             }
         }
-        out.extend(split_top(code, |rest| rest.starts_with(';').then_some(1)));
+        for stmt in split_top(code, |rest| rest.starts_with(';').then_some(1)) {
+            out.push((line_no, stmt));
+        }
     }
-    if let Some((buf, _)) = pending {
-        out.extend(split_top(&buf, |rest| rest.starts_with(';').then_some(1)));
+    if let Some((start_line, buf, _)) = pending {
+        for stmt in split_top(&buf, |rest| rest.starts_with(';').then_some(1)) {
+            out.push((start_line, stmt));
+        }
     }
     out
 }
@@ -983,6 +1043,41 @@ fn at_brace(text: &str) -> Option<usize> {
 fn tilde_sep(rest: &str) -> Option<usize> {
     let count = rest.chars().take_while(|ch| *ch == '~').count();
     (count >= 3).then_some(count)
+}
+
+/// Splits `text` at top-level `~~~` (or longer) invisible links, returning
+/// each piece and the minimum rank span of each separator between them.
+fn split_tildes(text: &str) -> (Vec<String>, Vec<u8>) {
+    let mut parts = Vec::new();
+    let mut ranks = Vec::new();
+    let mut source = text;
+    loop {
+        let Some(at) = find_top(source, |rest| tilde_sep(rest).is_some()) else {
+            let part = source.trim();
+            if !part.is_empty() {
+                parts.push(part.to_string());
+            }
+            break;
+        };
+        let part = source[..at].trim();
+        let len = tilde_sep(&source[at..]).unwrap_or(0);
+        if len == 0 {
+            break;
+        }
+        if !part.is_empty() {
+            parts.push(part.to_string());
+            let span = len
+                .saturating_sub(2)
+                .clamp(1, usize::from(omaspec_core::mermaid_flow::MAX_RANKS))
+                as u8;
+            ranks.push(span);
+        }
+        source = &source[at + len..];
+    }
+    if ranks.len() >= parts.len() {
+        ranks.truncate(parts.len().saturating_sub(1));
+    }
+    (parts, ranks)
 }
 
 fn arrow_sep(rest: &str) -> Option<usize> {

@@ -26,6 +26,9 @@ pub struct MachinePlay {
     /// the picture draws it ([`Play::shape`]): it comes through the veil
     /// with its state (REQ-129).
     pub(in crate::paper) notes: Vec<(usize, Outline)>,
+    /// The diagram's chrome (title, header, caption, footer) in diagram
+    /// units: stays clear of the veil (REQ-179).
+    pub(in crate::paper) chrome: Vec<omaspec_uml::graph::Rect>,
     /// What moves the machine.
     pub(super) driver: Driver,
     /// The transitions on screen and when each one's light travels.
@@ -160,6 +163,7 @@ impl MachinePlay {
             placed,
             outlines: Vec::new(),
             notes: Vec::new(),
+            chrome: Vec::new(),
             driver,
             shown: Vec::new(),
             free_at: now + VEIL_FADE / 2,
@@ -569,6 +573,14 @@ impl MachinePlay {
             paper.y + paper.height,
             with_alpha(look.veil, VEIL * veil),
         );
+        // The diagram's title (and header, caption, footer) stays clear of
+        // the veil (REQ-179), as timing plays keep theirs clear.
+        for rect in &self.chrome {
+            let on_screen = grow((view.place)(*rect), WORDS_AIR);
+            if let Some(clip) = on_screen.intersection(&view.paper) {
+                (view.paint)(frame, clip, 1.0);
+            }
+        }
         // The states the machine is in come through the veil.
         let levels = self.levels(now);
         for (state, &lit) in levels.iter().enumerate() {

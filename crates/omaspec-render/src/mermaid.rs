@@ -205,7 +205,26 @@ pub fn collapsed(source: &str) -> Vec<String> {
     }
 }
 
+/// Whether Omaspec's native Mermaid drawer declines `source` and hands it
+/// to mmdr: the zero-based line and reason, or `None` when drawn natively
+/// or when the diagram does not draw at all (REQ-027).
+pub fn fallback(source: &str) -> Option<(usize, String)> {
+    let drawn = draw_with_mode(source, Over::Nothing, false).ok()?;
+    let declined = drawn.declined?;
+    let line = declined.line.unwrap_or_else(|| {
+        let (fenced, offset) = mermaid_body(source);
+        head::header_at(fenced)
+            .map(|(at, _)| written_from(source, at + offset))
+            .unwrap_or(0)
+    });
+    Some((line, declined.reason))
+}
+
 fn draw_with(source: &str, over: Over) -> Result<Drawn, RenderError> {
+    draw_with_mode(source, over, true)
+}
+
+fn draw_with_mode(source: &str, over: Over, draw_mmdr: bool) -> Result<Drawn, RenderError> {
     // Lines before the body belong to the fence.
     let (fenced, offset) = mermaid_body(source);
     // The pane's marks (`%% mark (Omaspec) …`): what recorded traces cover.
@@ -313,34 +332,57 @@ fn draw_with(source: &str, over: Over) -> Result<Drawn, RenderError> {
         }
         let asked = flowchart_asked(init.as_ref());
         let flowchart = parsed.graph.kind == DiagramKind::Flowchart;
-        if let Some((svg, map)) = flowchart
-            .then(|| layered::try_draw(&parsed.graph, &options.theme, body, &hands, &held, asked))
-            .flatten()
-        {
-            return Ok(Drawn {
-                svg,
-                map: map.shifted(offset),
-                declined: None,
-            });
-        }
+        let flowchart_decline = if flowchart {
+            match layered::try_draw_or_decline(
+                &parsed.graph,
+                &options.theme,
+                body,
+                &hands,
+                &held,
+                asked,
+            ) {
+                Ok((svg, map)) => {
+                    return Ok(Drawn {
+                        svg,
+                        map: map.shifted(offset),
+                        declined: None,
+                    });
+                }
+                Err(decline) => Some(decline),
+            }
+        } else {
+            None
+        };
         if let Some(name) = holds_itself(&parsed.graph) {
             return Err(Refused::Said(format!(
                 "`{name}` is opened inside itself: a box cannot stand inside itself"
             )));
         }
-        let theme = without_our_face(&options.theme);
-        let mut layout = compute_layout(&parsed.graph, &theme, &options.layout);
-        repair::repair(&mut layout);
-        Ok(Drawn {
-            svg: render_svg(&layout, &theme, &options.layout),
-            map: Map::default(),
-            declined: Some(declined_by(
+        let declined = match flowchart_decline {
+            Some(decline) if decline.line.is_some() || unread.is_none() => MermaidDeclined {
+                line: decline.line.map(|l| written_from(source, l + offset)),
+                reason: decline.reason,
+            },
+            _ => declined_by(
                 parsed.graph.kind,
                 unread.map(|native| native.noun),
                 body,
                 source,
                 offset,
-            )),
+            ),
+        };
+        let svg = if draw_mmdr {
+            let theme = without_our_face(&options.theme);
+            let mut layout = compute_layout(&parsed.graph, &theme, &options.layout);
+            repair::repair(&mut layout);
+            render_svg(&layout, &theme, &options.layout)
+        } else {
+            String::new()
+        };
+        Ok(Drawn {
+            svg,
+            map: Map::default(),
+            declined: Some(declined),
         })
     });
     match result {
@@ -711,7 +753,7 @@ fn declined_by(
 ) -> MermaidDeclined {
     if let Some((line, reason)) = refused(kind, body) {
         return MermaidDeclined {
-            line: Some(line + offset),
+            line: Some(written_from(source, line + offset)),
             reason,
         };
     }
@@ -1003,6 +1045,9 @@ fn flowchart_asked(init: Option<&serde_json::Value>) -> layered::Asked {
         onion: init
             .and_then(|init| init.get("layout")?.as_str())
             .is_some_and(|name| name.trim().eq_ignore_ascii_case("onion")),
+        wrap: number("wrappingWidth")
+            .filter(|w| *w >= 1.0)
+            .map(|w| w.clamp(1.0, 10_000.0)),
     }
 }
 
@@ -1047,13 +1092,12 @@ fn apply_pie_variables(theme: &mut Theme, vars: &serde_json::Value) {
 fn json_number(value: Option<&serde_json::Value>) -> Option<f32> {
     let value = value?;
     let number = value.as_f64().or_else(|| {
-        value
-            .as_str()?
-            .trim()
-            .trim_end_matches("px")
-            .trim()
-            .parse()
-            .ok()
+        let s = value.as_str()?.trim();
+        let s = s
+            .strip_suffix("px")
+            .or_else(|| s.strip_suffix("PX"))
+            .unwrap_or(s);
+        s.trim().parse().ok()
     })?;
     number.is_finite().then_some(number as f32)
 }

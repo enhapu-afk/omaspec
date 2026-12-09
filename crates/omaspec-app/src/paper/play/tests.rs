@@ -1156,3 +1156,66 @@ fn a_timing_diagram_plays_along_its_time_axis() {
         }
     );
 }
+
+/// REQ-179: playing a state machine keeps the diagram's title clear of the
+/// veil by recording its bounds in `chrome`.
+#[test]
+fn state_machine_play_keeps_title_clear_of_veil() {
+    let source =
+        "@startuml\ntitle Door Lifecycle\n[*] --> Closed\nClosed --> Open : open\n@enduml\n";
+    let (svg, map) = omaspec_uml::render_mapped(source, None).unwrap();
+    let tree = omaspec_render::export::parse(&svg).unwrap();
+    let t0 = Instant::now();
+    let mut play = Play::new(source, Language::PlantUml, &map, t0).unwrap();
+    play.shape(&tree);
+    let Play::Machine(machine) = &play else {
+        panic!("expected machine play");
+    };
+    assert!(
+        !machine.chrome.is_empty(),
+        "title bounds should be recorded to stay clear of the veil"
+    );
+    assert!(machine.chrome[0].w > 20.0 && machine.chrome[0].h > 8.0);
+}
+
+/// REQ-177: a wide gitGraph play without `--whole` keeps the left lane and
+/// right tag inside the camera focus and emits sticky branch heading bands.
+#[test]
+fn git_graph_focus_covers_all_lanes_and_tags() {
+    let tb = "gitGraph TB:\n  commit id: \"c0\"\n  branch b1\n  commit id: \"c1\"\n  branch b2\n  commit id: \"c2\"\n  branch b3\n  commit id: \"c3\" tag: \"v1.0-release-candidate\"\n";
+    let mut renderer = omaspec_render::Renderer::new(&omaspec_render::Config::default());
+    let map = renderer.render(tb, Language::Mermaid).unwrap().map;
+    assert_eq!(map.bands.len(), 1);
+    assert_eq!(map.bands[0].edge, omaspec_uml::map::Edge::Top);
+    let rightmost_tag = map
+        .messages
+        .iter()
+        .flat_map(|s| s.also.iter().map(|r| r[0] + r[2]))
+        .fold(0.0f32, f32::max);
+    let t0 = Instant::now();
+    let mut play = Play::new(tb, Language::Mermaid, &map, t0).unwrap();
+    play.ask(Ask::Next, t0);
+    let focus = play.focus().expect("focus on step 1");
+    assert!(focus.x <= 0.01, "left lane included: {focus:?}");
+    assert!(
+        focus.x + focus.width >= rightmost_tag - 0.5,
+        "right tag ({rightmost_tag}) included: {focus:?}"
+    );
+
+    let lr = "gitGraph LR:\n  commit id: \"c0\"\n  branch feature\n  commit id: \"c1\" tag: \"v1.0-release\"\n";
+    let map_lr = renderer.render(lr, Language::Mermaid).unwrap().map;
+    assert_eq!(map_lr.bands.len(), 1);
+    assert_eq!(map_lr.bands[0].edge, omaspec_uml::map::Edge::Left);
+    let mut play_lr = Play::new(lr, Language::Mermaid, &map_lr, t0).unwrap();
+    play_lr.ask(Ask::Step(2), t0);
+    let focus_lr = play_lr.focus().expect("focus on step 2");
+    let tag_right = map_lr.messages[1]
+        .also
+        .iter()
+        .map(|r| r[0] + r[2])
+        .fold(0.0f32, f32::max);
+    assert!(
+        focus_lr.x + focus_lr.width >= tag_right - 0.5,
+        "LR tag ({tag_right}) included: {focus_lr:?}"
+    );
+}

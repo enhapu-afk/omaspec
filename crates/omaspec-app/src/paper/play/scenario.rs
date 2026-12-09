@@ -153,18 +153,37 @@ impl ScenarioPlay {
     /// first.
     pub(super) fn focus(&self) -> Option<iced::Rectangle> {
         let step = &self.steps[self.at.checked_sub(1)?];
+        let right = self.run == Run::Right;
         let span = |of: fn(&(f32, f32)) -> f32| {
             step.points
                 .iter()
                 .map(of)
+                .chain(step.also.iter().flat_map(
+                    |&[x, y, w, h]| {
+                        if right { [x, x + w] } else { [y, y + h] }
+                    },
+                ))
                 .fold((f32::MAX, f32::MIN), |(l, r), v| (l.min(v), r.max(v)))
         };
-        // Along the way the steps run, as far as the light comes from:
-        // a merge's from what it took in, far back; across, its points and
-        // the boxes lit with it.
+        // Along the way the steps run, as far as the light comes from and
+        // its attached boxes reach (a commit's tag or id, REQ-177); across,
+        // its points and boxes lit with it. For vertical git graphs, keep
+        // every lane and tag across the width in view so neither a left
+        // lane nor a right tag is clipped.
         let along = |(low, high): (f32, f32)| (step.top.min(low), step.bottom.max(high));
-        let across = across_of(step, self.run);
-        let ((left, right), (top, bottom)) = if self.run == Run::Right {
+        let across = if self.kind == ScenarioKind::Commits && !right {
+            let (low, high) =
+                self.steps
+                    .iter()
+                    .fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), s| {
+                        let (sl, sr) = across_of(s, self.run);
+                        (l.min(sl), r.max(sr))
+                    });
+            (low.min(0.0), high)
+        } else {
+            across_of(step, self.run)
+        };
+        let ((left, right), (top, bottom)) = if right {
             (along(span(|p| p.0)), across)
         } else {
             (across, along(span(|p| p.1)))

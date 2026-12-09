@@ -356,14 +356,22 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
         })
         .collect::<Result<Vec<Block>, Declined>>()?;
     let small = look.label_size * 0.82;
+    let pick_wrap = small * 16.0;
     let words = diagram
         .commits
         .iter()
         .map(|commit| {
-            let block = |words: &Option<String>| match words {
-                Some(words) => text::block(words, Font::new(small, look.ink), family)
-                    .map(|block| Some(block.written_on(commit.line)))
-                    .map_err(|reason| Declined::at(commit.line, reason)),
+            let block = |words: &Option<String>, wrap: Option<f32>| match words {
+                Some(words) => {
+                    let font = Font::new(small, look.ink);
+                    let wrapped = match wrap {
+                        Some(limit) => wrap_words(words, limit, font, family),
+                        None => words.clone(),
+                    };
+                    text::block(&wrapped, font, family)
+                        .map(|block| Some(block.written_on(commit.line)))
+                        .map_err(|reason| Declined::at(commit.line, reason))
+                }
                 None => Ok(None),
             };
             let id = commit
@@ -371,9 +379,11 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
                 .as_ref()
                 .filter(|_| diagram.settings.show_commit_label)
                 .cloned();
+            let id_wrap = (!diagram.settings.rotate_commit_label).then_some(pick_wrap);
+            let tag_wrap = matches!(commit.from, Some(From::Picked(_))).then_some(pick_wrap);
             Ok(Words {
-                id: block(&id)?,
-                tag: block(&commit.tag)?,
+                id: block(&id, id_wrap)?,
+                tag: block(&commit.tag, tag_wrap)?,
             })
         })
         .collect::<Result<Vec<Words>, Declined>>()?;
@@ -382,16 +392,19 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
     paint(&mut canvas, diagram, &plan, &names, &words);
     if let Some(block) = &title {
         let (left, right) = canvas.width_span();
-        canvas.text(
-            Layer::Front,
-            block,
-            ((left + right) / 2.0, 0.0),
-            Align::Center,
-        );
+        canvas.part(crate::TITLE_PART, |canvas| {
+            canvas.text(
+                Layer::Front,
+                block,
+                ((left + right) / 2.0, 0.0),
+                Align::Center,
+            );
+        });
     }
     // Each commit a step a play takes, along the way time runs.
     let map = crate::map::Map {
-        messages: steps(diagram, &plan),
+        messages: steps(diagram, &plan, &words),
+        bands: branch_bands(diagram, &plan, &names),
         run: match diagram.direction {
             Direction::Across => crate::map::Run::Right,
             Direction::Down => crate::map::Run::Down,
@@ -427,23 +440,35 @@ fn plan(diagram: &Diagram, names: &[Block], words: &[Words], top: f32) -> Plan {
             .map(|block| block.width)
             .fold(0.0, f32::max);
         let step = STEP.max(widest + 14.0);
+        let has_wrapped = words.iter().any(|w| {
+            w.id.as_ref().is_some_and(|b| b.lines.len() > 1)
+                || w.tag.as_ref().is_some_and(|b| b.lines.len() > 1)
+        });
         let drop = words
             .iter()
-            .filter(|_| turned)
             .filter_map(|w| w.id.as_ref())
-            .map(|id| RADIUS + 4.0 + (id.width + id.height) * HALF)
-            .fold(0.0, f32::max);
+            .map(|id| {
+                if turned {
+                    RADIUS + 4.0 + (id.width + id.height) * HALF
+                } else {
+                    RADIUS + 5.0 + id.height
+                }
+            })
+            .fold(RADIUS.max(highest_plate / 2.0), f32::max);
         let rise = words
             .iter()
             .filter_map(|w| w.tag.as_ref())
             .map(|tag| RADIUS + 8.0 + tag.height)
             .fold(RADIUS.max(highest_plate / 2.0), f32::max);
         // Lanes as far apart as their plates are high, at a large label
-        // too, and as their turned ids drop.
-        let lane =
-            (highest_plate + 16.0)
-                .max(LANE)
-                .max(if drop > 0.0 { drop + rise + 6.0 } else { 0.0 });
+        // too, and as turned or wrapped ids and tags reach.
+        let lane = (highest_plate + 16.0)
+            .max(LANE)
+            .max(if turned || has_wrapped {
+                drop + rise + 6.0
+            } else {
+                0.0
+            });
         let lanes = (0..diagram.branches.len())
             .map(|at| at as f32 * lane + lane / 2.0)
             .collect();
@@ -512,14 +537,25 @@ fn plan(diagram: &Diagram, names: &[Block], words: &[Words], top: f32) -> Plan {
         let tag = first.tag.as_ref().map_or(0.0, |tag| tag.height / 2.0 + 3.0);
         id.max(tag)
     });
+    let tallest = words
+        .iter()
+        .flat_map(|w| {
+            [
+                w.id.as_ref().map(|b| b.height + 2.0),
+                w.tag.as_ref().map(|b| b.height + 6.0),
+            ]
+        })
+        .flatten()
+        .fold(0.0, f32::max);
+    let step = STEP.max(tallest + 12.0);
     let start = highest_plate + 8.0 + lead_for(reach);
     Plan {
         direction: diagram.direction,
         lead: lead_for(reach),
         lanes,
         start,
-        step: STEP,
-        end: start + (turns - 1) as f32 * STEP,
+        step,
+        end: start + (turns - 1) as f32 * step,
         top,
     }
 }
@@ -669,12 +705,176 @@ fn paint(canvas: &mut Canvas, diagram: &Diagram, plan: &Plan, names: &[Block], w
     }
 }
 
+/// Breaks a long cherry-pick label into lines no wider than `limit`,
+/// preferring spaces, then `-`, `_`, `/` and `:` boundaries, and finally
+/// character boundaries so even a long unbroken id or hash wraps cleanly
+/// without dropping any character (REQ-178).
+fn wrap_words(text: &str, limit: f32, font: Font, family: crate::Family) -> String {
+    let style = text::Style::from(font);
+    let width = |s: &str| crate::measure_run(s, &style, family);
+    if width(text) <= limit {
+        return text.to_owned();
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for raw_line in text.split('\n') {
+        let mut current = String::new();
+        for piece in split_wrappable(raw_line) {
+            let trimmed = if current.is_empty() {
+                piece.trim_start()
+            } else {
+                piece
+            };
+            if trimmed.is_empty() {
+                continue;
+            }
+            let mut candidate = current.clone();
+            candidate.push_str(trimmed);
+            if !current.is_empty() && width(&candidate) > limit {
+                lines.push(current.trim_end().to_owned());
+                current.clear();
+                let piece = trimmed.trim_start();
+                push_fitting(&mut lines, &mut current, piece, limit, &width);
+            } else if current.is_empty() && width(trimmed) > limit {
+                push_fitting(&mut lines, &mut current, trimmed, limit, &width);
+            } else {
+                current = candidate;
+            }
+        }
+        if !current.is_empty() {
+            lines.push(current.trim_end().to_owned());
+        }
+    }
+    lines.join("\n")
+}
+
+/// Splits `line` into chunks keeping spaces and punctuation breaks (`-`,
+/// `_`, `/`, `:`) attached to the piece before or after so rejoining
+/// preserves the exact text.
+fn split_wrappable(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut iter = line.char_indices().peekable();
+    while let Some((i, ch)) = iter.next() {
+        if ch.is_whitespace() {
+            if i > start {
+                out.push(&line[start..i]);
+            }
+            let ws_start = i;
+            while iter.peek().is_some_and(|(_, c)| c.is_whitespace()) {
+                iter.next();
+            }
+            let ws_end = iter.peek().map_or(line.len(), |(next, _)| *next);
+            out.push(&line[ws_start..ws_end]);
+            start = ws_end;
+        } else if matches!(ch, '-' | '_' | '/' | ':') {
+            let after = i + ch.len_utf8();
+            out.push(&line[start..after]);
+            start = after;
+        }
+    }
+    if start < line.len() {
+        out.push(&line[start..]);
+    }
+    out
+}
+
+fn push_fitting(
+    lines: &mut Vec<String>,
+    current: &mut String,
+    piece: &str,
+    limit: f32,
+    width: &impl Fn(&str) -> f32,
+) {
+    if width(piece) <= limit {
+        current.push_str(piece);
+        return;
+    }
+    for ch in piece.chars() {
+        let mut next = current.clone();
+        next.push(ch);
+        if !current.is_empty() && width(&next) > limit {
+            lines.push(std::mem::take(current));
+        }
+        current.push(ch);
+    }
+}
+
+/// Sticky heading band holding the branch plates on the left (`Across`) or
+/// top (`Down`) when branches are shown, so a following camera keeps them
+/// in view (REQ-177).
+fn branch_bands(diagram: &Diagram, plan: &Plan, names: &[Block]) -> Vec<crate::map::Band> {
+    if !diagram.settings.show_branches || names.is_empty() {
+        return Vec::new();
+    }
+    let edge = match plan.direction {
+        Direction::Across => crate::map::Edge::Left,
+        Direction::Down => crate::map::Edge::Top,
+        Direction::Up => return Vec::new(),
+    };
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for (lane, name) in names.iter().enumerate() {
+        let from = plan.page(plan.start - plan.lead, plan.lanes[lane]);
+        let (x, y, w, h) = plate_at(plan, name, &diagram.look, from);
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x + w);
+        max_y = max_y.max(y + h);
+    }
+    if !min_x.is_finite() {
+        return Vec::new();
+    }
+    let (rect, over) = match edge {
+        crate::map::Edge::Left => {
+            let right = max_x + 4.0;
+            let body_end = plan.end + plan.step / 2.0;
+            (
+                crate::graph::Rect {
+                    x: min_x,
+                    y: min_y,
+                    w: right - min_x,
+                    h: max_y - min_y,
+                },
+                crate::graph::Rect {
+                    x: right,
+                    y: min_y,
+                    w: (body_end - right).max(0.0),
+                    h: max_y - min_y,
+                },
+            )
+        }
+        crate::map::Edge::Top => {
+            let bottom = max_y + 4.0;
+            let body_end = plan.top + plan.end + plan.step / 2.0;
+            (
+                crate::graph::Rect {
+                    x: min_x,
+                    y: min_y,
+                    w: max_x - min_x,
+                    h: (bottom - min_y).max(0.0),
+                },
+                crate::graph::Rect {
+                    x: min_x,
+                    y: bottom,
+                    w: max_x - min_x,
+                    h: (body_end - bottom).max(0.0),
+                },
+            )
+        }
+    };
+    vec![crate::map::Band { edge, rect, over }]
+}
+
 /// Each commit as a step of a play (REQ-037), in the order they were made:
 /// the line it came along, which the play's light runs (what a merge took
 /// in, what a cherry-pick copied, else the line from the commit before,
 /// or for the first the lane from its start), and its turn's stretch of
 /// the way time runs, half a turn either side.
-fn steps(diagram: &Diagram, plan: &Plan) -> Vec<crate::map::Step> {
+fn steps(diagram: &Diagram, plan: &Plan, words: &[Words]) -> Vec<crate::map::Step> {
+    let across = plan.direction == Direction::Across;
+    let turned = diagram.settings.rotate_commit_label;
     diagram
         .commits
         .iter()
@@ -717,12 +917,86 @@ fn steps(diagram: &Diagram, plan: &Plan) -> Vec<crate::map::Step> {
                 Direction::Across => (a.0, b.0),
                 Direction::Down | Direction::Up => (a.1, b.1),
             };
+            let mut also = vec![[here.0 - RADIUS, here.1 - RADIUS, RADIUS * 2.0, RADIUS * 2.0]];
+            let written = &words[turn];
+            if across {
+                if let Some(id) = &written.id {
+                    if turned {
+                        let span = (id.width + id.height) * HALF;
+                        let right_over = (id.height + 4.0) * HALF;
+                        also.push([
+                            here.0 - span - 2.0,
+                            here.1 + RADIUS + 3.0,
+                            span + right_over + 4.0,
+                            span + 4.0,
+                        ]);
+                    } else {
+                        let y = here.1 + RADIUS + 5.0;
+                        also.push([
+                            here.0 - id.width / 2.0 - 3.0,
+                            y - 1.0,
+                            id.width + 6.0,
+                            id.height + 2.0,
+                        ]);
+                    }
+                }
+                if let Some(tag) = &written.tag {
+                    let y = here.1 - RADIUS - 8.0 - tag.height;
+                    also.push([
+                        here.0 - tag.width / 2.0 - 6.0,
+                        y - 3.0,
+                        tag.width + 12.0,
+                        tag.height + 6.0,
+                    ]);
+                }
+            } else {
+                let mut x = here.0 + RADIUS + 8.0;
+                if turned {
+                    if let Some(tag) = &written.tag {
+                        also.push([
+                            x - 2.0,
+                            here.1 - tag.height / 2.0 - 3.0,
+                            tag.width + 12.0,
+                            tag.height + 6.0,
+                        ]);
+                    }
+                    if let Some(id) = &written.id {
+                        let column = x + id_column(diagram, words, commit.branch);
+                        let span = (id.width + id.height) * HALF;
+                        let below = (id.height / 2.0 + 4.0) * HALF;
+                        also.push([
+                            column - 2.0,
+                            here.1 - span - 2.0,
+                            span + 6.0,
+                            span + below + 4.0,
+                        ]);
+                    }
+                } else {
+                    if let Some(id) = &written.id {
+                        also.push([
+                            x - 3.0,
+                            here.1 - id.height / 2.0 - 1.0,
+                            id.width + 6.0,
+                            id.height + 2.0,
+                        ]);
+                        x += id.width + 10.0;
+                    }
+                    if let Some(tag) = &written.tag {
+                        also.push([
+                            x - 2.0,
+                            here.1 - tag.height / 2.0 - 3.0,
+                            tag.width + 12.0,
+                            tag.height + 6.0,
+                        ]);
+                    }
+                }
+            }
             crate::map::Step {
                 line: commit.line,
                 points,
                 top: a.min(b),
                 bottom: a.max(b),
-                also: Vec::new(),
+                also,
                 label: None,
                 states: Vec::new(),
             }
