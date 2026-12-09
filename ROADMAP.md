@@ -339,7 +339,14 @@ frames, `--events` timestamps, dense axis tick and highlight caption layout,
 CLI/doc coverage), Salt multiline pipe groups and inline `} | {` parsing,
 shape-preserving container fold glides, and Windows 11 desktop polish (native
 Win32 file dialogs, embedded icon and PerMonitorV2/UTF-8 manifest, quiet
-background `git`, AV-resilient atomic saves, and portable ZIP docs).
+background `git`, AV-resilient atomic saves, and portable ZIP docs). 1.7.1
+followed on 2026-12-09 with a Windows DirectX 12 default backend (preventing
+AMD Radeon Vulkan+OpenGL startup crashes), `mmdr-only` lint diagnostics for
+every Mermaid fallback, native flowchart `~~~` subgraph links and
+`fill:none,stroke:none` styles, flowchart edge label clearance, rank-spanning
+links and sibling ordering, `gitGraph` frontmatter `config:`, cherry-pick
+wrapping and focus framing, and `--build` / presentation playback fixes
+(REQ-027 addendum, REQ-174..REQ-184, REQ-186..REQ-188).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and

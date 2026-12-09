@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "omaspec-app"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -2680,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "omaspec-core"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "json5",
  "miniz_oxide 0.9.1",
@@ -2693,7 +2693,7 @@ dependencies = [
 
 [[package]]
 name = "omaspec-model"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "omaspec-core",
  "omaspec-uml",
@@ -2704,7 +2704,7 @@ dependencies = [
 
 [[package]]
 name = "omaspec-render"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "criterion",
  "flate2",
@@ -2727,14 +2727,14 @@ dependencies = [
 
 [[package]]
 name = "omaspec-theme"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "omaspec-uml"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "miniz_oxide 0.9.1",
 ]
@@ -3683,7 +3683,7 @@ dependencies = [
 
 [[package]]
 name = "spike-editor"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "iced",
@@ -3695,7 +3695,7 @@ dependencies = [
 
 [[package]]
 name = "spike-menu"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "iced",
@@ -3706,7 +3706,7 @@ dependencies = [
 
 [[package]]
 name = "spike-mermaid"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "mermaid-rs-renderer",

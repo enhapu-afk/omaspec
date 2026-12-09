@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7.1: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,26 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7.1
+
+- **Windows DirectX 12 default backend.** `omaspec.exe` now defaults to DirectX 12 on
+  Windows instead of probing Vulkan and OpenGL in the same process, fixing immediate
+  startup crashes (`0xC0000005` in `atio6axx.dll`) on AMD Radeon and hybrid-graphics
+  laptops (`WGPU_BACKEND` and `ICED_BACKEND=tiny-skia` remain available as overrides).
+- **No silent Mermaid fallbacks (`mmdr-only`).** `omaspec lint` and `omaspec check` now
+  report every fallback to `mmdr` with its line and reason, and fail under `--strict`.
+  Flowchart `~~~` edges to subgraphs, `fill:none,stroke:none` styles, and `gitGraph`
+  frontmatter `config:` settings now render natively instead of falling back.
+- **Cleaner flowcharts & git graphs.** Converging flowchart labels keep clear of foreign
+  lines, multi-dash links (`---->`) span extra ranks, edges from the last sibling keep
+  sibling order (`proven | assumed | wrong`), `flowchart.wrappingWidth`, `-->|"…"|`
+  unquoting, centered `<br/>`/`<small>` titles, `direction LR` in disconnected subgraphs,
+  and wrapped cherry-pick labels / full-width `gitGraph` playback framing all work cleanly.
+- **Sharper `--build` and state machine playback.** `play --build --no-code` opens
+  immediately on a visible frame 0, nodes sharing a name with a `classDef` appear on their
+  own line, mindmap/WBS build edges never draw before their target nodes, and state
+  machine titles stay crisp above the veil (including in HTML presentations).
 
 ## New in 1.7
 
