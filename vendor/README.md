@@ -206,6 +206,14 @@ changed as below; each change says "Omaspec" in a comment.
   open. `WGPU_POWER_PREF=high` asks for the strong one still. Both cards'
   drivers are still loaded to tell them apart.
 
+- `src/settings.rs`, `src/lib.rs`: on Windows, default to DirectX 12
+  (`wgpu::Backends::DX12`) instead of probing every backend (`DX12`,
+  `VULKAN`, `GL`) in the same process. On Windows laptops with AMD Radeon
+  graphics, initializing OpenGL (`atio6axx.dll`) after Vulkan
+  (`amdvlk64.dll`) crashes on startup with `0xC0000005`; `WGPU_BACKEND`
+  still overrides the default, and `iced` falls back to `tiny-skia` when no
+  DirectX 12 adapter is available.
+
 ```bash
 diff -ru ~/.cargo/registry/src/*/iced_wgpu-0.14.0/src vendor/iced_wgpu/src
 ```

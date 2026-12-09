@@ -33,7 +33,16 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             present_mode: wgpu::PresentMode::AutoVsync,
-            backends: wgpu::Backends::all(),
+            // Omaspec: on Windows, use DirectX 12 by default instead of
+            // probing Vulkan and OpenGL in the same process. AMD Radeon
+            // drivers (`atio6axx.dll` after `amdvlk64.dll`) crash with
+            // 0xC0000005 when both backends are initialized together;
+            // `WGPU_BACKEND` still overrides this.
+            backends: if cfg!(target_os = "windows") {
+                wgpu::Backends::DX12
+            } else {
+                wgpu::Backends::all()
+            },
             default_font: Font::default(),
             default_text_size: Pixels(16.0),
             antialiasing: None,

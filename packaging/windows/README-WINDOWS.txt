@@ -40,3 +40,12 @@ Themes & fonts on Windows 11
 Omaspec follows Windows 11 Light/Dark mode automatically (Tokyo Night Day /
 Tokyo Night) and includes five built-in themes selectable in Settings
 (Ctrl+,). It uses Cascadia Mono if installed, falling back to Consolas.
+
+Graphics backend
+----------------
+On Windows, Omaspec uses DirectX 12 by default (falling back to the built-in
+CPU renderer if no DirectX 12 adapter is available) so Vulkan and OpenGL
+drivers are never probed together. You can override this with environment
+variables if needed:
+  WGPU_BACKEND=vulkan      (or dx12, gl)
+  ICED_BACKEND=tiny-skia   (force CPU renderer)

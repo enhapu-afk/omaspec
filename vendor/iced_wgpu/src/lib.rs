@@ -920,8 +920,15 @@ impl renderer::Headless for Renderer {
         }
 
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::from_env()
-                .unwrap_or(wgpu::Backends::PRIMARY),
+            // Omaspec: match `Settings::default` on Windows (`DX12` unless
+            // `WGPU_BACKEND` asks otherwise).
+            backends: wgpu::Backends::from_env().unwrap_or(
+                if cfg!(target_os = "windows") {
+                    wgpu::Backends::DX12
+                } else {
+                    wgpu::Backends::PRIMARY
+                },
+            ),
             flags: wgpu::InstanceFlags::empty(),
             ..wgpu::InstanceDescriptor::default()
         });
