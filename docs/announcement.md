@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7.1: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7.2: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,27 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7.2
+
+- **Windows editor & compatibility polish.** On Windows, the menu bar now starts visible
+  by default, `Alt + drag` routes diagram lines smoothly without triggering the Win32
+  system menu (`SC_KEYMENU`), export color and animation fold-container choices open in
+  Omaspec's picker before the native save dialog, path comparisons across file watchers,
+  tabs, `Ctrl+P`, and `omaspec git setup` handle casing, backslashes, and `\\?\` prefixes,
+  Java PlantUML discovery finds `.exe`/`.cmd`/`.bat` wrappers with `COMSPEC`/`PATHEXT`,
+  and theme labels adapt outside Omarchy.
+- **Reliable color & label actions.** `<color:...>` (as well as `<font color=...>` and
+  `<span style="color:...">`) parses consistently across PlantUML Creole, Mermaid labels,
+  and state diagrams; *Color this box* works on aliases, IDs, declarations, and formatted
+  labels across all supported diagram kinds; and *Label to the other side* flips labels
+  cleanly across PlantUML and Mermaid diagrams (including inside nested containers).
+- **Layout, playback, and chart fixes.** Component interface circle labels reserve space
+  so adjacent names never overlap (REQ-190), `gitGraph` merge paths stay unbroken past
+  commit labels (REQ-192), tall diagrams scale to fill `play --whole` and `--size` frames
+  (REQ-193), sequence `--build` films no longer reveal half-clipped labels early
+  (REQ-191), `skinparam nodesep`/`ranksep` applies to state machines (REQ-027 addendum),
+  and Mermaid treemaps honor `valueFormat` natively (REQ-185).
 
 ## New in 1.7.1
 

@@ -346,7 +346,18 @@ every Mermaid fallback, native flowchart `~~~` subgraph links and
 `fill:none,stroke:none` styles, flowchart edge label clearance, rank-spanning
 links and sibling ordering, `gitGraph` frontmatter `config:`, cherry-pick
 wrapping and focus framing, and `--build` / presentation playback fixes
-(REQ-027 addendum, REQ-174..REQ-184, REQ-186..REQ-188).
+(REQ-027 addendum, REQ-174..REQ-184, REQ-186..REQ-188). 1.7.2 followed on
+2026-12-10 with Windows desktop compatibility and editor interaction fixes
+(visible default menu bar on Windows, `Alt + drag` line routing without Win32
+`SC_KEYMENU` interference, export-look and fold-container pickers on platforms
+whose save dialog has no choice controls, Windows-safe path matching in
+watchers/tabs/fuzzy-finder/`git setup`, Windows `plantuml` wrapper discovery,
+platform-aware theme labels, `<color:...>` parsing across PlantUML/Mermaid,
+and broader `Color this box` and `Label to the other side` support), plus
+layout and playback fixes for component interface circle labels, `gitGraph`
+merge lines, tall diagrams in `play --whole`/`--size`, sequence `--build`
+first-label reveal, `skinparam nodesep`/`ranksep` on state diagrams, and
+treemap `valueFormat` (REQ-027 addendum, REQ-185, REQ-190..REQ-193).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and
