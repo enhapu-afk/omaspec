@@ -506,12 +506,12 @@ pub(super) fn lollipop_rooms_of(
         Direction::Down => [
             Room::Ahead(height(over)),
             Room::Behind(height(under)),
-            Room::Before(past),
-            Room::After(past),
+            Room::OverhangBefore(past),
+            Room::OverhangAfter(past),
         ],
         Direction::Right => [
-            Room::Before(height(over)),
-            Room::After(height(under)),
+            Room::OverhangBefore(height(over)),
+            Room::OverhangAfter(height(under)),
             Room::Ahead(past),
             Room::Behind(past),
         ],

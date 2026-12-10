@@ -147,7 +147,7 @@
       const to = reached(line);
       const from = reached(line - 1);
       const y = t >= data.end ? data.size[1] + 40 : from + (to - from) * (line >= 0 ? ease(grown(line, t)) : 1);
-      edge.gradient.setAttribute("y1", y - 24);
+      edge.gradient.setAttribute("y1", y - 10);
       edge.gradient.setAttribute("y2", y);
       edge.rect.setAttribute("height", Math.max(0, y));
       return;

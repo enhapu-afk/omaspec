@@ -86,21 +86,79 @@ pub fn only_owner(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether `a` and `b` refer to the same file or folder.
+///
+/// On Windows, file-watcher events and user-entered paths can differ in
+/// casing, slash direction, or a `\\?\` verbatim prefix; canonicalization
+/// resolves links and 8.3 short names where the paths already exist.
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    #[cfg(windows)]
+    if let (Some(a_str), Some(b_str)) = (a.to_str(), b.to_str())
+        && same_windows_path(a_str, b_str)
+    {
+        return true;
+    }
+    if let (Ok(a_abs), Ok(b_abs)) = (std::path::absolute(a), std::path::absolute(b)) {
+        if a_abs == b_abs {
+            return true;
+        }
+        #[cfg(windows)]
+        if let (Some(a_str), Some(b_str)) = (a_abs.to_str(), b_abs.to_str())
+            && same_windows_path(a_str, b_str)
+        {
+            return true;
+        }
+    }
+    let (Ok(a_real), Ok(b_real)) = (a.canonicalize(), b.canonicalize()) else {
+        return false;
+    };
+    if a_real == b_real {
+        return true;
+    }
+    #[cfg(windows)]
+    if let (Some(a_str), Some(b_str)) = (a_real.to_str(), b_real.to_str()) {
+        return same_windows_path(a_str, b_str);
+    }
+    false
+}
+
+/// Lexical Windows path equivalence ignoring `\\?\` / `\\?\UNC\` prefixes,
+/// slash direction, trailing slashes, and case.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn same_windows_path(a: &str, b: &str) -> bool {
+    normalize_windows_path(a) == normalize_windows_path(b)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn normalize_windows_path(path: &str) -> String {
+    let mut normalized = path.replace('/', "\\");
+    if let Some(unc) = normalized
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| normalized.strip_prefix(r"\\?\unc\"))
+    {
+        normalized = format!(r"\\{unc}");
+    } else if let Some(rest) = normalized.strip_prefix(r"\\?\") {
+        normalized = rest.to_owned();
+    }
+    // Keep the trailing slash on drive roots (`C:\`) and root (`\`).
+    while normalized.len() > 1 && normalized.ends_with('\\') {
+        if normalized.len() == 3 && normalized.as_bytes()[1] == b':' {
+            break;
+        }
+        normalized.pop();
+    }
+    normalized.to_lowercase()
+}
+
 pub fn ensure_not_same(input: Option<&Path>, output: &Path) -> Result<()> {
     let Some(input) = input else {
         return Ok(());
     };
-    let same_abs = std::path::absolute(input)
-        .ok()
-        .zip(std::path::absolute(output).ok())
-        .is_some_and(|(a, b)| a == b);
-    let same_real = input
-        .canonicalize()
-        .ok()
-        .zip(output.canonicalize().ok())
-        .is_some_and(|(a, b)| a == b);
     anyhow::ensure!(
-        !(same_abs || same_real),
+        !same_path(input, output),
         "{} would overwrite {}",
         output.display(),
         input.display()
@@ -311,4 +369,24 @@ fn png_to_cf_dib(png_bytes: &[u8]) -> Option<Vec<u8>> {
         png::ColorType::Indexed => return None,
     }
     Some(dib)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_path_equivalence_ignores_verbatim_slashes_and_case() {
+        assert!(same_windows_path(
+            r"\\?\C:\Users\Dev\Door.puml",
+            r"c:/users/dev/door.puml"
+        ));
+        assert!(same_windows_path(
+            r"\\?\UNC\server\share\Specs\Door.puml",
+            r"\\SERVER\Share\specs\door.puml"
+        ));
+        assert!(same_windows_path(r"C:\Work\", r"c:\work"));
+        assert!(same_windows_path(r"C:\", r"c:/"));
+        assert!(!same_windows_path(r"C:\Work\a.puml", r"C:\Work\b.puml"));
+    }
 }

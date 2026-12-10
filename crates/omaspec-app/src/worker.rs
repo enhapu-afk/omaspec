@@ -627,9 +627,12 @@ fn watch_stream(files: &[PathBuf]) -> impl Stream<Item = Event> + use<> {
     let files = files.to_vec();
     iced::stream::channel(16, async move |mut output| {
         let (report, mut events) = mpsc::unbounded::<Event>();
-        let mut dirs: Vec<&Path> = files.iter().filter_map(|f| f.parent()).collect();
-        dirs.sort();
-        dirs.dedup();
+        let mut dirs: Vec<&Path> = Vec::new();
+        for dir in files.iter().filter_map(|f| f.parent()) {
+            if !dirs.iter().any(|seen| crate::files::same_path(seen, dir)) {
+                dirs.push(dir);
+            }
+        }
         // Dropping a watcher stops it, so they live as long as the loop.
         let _watchers: Vec<RecommendedWatcher> = dirs
             .into_iter()
@@ -738,14 +741,20 @@ fn watch_dir(
 ) -> Option<RecommendedWatcher> {
     let wanted: Vec<PathBuf> = files
         .iter()
-        .filter(|f| f.parent() == Some(dir))
+        .filter(|f| {
+            f.parent()
+                .is_some_and(|parent| crate::files::same_path(parent, dir))
+        })
         .cloned()
         .collect();
     let failed = report.clone();
     let watcher =
         notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
             Ok(e) if is_change(&e.kind) => {
-                for path in wanted.iter().filter(|w| e.paths.contains(w)) {
+                for path in wanted
+                    .iter()
+                    .filter(|w| e.paths.iter().any(|p| crate::files::same_path(p, w)))
+                {
                     let _ = report.unbounded_send(Event::FileChanged(path.clone()));
                 }
             }

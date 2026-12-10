@@ -1862,3 +1862,40 @@ fn req_055_cross_container_level_and_inward_lines_draw_in_rank_and_inside() {
         assert!(!m.wires.is_empty(), "inward wire routed for {src}: {svg}");
     }
 }
+
+/// REQ-190: interface circle labels reserve horizontal room even when joined
+/// by same-rank level lines (`Server - "API"`), so neighboring labels do not
+/// overlap each other or the component box.
+#[test]
+fn interface_circle_labels_do_not_overlap() {
+    let scene = scene_of(
+        "@startuml\ncomponent Server\ninterface \"Customer Lookup API\" as I1\ninterface \"Order Submission API\" as I2\ninterface \"Inventory Query API\" as I3\nServer - I1\nServer - I2\nServer - I3\n@enduml\n",
+    );
+    let server = scene
+        .nodes
+        .iter()
+        .find(|n| n.item.name == "Server")
+        .expect("Server component");
+    let mut labels: Vec<Rect> = scene
+        .nodes
+        .iter()
+        .filter(|n| n.item.shape == Shape::Lollipop)
+        .map(lollipop_name)
+        .collect();
+    assert_eq!(labels.len(), 3);
+    labels.sort_by(|a, b| a.x.total_cmp(&b.x));
+    assert!(
+        labels[0].x >= server.rect.right(),
+        "first label clears Server: {:?} vs {:?}",
+        labels[0],
+        server.rect
+    );
+    for pair in labels.windows(2) {
+        assert!(
+            pair[0].right() < pair[1].x,
+            "interface labels overlap: {:?} vs {:?}",
+            pair[0],
+            pair[1]
+        );
+    }
+}

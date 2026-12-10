@@ -8,8 +8,6 @@ use anyhow::Result;
 use omaspec_render::export::{self, usvg};
 use omaspec_uml::map::{Head, Map};
 
-use super::LINE_HEIGHT;
-
 /// The diagram as drawn, and what each source line sets down in it.
 pub(super) struct Picture {
     /// The picture as drawn, for a page: its parts by their classes.
@@ -27,6 +25,10 @@ pub(super) struct Picture {
     /// How far down each source line has drawn, by line: what a picture
     /// without parts is uncovered to.
     pub(super) reach: Vec<(usize, f32)>,
+    /// The highest y coordinate of any line-tied content or down-running step:
+    /// what [`Self::first_reach`] stops cleanly above so frame 0 never slices
+    /// through the first message's label (REQ-191).
+    pub(super) first_top: f32,
     /// Its drawer tied nothing to its lines: it comes whole with the line
     /// that closes the diagram, and nothing of it shows before.
     pub(super) untied: bool,
@@ -178,6 +180,19 @@ impl Picture {
         }
         let mut reach: Vec<(usize, f32)> = reach.into_iter().collect();
         reach.sort_by_key(|&(line, _)| line);
+        let first_top = map
+            .tied
+            .iter()
+            .map(|t| t.rect.y)
+            .chain(
+                map.messages
+                    .iter()
+                    .filter(|_| map.run == omaspec_uml::map::Run::Down)
+                    .flat_map(|step| {
+                        std::iter::once(step.top).chain(step.also.iter().map(|r| r[1]))
+                    }),
+            )
+            .fold(size.1, f32::min);
         // A drawer that ties no words to their lines says nothing of
         // what each line drew: the picture comes whole as the line that
         // closes the diagram is written, rather than all of it but its
@@ -197,6 +212,7 @@ impl Picture {
             parts,
             wires,
             reach,
+            first_top,
             untied,
             glides,
             lines_group,
@@ -220,18 +236,14 @@ impl Picture {
         self.glides
     }
 
-    /// Down to where the picture shows before any line: above the first
-    /// thing a line wrote, the heads of a sequence.
+    /// Down to where the picture shows before any line: cleanly above the top
+    /// of the first thing a line wrote, so participant heads show without
+    /// slicing through the first message's label (REQ-191).
     pub(super) fn first_reach(&self) -> f32 {
         if self.untied {
             return 0.0;
         }
-        let top = self
-            .reach
-            .iter()
-            .map(|&(_, bottom)| bottom)
-            .fold(self.size.1, f32::min);
-        (top - LINE_HEIGHT).max(0.0)
+        (self.first_top - 2.0).max(0.0)
     }
 
     /// Whether `line` sets down something: a box, a line or, from the top

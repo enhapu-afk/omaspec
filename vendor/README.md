@@ -112,6 +112,11 @@ The Wayland pinch is marked "Omaspec" in the touched files.
   `platform::wayland::selection_offer()` hands it out (clearing a dead
   proxy). Hyprland sends the clipboard only to the first data device of a
   client, which is this one; `smithay-clipboard` (below) reads it from here.
+- `src/platform_impl/windows/event_loop.rs`: in `WM_SYSCOMMAND`, suppress
+  `SC_KEYMENU` with `lparam == 0` when the window has no native Win32 menu
+  (`GetMenu(window) == 0`). Without this, tapping or holding Alt on Windows
+  hands focus to an invisible Win32 menu loop instead of Omaspec's menu bar
+  and Alt+drag line tool (Alt+Space and Alt+F4 still pass through).
 
 ```bash
 diff -ru ~/.cargo/registry/src/*/winit-0.30.13/src/platform_impl/linux/wayland/seat \

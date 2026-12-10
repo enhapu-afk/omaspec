@@ -30,6 +30,8 @@ pub struct Arrow {
     /// (a class's member's): a line shaped by hand leaves and enters
     /// there too.
     pub lead: [Option<Lead>; 2],
+    /// Side chosen by hand for this line's label (`Some(true)` left/above).
+    pub label_before: Option<bool>,
 }
 
 /// Where a line meets its box at a row of its own: level, out of the
@@ -180,6 +182,7 @@ pub fn lay(
             from: arrow.from.clone(),
             to: arrow.to.clone(),
             label: laid.label,
+            label_before: arrow.label_before,
             shape: Some(shape),
             stand: [None; 2],
             sealed: [false; 2],

@@ -285,6 +285,186 @@ impl Words {
     }
 }
 
+/// Clearance between a cross-lane merge or branch line and a commit's label
+/// or tag plate so the line stays unbroken (REQ-192).
+const LINE_CLEAR: f32 = 5.0;
+
+/// Cross-lane lines meeting a commit on its higher-lane side (`other > branch`:
+/// right in TB/BT, below in LR) or lower-lane side (`other < branch`: left in
+/// TB/BT, above in LR).
+#[derive(Debug, Clone, Copy, Default)]
+struct Crossings {
+    merge_higher: bool,
+    branch_higher: bool,
+    merge_lower: bool,
+    branch_lower: bool,
+}
+
+impl Crossings {
+    fn of(diagram: &Diagram) -> Vec<Self> {
+        let mut out = vec![Self::default(); diagram.commits.len()];
+        for (turn, commit) in diagram.commits.iter().enumerate() {
+            if let Some(From::Merged(head)) = commit.from {
+                let other = diagram.commits[head].branch;
+                if other > commit.branch {
+                    out[turn].merge_higher = true;
+                } else if other < commit.branch {
+                    out[turn].merge_lower = true;
+                }
+            }
+            if let Some(parent) = commit.parent {
+                let other = diagram.commits[parent].branch;
+                if commit.branch > other {
+                    out[parent].branch_higher = true;
+                } else if commit.branch < other {
+                    out[parent].branch_lower = true;
+                }
+            }
+        }
+        out
+    }
+
+    fn higher(self) -> bool {
+        self.merge_higher || self.branch_higher
+    }
+
+    fn lower(self) -> bool {
+        self.merge_lower || self.branch_lower
+    }
+}
+
+/// Which vertical side of the commit dot its words stand on in TB/BT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VerticalSide {
+    Center,
+    Below,
+    Above,
+}
+
+fn vertical_side(direction: Direction, cross: Crossings) -> VerticalSide {
+    if !cross.higher() {
+        return VerticalSide::Center;
+    }
+    match direction {
+        Direction::Down => {
+            if cross.merge_higher {
+                VerticalSide::Below
+            } else {
+                VerticalSide::Above
+            }
+        }
+        Direction::Up => {
+            if cross.merge_higher {
+                VerticalSide::Above
+            } else {
+                VerticalSide::Below
+            }
+        }
+        Direction::Across => VerticalSide::Center,
+    }
+}
+
+/// Vertical band center relative to `at.1` for an unrotated TB/BT commit's id
+/// and tag, keeping them clear of any horizontal merge or branch line.
+fn tb_band_cy(at_y: f32, written: &Words, side: VerticalSide) -> f32 {
+    let band_h = written
+        .id
+        .as_ref()
+        .map_or(0.0, |b| b.height + 2.0)
+        .max(written.tag.as_ref().map_or(0.0, |b| b.height + 6.0));
+    match side {
+        VerticalSide::Center => at_y,
+        VerticalSide::Below => at_y + LINE_CLEAR + band_h / 2.0,
+        VerticalSide::Above => at_y - LINE_CLEAR - band_h / 2.0,
+    }
+}
+
+/// Vertical extents `(above, below)` from `at.1` for commit `turn` in TB/BT.
+fn tb_extents(written: &Words, turned: bool, side: VerticalSide) -> (f32, f32) {
+    if turned {
+        let mut above = RADIUS;
+        let mut below = RADIUS;
+        if let Some(tag) = &written.tag {
+            let h = tag.height + 6.0;
+            match side {
+                VerticalSide::Center => {
+                    above = above.max(h / 2.0);
+                    below = below.max(h / 2.0);
+                }
+                VerticalSide::Below => below = below.max(LINE_CLEAR + h),
+                VerticalSide::Above => above = above.max(LINE_CLEAR + h),
+            }
+        }
+        if let Some(id) = &written.id {
+            if side == VerticalSide::Center {
+                above = above.max(id.width * HALF + id.height * HALF / 2.0 + 2.0);
+                below = below.max((id.height / 2.0 + 4.0) * HALF);
+            } else {
+                above = above.max(LINE_CLEAR + (id.width + id.height + 8.0) * HALF);
+            }
+        }
+        return (above, below);
+    }
+    let band_h = written
+        .id
+        .as_ref()
+        .map_or(0.0, |b| b.height + 2.0)
+        .max(written.tag.as_ref().map_or(0.0, |b| b.height + 6.0));
+    if band_h == 0.0 {
+        return (RADIUS, RADIUS);
+    }
+    match side {
+        VerticalSide::Center => ((band_h / 2.0).max(RADIUS), (band_h / 2.0).max(RADIUS)),
+        VerticalSide::Below => (RADIUS, (LINE_CLEAR + band_h).max(RADIUS)),
+        VerticalSide::Above => ((LINE_CLEAR + band_h).max(RADIUS), RADIUS),
+    }
+}
+
+/// Horizontal extents `(left, right)` from `at.0` for commit `turn` in LR.
+fn lr_extents(written: &Words, turned: bool, cross: Crossings) -> (f32, f32) {
+    let mut left = RADIUS;
+    let mut right = RADIUS;
+    if let Some(id) = &written.id {
+        if turned {
+            let shift = if cross.higher() {
+                LINE_CLEAR + (id.height + 4.0) * HALF
+            } else {
+                0.0
+            };
+            let reach_left = shift + (id.width + 3.0) * HALF;
+            let reach_right = ((id.height + 4.0) * HALF - shift).max(0.0);
+            left = left.max(reach_left);
+            right = right.max(reach_right);
+        } else if cross.higher() {
+            let plate_w = id.width + 6.0;
+            if cross.merge_higher {
+                right = right.max(LINE_CLEAR + plate_w);
+            } else {
+                left = left.max(LINE_CLEAR + plate_w);
+            }
+        } else {
+            let half = id.width / 2.0 + 3.0;
+            left = left.max(half);
+            right = right.max(half);
+        }
+    }
+    if let Some(tag) = &written.tag {
+        if cross.lower() {
+            let plate_w = tag.width + 12.0;
+            if cross.merge_lower {
+                right = right.max(LINE_CLEAR + plate_w);
+            } else {
+                left = left.max(LINE_CLEAR + plate_w);
+            }
+        } else {
+            let half = tag.width / 2.0 + 6.0;
+            left = left.max(half);
+            right = right.max(half);
+        }
+    }
+    (left, right)
+}
+
 /// Where everything lies: along the way time runs (`t`) and across the
 /// lanes (`l`), turned into the page's x and y by the direction.
 struct Plan {
@@ -329,17 +509,18 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
     let family = canvas.family();
     let look = &diagram.look;
     let title = match &diagram.title {
-        Some(title) => Some(
+        Some(title) => Some((
+            title.line,
             text::block(
                 &title.value,
                 Font::new(look.title_size, look.ink).bold(),
                 family,
             )
             .map_err(|reason| Declined::at(title.line, reason))?,
-        ),
+        )),
         None => None,
     };
-    let top = title.as_ref().map_or(0.0, |block| block.height + 16.0);
+    let top = title.as_ref().map_or(0.0, |(_, block)| block.height + 16.0);
 
     let names = diagram
         .branches
@@ -390,9 +571,9 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
 
     let plan = plan(diagram, &names, &words, top);
     paint(&mut canvas, diagram, &plan, &names, &words);
-    if let Some(block) = &title {
+    if let Some((line, block)) = &title {
         let (left, right) = canvas.width_span();
-        canvas.part(crate::TITLE_PART, |canvas| {
+        canvas.part_on(crate::TITLE_PART, *line, |canvas| {
             canvas.text(
                 Layer::Front,
                 block,
@@ -421,6 +602,7 @@ fn plan(diagram: &Diagram, names: &[Block], words: &[Words], top: f32) -> Plan {
     let across = diagram.direction == Direction::Across;
     let turns = diagram.commits.len().max(1);
     let shown = diagram.settings.show_branches;
+    let cross = Crossings::of(diagram);
     let plates = names
         .iter()
         .filter(|_| shown)
@@ -439,7 +621,21 @@ fn plan(diagram: &Diagram, names: &[Block], words: &[Words], top: f32) -> Plan {
             .flatten()
             .map(|block| block.width)
             .fold(0.0, f32::max);
-        let step = STEP.max(widest + 14.0);
+        let extents: Vec<(f32, f32)> = words
+            .iter()
+            .zip(&cross)
+            .map(|(w, &c)| lr_extents(w, turned, c))
+            .collect();
+        let mut step = STEP.max(widest + 14.0);
+        for (a, ca) in diagram.commits.iter().enumerate() {
+            for (b, cb) in diagram.commits.iter().enumerate().skip(a + 1) {
+                if ca.branch == cb.branch {
+                    let need = (extents[a].1 + extents[b].0 + 12.0) / (b - a) as f32;
+                    step = step.max(need);
+                    break;
+                }
+            }
+        }
         let has_wrapped = words.iter().any(|w| {
             w.id.as_ref().is_some_and(|b| b.lines.len() > 1)
                 || w.tag.as_ref().is_some_and(|b| b.lines.len() > 1)
@@ -472,17 +668,8 @@ fn plan(diagram: &Diagram, names: &[Block], words: &[Words], top: f32) -> Plan {
         let lanes = (0..diagram.branches.len())
             .map(|at| at as f32 * lane + lane / 2.0)
             .collect();
-        // The first turn's words, centred on it, keep clear of the plates
-        // before it; turned, an id drops away from them.
-        let reach = words.first().map_or(0.0, |first| {
-            let id = first
-                .id
-                .as_ref()
-                .filter(|_| !turned)
-                .map_or(0.0, |id| id.width / 2.0 + 3.0);
-            let tag = first.tag.as_ref().map_or(0.0, |tag| tag.width / 2.0 + 6.0);
-            id.max(tag)
-        });
+        // The first turn's words keep clear of the plates before it.
+        let reach = extents.first().map_or(0.0, |&(left, _)| left);
         let lead = lead_for(reach);
         let start = widest_plate + 4.0 + lead;
         return Plan {
@@ -523,20 +710,19 @@ fn plan(diagram: &Diagram, names: &[Block], words: &[Words], top: f32) -> Plan {
         lanes.push(edge + half);
         edge += (half + (half.max(RADIUS + 6.0 + beside)) + 12.0).max(LANE);
     }
-    // The first turn's words, beside it and as high as they are, keep
-    // clear of the plates over (or under) it; a turned id rises as far as
-    // it is long.
-    let reach = words.first().map_or(0.0, |first| {
-        let id = first.id.as_ref().map_or(0.0, |id| {
-            if turned {
-                id.width * HALF + id.height * HALF / 2.0 + 1.0
-            } else {
-                id.height / 2.0 + 1.0
-            }
+    let extents: Vec<(f32, f32)> = words
+        .iter()
+        .zip(&cross)
+        .map(|(w, &c)| tb_extents(w, turned, vertical_side(diagram.direction, c)))
+        .collect();
+    // The first turn's words keep clear of the plates over (TB) or under (BT) it.
+    let reach = extents
+        .first()
+        .map_or(0.0, |&(above, below)| match diagram.direction {
+            Direction::Down => above,
+            Direction::Up => below,
+            Direction::Across => 0.0,
         });
-        let tag = first.tag.as_ref().map_or(0.0, |tag| tag.height / 2.0 + 3.0);
-        id.max(tag)
-    });
     let tallest = words
         .iter()
         .flat_map(|w| {
@@ -547,7 +733,20 @@ fn plan(diagram: &Diagram, names: &[Block], words: &[Words], top: f32) -> Plan {
         })
         .flatten()
         .fold(0.0, f32::max);
-    let step = STEP.max(tallest + 12.0);
+    let mut step = STEP.max(tallest + 12.0);
+    for (a, ca) in diagram.commits.iter().enumerate() {
+        for (b, cb) in diagram.commits.iter().enumerate().skip(a + 1) {
+            if ca.branch == cb.branch {
+                let need = match diagram.direction {
+                    Direction::Down => extents[a].1 + extents[b].0 + 10.0,
+                    Direction::Up => extents[a].0 + extents[b].1 + 10.0,
+                    Direction::Across => 0.0,
+                } / (b - a) as f32;
+                step = step.max(need);
+                break;
+            }
+        }
+    }
     let start = highest_plate + 8.0 + lead_for(reach);
     Plan {
         direction: diagram.direction,
@@ -643,62 +842,104 @@ fn paint(canvas: &mut Canvas, diagram: &Diagram, plan: &Plan, names: &[Block], w
         });
     }
 
+    let cross = Crossings::of(diagram);
     for (turn, commit) in diagram.commits.iter().enumerate() {
         canvas.part_on(&commit_parts[turn], commit.line, |canvas| {
             let at = plan.at(turn, commit.branch);
             let color = lane_color(look, commit.branch);
             mark(canvas, commit, at, color, paper);
             let written = &words[turn];
+            let c = cross[turn];
             if across {
                 if let Some(id) = written
                     .id
                     .as_ref()
                     .filter(|_| diagram.settings.rotate_commit_label)
                 {
-                    // Turned, ending under the mark, on the page's color.
-                    turned(canvas, id, (at.0, at.1 + RADIUS + 4.0), paper);
+                    // Turned, ending under the mark, shifted left of any
+                    // vertical merge or branch line leaving downward (REQ-192).
+                    let shift = if c.higher() {
+                        LINE_CLEAR + (id.height + 4.0) * HALF
+                    } else {
+                        0.0
+                    };
+                    turned(canvas, id, (at.0 - shift, at.1 + RADIUS + 4.0), paper);
                 } else if let Some(id) = &written.id {
-                    // On the page's color: a branch that leaves here runs
-                    // down through the place of the words.
+                    // Beside any vertical merge or branch line below the mark,
+                    // else centered under it (REQ-192).
                     let y = at.1 + RADIUS + 5.0;
-                    let plate = (
-                        at.0 - id.width / 2.0 - 3.0,
-                        y - 1.0,
-                        id.width + 6.0,
-                        id.height + 2.0,
-                    );
+                    let (plate_x, text_x, align) = if c.higher() {
+                        if c.merge_higher {
+                            (at.0 + LINE_CLEAR, at.0 + LINE_CLEAR + 3.0, Align::Left)
+                        } else {
+                            (
+                                at.0 - LINE_CLEAR - id.width - 6.0,
+                                at.0 - LINE_CLEAR - 3.0,
+                                Align::Right,
+                            )
+                        }
+                    } else {
+                        (at.0 - id.width / 2.0 - 3.0, at.0, Align::Center)
+                    };
+                    let plate = (plate_x, y - 1.0, id.width + 6.0, id.height + 2.0);
                     canvas.rect(Layer::Bars, plate, 2.0, Some(paper), None);
-                    canvas.text(Layer::Front, id, (at.0, y), Align::Center);
+                    canvas.text(Layer::Front, id, (text_x, y), align);
                 }
                 if let Some(tag) = &written.tag {
                     let y = at.1 - RADIUS - 8.0 - tag.height;
-                    label(canvas, tag, (at.0 - tag.width / 2.0, y), look, paper);
+                    let x = if c.lower() {
+                        if c.merge_lower {
+                            at.0 + LINE_CLEAR + 6.0
+                        } else {
+                            at.0 - LINE_CLEAR - 6.0 - tag.width
+                        }
+                    } else {
+                        at.0 - tag.width / 2.0
+                    };
+                    label(canvas, tag, (x, y), look, paper);
                 }
             } else {
                 let mut x = at.0 + RADIUS + 8.0;
+                let side = vertical_side(plan.direction, c);
                 if diagram.settings.rotate_commit_label {
-                    // The tag level beside the mark, the id turned in its
-                    // lane's column after the tags, rising to the right.
+                    // The tag level beside the mark (shifted off any horizontal
+                    // merge/branch line), the id rising to the right and clear
+                    // of the line (REQ-192).
                     if let Some(tag) = &written.tag {
-                        label(canvas, tag, (x + 4.0, at.1 - tag.height / 2.0), look, paper);
+                        let tag_cy = match side {
+                            VerticalSide::Center => at.1,
+                            VerticalSide::Below => at.1 + LINE_CLEAR + (tag.height + 6.0) / 2.0,
+                            VerticalSide::Above => at.1 - LINE_CLEAR - (tag.height + 6.0) / 2.0,
+                        };
+                        label(
+                            canvas,
+                            tag,
+                            (x + 4.0, tag_cy - tag.height / 2.0),
+                            look,
+                            paper,
+                        );
                     }
                     if let Some(id) = &written.id {
                         let column = x + id_column(diagram, words, commit.branch);
-                        rising(canvas, id, (column, at.1 - id.height * HALF / 2.0), paper);
+                        let anchor_y = if side == VerticalSide::Center {
+                            at.1 - id.height * HALF / 2.0
+                        } else {
+                            at.1 - LINE_CLEAR - (id.height + 4.0) * HALF
+                        };
+                        rising(canvas, id, (column, anchor_y), paper);
                     }
                     return;
                 }
+                let cy = tb_band_cy(at.1, written, side);
                 if let Some(id) = &written.id {
-                    // On the page's color: a line to a lane beside this one
-                    // passes here, and would strike the words through.
-                    let y = at.1 - id.height / 2.0;
+                    let y = cy - id.height / 2.0;
                     let plate = (x - 3.0, y - 1.0, id.width + 6.0, id.height + 2.0);
                     canvas.rect(Layer::Bars, plate, 2.0, Some(paper), None);
                     canvas.text(Layer::Front, id, (x, y), Align::Left);
                     x += id.width + 10.0;
                 }
                 if let Some(tag) = &written.tag {
-                    label(canvas, tag, (x + 4.0, at.1 - tag.height / 2.0), look, paper);
+                    label(canvas, tag, (x + 4.0, cy - tag.height / 2.0), look, paper);
                 }
             }
         });
@@ -875,6 +1116,7 @@ fn branch_bands(diagram: &Diagram, plan: &Plan, names: &[Block]) -> Vec<crate::m
 fn steps(diagram: &Diagram, plan: &Plan, words: &[Words]) -> Vec<crate::map::Step> {
     let across = plan.direction == Direction::Across;
     let turned = diagram.settings.rotate_commit_label;
+    let cross = Crossings::of(diagram);
     diagram
         .commits
         .iter()
@@ -919,43 +1161,63 @@ fn steps(diagram: &Diagram, plan: &Plan, words: &[Words]) -> Vec<crate::map::Ste
             };
             let mut also = vec![[here.0 - RADIUS, here.1 - RADIUS, RADIUS * 2.0, RADIUS * 2.0]];
             let written = &words[turn];
+            let c = cross[turn];
             if across {
                 if let Some(id) = &written.id {
                     if turned {
+                        let shift = if c.higher() {
+                            LINE_CLEAR + (id.height + 4.0) * HALF
+                        } else {
+                            0.0
+                        };
                         let span = (id.width + id.height) * HALF;
                         let right_over = (id.height + 4.0) * HALF;
                         also.push([
-                            here.0 - span - 2.0,
+                            here.0 - shift - span - 2.0,
                             here.1 + RADIUS + 3.0,
                             span + right_over + 4.0,
                             span + 4.0,
                         ]);
                     } else {
                         let y = here.1 + RADIUS + 5.0;
-                        also.push([
-                            here.0 - id.width / 2.0 - 3.0,
-                            y - 1.0,
-                            id.width + 6.0,
-                            id.height + 2.0,
-                        ]);
+                        let plate_x = if c.higher() {
+                            if c.merge_higher {
+                                here.0 + LINE_CLEAR
+                            } else {
+                                here.0 - LINE_CLEAR - id.width - 6.0
+                            }
+                        } else {
+                            here.0 - id.width / 2.0 - 3.0
+                        };
+                        also.push([plate_x, y - 1.0, id.width + 6.0, id.height + 2.0]);
                     }
                 }
                 if let Some(tag) = &written.tag {
                     let y = here.1 - RADIUS - 8.0 - tag.height;
-                    also.push([
-                        here.0 - tag.width / 2.0 - 6.0,
-                        y - 3.0,
-                        tag.width + 12.0,
-                        tag.height + 6.0,
-                    ]);
+                    let rect_x = if c.lower() {
+                        if c.merge_lower {
+                            here.0 + LINE_CLEAR
+                        } else {
+                            here.0 - LINE_CLEAR - tag.width - 12.0
+                        }
+                    } else {
+                        here.0 - tag.width / 2.0 - 6.0
+                    };
+                    also.push([rect_x, y - 3.0, tag.width + 12.0, tag.height + 6.0]);
                 }
             } else {
                 let mut x = here.0 + RADIUS + 8.0;
+                let side = vertical_side(plan.direction, c);
                 if turned {
                     if let Some(tag) = &written.tag {
+                        let tag_cy = match side {
+                            VerticalSide::Center => here.1,
+                            VerticalSide::Below => here.1 + LINE_CLEAR + (tag.height + 6.0) / 2.0,
+                            VerticalSide::Above => here.1 - LINE_CLEAR - (tag.height + 6.0) / 2.0,
+                        };
                         also.push([
                             x - 2.0,
-                            here.1 - tag.height / 2.0 - 3.0,
+                            tag_cy - tag.height / 2.0 - 3.0,
                             tag.width + 12.0,
                             tag.height + 6.0,
                         ]);
@@ -963,19 +1225,20 @@ fn steps(diagram: &Diagram, plan: &Plan, words: &[Words]) -> Vec<crate::map::Ste
                     if let Some(id) = &written.id {
                         let column = x + id_column(diagram, words, commit.branch);
                         let span = (id.width + id.height) * HALF;
+                        let top_y = if side == VerticalSide::Center {
+                            here.1 - span - 2.0
+                        } else {
+                            here.1 - LINE_CLEAR - (id.width + id.height + 8.0) * HALF
+                        };
                         let below = (id.height / 2.0 + 4.0) * HALF;
-                        also.push([
-                            column - 2.0,
-                            here.1 - span - 2.0,
-                            span + 6.0,
-                            span + below + 4.0,
-                        ]);
+                        also.push([column - 2.0, top_y, span + 6.0, span + below + 4.0]);
                     }
                 } else {
+                    let cy = tb_band_cy(here.1, written, side);
                     if let Some(id) = &written.id {
                         also.push([
                             x - 3.0,
-                            here.1 - id.height / 2.0 - 1.0,
+                            cy - id.height / 2.0 - 1.0,
                             id.width + 6.0,
                             id.height + 2.0,
                         ]);
@@ -984,7 +1247,7 @@ fn steps(diagram: &Diagram, plan: &Plan, words: &[Words]) -> Vec<crate::map::Ste
                     if let Some(tag) = &written.tag {
                         also.push([
                             x - 2.0,
-                            here.1 - tag.height / 2.0 - 3.0,
+                            cy - tag.height / 2.0 - 3.0,
                             tag.width + 12.0,
                             tag.height + 6.0,
                         ]);

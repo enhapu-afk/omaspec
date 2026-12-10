@@ -38,6 +38,9 @@ pub struct Link {
     pub to: Vec<usize>,
     /// The label's width and height; zero for none.
     pub label: (f32, f32),
+    /// The side of the line the writer chose for the label, if any:
+    /// `Some(true)` left/above, `Some(false)` right/below.
+    pub label_before: Option<bool>,
     /// The line as the writer shaped it ([`crate::hand::shape`]): not
     /// routed, only labeled.
     pub shape: Option<Vec<Point>>,
@@ -251,8 +254,8 @@ pub fn link(top: &[Placement], links: &[Link], drawn: &Drawn) -> Vec<Option<Link
                 origin,
                 on_line: false,
             };
-            let (cx, cy) =
-                route::label_spot(&points, (w, h), &room, None).unwrap_or_else(|| middle(&points));
+            let (cx, cy) = route::label_spot_sided(&points, (w, h), &room, None, link.label_before)
+                .unwrap_or_else(|| middle(&points));
             let rect = Rect {
                 x: cx - w / 2.0,
                 y: cy - h / 2.0,
@@ -473,6 +476,7 @@ mod tests {
             from: vec![0],
             to: vec![2],
             label: (30.0, 12.0),
+            label_before: None,
             shape: Some(points),
             stand: [None; 2],
             sealed: [false; 2],
@@ -531,6 +535,7 @@ mod tests {
             from: vec![0],
             to: vec![1, 1],
             label: (30.0, 12.0),
+            label_before: None,
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],
@@ -577,6 +582,7 @@ mod tests {
             from: vec![2],
             to: vec![3],
             label: (0.0, 0.0),
+            label_before: None,
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],
@@ -594,6 +600,7 @@ mod tests {
             from: vec![0],
             to: vec![1, 7],
             label: (0.0, 0.0),
+            label_before: None,
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],

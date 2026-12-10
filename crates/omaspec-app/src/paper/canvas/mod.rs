@@ -407,6 +407,39 @@ impl canvas::Program<Message> for DiagramCanvas<'_> {
         bounds: Rectangle,
         cursor: Cursor,
     ) -> Option<Action<Message>> {
+        // Sync modifier state before any early return so a resize/viewport
+        // update never drops an Alt/Ctrl/Shift transition.
+        match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.modifiers = *modifiers;
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                state.modifiers = *modifiers;
+                if matches!(
+                    key,
+                    keyboard::Key::Named(
+                        keyboard::key::Named::Alt | keyboard::key::Named::AltGraph
+                    )
+                ) {
+                    state.modifiers.insert(Modifiers::ALT);
+                }
+            }
+            Event::Keyboard(keyboard::Event::KeyReleased { key, modifiers, .. }) => {
+                state.modifiers = *modifiers;
+                if matches!(
+                    key,
+                    keyboard::Key::Named(
+                        keyboard::key::Named::Alt | keyboard::key::Named::AltGraph
+                    )
+                ) {
+                    state.modifiers.remove(Modifiers::ALT);
+                }
+            }
+            Event::Window(window::Event::Unfocused) => {
+                state.modifiers = Modifiers::empty();
+            }
+            _ => {}
+        }
         if bounds.size() != state.viewport {
             state.viewport = bounds.size();
             return Some(Action::publish(Message::Viewport(bounds.size())));

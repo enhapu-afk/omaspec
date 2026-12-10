@@ -10,8 +10,9 @@ use omaspec_render::export::Format;
 
 use super::compare::Target;
 use super::doc::Doc;
+use super::picker::{Choice, Item, Kind, Picker};
 use super::prompt::{ExportLook, LOOK, format_name};
-use super::{App, Asking, Message, free_name, plural};
+use super::{App, Asking, Message, PICKER, free_name, plural};
 use crate::file_dialog;
 
 /// Images larger than this are not searched for a diagram.
@@ -60,6 +61,12 @@ impl App {
         if !self.dialogs {
             return self.ask(Asking::Export(format));
         }
+        if !file_dialog::supports_choices() {
+            let looks = self.export_looks(format);
+            if looks.len() > 1 {
+                return self.open_export_look_picker(format, looks);
+            }
+        }
         let key = self.doc().key;
         let asked = self.export_asked(format);
         self.close_picker();
@@ -68,16 +75,69 @@ impl App {
         })
     }
 
+    /// Asks for the export colors in the picker before opening the native save
+    /// dialog on platforms whose save dialog has no choice control.
+    pub(super) fn open_export_look_picker(
+        &mut self,
+        format: Format,
+        looks: Vec<ExportLook>,
+    ) -> Task<Message> {
+        let key = self.doc().key;
+        let items = looks
+            .into_iter()
+            .map(|look| Item {
+                label: look.title(),
+                hint: String::new(),
+                choice: Choice::Export {
+                    doc: key,
+                    format,
+                    look,
+                },
+            })
+            .collect();
+        self.place_picker(Picker::new(Kind::ExportLook, "export colors", items));
+        iced::widget::operation::focus(PICKER)
+    }
+
+    /// Opens the save dialog for tab `key` with the already-chosen export look.
+    pub(super) fn export_with_look(
+        &mut self,
+        key: u64,
+        format: Format,
+        look: ExportLook,
+    ) -> Task<Message> {
+        let Some(index) = self.docs.iter().position(|doc| doc.key == key) else {
+            return Task::none();
+        };
+        let asked = self.export_asked_for(index, format);
+        self.close_picker();
+        Task::perform(file_dialog::save(asked), move |answer| {
+            Message::ExportAnswered(
+                key,
+                format,
+                answer.with_default_choice(LOOK, look.key().into()),
+            )
+        })
+    }
+
     /// What the save dialog asks for an export of the active tab: where
     /// (the name and folder the bottom line would suggest), the kind of
     /// file, and the colors to draw it in.
     pub(super) fn export_asked(&self, format: Format) -> file_dialog::Asked {
+        self.export_asked_for(self.active, format)
+    }
+
+    fn export_asked_for(&self, index: usize, format: Format) -> file_dialog::Asked {
         let folder = self
             .folder
             .clone()
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_default();
-        let suggested = PathBuf::from(super::prompt::suggested_export(self.doc(), &folder, format));
+        let suggested = PathBuf::from(super::prompt::suggested_export(
+            &self.docs[index],
+            &folder,
+            format,
+        ));
         let looks = self.export_looks(format);
         let colors = (looks.len() > 1).then(|| file_dialog::Choice {
             id: LOOK.into(),
@@ -131,11 +191,11 @@ impl App {
     /// new tab gives way. Returns the tab's index.
     pub(super) fn open_doc(&mut self, path: &Path) -> anyhow::Result<usize> {
         let path = std::path::absolute(path)?;
-        if let Some(index) = self
-            .docs
-            .iter()
-            .position(|d| d.path.as_deref() == Some(&path))
-        {
+        if let Some(index) = self.docs.iter().position(|d| {
+            d.path
+                .as_deref()
+                .is_some_and(|p| crate::files::same_path(p, &path))
+        }) {
             self.opened(&path);
             return Ok(index);
         }
@@ -316,11 +376,11 @@ impl App {
             self.rerender_all();
         }
         for path in changed {
-            let Some(doc) = self
-                .docs
-                .iter_mut()
-                .find(|d| d.path.as_deref() == Some(&path))
-            else {
+            let Some(doc) = self.docs.iter_mut().find(|d| {
+                d.path
+                    .as_deref()
+                    .is_some_and(|p| crate::files::same_path(p, &path))
+            }) else {
                 continue;
             };
             // Mid-save the file can be briefly missing; the next event retries.

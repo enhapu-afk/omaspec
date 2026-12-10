@@ -562,7 +562,7 @@ pub(super) fn uncovered(picture: &Picture, script: &Script, at: f32) -> String {
     } else {
         from + (to - from) * grown
     };
-    let soft = 24.0;
+    let soft = 10.0;
     let body = sized(picture, inner(&picture.svg));
     format!(
         r#"<defs><linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="{a}" x2="0" y2="{b}"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{w}" height="{b}" fill="url(#build-fade)"/></mask></defs><g mask="url(#build-reveal)">{body}</g>"#,

@@ -368,7 +368,7 @@ pub fn prefix(dir: &Path) -> Result<String> {
         String::from_utf8_lossy(&out.stderr).trim()
     );
     Ok(String::from_utf8_lossy(&out.stdout)
-        .trim_end_matches('\n')
+        .trim_end_matches(['\n', '\r'])
         .to_owned())
 }
 

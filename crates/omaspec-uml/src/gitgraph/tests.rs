@@ -81,15 +81,20 @@ fn a_short_branch_name_has_room_on_its_plate() {
                 words[0].tag.as_ref().unwrap(),
             );
             let written = if graph.direction == Direction::Across {
+                let c = Crossings::of(&graph)[0];
                 let below = at.1 + RADIUS + 4.0;
                 let above = at.1 - RADIUS - 8.0 - tag.height - 3.0;
+                let id_x = if c.higher() {
+                    if c.merge_higher {
+                        at.0 + LINE_CLEAR
+                    } else {
+                        at.0 - LINE_CLEAR - id.width - 6.0
+                    }
+                } else {
+                    at.0 - id.width / 2.0 - 3.0
+                };
                 [
-                    (
-                        at.0 - id.width / 2.0 - 3.0,
-                        below,
-                        id.width + 6.0,
-                        id.height + 2.0,
-                    ),
+                    (id_x, below, id.width + 6.0, id.height + 2.0),
                     (
                         at.0 - tag.width / 2.0 - 6.0,
                         above,
@@ -99,16 +104,18 @@ fn a_short_branch_name_has_room_on_its_plate() {
                 ]
             } else {
                 let x = at.0 + RADIUS + 8.0;
+                let side = vertical_side(graph.direction, Crossings::of(&graph)[0]);
+                let cy = tb_band_cy(at.1, &words[0], side);
                 [
                     (
                         x - 3.0,
-                        at.1 - id.height / 2.0 - 1.0,
+                        cy - id.height / 2.0 - 1.0,
                         id.width + 6.0,
                         id.height + 2.0,
                     ),
                     (
                         x + id.width + 8.0,
-                        at.1 - tag.height / 2.0 - 3.0,
+                        cy - tag.height / 2.0 - 3.0,
                         tag.width + 12.0,
                         tag.height + 6.0,
                     ),
@@ -284,4 +291,66 @@ fn a_title_comments_and_the_other_spellings_are_read() {
         draw(&from_mermaid("gitGraph\n").unwrap()).is_ok(),
         "an empty graph"
     );
+}
+
+/// REQ-192: in TB, BT and LR git graphs, commit id and tag plates stand clear
+/// of the merge line into a merge commit (both single-line and wrapped labels,
+/// and with a tag beside the label).
+#[test]
+fn merge_commit_labels_and_tags_keep_clear_of_the_merge_line() {
+    for dir in ["TB", "BT", "LR"] {
+        for label in [
+            "merge",
+            "By Mar 30, 2027: Vevo ends, videos stay on YouTube",
+        ] {
+            let src = format!(
+                "gitGraph {dir}:\n  commit id: \"init\"\n  branch vevo\n  commit id: \"work\"\n  checkout main\n  merge vevo id: \"{label}\" tag: \"v2.0\"\n  commit id: \"after\"\n"
+            );
+            let graph = from_mermaid(&src).unwrap();
+            let (_svg, map) = draw_mapped(&graph).unwrap();
+            // Commits: 0 = init, 1 = work, 2 = merge, 3 = after.
+            let step = &map.messages[2];
+            // Waypoints of the merge curve: [head, corner, merge_commit].
+            let end = *step.points.last().unwrap();
+            // Its label & tag boxes in `also[1..]` must not cover the merge line.
+            assert!(
+                step.also.len() >= 3,
+                "{dir} / {label}: expected mark + id + tag in {:?}",
+                step.also
+            );
+            for rect in &step.also[1..] {
+                let [x, y, w, h] = *rect;
+                if dir == "LR" {
+                    // Merge line arrives vertically from below at x = end.0, y > end.1.
+                    let covers_line = x < end.0 + 1.5 && x + w > end.0 - 1.5 && y + h > end.1;
+                    assert!(
+                        !covers_line,
+                        "{dir} / {label}: rect {rect:?} covers merge line at x={} below y={}",
+                        end.0, end.1
+                    );
+                } else {
+                    // Merge line arrives horizontally from the right at y = end.1, x > end.0.
+                    let covers_line = y < end.1 + 1.5 && y + h > end.1 - 1.5 && x + w > end.0;
+                    assert!(
+                        !covers_line,
+                        "{dir} / {label}: rect {rect:?} covers merge line at y={} right of x={}",
+                        end.1, end.0
+                    );
+                }
+            }
+            // The merge commit's labels must not collide with the next commit on main.
+            let next = &map.messages[3];
+            let meet = |a: [f32; 4], b: [f32; 4]| {
+                a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+            };
+            for &a in &step.also[1..] {
+                for &b in &next.also {
+                    assert!(
+                        !meet(a, b),
+                        "{dir} / {label}: merge label {a:?} collides with next commit {b:?}"
+                    );
+                }
+            }
+        }
+    }
 }

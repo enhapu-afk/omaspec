@@ -233,6 +233,10 @@ pub(super) const SETTLE: Duration = Duration::from_millis(2_500);
 /// The pane's height is between these shares of its width.
 const LEAST_HEIGHT: f32 = 0.3;
 const MOST_HEIGHT: f32 = 1.4;
+/// Maximum pane height in pixels when `--whole` or `--size` lifts
+/// [`MOST_HEIGHT`] so tall diagrams fill their requested width or frame
+/// (REQ-193).
+const TALLEST: f32 = 4000.0;
 /// Around the diagram, and below it for the bar of the play.
 const MARGIN: f32 = 40.0;
 /// How wide a picture is at most when no width is asked for.
@@ -249,12 +253,24 @@ const KEPT: f32 = 0.9;
 
 /// The pane of a picture `width` pixels wide drawn at `scale`, in its own
 /// pixels: the height from `drawn`, the diagram's size, with room for
-/// `bar`, the bar's in a pane so wide; a whole number of the picture's
-/// pixels high.
-fn pane_of(width: f32, scale: f32, drawn: Size, bar: impl Fn(f32) -> f32) -> Size {
+/// `bar`, the bar's in a pane so wide, and [`paper::view::FIT_MARGIN`] on
+/// every side so `View::fitted` fills both axes equally; clamped to
+/// `most_height` output pixels, a whole number of the picture's pixels high.
+fn pane_of(
+    width: f32,
+    scale: f32,
+    drawn: Size,
+    bar: impl Fn(f32) -> f32,
+    most_height: f32,
+) -> Size {
     let wide = width / scale;
-    let high = (wide * drawn.height / drawn.width.max(1.0) + bar(wide))
-        .clamp(wide * LEAST_HEIGHT, wide * MOST_HEIGHT);
+    let margin = 2.0 * paper::view::FIT_MARGIN;
+    let natural =
+        (wide - margin).max(1.0) * drawn.height / drawn.width.max(1.0) + margin + bar(wide);
+    let high = natural.clamp(
+        wide * LEAST_HEIGHT,
+        (most_height / scale).max(wide * LEAST_HEIGHT),
+    );
     Size::new(wide, (high * scale).round() / scale)
 }
 
@@ -264,10 +280,10 @@ fn pane_of(width: f32, scale: f32, drawn: Size, bar: impl Fn(f32) -> f32) -> Siz
 /// as its words (REQ-128). The diagram keeps [`KEPT`] of the size it has
 /// at 1 at least, and the pane stays [`NARROWEST_PANE`] wide; a diagram
 /// that fits at less than 100 % is drawn at 1.
-fn staged(width: f32, drawn: Size, bar: impl Fn(f32) -> f32) -> (f32, Size) {
+fn staged(width: f32, drawn: Size, bar: impl Fn(f32) -> f32, most_height: f32) -> (f32, Size) {
     // The zoom the diagram fits at in the pane drawn at `scale`.
     let zoom = |scale: f32| {
-        let pane = pane_of(width, scale, drawn, &bar);
+        let pane = pane_of(width, scale, drawn, &bar, most_height);
         let above = Size::new(pane.width, pane.height - bar(pane.width));
         paper::View::fitted(drawn, above).zoom
     };
@@ -282,7 +298,7 @@ fn staged(width: f32, drawn: Size, bar: impl Fn(f32) -> f32) -> (f32, Size) {
     while fits(scale + SCALE_STEP) {
         scale += SCALE_STEP;
     }
-    (scale, pane_of(width, scale, drawn, &bar))
+    (scale, pane_of(width, scale, drawn, &bar, most_height))
 }
 
 /// Writes the play, or the fold; says what it wrote.
@@ -655,12 +671,30 @@ impl Stage {
                 0.0
             }
         };
+        // A play with `--whole` or `--size WxH` lifts `MOST_HEIGHT` so a tall
+        // diagram fills the requested width or frame instead of shrinking into
+        // a 1.4-high box padded with empty paper (REQ-193).
+        let cap_for = |width: f32| {
+            if let Some((_, tall)) = args.size {
+                let narrow = pane_of(200.0, 1.0, drawn, bar, TALLEST).height;
+                if narrow > tall as f32 {
+                    tall as f32
+                } else {
+                    TALLEST
+                }
+            } else if args.whole {
+                TALLEST
+            } else {
+                width * MOST_HEIGHT
+            }
+        };
         // The scale a picture `width` wide is drawn at, and its pane.
         let laid = |width: f32| {
+            let cap = cap_for(width);
             if played {
-                staged(width, drawn, bar)
+                staged(width, drawn, bar, cap)
             } else {
-                (1.0, pane_of(width, 1.0, drawn, bar))
+                (1.0, pane_of(width, 1.0, drawn, bar, cap))
             }
         };
         let width = args

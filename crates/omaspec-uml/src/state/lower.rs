@@ -362,24 +362,50 @@ pub(crate) fn text(raw: &str, line: usize) -> Text {
 
 fn markup(raw: &str) -> String {
     let mut out = String::new();
+    let mut color_tags: Vec<String> = Vec::new();
     let mut rest = raw;
     while let Some(c) = rest.chars().next() {
         if c == '<'
             && let Some(close) = rest.find('>')
         {
-            let tag = rest[1..close].trim().to_ascii_lowercase();
-            let name = tag
-                .trim_start_matches('/')
-                .split(|c: char| c.is_whitespace() || c == '/')
-                .next()
-                .unwrap_or_default();
-            let known = name.chars().all(|c| c.is_ascii_alphanumeric()) && !name.is_empty();
-            if known {
-                match name {
-                    "br" => out.push('\n'),
-                    "b" | "strong" => out.push_str("**"),
-                    "i" | "em" => out.push_str("//"),
-                    _ => {}
+            let inner = rest[1..close].trim();
+            let (closing, body) = match inner.strip_prefix('/') {
+                Some(after) => (true, after.trim()),
+                None => (false, inner),
+            };
+            let name_len = body
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric())
+                .count();
+            let after = &body[name_len..];
+            let valid_sep = after.is_empty() || after.starts_with(['/', ' ', '\t', ':', '=']);
+            if name_len > 0 && body.as_bytes()[0].is_ascii_alphabetic() && valid_sep {
+                let name = body[..name_len].to_ascii_lowercase();
+                if closing {
+                    match name.as_str() {
+                        "b" | "strong" => out.push_str("**"),
+                        "i" | "em" => out.push_str("//"),
+                        _ => {
+                            if let Some(pos) = color_tags.iter().rposition(|t| *t == name) {
+                                color_tags.remove(pos);
+                                out.push_str("</color>");
+                            }
+                        }
+                    }
+                } else {
+                    let arg = after.trim_end().trim_end_matches('/').trim();
+                    match name.as_str() {
+                        "br" => out.push('\n'),
+                        "b" | "strong" => out.push_str("**"),
+                        "i" | "em" => out.push_str("//"),
+                        "color" | "font" | "span" => {
+                            if let Some(color) = tag_color(&name, arg) {
+                                out.push_str(&format!("<color:{color}>"));
+                                color_tags.push(name);
+                            }
+                        }
+                        _ => {}
+                    }
                 }
                 rest = &rest[close + 1..];
                 continue;
@@ -394,6 +420,49 @@ fn markup(raw: &str) -> String {
         rest = &rest[c.len_utf8()..];
     }
     out
+}
+
+/// Extracts a valid color from `<color:…>`, `<font color=…>`, or `<span style="color:…">`.
+fn tag_color(name: &str, arg: &str) -> Option<crate::Color> {
+    let raw = match name {
+        "color" => arg
+            .trim_start_matches([':', '=', ' ', '\t'])
+            .trim()
+            .trim_matches(['"', '\''])
+            .trim(),
+        "font" => html_attr(arg, "color")?.trim(),
+        "span" => html_attr(arg, "style")?.split(';').find_map(|decl| {
+            let (prop, val) = decl.split_once(':')?;
+            prop.trim()
+                .eq_ignore_ascii_case("color")
+                .then(|| val.trim())
+        })?,
+        _ => return None,
+    };
+    crate::color::parse(raw).ok().flatten()
+}
+
+fn html_attr<'a>(attrs: &'a str, wanted: &str) -> Option<&'a str> {
+    let mut rest = attrs.trim();
+    while let Some(sep) = rest.find(['=', ':']) {
+        let key = rest[..sep].trim();
+        let after = rest[sep + 1..].trim_start();
+        let (value, next) = match after.chars().next() {
+            Some(q @ ('"' | '\'')) => match after[1..].find(q) {
+                Some(end) => (&after[1..1 + end], &after[2 + end..]),
+                None => (&after[1..], ""),
+            },
+            _ => {
+                let end = after.find(char::is_whitespace).unwrap_or(after.len());
+                (&after[..end], &after[end..])
+            }
+        };
+        if key.eq_ignore_ascii_case(wanted) {
+            return Some(value);
+        }
+        rest = next.trim_start();
+    }
+    None
 }
 
 /// `c` as written: a character the engine reads as markup gets its `~`,
@@ -573,6 +642,18 @@ mod tests {
         assert_eq!(markup("a~b"), "a<U+007E>b");
         assert_eq!(markup("#quot;hi#quot; &amp; #9829;"), "~\"hi~\" & ♥");
         assert_eq!(markup("<span class=\"x\">kept</span>"), "kept");
+        assert_eq!(
+            markup("<color:red>warn</color>"),
+            "<color:#FF0000>warn</color>"
+        );
+        assert_eq!(
+            markup("<font color=\"#00ff00\">ok</font>"),
+            "<color:#00FF00>ok</color>"
+        );
+        assert_eq!(
+            markup("<span style=\"color: blue\">info</span>"),
+            "<color:#0000FF>info</color>"
+        );
         assert_eq!(markup("a < b"), "a ~< b");
         let block = crate::text::block(
             &markup("**a** -- //b//"),

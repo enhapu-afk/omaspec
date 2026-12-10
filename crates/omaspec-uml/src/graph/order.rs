@@ -491,6 +491,8 @@ mod tests {
                     height: 28.0,
                     before: 0.0,
                     loop_extra: 0.0,
+                    overhang_before: 0.0,
+                    overhang_after: 0.0,
                     ahead: 0.0,
                     behind: 0.0,
                     flat: true,

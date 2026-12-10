@@ -63,7 +63,7 @@
 </g>
 <g class="commit-login">
 <ellipse cx="382.11" cy="132.37" rx="9" ry="9" fill="#CB818A"/>
-<rect x="365.97" y="145.37" width="32.27" height="15.36" rx="2" ry="2" fill="#FFFFFF"/>
+<rect x="344.84" y="145.37" width="32.27" height="15.36" rx="2" ry="2" fill="#FFFFFF"/>
 </g>
 <g class="commit-feature_2f_search-0">
 <ellipse cx="496.42" cy="196.37" rx="9" ry="9" fill="#76B983"/>
@@ -121,7 +121,7 @@
 </g>
 <g class="commit-login">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
-<tspan x="368.97" y="157.02" font-size="11.48" fill="#0F172A" textLength="26.27" lengthAdjust="spacing">login</tspan>
+<tspan x="347.84" y="157.02" font-size="11.48" fill="#0F172A" textLength="26.27" lengthAdjust="spacing">login</tspan>
 </text>
 </g>
 <g class="commit-search">

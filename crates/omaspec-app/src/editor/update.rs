@@ -63,6 +63,12 @@ impl App {
                 }
                 Task::none()
             }
+            Message::PointerPressed(window) => {
+                if window == self.main {
+                    self.alt_armed = false;
+                }
+                Task::none()
+            }
             Message::Paper(key, message) => {
                 // The bar's ✕ ends following the trace too.
                 if matches!(message, paper::Message::StopPlay) {

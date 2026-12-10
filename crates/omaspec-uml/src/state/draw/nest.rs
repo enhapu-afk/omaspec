@@ -212,6 +212,7 @@ pub(super) fn link_crossings(
             from,
             to,
             label: (label.width, label.height),
+            label_before: crossing.arrow.label_before,
             shape: None,
             stand: [from_at, to_at],
             sealed: [from_sealed, to_sealed],
@@ -393,6 +394,7 @@ fn collect(container: &Container, path: &mut Vec<usize>, out: &mut Vec<Arrow>) {
             order: edge.line,
             line: Some(edge.line),
             lead: [None; 2],
+            label_before: edge.label_before,
         });
     }
     for (index, crossing) in container.crossings.iter().enumerate() {
@@ -407,6 +409,7 @@ fn collect(container: &Container, path: &mut Vec<usize>, out: &mut Vec<Arrow>) {
             order: crossing.arrow.line,
             line: Some(crossing.arrow.line),
             lead: [None; 2],
+            label_before: crossing.arrow.label_before,
         });
     }
     for (index, node) in container.nodes.iter().enumerate() {

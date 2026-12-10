@@ -145,6 +145,12 @@ impl App {
                 .map_or(0, |sign| sign.start);
             return Ok(self.jump_to_at(line, column));
         }
+        if let Some(name) = self.doc().paper.place_at(at).map(|p| p.name.clone()) {
+            let text = self.doc().text();
+            if let Some((line, column)) = find_name_in_source(&text, &name) {
+                return Ok(self.jump_to_at(line, column));
+            }
+        }
         Err("no label there to find in the source".into())
     }
 
@@ -216,4 +222,56 @@ impl App {
         }
         Task::none()
     }
+}
+
+/// Finds `name` as a standalone word in `source`, preferring a declaration
+/// line over a later reference (used when right-clicking a box body).
+fn find_name_in_source(source: &str, name: &str) -> Option<(usize, usize)> {
+    if name.is_empty() {
+        return None;
+    }
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut first: Option<(usize, usize)> = None;
+    for (row, raw) in source.split('\n').enumerate() {
+        let line = raw.trim_end_matches('\r');
+        let trimmed = line.trim_start();
+        if trimmed.starts_with(['\'', '@']) || trimmed.starts_with("%%") {
+            continue;
+        }
+        for (col, _) in line.match_indices(name) {
+            let end = col + name.len();
+            let boundary = !(name.starts_with(is_word) && line[..col].ends_with(is_word))
+                && !(name.ends_with(is_word) && line[end..].starts_with(is_word));
+            if !boundary {
+                continue;
+            }
+            if first.is_none() {
+                first = Some((row, col));
+            }
+            // Prefer a line that declares the box (`state …`, `class …`,
+            // `component …`, `subgraph …`, or `A[Label]`).
+            let lower = trimmed.to_ascii_lowercase();
+            let is_decl = [
+                "state ",
+                "class ",
+                "interface ",
+                "component ",
+                "package ",
+                "node ",
+                "rectangle ",
+                "database ",
+                "actor ",
+                "usecase ",
+                "subgraph ",
+                "participant ",
+            ]
+            .iter()
+            .any(|kw| lower.starts_with(kw))
+                || line[end..].starts_with(['[', '(', '{']);
+            if is_decl {
+                return Some((row, col));
+            }
+        }
+    }
+    first
 }

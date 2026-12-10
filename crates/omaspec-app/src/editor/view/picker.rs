@@ -176,6 +176,11 @@ impl App {
             (Kind::Colors, _) => "Enter colors the box; Ctrl+Z undoes it".to_owned(),
             (Kind::Places, n) => format!("{n} {}; Enter goes there", plural(n, "place")),
             (Kind::NewProject, _) => "Enter, then name its folder".to_owned(),
+            (Kind::ExportLook, _) => "Enter, then choose where to save".to_owned(),
+            (Kind::Fold, n) => format!(
+                "{n} {}; Enter, then choose where to save",
+                plural(n, "container")
+            ),
             (Kind::Search, n) if n >= super::super::search::MAX_HITS => {
                 format!("the first {n} hits")
             }

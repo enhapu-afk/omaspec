@@ -39,9 +39,12 @@ pub struct Session {
     /// The file picker has been used once.
     #[serde(default)]
     pub picked: bool,
-    /// The menu bar is shown (docs/adr/0025); hidden by default on Omarchy,
-    /// a tap on Alt or the View menu shows it.
-    #[serde(default)]
+    /// The menu bar is shown (docs/adr/0025); hidden by default on Omarchy
+    /// (a tap on Alt or the View menu shows it), shown by default on Windows.
+    /// Saved under a name of its own on Windows so earlier sessions that
+    /// saved `menu_bar: false` show it too.
+    #[cfg_attr(not(windows), serde(default))]
+    #[cfg_attr(windows, serde(default = "shown", rename = "win_menu_bar"))]
     pub menu_bar: bool,
     /// The toolbar over the diagram is shown, with the menu bar.
     #[serde(default = "shown")]
@@ -84,7 +87,7 @@ impl Default for Session {
             sidebar: true,
             follow_theme: true,
             picked: false,
-            menu_bar: false,
+            menu_bar: cfg!(windows),
             toolbar: true,
             motion: true,
             bands: true,

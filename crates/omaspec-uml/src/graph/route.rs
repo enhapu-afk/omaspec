@@ -179,6 +179,19 @@ pub fn label_spot(
     room: &LabelRoom,
     keep: Option<Point>,
 ) -> Option<Point> {
+    label_spot_sided(points, size, room, keep, None)
+}
+
+/// Like [`label_spot`], preferring the requested side of the line when
+/// `prefer_before` is `Some(true)` (left of vertical / above horizontal) or
+/// `Some(false)` (right / below).
+pub fn label_spot_sided(
+    points: &[Point],
+    size: (f32, f32),
+    room: &LabelRoom,
+    keep: Option<Point>,
+    prefer_before: Option<bool>,
+) -> Option<Point> {
     let &first = points.first()?;
     let solids: Vec<Bounds> = room.solids.iter().map(|r| Bounds::of(*r)).collect();
     let frames: Vec<Bounds> = room.frames.iter().map(|r| Bounds::of(*r)).collect();
@@ -209,7 +222,8 @@ pub fn label_spot(
     // through, at a corner or where a line shaped by hand doubles back.
     let own: &[Point] = if room.on_line { &[] } else { points };
     let total: f32 = segments(points).map(|(a, b)| distance(a, b)).sum();
-    let score = |(at, along, beside): (Point, f32, bool)| {
+    let score = |(at, along, side): (Point, f32, Option<bool>)| {
+        let beside = side.is_some();
         let rect = Bounds::around(at, size);
         let covered = covered(rect);
         // Beside a line and across or brushing another, a label seems to
@@ -232,11 +246,19 @@ pub fn label_spot(
             + (along - total / 2.0).abs() * 0.5
             + if beside { 15.0 } else { 0.0 }
             + moved * 0.1;
-        // When `room.on_line` is false (no background pill), a clean beside
-        // spot always outranks an on-line spot (which would strike through the
-        // text), while a clear on-line spot still serves as a fallback when
-        // every beside spot would cross a foreign line or cover a box.
-        let tier = if room.on_line {
+        let tier = if let Some(want) = prefer_before {
+            match side {
+                Some(s) if s == want => {
+                    if covered > 0.0 || crossed > 0.0 || struck > 0.0 {
+                        1u8
+                    } else {
+                        0
+                    }
+                }
+                None => 2,
+                Some(_) => 3,
+            }
+        } else if room.on_line {
             0u8
         } else if beside {
             if covered > 0.0 || crossed > 0.0 || struck > 0.0 {
@@ -251,7 +273,10 @@ pub fn label_spot(
         };
         (tier, cost)
     };
-    let current = keep.map(|at| (at, total / 2.0, !room.on_line));
+    let current = keep.map(|at| {
+        let side = if room.on_line { None } else { prefer_before };
+        (at, total / 2.0, side)
+    });
     spots(points, size)
         .chain(current)
         .min_by(|&a, &b| {
@@ -1252,8 +1277,13 @@ fn distance(a: Point, b: Point) -> f32 {
 
 /// Candidate places for a label of `size` along a line: on it, and beside
 /// it where it runs straight; with how far along each lies, and whether it
-/// is beside.
-fn spots(points: &[Point], size: (f32, f32)) -> impl Iterator<Item = (Point, f32, bool)> + '_ {
+/// Candidate places for a label of `size` along `points`: center, distance
+/// along the line, and side (`None` on the line, `Some(true)` left/above,
+/// `Some(false)` right/below).
+fn spots(
+    points: &[Point],
+    size: (f32, f32),
+) -> impl Iterator<Item = (Point, f32, Option<bool>)> + '_ {
     let mut along = 0.0;
     segments(points).flat_map(move |(a, b)| {
         let start = along;
@@ -1275,9 +1305,9 @@ fn spots(points: &[Point], size: (f32, f32)) -> impl Iterator<Item = (Point, f32
             let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
             let at = start + length * t;
             [
-                ((x, y), at, false),
-                ((x - aside.0, y - aside.1), at, true),
-                ((x + aside.0, y + aside.1), at, true),
+                ((x, y), at, None),
+                ((x - aside.0, y - aside.1), at, Some(true)),
+                ((x + aside.0, y + aside.1), at, Some(false)),
             ]
         })
     })

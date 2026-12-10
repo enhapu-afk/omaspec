@@ -121,20 +121,31 @@ fn follows(text: &str, pattern: &str) -> bool {
 /// path, else its whole path, quoted for the shell git runs it through.
 fn program() -> String {
     let own = std::env::current_exe().ok();
+    let bin = format!("omaspec{}", std::env::consts::EXE_SUFFIX);
     let on_path = std::env::var_os("PATH")
         .into_iter()
         .flat_map(|path| std::env::split_paths(&path).collect::<Vec<PathBuf>>())
-        .map(|dir| dir.join("omaspec"))
+        .map(|dir| dir.join(&bin))
         .find(|candidate| candidate.is_file());
-    let same = |a: &Path, b: &Path| match (fs::canonicalize(a), fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    };
     match (own, on_path) {
-        (Some(own), Some(found)) if same(&own, &found) => "omaspec".to_owned(),
-        (Some(own), _) => quoted(&own.display().to_string()),
+        (Some(own), Some(found)) if crate::files::same_path(&own, &found) => "omaspec".to_owned(),
+        (Some(own), _) => {
+            let text = own.display().to_string();
+            #[cfg(windows)]
+            let text = windows_shell_path(&text);
+            quoted(&text)
+        }
         (None, _) => "omaspec".to_owned(),
     }
+}
+
+/// Normalizes a Windows executable path for Git for Windows's POSIX shell
+/// (`sh -c`), which interprets backslashes as escapes.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_shell_path(text: &str) -> String {
+    text.strip_prefix(r"\\?\")
+        .unwrap_or(text)
+        .replace('\\', "/")
 }
 
 /// `text` in single quotes for a POSIX shell.
@@ -175,5 +186,11 @@ mod tests {
     fn a_path_is_quoted_for_the_shell() {
         assert_eq!(quoted("/opt/my tools/omaspec"), "'/opt/my tools/omaspec'");
         assert_eq!(quoted("/it's/omaspec"), r"'/it'\''s/omaspec'");
+        assert_eq!(
+            quoted(&windows_shell_path(
+                r"\\?\C:\Program Files\Omaspec\omaspec.exe"
+            )),
+            "'C:/Program Files/Omaspec/omaspec.exe'"
+        );
     }
 }

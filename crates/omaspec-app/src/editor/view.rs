@@ -281,11 +281,14 @@ impl App {
         let mode = self.mode(self.main);
         let on_diagram = mode == Mode::Editing && self.focus == Pane::Diagram;
         let window_id = self.main;
-        let mut body = column![];
-        if self.bar_shown {
-            body = body.push(self.bar_view());
-        }
-        let body = body.push(self.tabs()).push(grid).push(bottom);
+        // Keep the menu bar slot in the column whether shown or hidden so
+        // toggling it does not shift child indices and reset canvas/editor state.
+        let bar: Element<'_, Message> = if self.bar_shown {
+            self.bar_view()
+        } else {
+            Space::new().height(0).into()
+        };
+        let body = column![bar, self.tabs(), grid, bottom];
         let window = self.with_picker(Some(window_id), body.into());
         let window = self.with_menu(window_id, window);
         // A stack either way, as for the picker.

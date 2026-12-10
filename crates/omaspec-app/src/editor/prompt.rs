@@ -197,7 +197,10 @@ impl App {
             self.prompt = None;
             return Task::none();
         };
-        let own = self.docs[index].path.as_deref() == Some(path.as_path());
+        let own = self.docs[index]
+            .path
+            .as_deref()
+            .is_some_and(|p| crate::files::same_path(p, &path));
         if path.exists() && !own && !overwrite {
             if let Some(prompt) = &mut self.prompt {
                 prompt.overwrite = true;
@@ -319,7 +322,11 @@ impl App {
     /// Why the export of the tab at `index` cannot go to `path`: it is the
     /// diagram's own source, or its folder is not there.
     pub(super) fn export_target(&self, index: usize, path: &Path) -> Result<(), String> {
-        if self.docs[index].path.as_deref() == Some(path) {
+        if self.docs[index]
+            .path
+            .as_deref()
+            .is_some_and(|p| crate::files::same_path(p, path))
+        {
             return Err("that file is the diagram source; choose another name".into());
         }
         if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty())

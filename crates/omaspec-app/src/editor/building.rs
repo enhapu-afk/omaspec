@@ -815,6 +815,7 @@ mod tests {
             parts: Vec::new(),
             wires: Vec::new(),
             reach: vec![(1, 40.0)],
+            first_top: 20.0,
             untied: false,
             glides: false,
             lines_group: None,
@@ -1012,5 +1013,53 @@ mindmap
         let mut wbs_wire_lines: Vec<usize> = wbs_pic.wires.iter().map(|w| w.line).collect();
         wbs_wire_lines.sort_unstable();
         assert_eq!(wbs_wire_lines, [2, 3, 4]);
+    }
+
+    /// REQ-191: in a sequence build, `first_reach()` stops cleanly above the
+    /// first message's label (even multi-line labels) so frame 0 shows
+    /// participant heads without slicing through the label before its arrow.
+    /// Also checks that a gitGraph's frontmatter title is tied to its own
+    /// line rather than a later branch plate.
+    #[test]
+    fn sequence_build_hides_first_label_before_its_line_and_gitgraph_title_is_tied() {
+        for source in [
+            "@startuml\nAlice -> Bob : boarding pass?\nBob --> Alice : here you go\n@enduml\n",
+            "@startuml\nAlice -> Bob : line one\\nboarding pass?\nBob --> Alice : ok\n@enduml\n",
+        ] {
+            let marked = crate::worker::folded(
+                source,
+                Language::PlantUml,
+                &[],
+                crate::worker::Views::default(),
+            );
+            let mut renderer = Renderer::new(&crate::commands::render_config());
+            let rendered = renderer
+                .render_at(&marked, Language::PlantUml, None)
+                .unwrap();
+            let pic = Picture::of(&rendered.svg, &rendered.map, source).unwrap();
+            assert!(!pic.by_parts());
+            let first_label_top = rendered
+                .map
+                .tied
+                .iter()
+                .map(|t| t.rect.y)
+                .fold(f32::INFINITY, f32::min);
+            assert!(
+                pic.first_reach() < first_label_top,
+                "first_reach {} must sit strictly above first label top {} for {source}",
+                pic.first_reach(),
+                first_label_top
+            );
+        }
+
+        // Frontmatter title in gitGraph is tied to its own frontmatter line.
+        let vevo = "---\ntitle: Vevo sunset\n---\ngitGraph TB:\n  commit id: \"a\"\n  branch vevo\n  commit id: \"b\"\n  checkout main\n  merge vevo id: \"done\"\n";
+        let pic = picture(vevo, Language::Mermaid);
+        let title_line = pic
+            .parts
+            .iter()
+            .find(|p| p.name == omaspec_uml::TITLE_PART)
+            .map(|p| p.line);
+        assert_eq!(title_line, Some(1), "title must come at frontmatter line 1");
     }
 }

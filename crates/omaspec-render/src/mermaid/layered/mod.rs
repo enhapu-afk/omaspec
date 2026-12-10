@@ -190,6 +190,18 @@ fn draw(
     let (hands, held) = (fold::lines(hands, &hidden), fold::holds(held, &hidden));
     let (hands, held) = (hands.as_slice(), held.as_slice());
     let mut tree = prepare(graph, source, &fix, written)?;
+    // Edge label sides chosen by hand (`A -> B label left`, etc.).
+    let label_sides = hand::labels(source);
+    if !label_sides.is_empty() {
+        let keyed = arrows(&tree);
+        for label in &label_sides {
+            if let Some((arrow, _)) = keyed.iter().find(|(_, key)| *key == label.key)
+                && let Some(slot) = tree.labels.get_mut(arrow.slot)
+            {
+                *slot = Some(label.side.before());
+            }
+        }
+    }
     // Boxes held in place, by the container that holds both.
     let mut unplaced = hold_boxes(&mut tree, held);
     if swimlanes.is_none() {
@@ -580,8 +592,15 @@ fn arrows(tree: &Tree) -> Vec<(Arrow, Key)> {
             from: from.clone(),
             to: to.clone(),
             order: index,
-            line: None,
+            line: tree
+                .written
+                .edges
+                .get(index)
+                .copied()
+                .flatten()
+                .map(|w| w.line),
             lead: [None; 2],
+            label_before: tree.labels.get(index).copied().flatten(),
         });
     }
     by_hand::keyed(found, |path| {
@@ -707,6 +726,8 @@ struct Tree<'a> {
     written: written::Written,
     /// Minimum rank span for each edge of `graph` (`---->`, REQ-174).
     ranks: Vec<u8>,
+    /// Label side chosen by hand for each edge of `graph` (`Some(true)` left/above).
+    labels: Vec<Option<bool>>,
 }
 
 /// Where a transition is laid out: the container that holds both ends,
@@ -850,6 +871,7 @@ fn prepare<'a>(
             .collect(),
         written,
         ranks,
+        labels: vec![None; graph.edges.len()],
     };
     tree.walk(Spot::Root, &mut Vec::new());
     let mut meets = Vec::with_capacity(graph.edges.len());

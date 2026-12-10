@@ -715,18 +715,65 @@ fn a_play_s_bar_grows_with_its_diagram() {
     };
     let small = Size::new(250.0, 120.0);
     let width = small.width * 2.0 + 2.0 * MARGIN;
-    let (scale, pane) = staged(width, small, bar);
+    let (scale, pane) = staged(width, small, bar, width * MOST_HEIGHT);
     assert!(scale > 1.0, "{scale}");
     assert_eq!(pane.width * scale, width);
     assert!(pane.width >= NARROWEST_PANE);
     assert!(fit(scale, pane, small) / scale >= paper::view::READ_ZOOM);
-    let (_, unscaled) = (1.0, pane_of(width, 1.0, small, bar));
+    let (_, unscaled) = (1.0, pane_of(width, 1.0, small, bar, width * MOST_HEIGHT));
     assert!(fit(scale, pane, small) >= KEPT * fit(1.0, unscaled, small));
     // The picture's height is a whole number of pixels.
     assert_eq!((pane.height * scale).fract(), 0.0);
     let wide = Size::new(1223.0, 222.0);
-    assert_eq!(staged(WIDEST, wide, bar).0, 1.0);
-    assert_eq!(staged(NARROWEST_PANE, small, bar).0, 1.0);
+    assert_eq!(staged(WIDEST, wide, bar, WIDEST * MOST_HEIGHT).0, 1.0);
+    assert_eq!(
+        staged(NARROWEST_PANE, small, bar, NARROWEST_PANE * MOST_HEIGHT).0,
+        1.0
+    );
+}
+
+/// REQ-193: a tall diagram with `--whole` or `--size WxH` is not clamped to
+/// `1.4 * width`; it fills its requested width and height as large as it fits.
+#[test]
+fn a_tall_diagram_fills_its_width_and_size_when_whole() {
+    let bar = |_: f32| BAR;
+    let tall = Size::new(1281.0, 3279.0);
+    let (scale, pane) = staged(1200.0, tall, bar, TALLEST);
+    assert_eq!(scale, 1.0);
+    assert_eq!(pane.width, 1200.0);
+    assert!(
+        pane.height > 2900.0 && pane.height <= 3150.0,
+        "tall whole pane should follow aspect ratio, got {pane:?}"
+    );
+    let above = Size::new(pane.width, pane.height - BAR);
+    let fitted = paper::View::fitted(tall, above);
+    let card_w = tall.width * fitted.zoom;
+    assert!(
+        card_w > 1100.0,
+        "card should fill the 1200px width (got {card_w:.1}px)"
+    );
+    // With `--size 1200x3100`, asked_width picks ~1200 so the card fills the
+    // 1200x3100 frame without 700px top/bottom blank bands.
+    let args = Moving {
+        size: Some((1200, 3100)),
+        whole: true,
+        ..moving_args(std::path::Path::new("tall.puml"))
+    };
+    let width = args
+        .asked_width(200, |w| {
+            let (s, p) = staged(w, tall, bar, TALLEST);
+            p.height * s
+        })
+        .unwrap()
+        .unwrap();
+    let (s, p) = staged(width, tall, bar, TALLEST);
+    assert!(width >= 1150.0, "width should fill 1200px frame: {width}");
+    assert!(
+        p.height * s >= 3000.0 && p.height * s <= 3100.0,
+        "pane height should fill 3100px frame: {}x{}",
+        p.width * s,
+        p.height * s
+    );
 }
 
 /// A play of `file` as a GIF beside it, as the command line asks for

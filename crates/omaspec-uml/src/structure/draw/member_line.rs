@@ -151,6 +151,7 @@ pub(super) fn link(root: &Group, scene: &mut Scene) {
             from: line.from.clone(),
             to: line.to.clone(),
             label,
+            label_before: None,
             shape: None,
             stand: [from.map(|p| p.stand()), to.map(|p| p.stand())],
             sealed: [false; 2],

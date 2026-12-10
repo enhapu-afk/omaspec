@@ -100,6 +100,11 @@ impl App {
         self.redraw_views(crate::worker::holds_machine)
     }
 
+    /// Whether an Omarchy desktop theme directory is present on this system.
+    pub(super) fn on_omarchy(&self) -> bool {
+        omaspec_theme::current_dir().is_some_and(|dir| dir.is_dir())
+    }
+
     pub(super) fn toggle_follow_theme(&mut self) -> Task<Message> {
         self.follow_theme = !self.follow_theme;
         let key = self.doc().key;
@@ -108,7 +113,11 @@ impl App {
             "this project pins its look in omaspec-project.toml; other diagrams follow the change"
                 .into()
         } else if self.follow_theme {
-            "diagram colors follow the Omarchy theme".into()
+            if self.on_omarchy() {
+                "diagram colors follow the Omarchy theme".into()
+            } else {
+                "diagram colors follow the window palette".into()
+            }
         } else {
             "diagram colors are the ones in the file".into()
         });

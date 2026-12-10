@@ -619,16 +619,22 @@ impl App {
         }
     }
 
-    /// A tap on Alt alone, down and up with no other key between, shows
-    /// or hides the menu bar; Alt with a key (Alt+F fits) does not.
+    /// A tap on Alt alone, down and up with no other key or mouse press
+    /// between, shows or hides the menu bar; Alt with a key (Alt+F fits) or
+    /// Alt+drag on the diagram does not.
     fn alt_tap(&mut self, event: &iced::keyboard::Event) {
         use iced::keyboard::Event;
         match event {
             Event::KeyPressed {
                 key: Key::Named(Named::Alt),
                 modifiers,
+                repeat,
                 ..
-            } => self.alt_armed = (*modifiers - Modifiers::ALT).is_empty(),
+            } => {
+                if !repeat {
+                    self.alt_armed = (*modifiers - Modifiers::ALT).is_empty();
+                }
+            }
             Event::KeyPressed { .. } => self.alt_armed = false,
             Event::KeyReleased {
                 key: Key::Named(Named::Alt),
@@ -696,6 +702,9 @@ impl App {
                 .map(|(key, event)| Message::Editor(key, event)),
             iced::event::listen_with(|event, _, window| match event {
                 iced::Event::Keyboard(event) => Some(Message::Key(window, event)),
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
+                    Some(Message::PointerPressed(window))
+                }
                 _ => None,
             }),
             window::events().filter_map(|(id, event)| match event {

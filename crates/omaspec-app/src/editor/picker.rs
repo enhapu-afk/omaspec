@@ -76,6 +76,17 @@ pub enum Choice {
         language: omaspec_core::Language,
         git: bool,
     },
+    /// Choose the colors for an export, then ask where to save it.
+    Export {
+        doc: u64,
+        format: omaspec_render::export::Format,
+        look: super::prompt::ExportLook,
+    },
+    /// Choose the container to fold in an animation, then ask where to save it.
+    Animate {
+        doc: u64,
+        fold: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +103,10 @@ pub enum Kind {
     Places,
     /// How a new project starts.
     NewProject,
+    /// Colors for an export when the desktop save dialog has no choice control.
+    ExportLook,
+    /// Container to fold when the desktop save dialog has no choice control.
+    Fold,
     /// The owner lists the items for each query; no fuzzy filter.
     Search,
     /// The labels the diagram shows.
@@ -194,7 +209,12 @@ impl Picker {
         // is typed, and so do the ways to start a project and the colors.
         let untyped = matches!(
             self.kind,
-            Kind::Commands | Kind::NewProject | Kind::Colors | Kind::Places
+            Kind::Commands
+                | Kind::NewProject
+                | Kind::ExportLook
+                | Kind::Fold
+                | Kind::Colors
+                | Kind::Places
         ) && self.query.trim().is_empty();
         if self.kind == Kind::Search || untyped {
             self.matches = (0..self.items.len()).collect();
@@ -315,8 +335,17 @@ impl App {
             .map(|e| {
                 let (label, keys, command) = (e.label, e.keys, e.command);
                 let (label, command) = match command {
-                    Command::FollowTheme if self.follow_theme => {
-                        ("Diagram theme: following Omarchy".to_owned(), command)
+                    Command::FollowTheme if self.follow_theme => (
+                        if self.on_omarchy() {
+                            "Diagram theme: following Omarchy"
+                        } else {
+                            "Diagram theme: following window palette"
+                        }
+                        .to_owned(),
+                        command,
+                    ),
+                    Command::FollowTheme if !self.on_omarchy() => {
+                        ("Diagram theme: follow window palette".to_owned(), command)
                     }
                     Command::OpenHelp if self.help.is_some() => {
                         ("Leave Help Omaspec".to_owned(), Command::LeaveHelp)
@@ -357,7 +386,10 @@ impl App {
             None => Vec::new(),
         };
         for path in self.docs.iter().filter_map(|d| d.path.as_ref()) {
-            if !candidates.iter().any(|(_, p)| p == path) {
+            if !candidates
+                .iter()
+                .any(|(_, p)| crate::files::same_path(p, path))
+            {
                 candidates.push((home_relative(path), path.clone()));
             }
         }
@@ -421,6 +453,8 @@ impl App {
                 Task::batch([self.apply_keyboard_focus(), colored])
             }
             Some(Choice::NewProject { language, git }) => self.new_project(language, git),
+            Some(Choice::Export { doc, format, look }) => self.export_with_look(doc, format, look),
+            Some(Choice::Animate { doc, fold }) => self.animate_with_fold(doc, fold),
             Some(Choice::Show { doc, range }) => {
                 let Some(index) = self.docs.iter().position(|d| d.key == doc) else {
                     return self.focus_editor();
@@ -533,7 +567,9 @@ mod tests {
             | Choice::Changed { .. }
             | Choice::Trace { .. }
             | Choice::Color { .. }
-            | Choice::NewProject { .. } => None,
+            | Choice::NewProject { .. }
+            | Choice::Export { .. }
+            | Choice::Animate { .. } => None,
         }
     }
 

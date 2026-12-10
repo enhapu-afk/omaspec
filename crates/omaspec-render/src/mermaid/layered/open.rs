@@ -250,6 +250,12 @@ impl Nested for Charts<'_> {
             .unwrap_or(1)
     }
 
+    fn label_before(&self, spot: Spot, index: usize) -> Option<bool> {
+        self.edges(spot)
+            .get(index)
+            .and_then(|&edge| self.tree.labels.get(edge).copied().flatten())
+    }
+
     fn settle(&self, item: &mut Measured, rect: Rect) {
         if item.item.nested {
             let ox = rect.x + (rect.w - item.item.aside - item.children.width) / 2.0;

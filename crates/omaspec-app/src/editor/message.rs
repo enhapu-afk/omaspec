@@ -136,6 +136,9 @@ pub enum Message {
     /// A key went down or up in this window; a tap on Alt alone shows and
     /// hides the menu bar.
     Key(window::Id, iced::keyboard::Event),
+    /// A mouse button went down in this window: disarms a pending Alt tap so
+    /// Alt+click and Alt+drag never toggle the menu bar on release.
+    PointerPressed(window::Id),
     GalleryInput(String),
     /// Show only this group of examples, or all.
     GalleryGroup(Option<crate::gallery::Group>),

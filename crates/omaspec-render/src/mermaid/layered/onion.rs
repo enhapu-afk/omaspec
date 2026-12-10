@@ -574,6 +574,7 @@ fn route_onion_edges(
             from: from.clone(),
             to: to.clone(),
             label: (label.width, label.height),
+            label_before: tree.labels.get(index).copied().flatten(),
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],

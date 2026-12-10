@@ -478,156 +478,7 @@ enum Command {
     /// along its time axis moment by moment (`--events 20,26` jumps to named
     /// timestamps), and a git graph plays its commits, the veil going back as
     /// its time runs. For a presentation or a pull request.
-    Play {
-        file: PathBuf,
-        /// The picture to write: `.gif`; `.webp` or `.png` (an animated
-        /// PNG) in full color and without loss, some twice a GIF's size.
-        #[arg(short, long)]
-        output: PathBuf,
-        /// The events to take, in order, with commas between them. On a timing
-        /// diagram, timestamps to step to (`--events 20,26` or `--events
-        /// @20,@26`). An event with a comma in its name takes `\,` or double
-        /// quotes round it: `--events 'start,"hello, world"'`. A state's way
-        /// without an event is `go on`, or `go on B` where several lead on;
-        /// where it is the one way on to the next event named, it is taken by
-        /// itself. The first may be the label of the start's way (`[*] -->
-        /// Idle : power`, `--events power,…`), which the machine takes as it
-        /// starts.
-        #[arg(long)]
-        events: Vec<String>,
-        /// How many steps at most, a scenario's notes of their own counted.
-        /// Without it a state machine takes 8, or what `--events` names and
-        /// the ways without an event on the way; a scenario every message
-        /// and note, a timing diagram every moment, and a git graph every
-        /// commit, up to 50, and says where it stopped.
-        #[arg(long)]
-        steps: Option<usize>,
-        /// The picture's width in pixels; its height follows the diagram.
-        /// Without it, twice the diagram's size, up to 1200.
-        #[arg(long)]
-        width: Option<u32>,
-        /// The picture's width and height in pixels, as 1080x1920 for a
-        /// phone: the film as large as it fits, in its middle, the paper
-        /// around it. Not for a page, which fits its window.
-        #[arg(long, value_name = "WxH", value_parser = film_size, conflicts_with = "width")]
-        size: Option<(u32, u32)>,
-        /// Frames per second: 20 without it and up to 50 in a GIF, 60 in
-        /// full color.
-        #[arg(long)]
-        fps: Option<u32>,
-        /// The places of the GIF's table of colors, 2 to 256, one of them
-        /// for a pixel that stays: fewer make a smaller file, a glow and
-        /// the veil's shades in steps (32 or 16 for a chat).
-        #[arg(long, default_value_t = 256, value_parser = clap::value_parser!(u16).range(2..=256))]
-        colors: u16,
-        /// How far a pixel's red, green and blue may stray from what is
-        /// shown: a pixel is drawn again when its color goes into another
-        /// step of this many and one. 0 draws every change; 15 or 31 make
-        /// a smaller file, a fade moving in a few even steps. With
-        /// `--colors 32 --lossy 15` a play is about a third smaller.
-        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=63))]
-        lossy: u8,
-        /// Instead of a play: these containers fold to their boxes, one
-        /// after another, and unfold again, the diagram gliding to each
-        /// layout. Commas between them, as `render --fold` takes them.
-        #[arg(long, value_name = "NAME", conflicts_with_all = ["events", "steps"])]
-        fold: Vec<String>,
-        /// On a project's omaspec-project.toml: its map zooms into
-        /// these tiles, one after another, and back out. `Day/Order`
-        /// flies on from the tile's diagram along its link to Order, and
-        /// back out the same way.
-        #[arg(long, value_delimiter = ',', value_name = "TILE", conflicts_with_all = ["events", "steps", "fold"])]
-        dive: Vec<String>,
-        /// Instead of a play: code becomes a picture. The source stands
-        /// on the left, and as a caret walks down it, the diagram on the
-        /// right builds itself up line by line: a box grows in, a line
-        /// draws itself to its head. Drawn without a GPU. Lines of
-        /// comments (`%%`, `'`) are left out of the source shown.
-        #[arg(long, conflicts_with_all = ["events", "steps", "fold", "dive"])]
-        build: bool,
-        /// With `--build`: the diagram alone builds itself up, its source
-        /// not beside it.
-        #[arg(long)]
-        no_code: bool,
-        /// On a sequence diagram: it plays beside the state machines of
-        /// its participants, found in its project. As a message's light
-        /// reaches its receiver, the receiver's machine takes the
-        /// transition it fires; a message the machine cannot take runs
-        /// red, and its states flash.
-        #[arg(long, conflicts_with_all = ["events", "steps", "fold", "dive", "build"])]
-        lockstep: bool,
-        /// Instead of a play: the diagram's history in git, every commit
-        /// that changed the file gliding into the next, oldest first, the
-        /// commit under it (the newest 60).
-        #[arg(long, conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep"])]
-        history: bool,
-        /// Instead of a play: time travel, the diagram as the commit REV
-        /// left it gliding into it as it is now (or as `--to` left it),
-        /// what came glowing in green, what changed in amber, what went
-        /// fading in red.
-        #[arg(long, value_name = "REV", conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep", "history"])]
-        from: Option<String>,
-        /// With `--from`: the commit it travels to, instead of the file
-        /// as it is.
-        #[arg(long, value_name = "REV", requires = "from")]
-        to: Option<String>,
-        /// Instead of a play: these recorded traces (JSON Lines) flowing
-        /// through the state machine at once, each object a dot; a
-        /// transition glows the more dots pass it, those never taken
-        /// blink grey at the end, and a dot turns red where its trace
-        /// leaves the machine. Drawn without a GPU.
-        #[arg(long, value_delimiter = ',', value_name = "TRACE", conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep", "history", "from"])]
-        traffic: Vec<PathBuf>,
-        /// Instead of a play: the diagram through these Omarchy themes
-        /// (names, colors.toml files or built-in), each sweeping over the
-        /// one before, its name under it; without names, every bundled
-        /// theme. Names follow an equals sign, as
-        /// --themes=tokyo-night,gruvbox, so the file is never taken for
-        /// one. Drawn without a GPU.
-        #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "", value_delimiter = ',', value_name = "THEME", conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep", "history", "from", "traffic", "theme"])]
-        themes: Option<Vec<String>>,
-        /// Instead of a play: the diagram drawn in the sketch look stroke
-        /// by stroke as with a pen, then inked into the clean look
-        /// (`--look`, else the play's colors). The film starts and ends on
-        /// the clean picture, in a frame of a screen's proportions. Drawn
-        /// without a GPU.
-        #[arg(long, conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep", "history", "from", "traffic", "themes"])]
-        ink: bool,
-        /// The look the film is drawn in: light (Omaspec's light palette
-        /// around the diagram in its light look), dark, plain, vivid or
-        /// sketch on the light palette, file (the file's own colors on it),
-        /// omarchy (the active theme, as without it); auto is light in a
-        /// film. With `--ink` the look the sketch is inked into. Not with
-        /// `--theme`, but for `--ink`, nor with `--themes`.
-        #[arg(long, value_enum, conflicts_with = "themes")]
-        look: Option<crate::look::Look>,
-        /// How long the film lasts, in seconds: its holds stretched or
-        /// shortened and, where that does not do, its motions quicker.
-        /// With `--ink` the pen takes the time the rest leaves.
-        #[arg(long, value_name = "SECONDS")]
-        duration: Option<f32>,
-        /// How long the film holds the picture it starts again from, in
-        /// seconds: a play's last state, an ink's clean picture.
-        #[arg(long, value_name = "SECONDS")]
-        hold: Option<f32>,
-        /// The whole diagram in every frame. Without it, a play or a fold
-        /// of a diagram too large to read whole follows each step or each
-        /// container, near enough to read, and ends on the whole.
-        #[arg(long, conflicts_with = "dive")]
-        whole: bool,
-        /// A play without its bar under it, where the machine is and what
-        /// it offers, or how far the scenario is: the diagram alone, its
-        /// lights saying it. Ignored on a build, a fold, a dive or ink,
-        /// which have no bar.
-        #[arg(long, conflicts_with_all = ["lockstep", "history", "from", "traffic", "themes"])]
-        no_bar: bool,
-        /// The colors: `built-in` for the palette Omaspec ships, or a
-        /// theme's colors.toml; the active Omarchy theme without it.
-        #[arg(long, value_name = "built-in|FILE")]
-        theme: Option<String>,
-        #[command(flatten)]
-        lang: LangArg,
-    },
+    Play(Box<PlayArgs>),
     /// Render diagrams to SVG, PNG or PDF.
     ///
     /// Each image is written next to its diagram unless --output says
@@ -818,6 +669,158 @@ enum Command {
         )]
         apply: Option<PathBuf>,
     },
+}
+
+#[derive(Args)]
+struct PlayArgs {
+    file: PathBuf,
+    /// The picture to write: `.gif`; `.webp` or `.png` (an animated
+    /// PNG) in full color and without loss, some twice a GIF's size.
+    #[arg(short, long)]
+    output: PathBuf,
+    /// The events to take, in order, with commas between them. On a timing
+    /// diagram, timestamps to step to (`--events 20,26` or `--events
+    /// @20,@26`). An event with a comma in its name takes `\,` or double
+    /// quotes round it: `--events 'start,"hello, world"'`. A state's way
+    /// without an event is `go on`, or `go on B` where several lead on;
+    /// where it is the one way on to the next event named, it is taken by
+    /// itself. The first may be the label of the start's way (`[*] -->
+    /// Idle : power`, `--events power,…`), which the machine takes as it
+    /// starts.
+    #[arg(long)]
+    events: Vec<String>,
+    /// How many steps at most, a scenario's notes of their own counted.
+    /// Without it a state machine takes 8, or what `--events` names and
+    /// the ways without an event on the way; a scenario every message
+    /// and note, a timing diagram every moment, and a git graph every
+    /// commit, up to 50, and says where it stopped.
+    #[arg(long)]
+    steps: Option<usize>,
+    /// The picture's width in pixels; its height follows the diagram.
+    /// Without it, twice the diagram's size, up to 1200.
+    #[arg(long)]
+    width: Option<u32>,
+    /// The picture's width and height in pixels, as 1080x1920 for a
+    /// phone: the film as large as it fits, in its middle, the paper
+    /// around it. Not for a page, which fits its window.
+    #[arg(long, value_name = "WxH", value_parser = film_size, conflicts_with = "width")]
+    size: Option<(u32, u32)>,
+    /// Frames per second: 20 without it and up to 50 in a GIF, 60 in
+    /// full color.
+    #[arg(long)]
+    fps: Option<u32>,
+    /// The places of the GIF's table of colors, 2 to 256, one of them
+    /// for a pixel that stays: fewer make a smaller file, a glow and
+    /// the veil's shades in steps (32 or 16 for a chat).
+    #[arg(long, default_value_t = 256, value_parser = clap::value_parser!(u16).range(2..=256))]
+    colors: u16,
+    /// How far a pixel's red, green and blue may stray from what is
+    /// shown: a pixel is drawn again when its color goes into another
+    /// step of this many and one. 0 draws every change; 15 or 31 make
+    /// a smaller file, a fade moving in a few even steps. With
+    /// `--colors 32 --lossy 15` a play is about a third smaller.
+    #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=63))]
+    lossy: u8,
+    /// Instead of a play: these containers fold to their boxes, one
+    /// after another, and unfold again, the diagram gliding to each
+    /// layout. Commas between them, as `render --fold` takes them.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["events", "steps"])]
+    fold: Vec<String>,
+    /// On a project's omaspec-project.toml: its map zooms into
+    /// these tiles, one after another, and back out. `Day/Order`
+    /// flies on from the tile's diagram along its link to Order, and
+    /// back out the same way.
+    #[arg(long, value_delimiter = ',', value_name = "TILE", conflicts_with_all = ["events", "steps", "fold"])]
+    dive: Vec<String>,
+    /// Instead of a play: code becomes a picture. The source stands
+    /// on the left, and as a caret walks down it, the diagram on the
+    /// right builds itself up line by line: a box grows in, a line
+    /// draws itself to its head. Drawn without a GPU. Lines of
+    /// comments (`%%`, `'`) are left out of the source shown.
+    #[arg(long, conflicts_with_all = ["events", "steps", "fold", "dive"])]
+    build: bool,
+    /// With `--build`: the diagram alone builds itself up, its source
+    /// not beside it.
+    #[arg(long)]
+    no_code: bool,
+    /// On a sequence diagram: it plays beside the state machines of
+    /// its participants, found in its project. As a message's light
+    /// reaches its receiver, the receiver's machine takes the
+    /// transition it fires; a message the machine cannot take runs
+    /// red, and its states flash.
+    #[arg(long, conflicts_with_all = ["events", "steps", "fold", "dive", "build"])]
+    lockstep: bool,
+    /// Instead of a play: the diagram's history in git, every commit
+    /// that changed the file gliding into the next, oldest first, the
+    /// commit under it (the newest 60).
+    #[arg(long, conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep"])]
+    history: bool,
+    /// Instead of a play: time travel, the diagram as the commit REV
+    /// left it gliding into it as it is now (or as `--to` left it),
+    /// what came glowing in green, what changed in amber, what went
+    /// fading in red.
+    #[arg(long, value_name = "REV", conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep", "history"])]
+    from: Option<String>,
+    /// With `--from`: the commit it travels to, instead of the file
+    /// as it is.
+    #[arg(long, value_name = "REV", requires = "from")]
+    to: Option<String>,
+    /// Instead of a play: these recorded traces (JSON Lines) flowing
+    /// through the state machine at once, each object a dot; a
+    /// transition glows the more dots pass it, those never taken
+    /// blink grey at the end, and a dot turns red where its trace
+    /// leaves the machine. Drawn without a GPU.
+    #[arg(long, value_delimiter = ',', value_name = "TRACE", conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep", "history", "from"])]
+    traffic: Vec<PathBuf>,
+    /// Instead of a play: the diagram through these Omarchy themes
+    /// (names, colors.toml files or built-in), each sweeping over the
+    /// one before, its name under it; without names, every bundled
+    /// theme. Names follow an equals sign, as
+    /// --themes=tokyo-night,gruvbox, so the file is never taken for
+    /// one. Drawn without a GPU.
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "", value_delimiter = ',', value_name = "THEME", conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep", "history", "from", "traffic", "theme"])]
+    themes: Option<Vec<String>>,
+    /// Instead of a play: the diagram drawn in the sketch look stroke
+    /// by stroke as with a pen, then inked into the clean look
+    /// (`--look`, else the play's colors). The film starts and ends on
+    /// the clean picture, in a frame of a screen's proportions. Drawn
+    /// without a GPU.
+    #[arg(long, conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep", "history", "from", "traffic", "themes"])]
+    ink: bool,
+    /// The look the film is drawn in: light (Omaspec's light palette
+    /// around the diagram in its light look), dark, plain, vivid or
+    /// sketch on the light palette, file (the file's own colors on it),
+    /// omarchy (the active theme, as without it); auto is light in a
+    /// film. With `--ink` the look the sketch is inked into. Not with
+    /// `--theme`, but for `--ink`, nor with `--themes`.
+    #[arg(long, value_enum, conflicts_with = "themes")]
+    look: Option<crate::look::Look>,
+    /// How long the film lasts, in seconds: its holds stretched or
+    /// shortened and, where that does not do, its motions quicker.
+    /// With `--ink` the pen takes the time the rest leaves.
+    #[arg(long, value_name = "SECONDS")]
+    duration: Option<f32>,
+    /// How long the film holds the picture it starts again from, in
+    /// seconds: a play's last state, an ink's clean picture.
+    #[arg(long, value_name = "SECONDS")]
+    hold: Option<f32>,
+    /// The whole diagram in every frame. Without it, a play or a fold
+    /// of a diagram too large to read whole follows each step or each
+    /// container, near enough to read, and ends on the whole.
+    #[arg(long, conflicts_with = "dive")]
+    whole: bool,
+    /// A play without its bar under it, where the machine is and what
+    /// it offers, or how far the scenario is: the diagram alone, its
+    /// lights saying it. Ignored on a build, a fold, a dive or ink,
+    /// which have no bar.
+    #[arg(long, conflicts_with_all = ["lockstep", "history", "from", "traffic", "themes"])]
+    no_bar: bool,
+    /// The colors: `built-in` for the palette Omaspec ships, or a
+    /// theme's colors.toml; the active Omarchy theme without it.
+    #[arg(long, value_name = "built-in|FILE")]
+    theme: Option<String>,
+    #[command(flatten)]
+    lang: LangArg,
 }
 
 #[derive(Subcommand)]
@@ -1095,72 +1098,75 @@ fn main() -> ExitCode {
             project,
         }) => commands::inspect(file, lang.get(), project.as_deref()),
         Some(Command::Preview { file, lang, follow }) => preview(&file, lang.get(), follow),
-        Some(Command::Play {
-            file,
-            output,
-            events,
-            steps,
-            width,
-            size,
-            fps,
-            colors,
-            lossy,
-            fold,
-            dive,
-            build,
-            no_code,
-            lockstep,
-            history,
-            from,
-            to,
-            traffic,
-            themes,
-            ink,
-            look,
-            duration,
-            hold,
-            whole,
-            no_bar,
-            theme,
-            lang,
-        }) => editor::moving::events(&events)
-            .and_then(|events| Ok((events, folds::names(&fold)?)))
-            .and_then(|(events, fold)| {
-                editor::moving::play(&editor::moving::Moving {
-                    file,
-                    output,
-                    events,
-                    steps,
-                    width,
-                    size,
-                    fps,
-                    folds: fold,
-                    dives: dive,
-                    builds: build,
-                    bare: no_code,
-                    no_bar,
-                    lockstep,
-                    history,
-                    travel: from.map(|from| editor::moving::Travel { from, to }),
-                    traffic,
-                    themes,
-                    ink,
-                    look,
-                    timing: editor::gifs::Timing { duration, hold },
-                    whole,
-                    theme,
-                    text: None,
-                    file_colors: false,
-                    root: None,
-                    forced: lang.get(),
-                    renderer: None,
-                    quality: editor::gifs::Quality { colors, lossy },
+        Some(Command::Play(play)) => {
+            let PlayArgs {
+                file,
+                output,
+                events,
+                steps,
+                width,
+                size,
+                fps,
+                colors,
+                lossy,
+                fold,
+                dive,
+                build,
+                no_code,
+                lockstep,
+                history,
+                from,
+                to,
+                traffic,
+                themes,
+                ink,
+                look,
+                duration,
+                hold,
+                whole,
+                no_bar,
+                theme,
+                lang,
+            } = *play;
+            editor::moving::events(&events)
+                .and_then(|events| Ok((events, folds::names(&fold)?)))
+                .and_then(|(events, fold)| {
+                    editor::moving::play(&editor::moving::Moving {
+                        file,
+                        output,
+                        events,
+                        steps,
+                        width,
+                        size,
+                        fps,
+                        folds: fold,
+                        dives: dive,
+                        builds: build,
+                        bare: no_code,
+                        no_bar,
+                        lockstep,
+                        history,
+                        travel: from.map(|from| editor::moving::Travel { from, to }),
+                        traffic,
+                        themes,
+                        ink,
+                        look,
+                        timing: editor::gifs::Timing { duration, hold },
+                        whole,
+                        theme,
+                        text: None,
+                        file_colors: false,
+                        root: None,
+                        forced: lang.get(),
+                        renderer: None,
+                        quality: editor::gifs::Quality { colors, lossy },
+                    })
                 })
-            })
-            .map(|wrote| {
-                eprintln!("{wrote}");
-                ExitCode::SUCCESS
-            }),
+                .map(|wrote| {
+                    eprintln!("{wrote}");
+                    ExitCode::SUCCESS
+                })
+        }
         Some(Command::Render {
             files,
             output,

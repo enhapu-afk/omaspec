@@ -559,7 +559,7 @@ fn tag_change(tag: &str, style: Style) -> Result<Option<Tag>, String> {
         let name = name.trim();
         return Ok(match name {
             "b" | "i" | "u" | "s" | "strike" | "del" | "color" | "size" | "font" | "back" | "w"
-            | "sub" | "sup" | "code" | "plain" => Some(Tag::Close(canonical(name).into())),
+            | "sub" | "sup" | "code" | "plain" | "span" => Some(Tag::Close(canonical(name).into())),
             "small" if READING.get() == Reading::Mermaid => Some(Tag::Close("small".into())),
             _ => None,
         });
@@ -581,9 +581,9 @@ fn tag_change(tag: &str, style: Style) -> Result<Option<Tag>, String> {
     }
     // The value as written: color names ignore case, a face's name keeps it.
     let value = || {
-        tag.trim()
-            .split_once([':', ' ', '='])
-            .map_or("", |(_, v)| v.trim())
+        tag.trim().split_once([':', ' ', '=']).map_or("", |(_, v)| {
+            v.trim_start_matches([':', '=', ' ', '\t']).trim()
+        })
     };
     let mut new = style;
     match (name, arg) {
@@ -623,6 +623,16 @@ fn tag_change(tag: &str, style: Style) -> Result<Option<Tag>, String> {
                 name: None,
             })
         }
+        // `<span style="color: red">`
+        ("span", Some(_)) => {
+            for (key, value) in attributes(tag.trim()[4..].trim()) {
+                if key.eq_ignore_ascii_case("style")
+                    && let Some(c) = style_color(&value)
+                {
+                    new.color = opaque(c, tag)?;
+                }
+            }
+        }
         // `<font color=red size=20>`, a value quoted or not.
         ("font", Some(_)) => {
             for (key, value) in attributes(tag.trim()[4..].trim()) {
@@ -652,10 +662,21 @@ fn tag_change(tag: &str, style: Style) -> Result<Option<Tag>, String> {
 
 /// The color `value` of the tag `<tag>`, which may not be transparent.
 fn opaque(value: &str, tag: &str) -> Result<Color, String> {
+    let value = value.trim().trim_matches(['"', '\'']).trim();
     match color::parse(value)? {
         Some(c) => Ok(c),
         None => Err(format!("`<{tag}>`: transparent text is not supported")),
     }
+}
+
+/// The `color` property from an inline CSS `style` attribute, if present.
+fn style_color(style: &str) -> Option<&str> {
+    style.split(';').find_map(|decl| {
+        let (prop, val) = decl.split_once(':')?;
+        prop.trim()
+            .eq_ignore_ascii_case("color")
+            .then(|| val.trim())
+    })
 }
 
 /// The font size `value` of the tag `<tag>`.
@@ -670,13 +691,13 @@ fn font_size(value: &str, tag: &str) -> Result<f32, String> {
     Ok(size)
 }
 
-/// The `key=value` pairs of an HTML-like tag, a value quoted or not.
+/// The `key=value` (or `key:value`) pairs of an HTML-like tag, a value quoted or not.
 fn attributes(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut rest = text.trim();
-    while let Some(eq) = rest.find('=') {
-        let key = rest[..eq].trim().to_owned();
-        let after = rest[eq + 1..].trim_start();
+    while let Some(sep) = rest.find(['=', ':']) {
+        let key = rest[..sep].trim().to_owned();
+        let after = rest[sep + 1..].trim_start();
         let (value, next) = match after.chars().next() {
             Some(q @ ('"' | '\'')) => match after[1..].find(q) {
                 Some(end) => (&after[1..1 + end], &after[2 + end..]),

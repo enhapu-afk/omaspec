@@ -54,11 +54,25 @@ impl DiagramCanvas<'_> {
                 state.hand_drag = true;
                 Some(tell(Gesture::Press(at)).and_capture())
             }
-            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
-                state.modifiers = *modifiers;
+            Event::Keyboard(keyboard::Event::ModifiersChanged(_)) => self
+                .hover(state, bounds, cursor)
+                .or(Some(Action::request_redraw())),
+            Event::Keyboard(
+                keyboard::Event::KeyPressed { key, .. } | keyboard::Event::KeyReleased { key, .. },
+            ) if matches!(
+                key,
+                keyboard::Key::Named(keyboard::key::Named::Alt | keyboard::key::Named::AltGraph)
+            ) =>
+            {
                 self.hover(state, bounds, cursor)
-                    .map(|a| a.and_capture())
                     .or(Some(Action::request_redraw()))
+            }
+            Event::Window(window::Event::Unfocused) => {
+                if state.hand_drag {
+                    state.hand_drag = false;
+                    return Some(tell(Gesture::Cancel));
+                }
+                self.hover(state, bounds, cursor)
             }
             // Without a pan going on, the pointer has nothing else to do.
             Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft)

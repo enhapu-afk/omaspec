@@ -2695,6 +2695,63 @@ fn a_label_moves_to_the_other_side_of_its_line_from_the_caret() {
 }
 
 #[test]
+fn a_mermaid_flowchart_label_moves_to_the_other_side() {
+    let source = "flowchart TD\n  A -->|go| B\n";
+    let work = temp_dir("flow-label-side");
+    let file = work.join("flow.mmd");
+    std::fs::write(&file, source).unwrap();
+    let mut app = open(std::slice::from_ref(&file));
+    show(&mut app, source, Language::Mermaid);
+    let at = source.find("A -->|go| B").unwrap() + 2;
+    act(&mut app, Action::PlaceCaret(u32::try_from(at).unwrap()));
+    press(&mut app, Command::LabelSide);
+    let moved = app.doc().text();
+    assert!(
+        moved.contains("%% lines by hand (Omaspec)\n%% A -> B label left"),
+        "{moved}"
+    );
+    show(&mut app, &moved, Language::Mermaid);
+    act(&mut app, Action::PlaceCaret(u32::try_from(at).unwrap()));
+    press(&mut app, Command::LabelSide);
+    assert!(
+        app.doc().text().contains("%% A -> B label right"),
+        "{}",
+        app.doc().text()
+    );
+}
+
+#[test]
+fn color_the_box_finds_aliases_and_formatted_labels() {
+    // Alias on a state whose display text differs from its alias (and uses <color:...>).
+    let puml = "@startuml\nstate \"<color:'red'>Apps running</color>\" as Running\n[*] --> Running\n@enduml\n";
+    let mut app = open(&[]);
+    select_all_and_paste(&mut app, puml);
+    show(&mut app, puml, Language::PlantUml);
+    let at = puml.rfind("Running").unwrap() + 2;
+    act(&mut app, Action::PlaceCaret(u32::try_from(at).unwrap()));
+    press(&mut app, Command::ColorBox);
+    pick_red(&mut app, "Running");
+    assert!(
+        app.doc().text().contains(&format!("as Running {RED}\n")),
+        "{:?}",
+        app.doc().text()
+    );
+
+    // Flowchart node with <color:red> label, caret on the node ID.
+    let flow = "flowchart TD\n  A[\"<color:red>Start</color>\"] --> B[End]\n";
+    let work = temp_dir("color-flow-alias");
+    let file = work.join("flow.mmd");
+    std::fs::write(&file, flow).unwrap();
+    let mut app = open(std::slice::from_ref(&file));
+    show(&mut app, flow, Language::Mermaid);
+    let at = flow.find("A[\"").unwrap();
+    act(&mut app, Action::PlaceCaret(u32::try_from(at).unwrap()));
+    press(&mut app, Command::ColorBox);
+    pick_red(&mut app, "A");
+    assert_eq!(app.doc().text(), format!("{flow}  style A fill:{RED}\n"));
+}
+
+#[test]
 fn a_box_takes_a_color_of_the_window_from_the_caret() {
     let source = "@startuml\n[*] --> Idle\nIdle --> Busy : go\n@enduml\n";
     let mut app = open(&[]);
@@ -6750,7 +6807,12 @@ fn the_editor_menu_holds_the_commands_for_the_caret() {
 fn the_menu_bar_shows_on_alt_and_its_menus_walk_with_the_arrows() {
     use iced::keyboard::{Event, Location};
     let mut app = open(&[]);
-    assert!(!app.bar_shown, "hidden by default on Omarchy");
+    assert_eq!(
+        app.bar_shown,
+        cfg!(windows),
+        "hidden by default on Omarchy, shown on Windows"
+    );
+    let initial = app.bar_shown;
     let main = app.main;
     let press_key = |key: Key, modifiers: Modifiers| Event::KeyPressed {
         key: key.clone(),
@@ -6773,14 +6835,14 @@ fn the_menu_bar_shows_on_alt_and_its_menus_walk_with_the_arrows() {
         modifiers,
     };
     let alt = Key::Named(Named::Alt);
-    // A tap on Alt alone shows the bar, and the session keeps that.
+    // A tap on Alt alone toggles the bar, and the session keeps that.
     let _ = app.update(Message::Key(main, press_key(alt.clone(), Modifiers::ALT)));
     let _ = app.update(Message::Key(
         main,
         release_key(alt.clone(), Modifiers::empty()),
     ));
-    assert!(app.bar_shown);
-    assert!(app.session().menu_bar);
+    assert_eq!(app.bar_shown, !initial);
+    assert_eq!(app.session().menu_bar, !initial);
     // Alt+F is a shortcut, not a tap.
     let _ = app.update(Message::Key(main, press_key(alt.clone(), Modifiers::ALT)));
     let _ = app.update(Message::Key(
@@ -6791,13 +6853,35 @@ fn the_menu_bar_shows_on_alt_and_its_menus_walk_with_the_arrows() {
         main,
         release_key(alt.clone(), Modifiers::empty()),
     ));
-    assert!(app.bar_shown);
-    // Another tap hides it; the View entry shows it again.
+    assert_eq!(app.bar_shown, !initial);
+    // Alt+click/drag (mouse press while Alt is held) disarms the tap too.
+    let _ = app.update(Message::Key(main, press_key(alt.clone(), Modifiers::ALT)));
+    let _ = app.update(Message::PointerPressed(main));
+    let _ = app.update(Message::Key(
+        main,
+        Event::KeyPressed {
+            key: alt.clone(),
+            modified_key: alt.clone(),
+            physical_key: iced::keyboard::key::Physical::Unidentified(
+                iced::keyboard::key::NativeCode::Unidentified,
+            ),
+            location: Location::Standard,
+            modifiers: Modifiers::ALT,
+            text: None,
+            repeat: true,
+        },
+    ));
+    let _ = app.update(Message::Key(
+        main,
+        release_key(alt.clone(), Modifiers::empty()),
+    ));
+    assert_eq!(app.bar_shown, !initial);
+    // Another tap restores it; the View entry toggles it again.
     let _ = app.update(Message::Key(main, press_key(alt.clone(), Modifiers::ALT)));
     let _ = app.update(Message::Key(main, release_key(alt, Modifiers::empty())));
-    assert!(!app.bar_shown);
+    assert_eq!(app.bar_shown, initial);
     press(&mut app, Command::ToggleMenuBar);
-    assert!(app.bar_shown);
+    assert_eq!(app.bar_shown, !initial);
 
     // F10 opens File; Right and Left walk the bar.
     assert_eq!(
@@ -7529,6 +7613,38 @@ fn a_state_machine_is_shown_as_its_orbit() {
         orbit: true,
     };
     assert!(!crate::worker::folded(sequence, Language::PlantUml, &[], orbit).contains("orbit"));
+}
+
+#[test]
+fn export_look_and_fold_pickers_offer_all_choices_in_order() {
+    let mut app = open(&[]);
+    let looks = app.export_looks(omaspec_render::export::Format::Svg);
+    assert!(looks.len() > 2);
+    let _ = app.open_export_look_picker(omaspec_render::export::Format::Svg, looks.clone());
+    let picker = app.picker.as_ref().expect("export look picker open");
+    assert_eq!(picker.kind, picker::Kind::ExportLook);
+    assert_eq!(picker.count(), looks.len());
+    assert_eq!(
+        picker.chosen(),
+        Some(&picker::Choice::Export {
+            doc: app.doc().key,
+            format: omaspec_render::export::Format::Svg,
+            look: super::prompt::ExportLook::Shown,
+        })
+    );
+
+    let containers = vec!["Alpha".to_owned(), "Beta".to_owned()];
+    let _ = app.open_fold_picker(containers.clone());
+    let picker = app.picker.as_ref().expect("fold picker open");
+    assert_eq!(picker.kind, picker::Kind::Fold);
+    assert_eq!(picker.count(), 2);
+    assert_eq!(
+        picker.chosen(),
+        Some(&picker::Choice::Animate {
+            doc: app.doc().key,
+            fold: "Alpha".to_owned(),
+        })
+    );
 }
 
 mod film;

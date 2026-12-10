@@ -80,13 +80,18 @@ impl Drop for Process {
     }
 }
 
+/// Executable names looked for in `PATH` when no explicit `plantuml` path is
+/// configured. Windows wrappers (`.exe`, `.cmd`, `.bat`) come first so a
+/// sibling POSIX shell script named `plantuml` does not shadow them on Windows.
+const COMMAND_NAMES: [&str; 4] = ["plantuml.exe", "plantuml.cmd", "plantuml.bat", "plantuml"];
+
 impl JavaPlantUml {
     /// The configured `plantuml` command, or the one in `PATH`.
     pub fn find(config: &Config) -> Option<Self> {
         let command = match &config.plantuml {
             Some(path) => is_executable(path).then(|| path.clone())?,
             None => env::split_paths(&env::var_os("PATH")?)
-                .map(|dir| dir.join("plantuml"))
+                .flat_map(|dir| COMMAND_NAMES.into_iter().map(move |name| dir.join(name)))
                 .find(|p| is_executable(p))?,
         };
         Some(Self {
@@ -484,8 +489,10 @@ fn parse_output(lines: Vec<String>) -> (Option<(Option<usize>, String)>, String)
 /// keys and session addresses stay behind, whatever a diagram asks for.
 /// `JAVA_TOOL_OPTIONS` is set on its own, ending with the profile;
 /// `_JAVA_OPTIONS` and `JDK_JAVA_OPTIONS` would come after it.
-const KEPT_ENV: [&str; 23] = [
+const KEPT_ENV: [&str; 25] = [
     "PATH",
+    "PATHEXT",
+    "COMSPEC",
     "HOME",
     "USERPROFILE",
     "LOCALAPPDATA",

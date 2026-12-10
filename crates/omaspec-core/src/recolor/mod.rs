@@ -133,7 +133,7 @@ pub fn refusal(code: &str, language: Language) -> Option<String> {
 /// box, and in the graph diagrams (state, class, flowchart), whose boxes
 /// the picture's map names.
 pub fn target(code: &str, language: Language, row: usize, col: usize) -> Option<Target> {
-    let line = code.split('\n').nth(row)?;
+    let line = code.split('\n').nth(row)?.trim_end_matches('\r');
     let col = col.min(line.len());
     match flavor(code, language) {
         Flavor::Tree => lines::tree_at(code, row),
@@ -147,6 +147,19 @@ pub fn target(code: &str, language: Language, row: usize, col: usize) -> Option<
         Flavor::C4 => mermaid::c4_at(code, row, col),
         Flavor::Style { er: true } => mermaid::entity_at(code, row, col),
         Flavor::State | Flavor::Structure | Flavor::Style { er: false } | Flavor::No(_) => None,
+    }
+}
+
+/// Source-level fallback for graph diagrams (state, structure, flowchart,
+/// class, block) when the caret is on an alias, declaration keyword,
+/// formatted/multi-line label, or description whose text does not match a
+/// drawn SVG `<text>` verbatim.
+pub fn box_at(code: &str, language: Language, row: usize, col: usize) -> Option<Target> {
+    match flavor(code, language) {
+        Flavor::State => plantuml::state_at(code, row, col),
+        Flavor::Structure => plantuml::structure_at(code, row, col),
+        Flavor::Style { er: false } => mermaid::style_at(code, row, col),
+        _ => None,
     }
 }
 
@@ -198,6 +211,11 @@ fn changed(
 fn split_newline(line: &str) -> (&str, &str) {
     let text = line.trim_end_matches(['\n', '\r']);
     (text, &line[text.len()..])
+}
+
+/// The line break the file uses.
+fn newline(code: &str) -> &'static str {
+    if code.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
 /// The spaces and tabs `line` starts with.
@@ -377,6 +395,24 @@ mod tests {
         assert_eq!(
             applied(bare, Language::PlantUml, "Line", Some("#ffcc00")),
             "@startuml\nclass Order\nclass Line #ffcc00\nOrder --> Line\n@enduml\n"
+        );
+    }
+
+    #[test]
+    fn recolor_preserves_crlf_and_finds_aliases() {
+        let puml = "@startuml\r\n[*] --> Idle\r\nIdle --> Busy\r\n@enduml\r\n";
+        assert_eq!(
+            applied(puml, Language::PlantUml, "Busy", Some("#e5484d")),
+            "@startuml\r\n[*] --> Idle\r\nstate Busy #e5484d\r\nIdle --> Busy\r\n@enduml\r\n"
+        );
+        let flow = "flowchart TD\r\n  A[\"<color:red>Start</color>\"] --> B[End]\r\n";
+        assert_eq!(
+            box_at(flow, Language::Mermaid, 1, 2),
+            Some(Target::Named("A".into()))
+        );
+        assert_eq!(
+            applied(flow, Language::Mermaid, "A", Some("#e5484d")),
+            "flowchart TD\r\n  A[\"<color:red>Start</color>\"] --> B[End]\r\n  style A fill:#e5484d\r\n"
         );
     }
 

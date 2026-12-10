@@ -79,6 +79,12 @@ pub struct Node {
     pub height: f32,
     pub before: f32,
     pub loop_extra: f32,
+    /// Room kept across the flow for words over or under the box (a
+    /// lollipop's name, REQ-190): unlike `before` and `loop_extra`, these
+    /// do not sit in the path of a line within the rank, so they never
+    /// break a level hold while still keeping neighboring labels apart.
+    pub overhang_before: f32,
+    pub overhang_after: f32,
     /// Room kept along the flow for a note: `ahead` of the box (over it
     /// when the flow runs down), `behind` it (under it). The gap to the
     /// rank before it, or after it, grows by it ([`note_room`]).
@@ -722,6 +728,16 @@ fn in_ranks(
             to: usize::MAX,
             ..edge
         };
+    }
+    // Overhangs (a lollipop's label above or below its circle) keep
+    // neighboring boxes and notes clear without blocking level holds
+    // (REQ-190). A note on that side stands past the overhang; a level
+    // line runs along the circle itself and shares the same span.
+    for (orig, node) in nodes.iter().zip(&mut roomy) {
+        let before = orig.before + orig.overhang_before;
+        let after = orig.loop_extra + orig.overhang_after;
+        node.before = node.before.max(before);
+        node.loop_extra = node.loop_extra.max(after);
     }
     let cross_wanted: Vec<(usize, hold::Same)> = wanted
         .iter()

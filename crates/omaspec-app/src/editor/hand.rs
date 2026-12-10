@@ -138,7 +138,21 @@ impl App {
     /// as drawn.
     pub(super) fn label_side(&mut self) -> Task<Message> {
         let row = self.doc().editor.cursor().row as usize;
-        let Some(wire) = self.doc().paper.wire_on(row).cloned() else {
+        let text = self.doc().text();
+        let wire = self
+            .doc()
+            .paper
+            .wire_on(row)
+            .or_else(|| {
+                let block = omaspec_uml::hand::read(&text)?;
+                let entry = block.entries.iter().find(|e| e.line == row)?;
+                let Ok(omaspec_uml::hand::Hand::Label(label)) = &entry.read else {
+                    return None;
+                };
+                self.doc().paper.wire_by_key(&label.key)
+            })
+            .cloned();
+        let Some(wire) = wire else {
             self.notice = Some("no line of the diagram at the caret".into());
             return Task::none();
         };
@@ -147,8 +161,8 @@ impl App {
             return Task::none();
         };
         let key = self.doc().key;
-        let doc = self.doc();
-        let edit = omaspec_core::hand::label(&doc.text(), doc.language, &wire.key, Some(side));
+        let language = self.doc().current_language();
+        let edit = omaspec_core::hand::label(&text, language, &wire.key, Some(side));
         let Some(edit) = edit else {
             self.notice = Some(format!("the label of {} is there already", wire.key));
             return Task::none();
@@ -168,11 +182,20 @@ impl App {
             let doc = self.doc().key;
             return self.hold_box(doc, &name, None);
         }
+        let text = self.doc().text();
         let found = self
             .doc()
             .paper
             .wire_on(row)
-            .map(|w| (w.key.clone(), w.entry));
+            .map(|w| (w.key.clone(), w.entry))
+            .or_else(|| {
+                let block = omaspec_uml::hand::read(&text)?;
+                let entry = block.entries.iter().find(|e| e.line == row)?;
+                match &entry.read {
+                    Ok(omaspec_uml::hand::Hand::Label(label)) => Some((label.key.clone(), None)),
+                    _ => None,
+                }
+            });
         match found {
             Some((key, Some(_))) => {
                 let doc = self.doc().key;
@@ -185,7 +208,7 @@ impl App {
             Some((key, None)) => {
                 // Its label's side by hand goes back to the layout too.
                 let doc = self.doc();
-                let edit = omaspec_core::hand::label(&doc.text(), doc.language, &key, None);
+                let edit = omaspec_core::hand::label(&text, doc.current_language(), &key, None);
                 match edit {
                     Some(edit) => {
                         let at = doc.key;

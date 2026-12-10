@@ -64,7 +64,22 @@ pub fn radar(theme: &Theme, source: &str) -> Option<(String, Map)> {
 }
 
 pub fn treemap(theme: &Theme, source: &str) -> Option<(String, Map)> {
-    let diagram = chart::treemap::from_mermaid(source)?;
+    let mut diagram = chart::treemap::from_mermaid(source)?;
+    if let Some(cfg) =
+        omaspec_core::settings::merged(source).and_then(|m| m.get("treemap").cloned())
+    {
+        if let Some(fmt) = cfg.get("valueFormat").and_then(|v| v.as_str()) {
+            diagram.value_format = Some(fmt.to_owned());
+        }
+        if let Some(show) = cfg.get("showValues") {
+            diagram.show_values = match show {
+                serde_json::Value::Bool(b) => *b,
+                serde_json::Value::Number(n) => n.as_i64().unwrap_or(1) != 0,
+                serde_json::Value::String(s) => !s.eq_ignore_ascii_case("false") && s != "0",
+                _ => true,
+            };
+        }
+    }
     let svg = chart::treemap::draw(&diagram, &look(theme, source)?).ok()?;
     Some((svg, Map::default()))
 }

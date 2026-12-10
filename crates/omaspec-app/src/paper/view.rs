@@ -9,7 +9,7 @@ use iced::{Point, Rectangle, Size, Vector};
 pub const MIN_ZOOM: f32 = 0.05;
 pub const MAX_ZOOM: f32 = 16.0;
 /// Space around the diagram when it is fitted.
-const FIT_MARGIN: f32 = 24.0;
+pub const FIT_MARGIN: f32 = 24.0;
 /// A fitted diagram grows at most this much: a small one fills the pane,
 /// but its words stay within three times their size.
 pub const MAX_FIT: f32 = 3.0;

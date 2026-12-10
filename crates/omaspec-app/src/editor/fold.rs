@@ -167,13 +167,15 @@ impl App {
     /// task), else the one the picture's map names.
     pub(super) fn color_box(&mut self) -> Task<Message> {
         let (text, row, col) = self.caret_in_source();
-        let language = self.doc().language;
-        let target = recolor::target(&text, language, row, col).or_else(|| {
-            self.doc()
-                .paper
-                .box_at_caret(&text, row, col)
-                .map(Target::Named)
-        });
+        let language = self.doc().current_language();
+        let target = recolor::target(&text, language, row, col)
+            .or_else(|| {
+                self.doc()
+                    .paper
+                    .box_at_caret(&text, row, col)
+                    .map(Target::Named)
+            })
+            .or_else(|| recolor::box_at(&text, language, row, col));
         let Some(target) = target else {
             self.notice = Some(
                 recolor::refusal(&text, language)
@@ -215,7 +217,7 @@ impl App {
     pub(super) fn colored(&mut self, target: &Target, color: Option<&str>) -> Task<Message> {
         let key = self.doc().key;
         let doc = self.doc();
-        let edit = recolor::edit(&doc.text(), doc.language, target, color);
+        let edit = recolor::edit(&doc.text(), doc.current_language(), target, color);
         let name = target.label();
         match edit {
             Ok(edit) => {
@@ -225,6 +227,7 @@ impl App {
                     Some(color) => format!("{name} colored {color} (Ctrl+Z undoes it)"),
                     None => format!("{name} in the diagram's colors again (Ctrl+Z undoes it)"),
                 });
+                return self.render(key, false);
             }
             Err(why) => self.notice = Some(why),
         }

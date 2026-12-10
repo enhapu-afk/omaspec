@@ -19,6 +19,11 @@ const PAD: f32 = 4.0;
 pub struct Diagram {
     pub title: Option<String>,
     pub items: Vec<Item>,
+    /// Optional Mermaid `treemap.valueFormat` string (`"$0,0"`, `"$,.2f"`,
+    /// `",.0f"`, `".1%"`, `"$0.0a"`, …; REQ-185).
+    pub value_format: Option<String>,
+    /// Mermaid `treemap.showValues` (defaults to `true`).
+    pub show_values: bool,
 }
 
 /// A section, which holds others, or a leaf with its value.
@@ -65,7 +70,12 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
     }
     let mut at = 0;
     let items = nest(&flat, &mut at, None);
-    (!items.is_empty() && at == flat.len()).then_some(Diagram { title, items })
+    (!items.is_empty() && at == flat.len()).then_some(Diagram {
+        title,
+        items,
+        value_format: None,
+        show_values: true,
+    })
 }
 
 /// The items of `flat` from `*at` on that stand deeper than `parent`.
@@ -100,10 +110,11 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
     // whole.
     canvas.whole();
     let mut given = crate::svg::Given::default();
+    let fmt = (d.show_values, d.value_format.as_deref());
     for (k, (item, rect)) in d.items.iter().zip(squarify(&values, area)).enumerate() {
         paint(
             &mut canvas,
-            (look, &mut given),
+            (look, &mut given, fmt),
             item,
             rect,
             look.color(k),
@@ -116,7 +127,7 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
 /// `item` in its part, and what it holds in theirs.
 fn paint(
     canvas: &mut Canvas,
-    (look, given): (&Look, &mut crate::svg::Given),
+    (look, given, fmt): (&Look, &mut crate::svg::Given, (bool, Option<&str>)),
     item: &Item,
     rect: Rect,
     color: crate::color::Color,
@@ -127,13 +138,13 @@ fn paint(
         crate::svg::first_line(&item.name),
     ));
     canvas.part(&part, |canvas| {
-        paint_in(canvas, (look, given), item, rect, color, depth)
+        paint_in(canvas, (look, given, fmt), item, rect, color, depth)
     });
 }
 
 fn paint_in(
     canvas: &mut Canvas,
-    (look, given): (&Look, &mut crate::svg::Given),
+    (look, given, fmt): (&Look, &mut crate::svg::Given, (bool, Option<&str>)),
     item: &Item,
     rect: Rect,
     color: crate::color::Color,
@@ -160,21 +171,40 @@ fn paint_in(
     );
     let font = Font::new(look.size - 1.0, ink);
     if item.value.is_some() {
-        // A leaf: its name and its value, where they fit.
+        // A leaf: its name and its formatted value, where they fit.
         let name = words(&item.name, font, family);
-        let value = words(&said(item.total()), Font::new(look.size - 3.0, ink), family);
-        if name.width + 8.0 <= rect.w && name.height + value.height + 6.0 <= rect.h {
-            let y = rect.y + (rect.h - name.height - value.height) / 2.0;
+        let (show_values, value_format) = fmt;
+        if show_values {
+            let formatted = match value_format {
+                Some(pattern) => format_value(item.total(), pattern),
+                None => said(item.total()),
+            };
+            let value = words(&formatted, Font::new(look.size - 3.0, ink), family);
+            if name.width.max(value.width) + 8.0 <= rect.w
+                && name.height + value.height + 6.0 <= rect.h
+            {
+                let y = rect.y + (rect.h - name.height - value.height) / 2.0;
+                canvas.text(
+                    Layer::Front,
+                    &name,
+                    (rect.x + rect.w / 2.0, y),
+                    Align::Center,
+                );
+                canvas.text(
+                    Layer::Front,
+                    &value,
+                    (rect.x + rect.w / 2.0, y + name.height),
+                    Align::Center,
+                );
+                return;
+            }
+        }
+        if name.width + 8.0 <= rect.w && name.height + 6.0 <= rect.h {
+            let y = rect.y + (rect.h - name.height) / 2.0;
             canvas.text(
                 Layer::Front,
                 &name,
                 (rect.x + rect.w / 2.0, y),
-                Align::Center,
-            );
-            canvas.text(
-                Layer::Front,
-                &value,
-                (rect.x + rect.w / 2.0, y + name.height),
                 Align::Center,
             );
         }
@@ -197,7 +227,266 @@ fn paint_in(
     };
     let values: Vec<f64> = item.children.iter().map(Item::total).collect();
     for (child, place) in item.children.iter().zip(squarify(&values, inner)) {
-        paint(canvas, (look, given), child, place, color, depth + 1);
+        paint(canvas, (look, given, fmt), child, place, color, depth + 1);
+    }
+}
+
+/// Formats a treemap leaf value according to Mermaid's `treemap.valueFormat`
+/// (REQ-185), supporting both d3-format specifiers (`"$,.2f"`, `",.0f"`,
+/// `"$,d"`, `".1%"`, `".2s"`) and numeral-style templates (`"$0,0"`,
+/// `"$0,0.00"`, `"0,0 €"`, `"$0.0a"`, `"0.0%"`).
+pub fn format_value(value: f64, fmt: &str) -> String {
+    let trimmed = fmt.trim();
+    if trimmed.is_empty() {
+        return said(value);
+    }
+    if is_numeral_template(trimmed)
+        && let Some(out) = format_numeral(value, trimmed)
+    {
+        return out;
+    }
+    if let Some(out) = format_d3(value, trimmed) {
+        return out;
+    }
+    if let Some(out) = format_numeral(value, trimmed) {
+        return out;
+    }
+    said(value)
+}
+
+/// Whether `spec` is a numeral-style template (`"$0,0"`, `"$0,0.00"`,
+/// `"0.0%"`, `"$0.0a"`, `"0,0 €"`) rather than a d3-format specifier
+/// (`",.0f"`, `".1%"`, `"$,.2f"`).
+fn is_numeral_template(spec: &str) -> bool {
+    spec.contains("0,") || spec.contains("0.0") || spec.ends_with("0%") || spec.ends_with("0a")
+}
+
+/// Formats `value` with a d3-format specifier:
+/// `[sign][symbol][0][width][,][.precision][type]`.
+fn format_d3(value: f64, spec: &str) -> Option<String> {
+    let bytes = spec.as_bytes();
+    let mut i = 0;
+    let sign = if bytes
+        .get(i)
+        .is_some_and(|&b| matches!(b, b'+' | b'-' | b' '))
+    {
+        let c = bytes[i] as char;
+        i += 1;
+        c
+    } else {
+        '-'
+    };
+    let currency = if bytes.get(i) == Some(&b'$') {
+        i += 1;
+        true
+    } else {
+        false
+    };
+    let zero_pad = if bytes.get(i) == Some(&b'0') {
+        i += 1;
+        true
+    } else {
+        false
+    };
+    let width_start = i;
+    while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    let width: usize = if i > width_start {
+        spec[width_start..i].parse().ok()?
+    } else {
+        0
+    };
+    let comma = if bytes.get(i) == Some(&b',') {
+        i += 1;
+        true
+    } else {
+        false
+    };
+    let precision = if bytes.get(i) == Some(&b'.') {
+        i += 1;
+        let p_start = i;
+        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == p_start {
+            return None;
+        }
+        Some(spec[p_start..i].parse::<usize>().ok()?)
+    } else {
+        None
+    };
+    let kind = if i < bytes.len() {
+        let c = bytes[i] as char;
+        i += 1;
+        if i != bytes.len() {
+            return None;
+        }
+        Some(c)
+    } else {
+        None
+    };
+    if !matches!(kind, None | Some('f' | 'd' | '%' | 's' | 'r' | 'g')) {
+        return None;
+    }
+    // Reject bare `"0"` / `"0,0"` / `"0.0"` which belong to numeral templates
+    // (d3 never has `0` before `,` with no type unless it's zero-padded width 0).
+    if kind.is_none() && zero_pad && width == 0 {
+        return None;
+    }
+    let prefix = if currency { "$" } else { "" };
+    let negative = value < 0.0;
+    let abs = value.abs();
+    let (body, suffix) = match kind {
+        Some('d') => (group_int(abs.round() as u64, comma), ""),
+        Some('%') => {
+            let p = precision.unwrap_or(0);
+            (format_fixed(abs * 100.0, p, comma), "%")
+        }
+        Some('s') => {
+            let (scaled, unit) = si_scale(abs);
+            let p = precision.unwrap_or(2).saturating_sub(int_digits(scaled));
+            (format_fixed(scaled, p, comma), unit)
+        }
+        Some('f') => {
+            let p = precision.unwrap_or(6);
+            (format_fixed(abs, p, comma), "")
+        }
+        None | Some('g' | 'r') => match precision {
+            Some(p) => (format_fixed(abs, p, comma), ""),
+            None => {
+                let raw = said(abs);
+                if comma {
+                    (group_decimal(&raw), "")
+                } else {
+                    (raw, "")
+                }
+            }
+        },
+        _ => return None,
+    };
+    let sign_str = if negative {
+        "-"
+    } else if sign == '+' {
+        "+"
+    } else if sign == ' ' {
+        " "
+    } else {
+        ""
+    };
+    let mut out = format!("{sign_str}{prefix}{body}{suffix}");
+    if zero_pad && width > out.len() {
+        let pad = "0".repeat(width - out.len());
+        out = format!("{sign_str}{prefix}{pad}{body}{suffix}");
+    }
+    Some(out)
+}
+
+/// Formats `value` with a numeral-style template such as `"$0,0"`,
+/// `"$0,0.00"`, `"0,0 €"`, `"$0.0a"`, or `"0.0%"`.
+fn format_numeral(value: f64, template: &str) -> Option<String> {
+    let start = template.find('0')?;
+    let mut end = start;
+    let bytes = template.as_bytes();
+    while end < bytes.len() && matches!(bytes[end], b'0' | b',' | b'.') {
+        end += 1;
+    }
+    let prefix = &template[..start];
+    let core = &template[start..end];
+    let rest = &template[end..];
+    let (compact, percent, suffix) = if let Some(after) = rest.strip_prefix('a') {
+        (true, false, after)
+    } else if let Some(after) = rest.strip_prefix('%') {
+        (false, true, after)
+    } else {
+        (false, false, rest)
+    };
+    let comma = core.contains(',');
+    let precision = core.split_once('.').map(|(_, frac)| frac.len());
+    let negative = value < 0.0;
+    let abs = value.abs();
+    let (body, unit) = if compact {
+        let (scaled, u) = compact_scale(abs);
+        let p = precision.unwrap_or(1);
+        (format_fixed(scaled, p, comma), u)
+    } else if percent {
+        let p = precision.unwrap_or(0);
+        (format_fixed(abs * 100.0, p, comma), "%")
+    } else {
+        let p = precision.unwrap_or(0);
+        (format_fixed(abs, p, comma), "")
+    };
+    let sign = if negative { "-" } else { "" };
+    Some(format!("{sign}{prefix}{body}{unit}{suffix}"))
+}
+
+fn format_fixed(value: f64, precision: usize, comma: bool) -> String {
+    let raw = format!("{value:.precision$}");
+    if comma { group_decimal(&raw) } else { raw }
+}
+
+fn group_decimal(raw: &str) -> String {
+    match raw.split_once('.') {
+        Some((int, frac)) => format!("{}.{frac}", group_digits(int)),
+        None => group_digits(raw),
+    }
+}
+
+fn group_int(value: u64, comma: bool) -> String {
+    let raw = value.to_string();
+    if comma { group_digits(&raw) } else { raw }
+}
+
+fn group_digits(digits: &str) -> String {
+    let n = digits.len();
+    if n <= 3 {
+        return digits.to_owned();
+    }
+    let mut out = String::with_capacity(n + n / 3);
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (n - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn si_scale(abs: f64) -> (f64, &'static str) {
+    if abs >= 1e12 {
+        (abs / 1e12, "T")
+    } else if abs >= 1e9 {
+        (abs / 1e9, "G")
+    } else if abs >= 1e6 {
+        (abs / 1e6, "M")
+    } else if abs >= 1e3 {
+        (abs / 1e3, "k")
+    } else {
+        (abs, "")
+    }
+}
+
+fn compact_scale(abs: f64) -> (f64, &'static str) {
+    if abs >= 1e12 {
+        (abs / 1e12, "T")
+    } else if abs >= 1e9 {
+        (abs / 1e9, "B")
+    } else if abs >= 1e6 {
+        (abs / 1e6, "M")
+    } else if abs >= 1e3 {
+        (abs / 1e3, "K")
+    } else {
+        (abs, "")
+    }
+}
+
+fn int_digits(value: f64) -> usize {
+    if value < 10.0 {
+        1
+    } else if value < 100.0 {
+        2
+    } else {
+        3
     }
 }
 
@@ -330,5 +619,31 @@ mod tests {
             "{svg}"
         );
         assert!(from_mermaid("treemap-beta\nLaptops 40\n").is_none());
+    }
+
+    /// REQ-185: `treemap.valueFormat` formats leaf values using either
+    /// d3-format specifiers or numeral-style templates.
+    #[test]
+    fn value_format_formats_leaf_values() {
+        assert_eq!(format_value(500_000.0, "$0,0"), "$500,000");
+        assert_eq!(format_value(1234.5, "$0,0.00"), "$1,234.50");
+        assert_eq!(format_value(500_000.0, "0,0 €"), "500,000 €");
+        assert_eq!(format_value(1_500_000.0, "$0.0a"), "$1.5M");
+        assert_eq!(format_value(0.256, "0.0%"), "25.6%");
+        assert_eq!(format_value(1234.5, "$,.2f"), "$1,234.50");
+        assert_eq!(format_value(500_000.0, ",.0f"), "500,000");
+        assert_eq!(format_value(500_000.0, "$,d"), "$500,000");
+        assert_eq!(format_value(0.256, ".1%"), "25.6%");
+        assert_eq!(format_value(1_500.0, ".2s"), "1.5k");
+        let mut d = from_mermaid(
+            "treemap-beta\n\"Budget\"\n    \"Engineering\": 500000\n    \"Marketing\": 250000\n",
+        )
+        .unwrap();
+        d.value_format = Some("$0,0".into());
+        let svg = draw(&d, &Look::default()).unwrap();
+        assert!(
+            svg.contains(">$500,000<") && svg.contains(">$250,000<"),
+            "{svg}"
+        );
     }
 }

@@ -82,6 +82,10 @@ impl<'a> Nested for States<'a> {
         container.bundled
     }
 
+    fn spacing(&self) -> graph::Spacing {
+        self.skin.spacing
+    }
+
     /// A choice's diamond and the circles: their outlines reach the
     /// middle of each side, and a line's end is clipped to them.
     fn round(&self, container: &'a Container, index: usize) -> bool {

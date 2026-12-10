@@ -82,6 +82,9 @@ pub struct Skin {
     pub choice_words: bool,
     /// `activityShape octagon`: an action's box has its corners cut.
     pub octagon: bool,
+    /// `skinparam nodesep` and `skinparam ranksep`: how far apart boxes and
+    /// ranks stand.
+    pub spacing: crate::graph::Spacing,
 }
 
 impl Default for Skin {
@@ -132,6 +135,7 @@ impl Default for Skin {
             bold_names: true,
             choice_words: false,
             octagon: false,
+            spacing: crate::graph::Spacing::default(),
         }
     }
 }
@@ -188,13 +192,7 @@ const OTHER_TYPES: [&str; 45] = [
 ];
 
 /// Skinparams that change nothing in an SVG of a state diagram.
-const NO_EFFECT: [&str; 5] = [
-    "dpi",
-    "nodesep",
-    "ranksep",
-    "svglinktarget",
-    "minclasswidth",
-];
+const NO_EFFECT: [&str; 3] = ["dpi", "svglinktarget", "minclasswidth"];
 
 /// Elements with a font, by their skinparam name.
 const FONTS: [&str; 9] = [
@@ -318,6 +316,14 @@ impl Skin {
                 continue;
             }
 
+            if key == "nodesep" {
+                skin.spacing.cross = p.number(0.0, 400.0)?;
+                continue;
+            }
+            if key == "ranksep" {
+                skin.spacing.along = p.number(0.0, 400.0)?;
+                continue;
+            }
             if OTHER_TYPES.iter().any(|t| key.starts_with(t)) || NO_EFFECT.contains(&key.as_str()) {
                 continue;
             }
@@ -791,5 +797,24 @@ mod tests {
             let err = skin(&[("roundCorner", "3"), (key, value)]).unwrap_err();
             assert_eq!(err.line, Some(1), "{key}");
         }
+    }
+
+    /// REQ-027: `skinparam nodesep` and `skinparam ranksep` move states apart
+    /// across and along the flow.
+    #[test]
+    fn nodesep_and_ranksep_move_states_apart() {
+        let base = "@startuml\n[*] --> A\nA --> B\nA --> C\n@enduml\n";
+        let wide = "@startuml\nskinparam nodesep 120\n[*] --> A\nA --> B\nA --> C\n@enduml\n";
+        let tall = "@startuml\nskinparam ranksep 120\n[*] --> A\nA --> B\nA --> C\n@enduml\n";
+        let rect = |src: &str, name: &str| {
+            let (_, map) = crate::render_mapped(src, None).unwrap();
+            map.states.iter().find(|s| s.name == name).unwrap().rect
+        };
+        let base_dx = (rect(base, "C").x - rect(base, "B").right()).abs();
+        let wide_dx = (rect(wide, "C").x - rect(wide, "B").right()).abs();
+        assert!(wide_dx > base_dx + 60.0, "nodesep: {base_dx} -> {wide_dx}");
+        let base_dy = rect(base, "B").y - rect(base, "A").bottom();
+        let tall_dy = rect(tall, "B").y - rect(tall, "A").bottom();
+        assert!(tall_dy > base_dy + 60.0, "ranksep: {base_dy} -> {tall_dy}");
     }
 }

@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use super::{Edit, Target, covering, indent_of, split_newline};
+use super::{Edit, Target, covering, indent_of, newline, split_newline};
 use crate::project::key;
 use crate::text::{line_ranges, re};
 
@@ -18,12 +18,13 @@ fn appended(code: &str, text: &str) -> Result<Edit, String> {
             !line.is_empty() && !line.starts_with("%%")
         })
         .ok_or("an empty diagram")?;
-    let (line, newline) = split_newline(&code[last.clone()]);
+    let (line, line_break) = split_newline(&code[last.clone()]);
     let indent = indent_of(line);
     let indent = if indent.is_empty() { "  " } else { indent };
+    let nl = newline(code);
     // A last line without a break gets one first.
-    let lead = if newline.is_empty() { "\n" } else { "" };
-    Ok((last.end..last.end, format!("{lead}{indent}{text}\n")))
+    let lead = if line_break.is_empty() { nl } else { "" };
+    Ok((last.end..last.end, format!("{lead}{indent}{text}{nl}")))
 }
 
 pub(super) fn style(code: &str, name: &str, color: Option<&str>) -> Result<Edit, String> {
@@ -156,7 +157,8 @@ fn c4_box(name: &str) -> bool {
 /// The element of a C4 diagram the caret is on: on its own line, or its
 /// alias in a relationship.
 pub(super) fn c4_at(code: &str, row: usize, col: usize) -> Option<Target> {
-    let line = code.split('\n').nth(row)?;
+    let line = code.split('\n').nth(row)?.trim_end_matches('\r');
+    let col = col.min(line.len());
     match c4_call(line) {
         Some((name, alias)) if c4_box(&name) || c4_style(&name) => {
             return Some(Target::Named(alias.to_owned()));
@@ -262,4 +264,212 @@ pub(super) fn c4(code: &str, name: &str, color: Option<&str>) -> Result<Edit, St
         code,
         &format!("UpdateElementStyle({name}, $bgColor=\"{color}\")"),
     )
+}
+
+/// Source-level fallback for Mermaid flowcharts, state, class, and block
+/// diagrams: finds the box/node/subgraph/class ID at `row`/`col` when the
+/// caret is on an ID, declaration keyword, `style` line, or inside a node's
+/// formatted/multi-line label.
+pub(super) fn style_at(code: &str, row: usize, col: usize) -> Option<Target> {
+    const SKIP: &[&str] = &[
+        "flowchart",
+        "graph",
+        "statediagram",
+        "statediagram-v2",
+        "classdiagram",
+        "classdiagram-v2",
+        "block-beta",
+        "block",
+        "direction",
+        "classdef",
+        "linkstyle",
+        "end",
+        "title",
+        "acctitle",
+        "accdescr",
+        "note",
+        "click",
+        "columns",
+        "space",
+    ];
+    let line = code.split('\n').nth(row)?.trim_end_matches('\r');
+    let col = col.min(line.len());
+    let trimmed = line.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with("%%")
+        || trimmed.starts_with("```")
+        || trimmed == "---"
+        || trimmed == "}"
+        || trimmed == "--"
+    {
+        return None;
+    }
+    let first = trimmed.split_whitespace().next().unwrap_or("");
+    let first_lower = first.to_ascii_lowercase();
+    if SKIP.contains(&first_lower.as_str()) {
+        return None;
+    }
+    // `style ID fill:#...`
+    if first_lower == "style" {
+        let rest = trimmed[first.len()..].trim_start();
+        let id = rest.split_whitespace().next()?;
+        if !id.is_empty() && !id.contains(',') {
+            return Some(Target::Named(id.to_owned()));
+        }
+        return None;
+    }
+    // `subgraph ID [Title]` or `subgraph ID`
+    if first_lower == "subgraph" {
+        let rest = trimmed[first.len()..].trim_start();
+        if rest.starts_with('"') {
+            return None;
+        }
+        let id = rest
+            .split(|c: char| c.is_whitespace() || matches!(c, '[' | '(' | '{'))
+            .next()?;
+        return (!id.is_empty()).then(|| Target::Named(id.to_owned()));
+    }
+    // `state "Label" as ID` / `state ID {` / `state ID`
+    if first_lower == "state" {
+        let rest = trimmed[first.len()..].trim_start();
+        if let Some(after_quote) = rest.strip_prefix('"')
+            && let Some(end) = after_quote.find('"')
+        {
+            let tail = after_quote[end + 1..].trim_start();
+            let after_as = tail
+                .get(..2)
+                .filter(|w| w.eq_ignore_ascii_case("as"))
+                .map(|_| tail[2..].trim_start())?;
+            let id = after_as
+                .split(|c: char| c.is_whitespace() || matches!(c, '{' | '<' | ':'))
+                .next()?;
+            return (!id.is_empty()).then(|| Target::Named(id.to_owned()));
+        }
+        let id = rest
+            .split(|c: char| c.is_whitespace() || matches!(c, '{' | '<' | ':'))
+            .next()?;
+        return (!id.is_empty()).then(|| Target::Named(id.to_owned()));
+    }
+    // `class Name` / `class Name {` (but not `class A,B styleName` which assigns a class)
+    if first_lower == "class" {
+        let rest = trimmed[first.len()..].trim_start();
+        let mut words = rest.split_whitespace();
+        let id = words.next()?;
+        let next = words.next();
+        if !id.is_empty() && !id.contains(',') && matches!(next, None | Some("{")) {
+            let id = id.trim_end_matches('{');
+            return (!id.is_empty()).then(|| Target::Named(id.to_owned()));
+        }
+        return None;
+    }
+    // State description `ID : text` (no arrow before `:`).
+    if let Some((left, _)) = trimmed.split_once(':') {
+        let head = left.trim();
+        if !head.is_empty()
+            && !head.contains("->")
+            && !head.contains("--")
+            && !head.contains("..")
+            && head
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+        {
+            return Some(Target::Named(head.to_owned()));
+        }
+    }
+    // Flowchart / state / class edge or node line: scan `ID` or `ID[...]` / `ID(...)` / `ID{...}` / `ID@{...}` spans.
+    let mut best: Option<(usize, usize, &str)> = None;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        // Skip quoted strings and edge labels `|...|` not attached to a node.
+        if b == b'"' {
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'"' {
+                i += 1;
+            }
+            if i < bytes.len() {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'|' {
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'|' {
+                i += 1;
+            }
+            if i < bytes.len() {
+                i += 1;
+            }
+            continue;
+        }
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            i += 1;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b'-'))
+            {
+                // Stop before an arrow like `-->` or `---` or `-.->`.
+                if bytes[i] == b'-'
+                    && bytes
+                        .get(i + 1)
+                        .is_some_and(|&n| matches!(n, b'-' | b'>' | b'.'))
+                {
+                    break;
+                }
+                i += 1;
+            }
+            let id = &line[start..i];
+            let mut end = i;
+            // Include attached shape delimiters `[...]`, `(...)`, `{...}`, `@{...}`.
+            let shape_open = match bytes.get(end) {
+                Some(b'@') if bytes.get(end + 1) == Some(&b'{') => {
+                    end += 1;
+                    Some((b'{', b'}'))
+                }
+                Some(b'[') => Some((b'[', b']')),
+                Some(b'(') => Some((b'(', b')')),
+                Some(b'{') => Some((b'{', b'}')),
+                _ => None,
+            };
+            if let Some((open, close)) = shape_open {
+                let mut depth = 0usize;
+                let mut quoted = false;
+                while end < bytes.len() {
+                    let c = bytes[end];
+                    if c == b'"' {
+                        quoted = !quoted;
+                    } else if !quoted {
+                        if c == open {
+                            depth += 1;
+                        } else if c == close {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 {
+                                end += 1;
+                                break;
+                            }
+                        }
+                    }
+                    end += 1;
+                }
+                i = end;
+            }
+            // Skip `:::className` suffix.
+            if line[i..].starts_with(":::") {
+                i += 3;
+                while i < bytes.len()
+                    && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b'-'))
+                {
+                    i += 1;
+                }
+            }
+            if start <= col && col <= end {
+                best = Some((start, end, id));
+                break;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    best.map(|(_, _, id)| Target::Named(id.to_owned()))
 }

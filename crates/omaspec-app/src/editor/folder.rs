@@ -182,13 +182,13 @@ pub fn score(query: &str, candidate: &str) -> Option<i32> {
     let found = matched(query, candidate)?;
     let chars: Vec<char> = candidate.chars().collect();
     let name_start = candidate
-        .rfind('/')
+        .rfind(['/', '\\'])
         .map_or(0, |i| candidate[..=i].chars().count());
     let mut total = 0;
     let mut previous: Option<usize> = None;
     for at in found {
         let mut points = 10;
-        if at == 0 || matches!(chars[at - 1], '/' | '-' | '_' | '.' | ' ') {
+        if at == 0 || matches!(chars[at - 1], '/' | '\\' | '-' | '_' | '.' | ' ') {
             points += 15;
         }
         if previous == Some(at.wrapping_sub(1)) {
@@ -512,6 +512,11 @@ mod tests {
         assert_eq!(
             rank("st", &["a/b/c/state.puml", "state.puml"])[0],
             "state.puml"
+        );
+        // Windows backslash paths rank the same as POSIX paths.
+        assert_eq!(
+            rank("login", &[r"logs\in.puml", r"auth\login.puml"]),
+            [r"auth\login.puml", r"logs\in.puml"]
         );
     }
 }

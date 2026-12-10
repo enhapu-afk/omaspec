@@ -489,6 +489,7 @@ impl App {
             Command::FoldBox if paper.folded().is_empty() => "Fold this container",
             Command::FoldBox => "Fold or unfold this container",
             Command::Detach if self.detached.is_some() => "Diagram back into this window",
+            Command::FollowTheme if !self.on_omarchy() => "Diagram in window colors",
             _ => entry.menu_label(),
         }
     }

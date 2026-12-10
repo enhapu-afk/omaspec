@@ -461,6 +461,24 @@ fn links_are_underlined_and_keep_their_address() {
 }
 
 #[test]
+fn color_tags_accept_quotes_spacing_and_span() {
+    for markup in [
+        "<color:red>hi</color>",
+        "<color:\"red\">hi</color>",
+        "<color:'red'>hi</color>",
+        "<color=\"#ff0000\">hi</color>",
+        "<color : #ff0000>hi</color>",
+        "<font color:red>hi</font>",
+        "<span style=\"color: #ff0000\">hi</span>",
+    ] {
+        let b = block(markup, font(), Family::Sans).expect(markup);
+        assert_eq!(b.lines[0].runs.len(), 1, "{markup}");
+        assert_eq!(b.lines[0].runs[0].text, "hi", "{markup}");
+        assert_eq!(b.lines[0].runs[0].style.color, Color(255, 0, 0), "{markup}");
+    }
+}
+
+#[test]
 fn a_creole_table_is_a_grid_of_cells() {
     let b = block(
         "|= a |= b |\n| 1 | 2 |\n| a \\| b | c |",

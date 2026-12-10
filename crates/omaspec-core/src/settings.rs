@@ -73,10 +73,30 @@ fn outside_quotes<'a>(text: &'a str, mark: &'a str) -> impl Iterator<Item = &'a 
 /// `---` lines before the diagram, in the order written.
 pub fn front(code: &str) -> Vec<Setting> {
     let mut out = Vec::new();
-    let mut lines = code
-        .split('\n')
-        .enumerate()
-        .skip_while(|(_, line)| line.trim().is_empty());
+    let mut lines = code.split('\n').enumerate().peekable();
+    let mut directive = false;
+    while let Some(&(_, raw)) = lines.peek() {
+        let text = raw.trim_start_matches('\u{feff}').trim();
+        if directive {
+            lines.next();
+            if text.contains("}%%") {
+                directive = false;
+            }
+            continue;
+        }
+        if text.starts_with("%%{") {
+            lines.next();
+            if !text.contains("}%%") {
+                directive = true;
+            }
+            continue;
+        }
+        if text.is_empty() || text.starts_with("%%") {
+            lines.next();
+            continue;
+        }
+        break;
+    }
     if lines.next().is_none_or(|(_, line)| line.trim() != "---") {
         return out;
     }
@@ -497,6 +517,7 @@ fn heeded(path: &[String]) -> bool {
         ] => true,
         ["gitGraph", name] => omaspec_uml::gitgraph::SETTINGS.contains(name),
         ["marble", name] => omaspec_uml::marble::SETTINGS.contains(name),
+        ["treemap", "valueFormat" | "showValues"] => true,
         _ => false,
     }
 }
@@ -542,6 +563,13 @@ fn carried(setting: &Setting, git_drawn: bool) -> bool {
                     _ => true,
                 }
         }
+        [section, key] if section == "treemap" => match key.as_str() {
+            "valueFormat" => setting.value.is_string(),
+            "showValues" => {
+                setting.value.is_boolean() || setting.value.is_number() || setting.value.is_string()
+            }
+            _ => false,
+        },
         _ => true,
     }
 }

@@ -142,6 +142,9 @@ pub struct Skin {
     pub header_font: Font,
     pub footer_font: Font,
     pub caption_font: Font,
+    /// `skinparam nodesep` and `skinparam ranksep`: how far apart boxes and
+    /// ranks stand.
+    pub spacing: crate::graph::Spacing,
 }
 
 /// The kinds whose fill, border, its width or the style of their name's
@@ -482,6 +485,7 @@ impl Default for Skin {
             header_font: Font::new(10.0, gray),
             footer_font: Font::new(10.0, gray),
             caption_font: Font::new(14.0, black),
+            spacing: crate::graph::Spacing::default(),
         }
     }
 }
@@ -687,10 +691,8 @@ pub const STYLE: &[Element] = &[
 /// Skinparams that change nothing Omaspec draws, nor PlantUML's SVG: a
 /// PNG's pages
 /// (`page 2x2`) are PlantUML's alone.
-const NO_EFFECT: [&str; 7] = [
+const NO_EFFECT: [&str; 5] = [
     "dpi",
-    "nodesep",
-    "ranksep",
     "svglinktarget",
     "pagemargin",
     "pageexternalcolor",
@@ -922,6 +924,8 @@ impl Skin {
                 "arrowcolor" => skin.arrow.color = p.solid()?,
                 "arrowheadcolor" => skin.arrow_head = Some(p.solid()?),
                 "linetype" => skin.curve = crate::curve::linetype(p)?,
+                "nodesep" => skin.spacing.cross = p.number(0.0, 400.0)?,
+                "ranksep" => skin.spacing.along = p.number(0.0, 400.0)?,
                 "arrowthickness" => skin.arrow.width = p.number(0.1, 20.0)?,
                 "arrowstyle" => {
                     skin.arrow.dash = match value.to_ascii_lowercase().as_str() {

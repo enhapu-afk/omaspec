@@ -48,7 +48,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     RegisterClassExW, RegisterWindowMessageA, SetCursor, SetWindowPos, TranslateMessage,
     CREATESTRUCTW, GIDC_ARRIVAL, GIDC_REMOVAL, GWL_STYLE, GWL_USERDATA, HTCAPTION, HTCLIENT,
     MINMAXINFO, MNC_CLOSE, MSG, MWMO_INPUTAVAILABLE, NCCALCSIZE_PARAMS, PM_REMOVE, PT_PEN,
-    PT_TOUCH, QS_ALLINPUT, RI_MOUSE_HWHEEL, RI_MOUSE_WHEEL, SC_MINIMIZE, SC_RESTORE,
+    PT_TOUCH, QS_ALLINPUT, RI_MOUSE_HWHEEL, RI_MOUSE_WHEEL, SC_KEYMENU, SC_MINIMIZE, SC_RESTORE,
     SIZE_MAXIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WHEEL_DELTA, WINDOWPOS,
     WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT,
     WMSZ_TOPRIGHT, WM_CAPTURECHANGED, WM_CLOSE, WM_CREATE, WM_DESTROY, WM_DPICHANGED,
@@ -1635,6 +1635,17 @@ unsafe fn public_window_callback_inner(
                     result = ProcResult::Value(0);
                     return;
                 }
+            }
+
+            // Omaspec: suppress the Win32 Alt-tap invisible menu focus trap when
+            // the window has no native menu bar (Alt+Space has lparam == ' ' and
+            // Alt+F4 arrives as SC_CLOSE, so both still work normally).
+            if (wparam & 0xFFF0) == SC_KEYMENU as usize
+                && lparam == 0
+                && unsafe { GetMenu(window) == 0 }
+            {
+                result = ProcResult::Value(0);
+                return;
             }
 
             result = ProcResult::DefWindowProc(wparam);

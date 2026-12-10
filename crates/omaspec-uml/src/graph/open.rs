@@ -194,6 +194,8 @@ impl Around<'_> {
 pub enum Room {
     Before(f32),
     After(f32),
+    OverhangBefore(f32),
+    OverhangAfter(f32),
     Ahead(f32),
     Behind(f32),
 }
@@ -828,6 +830,8 @@ impl<C: Nested> Flat<C> {
                     height: item.height,
                     before: 0.0,
                     loop_extra: 0.0,
+                    overhang_before: 0.0,
+                    overhang_after: 0.0,
                     ahead: 0.0,
                     behind: 0.0,
                     flat: item.flat,
@@ -1009,6 +1013,10 @@ impl<C: Nested> Flat<C> {
             match room {
                 Room::Before(width) => node.before = node.before.max(width),
                 Room::After(width) => node.loop_extra += width,
+                Room::OverhangBefore(width) => {
+                    node.overhang_before = node.overhang_before.max(width)
+                }
+                Room::OverhangAfter(width) => node.overhang_after = node.overhang_after.max(width),
                 Room::Ahead(length) => node.ahead = node.ahead.max(length),
                 Room::Behind(length) => node.behind = node.behind.max(length),
             }

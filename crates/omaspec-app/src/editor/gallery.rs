@@ -1223,7 +1223,11 @@ impl App {
             row![
                 knob,
                 self.small(
-                    "Omarchy colors",
+                    if self.on_omarchy() {
+                        "Omarchy colors"
+                    } else {
+                        "Window colors"
+                    },
                     if on {
                         p.bright_foreground
                     } else {

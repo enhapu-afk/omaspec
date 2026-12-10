@@ -288,4 +288,32 @@ mod tests {
             lane1_y - lane0_y
         );
     }
+
+    /// REQ-027 / REQ-185: `%%{init}%%` before YAML front matter in `gitGraph`
+    /// renders natively without mmdr fallback, and `treemap.valueFormat`
+    /// formats leaf values via front matter with zero lint findings.
+    #[test]
+    fn init_before_frontmatter_in_gitgraph_and_treemap_value_format() {
+        let graph = "%%{init: {\"gitGraph\": {\"rotateCommitLabel\": true}}}%%\n---\ntitle: Release Flow\nconfig:\n  gitGraph:\n    mainBranchName: trunk\n---\ngitGraph\n  commit id: \"one\"\n  branch dev\n  commit\n  checkout trunk\n  merge dev\n";
+        assert!(crate::mermaid::fallback(graph).is_none());
+        let drawn = crate::mermaid::draw(graph).unwrap();
+        assert!(drawn.declined.is_none(), "{:?}", drawn.declined);
+        assert!(drawn.svg.contains(">Release Flow<") && drawn.svg.contains(">trunk<"));
+        assert!(drawn.svg.contains("rotate(-45 "));
+
+        let treemap = "---\nconfig:\n  treemap:\n    valueFormat: \"$0,0\"\n---\ntreemap-beta\n\"Budget\"\n    \"Engineering\": 500000\n    \"Marketing\": 250000\n";
+        assert!(crate::mermaid::fallback(treemap).is_none());
+        let drawn = crate::mermaid::draw(treemap).unwrap();
+        assert!(drawn.declined.is_none(), "{:?}", drawn.declined);
+        assert!(
+            drawn.svg.contains(">$500,000<") && drawn.svg.contains(">$250,000<"),
+            "{}",
+            drawn.svg
+        );
+        assert!(
+            omaspec_core::settings::unheeded(treemap).is_empty(),
+            "{:?}",
+            omaspec_core::settings::unheeded(treemap)
+        );
+    }
 }

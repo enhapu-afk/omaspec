@@ -880,12 +880,32 @@ impl Paper {
         }
     }
 
-    /// The line drawn at `at`, a point of the pane, if one runs there.
+    /// The line drawn at `at`, a point of the pane, if one runs there or
+    /// its label covers that point.
     pub fn wire_at(&self, at: Point) -> Option<&omaspec_uml::map::Wire> {
         let map = &self.diagram.as_ref()?.drawn.map;
         let p = self.view.to_diagram(at, self.viewport);
-        let index = hand::wire_at(map, (p.x, p.y), hand::reach(self.view.zoom))?;
-        map.wires.get(index)
+        if let Some(index) = hand::wire_at(map, (p.x, p.y), hand::reach(self.view.zoom)) {
+            return map.wires.get(index);
+        }
+        map.wires.iter().find(|wire| {
+            wire.labels
+                .iter()
+                .any(|r| r.x <= p.x && p.x <= r.x + r.w && r.y <= p.y && p.y <= r.y + r.h)
+        })
+    }
+
+    /// The smallest box of the diagram at `at`, a point of the pane.
+    pub fn place_at(&self, at: Point) -> Option<&omaspec_uml::map::Place> {
+        let map = &self.diagram.as_ref()?.drawn.map;
+        let p = self.view.to_diagram(at, self.viewport);
+        map.places
+            .iter()
+            .filter(|place| {
+                let r = place.rect;
+                r.x <= p.x && p.x <= r.x + r.w && r.y <= p.y && p.y <= r.y + r.h
+            })
+            .min_by(|a, b| (a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h)))
     }
 
     /// The line of the source that draws the shape without words at `at`
@@ -926,6 +946,12 @@ impl Paper {
         map.wires
             .iter()
             .find(|w| w.line == Some(row) || w.entry == Some(row))
+    }
+
+    /// The line with `key`, if drawn in the map.
+    pub fn wire_by_key(&self, key: &omaspec_uml::hand::Key) -> Option<&omaspec_uml::map::Wire> {
+        let map = &self.diagram.as_ref()?.drawn.map;
+        map.wires.iter().find(|w| w.key == *key)
     }
 
     /// A pane where containers fold and a box takes the focus: the

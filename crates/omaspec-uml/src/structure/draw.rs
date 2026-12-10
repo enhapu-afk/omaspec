@@ -274,6 +274,7 @@ fn arrows(root: &Group) -> Vec<(Arrow, Key)> {
                 order: edge.line,
                 line: Some(edge.line),
                 lead: [None; 2],
+                label_before: edge.label_before,
             });
         }
         for (index, crossing) in group.crossings.iter().enumerate() {
@@ -288,6 +289,7 @@ fn arrows(root: &Group) -> Vec<(Arrow, Key)> {
                 order: crossing.arrow.line,
                 line: Some(crossing.arrow.line),
                 lead: [None; 2],
+                label_before: crossing.arrow.label_before,
             });
         }
         for (index, node) in group.nodes.iter().enumerate() {
@@ -611,6 +613,7 @@ fn link_crossings(
             from: [path.as_slice(), crossing.from.as_slice()].concat(),
             to: [path.as_slice(), crossing.to.as_slice()].concat(),
             label: (blocks.label.width, blocks.label.height),
+            label_before: crossing.arrow.label_before,
             shape: None,
             stand: [None; 2],
             sealed: [false; 2],

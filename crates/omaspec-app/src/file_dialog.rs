@@ -76,6 +76,27 @@ impl Answer {
             _ => None,
         }
     }
+
+    /// Records `(id, key)` when the dialog returned a path without that choice
+    /// (for native dialogs that do not carry custom choice widgets).
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    pub fn with_default_choice(self, id: &str, key: String) -> Self {
+        match self {
+            Answer::Chosen { path, mut choices } => {
+                if !choices.iter().any(|(chosen, _)| chosen == id) {
+                    choices.push((id.into(), key));
+                }
+                Answer::Chosen { path, choices }
+            }
+            other => other,
+        }
+    }
+}
+
+/// Whether the desktop's save dialog shows extra choices (export colors,
+/// container to fold) beside the file name.
+pub const fn supports_choices() -> bool {
+    cfg!(target_os = "linux")
 }
 
 /// Opens the dialog and waits for its answer.
@@ -329,6 +350,20 @@ mod tests {
         assert_eq!(answer.choice("look"), Some("dark"));
         assert_eq!(answer.choice("other"), None);
         assert_eq!(Answer::Cancelled.choice("look"), None);
+
+        let fallback = Answer::Chosen {
+            path: PathBuf::from("/tmp/a.svg"),
+            choices: Vec::new(),
+        }
+        .with_default_choice("look", "light".into());
+        assert_eq!(fallback.choice("look"), Some("light"));
+        // An explicit portal choice is never overwritten by the default.
+        let preserved = answer.with_default_choice("look", "light".into());
+        assert_eq!(preserved.choice("look"), Some("dark"));
+        assert_eq!(
+            Answer::Cancelled.with_default_choice("look", "light".into()),
+            Answer::Cancelled
+        );
     }
 
     #[test]

@@ -10,7 +10,7 @@ use omaspec_uml::Diagram;
 use omaspec_uml::structure::{Group, Robust, Shape};
 use omaspec_uml::timing::RowKind;
 
-use super::{Edit, Target, changed, covering, indent_of, split_newline};
+use super::{Edit, Target, changed, covering, indent_of, newline, split_newline};
 use crate::project::key;
 use crate::text::line_ranges;
 
@@ -383,9 +383,10 @@ fn first_line(code: &str, name: &str, known: Option<usize>) -> Result<Range<usiz
 /// `lines` written before the line at `before`, as deep as it.
 fn before(code: &str, before: &Range<usize>, lines: &[String]) -> Edit {
     let indent = indent_of(&code[before.clone()]);
+    let nl = newline(code);
     let text: String = lines
         .iter()
-        .map(|line| format!("{indent}{line}\n"))
+        .map(|line| format!("{indent}{line}{nl}"))
         .collect();
     (before.start..before.start, text)
 }
@@ -412,7 +413,116 @@ pub(super) fn state(code: &str, name: &str, color: Option<&str>) -> Result<Edit,
     }
     let color = color.ok_or_else(|| no_color(name))?;
     let first = first_line(code, name, None)?;
-    Ok(before(code, &first, &[format!("state {name} {color}")]))
+    Ok(before(
+        code,
+        &first,
+        &[format!("state {} {color}", written(name))],
+    ))
+}
+
+/// The state at `row`/`col` from the PlantUML source: a `state` declaration
+/// (returning its alias if given), a state description `Name : ...`, or a
+/// state name under the caret on any line.
+pub(super) fn state_at(code: &str, row: usize, col: usize) -> Option<Target> {
+    let line = code.split('\n').nth(row)?.trim_end_matches('\r');
+    let col = col.min(line.len());
+    if let Some(decl) = declared(line, STATE, false) {
+        return decl
+            .names
+            .last()
+            .map(|name| Target::Named((*name).to_owned()));
+    }
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with(['\'', '@']) {
+        return None;
+    }
+    let mut states: Vec<(String, String)> = Vec::new();
+    if let Ok(Diagram::State(diagram)) = omaspec_uml::parse(code) {
+        fn gather(c: &omaspec_uml::state::Container, out: &mut Vec<(String, String)>) {
+            for node in &c.nodes {
+                if matches!(
+                    node.kind,
+                    omaspec_uml::state::Kind::State
+                        | omaspec_uml::state::Kind::Choice
+                        | omaspec_uml::state::Kind::Fork
+                        | omaspec_uml::state::Kind::Join
+                ) && !node.key.is_empty()
+                {
+                    out.push((node.key.clone(), node.label.value.clone()));
+                }
+                gather(&node.children, out);
+            }
+        }
+        gather(&diagram.root, &mut states);
+    }
+    let names = states.iter().flat_map(|(k, l)| [k.as_str(), l.as_str()]);
+    if let Some(hit) = covering(line, col, names)
+        && let Some((k, _)) = states.iter().find(|(k, l)| k == hit || l == hit)
+    {
+        return Some(Target::Named(k.clone()));
+    }
+    // `State : description` when the caret is on the description text.
+    if let Some((left, _)) = trimmed.split_once(':') {
+        let head = left.trim();
+        if !head.is_empty() && !head.contains("->") && !head.contains("<-") {
+            let unquoted = head.trim_matches('"');
+            if let Some((k, _)) = states
+                .iter()
+                .find(|(k, l)| key(k) == key(unquoted) || key(l) == key(unquoted))
+            {
+                return Some(Target::Named(k.clone()));
+            }
+        }
+    }
+    None
+}
+
+/// The element of a PlantUML structure diagram at `row`/`col` from the source.
+pub(super) fn structure_at(code: &str, row: usize, col: usize) -> Option<Target> {
+    let line = code.split('\n').nth(row)?.trim_end_matches('\r');
+    let col = col.min(line.len());
+    if let Some(decl) = declared(line, STRUCTURE, true) {
+        let rest = line[tail(line, decl.head).end..].trim();
+        if !decl.bare || rest.is_empty() || rest == "{" || col <= decl.head {
+            return decl
+                .names
+                .last()
+                .map(|name| Target::Named((*name).to_owned()));
+        }
+    }
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with(['\'', '@']) {
+        return None;
+    }
+    let Ok(Diagram::Structure(diagram)) = omaspec_uml::parse(code) else {
+        return None;
+    };
+    let mut elements: Vec<(String, String)> = Vec::new();
+    fn gather(g: &Group, out: &mut Vec<(String, String)>) {
+        for node in &g.nodes {
+            if !matches!(
+                node.shape,
+                Shape::Note
+                    | Shape::Point
+                    | Shape::PortIn
+                    | Shape::PortOut
+                    | Shape::Diamond
+                    | Shape::Label
+            ) && !node.key.is_empty()
+            {
+                out.push((node.key.clone(), node.label.value.clone()));
+            }
+            gather(&node.children, out);
+        }
+    }
+    gather(&diagram.root, &mut elements);
+    let names = elements.iter().flat_map(|(k, l)| [k.as_str(), l.as_str()]);
+    if let Some(hit) = covering(line, col, names)
+        && let Some((k, _)) = elements.iter().find(|(k, l)| k == hit || l == hit)
+    {
+        return Some(Target::Named(k.clone()));
+    }
+    None
 }
 
 /// The element of key `wanted` in `group`, at any depth: its name, its
@@ -538,7 +648,8 @@ pub(super) fn participant(code: &str, name: &str, color: Option<&str>) -> Result
 /// The participant the caret is on: its name anywhere, or the line that
 /// declares it.
 pub(super) fn participant_at(code: &str, row: usize, col: usize) -> Option<Target> {
-    let line = code.split('\n').nth(row)?;
+    let line = code.split('\n').nth(row)?.trim_end_matches('\r');
+    let col = col.min(line.len());
     let on_line = || {
         declared(line, SEQUENCE, false)
             .and_then(|decl| decl.names.last().map(|name| (*name).to_owned()))
@@ -562,7 +673,8 @@ pub(super) fn participant_at(code: &str, row: usize, col: usize) -> Option<Targe
 
 /// The participant of a timing diagram the caret is on.
 pub(super) fn row_at(code: &str, row: usize, col: usize) -> Option<Target> {
-    let line = code.split('\n').nth(row)?;
+    let line = code.split('\n').nth(row)?.trim_end_matches('\r');
+    let col = col.min(line.len());
     let Ok(Diagram::Timing(diagram)) = omaspec_uml::parse(code) else {
         return None;
     };

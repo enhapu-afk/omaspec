@@ -62,7 +62,7 @@ fn html(text: &str, base: Style) -> Vec<Vec<Piece>> {
                 }
             } else if !tag.empty {
                 open.push((tag.name.clone(), style));
-                apply(&mut style, &tag.name);
+                apply(&mut style, &tag);
             }
             continue;
         }
@@ -88,21 +88,82 @@ fn flush(lines: &mut [Vec<Piece>], buf: &mut String, style: Style) {
     }
 }
 
-fn apply(style: &mut Style, tag: &str) {
-    match tag {
+fn apply(style: &mut Style, tag: &Tag) {
+    match tag.name.as_str() {
         "b" | "strong" => style.bold = true,
         "i" | "em" => style.italic = true,
         "u" | "ins" => style.underline = true,
         "s" | "del" | "strike" => style.strike = true,
         "code" | "tt" | "kbd" | "samp" => style.mono = true,
         "small" => style.size = (style.size * 0.8).max(style.size.min(5.0)),
+        "color" => {
+            let value = tag
+                .arg
+                .trim_start_matches([':', '=', ' ', '\t'])
+                .trim()
+                .trim_matches(['"', '\''])
+                .trim();
+            if let Ok(Some(color)) = omaspec_uml::parse_color(value) {
+                style.color = color;
+            }
+        }
+        "font" => {
+            if let Some(value) = attr_value(&tag.arg, "color")
+                && let Ok(Some(color)) = omaspec_uml::parse_color(value.trim())
+            {
+                style.color = color;
+            }
+        }
+        "span" => {
+            if let Some(css) = attr_value(&tag.arg, "style")
+                && let Some(value) = css_color(css)
+                && let Ok(Some(color)) = omaspec_uml::parse_color(value)
+            {
+                style.color = color;
+            }
+        }
         _ => {}
     }
+}
+
+/// The value of HTML attribute `wanted` (`key="val"`, `key=val`, or `key:val`).
+fn attr_value<'a>(attrs: &'a str, wanted: &str) -> Option<&'a str> {
+    let mut rest = attrs.trim();
+    while let Some(sep) = rest.find(['=', ':']) {
+        let key = rest[..sep].trim();
+        let after = rest[sep + 1..].trim_start();
+        let (value, next) = match after.chars().next() {
+            Some(q @ ('"' | '\'')) => match after[1..].find(q) {
+                Some(end) => (&after[1..1 + end], &after[2 + end..]),
+                None => (&after[1..], ""),
+            },
+            _ => {
+                let end = after.find(char::is_whitespace).unwrap_or(after.len());
+                (&after[..end], &after[end..])
+            }
+        };
+        if key.eq_ignore_ascii_case(wanted) {
+            return Some(value);
+        }
+        rest = next.trim_start();
+    }
+    None
+}
+
+/// The `color` property from an inline CSS `style` value.
+fn css_color(css: &str) -> Option<&str> {
+    css.split(';').find_map(|decl| {
+        let (prop, val) = decl.split_once(':')?;
+        prop.trim()
+            .eq_ignore_ascii_case("color")
+            .then(|| val.trim())
+    })
 }
 
 struct Tag {
     len: usize,
     name: String,
+    arg: String,
     closing: bool,
     /// Closed where it opens: `<br/>`, `<span/>`.
     empty: bool,
@@ -123,19 +184,27 @@ fn tag(rest: &str) -> Option<Tag> {
         return None;
     }
     let after = &body[name_len..];
-    if !after.is_empty() && !after.starts_with(['>', '/', ' ', '\t']) {
+    if !after.is_empty() && !after.starts_with(['>', '/', ' ', '\t', ':', '=']) {
         return None;
     }
     let close = after.find('>')?;
     if after[..close].contains(['<', '\n']) {
         return None;
     }
+    let raw_arg = &after[..close];
+    let empty = raw_arg.trim_end().ends_with('/');
+    let arg = if empty {
+        raw_arg.trim_end().trim_end_matches('/').trim()
+    } else {
+        raw_arg.trim()
+    };
     let consumed = rest.len() - after.len() + close + 1;
     Some(Tag {
         len: consumed,
         name: body[..name_len].to_ascii_lowercase(),
+        arg: arg.to_owned(),
         closing,
-        empty: after[..close].trim_end().ends_with('/'),
+        empty,
     })
 }
 
@@ -417,5 +486,24 @@ mod tests {
             Some(50.0),
         );
         assert_eq!(long.lines.len(), 1);
+    }
+
+    #[test]
+    fn color_font_and_span_tags_color_runs() {
+        for raw in [
+            "<color:red>Hi</color> there",
+            "<color:#ff0000>Hi</color> there",
+            "<color:'red'>Hi</color> there",
+            "<font color='red'>Hi</font> there",
+            "<span style='color: #ff0000'>Hi</span> there",
+        ] {
+            let block = measure(raw, font(), Family::Sans, None);
+            assert_eq!(text_of(&block), ["Hi there"], "{raw}");
+            let runs = &block.lines[0].runs;
+            assert_eq!(runs[0].text, "Hi", "{raw}");
+            assert_eq!(runs[0].style.color, omaspec_uml::Color(255, 0, 0), "{raw}");
+            assert_eq!(runs[1].text, " there", "{raw}");
+            assert_eq!(runs[1].style.color, omaspec_uml::Color::BLACK, "{raw}");
+        }
     }
 }

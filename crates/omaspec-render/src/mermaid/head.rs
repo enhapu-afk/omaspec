@@ -144,7 +144,30 @@ pub(super) fn themed(theme: &Theme) -> Option<Themed> {
 /// lines before the diagram: a key one level inside `config:`.
 fn front_look(body: &str) -> Option<String> {
     let body = body.strip_prefix('\u{feff}').unwrap_or(body);
-    let mut lines = body.lines().skip_while(|line| line.trim().is_empty());
+    let mut lines = body.lines().peekable();
+    let mut directive = false;
+    while let Some(&raw) = lines.peek() {
+        let text = raw.trim();
+        if directive {
+            lines.next();
+            if text.contains("}%%") {
+                directive = false;
+            }
+            continue;
+        }
+        if text.starts_with("%%{") {
+            lines.next();
+            if !text.contains("}%%") {
+                directive = true;
+            }
+            continue;
+        }
+        if text.is_empty() || text.starts_with("%%") {
+            lines.next();
+            continue;
+        }
+        break;
+    }
     if lines.next()?.trim() != "---" {
         return None;
     }
@@ -180,6 +203,7 @@ fn front_look(body: &str) -> Option<String> {
 pub(super) fn significant(body: &str) -> impl Iterator<Item = (usize, &str, &str)> {
     let mut front = false;
     let mut seen_first = false;
+    let mut directive = false;
     body.lines().enumerate().filter_map(move |(index, raw)| {
         let raw = if index == 0 {
             raw.strip_prefix('\u{feff}').unwrap_or(raw)
@@ -191,6 +215,21 @@ pub(super) fn significant(body: &str) -> impl Iterator<Item = (usize, &str, &str
             return None;
         }
         if !seen_first {
+            if directive {
+                if line.contains("}%%") {
+                    directive = false;
+                }
+                return Some((index, raw, line));
+            }
+            if line.starts_with("%%{") {
+                if !line.contains("}%%") {
+                    directive = true;
+                }
+                return Some((index, raw, line));
+            }
+            if line.starts_with("%%") {
+                return Some((index, raw, line));
+            }
             seen_first = true;
             if line == "---" {
                 front = true;

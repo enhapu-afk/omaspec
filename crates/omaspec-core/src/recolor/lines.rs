@@ -9,7 +9,7 @@ use std::ops::Range;
 use omaspec_uml::Diagram;
 use omaspec_uml::activity::{action_end, action_start};
 
-use super::{Edit, Target, changed, indent_of, short, split_newline};
+use super::{Edit, Target, changed, indent_of, newline, short, split_newline};
 use crate::text::{line_ranges, re};
 
 /// The lines that hold the diagram's elements, each with its zero-based
@@ -619,13 +619,14 @@ pub(super) fn task(code: &str, name: &str, color: Option<&str>) -> Result<Edit, 
     let (last, _) = about
         .last()
         .ok_or_else(|| format!("{name} is not in the source"))?;
-    let (line, newline) = split_newline(&code[last.clone()]);
-    let lead = if newline.is_empty() { "\n" } else { "" };
+    let (line, line_break) = split_newline(&code[last.clone()]);
+    let nl = newline(code);
+    let lead = if line_break.is_empty() { nl } else { "" };
     let written = bracketed(line).first().map_or(name, |(_, written)| written);
     Ok((
         last.end..last.end,
         format!(
-            "{lead}{}[{written}] is colored in {color}\n",
+            "{lead}{}[{written}] is colored in {color}{nl}",
             indent_of(line)
         ),
     ))

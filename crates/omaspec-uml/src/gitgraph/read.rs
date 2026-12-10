@@ -68,6 +68,31 @@ fn scan(source: &str) -> Scanned {
     let mut front = None;
     let mut lines = Vec::new();
     let mut iter = source.lines().enumerate().peekable();
+    // Skip leading blank lines, `%%` comments, and `%%{init:...}%%` directives
+    // that appear before a YAML front matter block (REQ-027).
+    let mut leading_directive = false;
+    while let Some(&(_, raw)) = iter.peek() {
+        let text = raw.trim_start_matches('\u{feff}').trim();
+        if leading_directive {
+            iter.next();
+            if text.contains("}%%") {
+                leading_directive = false;
+            }
+            continue;
+        }
+        if text.starts_with("%%{") {
+            iter.next();
+            if !text.contains("}%%") {
+                leading_directive = true;
+            }
+            continue;
+        }
+        if text.is_empty() || text.starts_with("%%") {
+            iter.next();
+            continue;
+        }
+        break;
+    }
     if iter.peek().is_some_and(|(_, raw)| raw.trim() == "---") {
         iter.next();
         let mut kept = crate::source::Front::with("gitGraph", &super::SETTINGS);

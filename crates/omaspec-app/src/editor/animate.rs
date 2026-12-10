@@ -14,8 +14,9 @@ use std::sync::{Mutex, PoisonError};
 use iced::Task;
 
 use super::films::Film;
+use super::picker::{Choice, Item, Kind, Picker};
 use super::prompt::Asking;
-use super::{App, Message};
+use super::{App, Message, PICKER};
 use crate::file_dialog::{self, Answer};
 
 /// Held while an animation is drawn: the window's end waits for it
@@ -59,6 +60,9 @@ impl App {
         if !self.dialogs {
             return self.ask(Asking::Animation);
         }
+        if !file_dialog::supports_choices() && containers.len() > 1 {
+            return self.open_fold_picker(containers);
+        }
         let key = self.doc().key;
         let asked = self.animation_asked(&containers);
         self.close_picker();
@@ -67,10 +71,42 @@ impl App {
         })
     }
 
+    /// Asks which container to fold in the picker before opening the native
+    /// save dialog on platforms whose save dialog has no choice control.
+    pub(super) fn open_fold_picker(&mut self, containers: Vec<String>) -> Task<Message> {
+        let key = self.doc().key;
+        let items = containers
+            .into_iter()
+            .map(|fold| Item {
+                label: fold.clone(),
+                hint: String::new(),
+                choice: Choice::Animate { doc: key, fold },
+            })
+            .collect();
+        self.place_picker(Picker::new(Kind::Fold, "container to fold", items));
+        iced::widget::operation::focus(PICKER)
+    }
+
+    /// Opens the save dialog for tab `key`'s animation with the chosen container.
+    pub(super) fn animate_with_fold(&mut self, key: u64, fold: String) -> Task<Message> {
+        let Some(index) = self.docs.iter().position(|doc| doc.key == key) else {
+            return Task::none();
+        };
+        let asked = self.animation_asked_for(index, std::slice::from_ref(&fold));
+        self.close_picker();
+        Task::perform(file_dialog::save(asked), move |answer| {
+            Message::AnimationAnswered(key, answer.with_default_choice(FOLD, fold))
+        })
+    }
+
     /// Where the animation of the active tab is suggested to go:
     /// `coffee-fold.webp` beside `coffee.puml`.
     pub(super) fn suggested_animation(&self) -> PathBuf {
-        let doc = self.doc();
+        self.suggested_animation_for(self.active)
+    }
+
+    fn suggested_animation_for(&self, index: usize) -> PathBuf {
+        let doc = &self.docs[index];
         let folder = self
             .folder
             .clone()
@@ -89,7 +125,11 @@ impl App {
 
     /// What the save dialog asks for the animation.
     pub(super) fn animation_asked(&self, containers: &[String]) -> file_dialog::Asked {
-        let suggested = self.suggested_animation();
+        self.animation_asked_for(self.active, containers)
+    }
+
+    fn animation_asked_for(&self, index: usize, containers: &[String]) -> file_dialog::Asked {
+        let suggested = self.suggested_animation_for(index);
         file_dialog::Asked {
             title: "Export a fold as an animation".into(),
             accept: "Export".into(),

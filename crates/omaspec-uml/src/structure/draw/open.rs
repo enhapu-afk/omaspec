@@ -104,6 +104,10 @@ impl<'a> Nested for Elements<'a> {
         group.held.clone()
     }
 
+    fn spacing(&self) -> graph::Spacing {
+        self.skin.spacing
+    }
+
     fn bundled(&self, group: &'a Group) -> bool {
         group.bundled
     }
@@ -585,19 +589,10 @@ pub(super) fn lollipop_rooms(
             true => rows.len(),
             false => measured.item.figure.unwrap_or(0),
         };
-        // A line within the rank keeps its two apart already: the side
-        // it takes asks for no room of its own, which would break the
-        // line's hold.
-        let (before, after) = level_sides(group, index);
+        // Overhang rooms reserve space for the label above or below the
+        // circle without breaking same-rank level holds (REQ-190).
         for room in super::lollipop_rooms_of(rows, split, group.direction) {
-            let taken = match room {
-                Room::Before(_) => before,
-                Room::After(_) => after,
-                Room::Ahead(_) | Room::Behind(_) => false,
-            };
-            if !taken {
-                rooms.push((index, room));
-            }
+            rooms.push((index, room));
         }
     }
     Ok(rooms)
