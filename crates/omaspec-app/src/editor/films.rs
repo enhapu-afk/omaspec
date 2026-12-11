@@ -25,6 +25,7 @@ pub fn timed(
     fps: u32,
     rest: super::gifs::Rest,
 ) -> anyhow::Result<()> {
+    frames.release_scratch();
     if timing == super::gifs::Timing::default() {
         return Ok(());
     }

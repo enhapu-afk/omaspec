@@ -67,20 +67,16 @@ pub(super) fn lockstep(args: &Moving, film: Film, fps: u32) -> Result<String> {
     let _clock = crate::clock::Recording::start();
     let mut stage = Stage::new(args, film, fps, &text, language, &machines)?;
     let told = stage.play(args, &step)?;
-    super::films::timed(
-        &mut stage.frames,
-        args.timing,
-        film,
-        fps,
-        super::gifs::Rest::Last,
-    )?;
-    let Some((w, h)) = stage.frames.size() else {
+    let mut frames = std::mem::take(&mut stage.frames);
+    drop(stage);
+    super::films::timed(&mut frames, args.timing, film, fps, super::gifs::Rest::Last)?;
+    let Some((w, h)) = frames.size() else {
         bail!("no frame was drawn");
     };
     let (bytes, count) = match film {
-        Film::Gif => stage.frames.encode(args.quality)?,
-        Film::Apng => super::films::apng(&stage.frames, fps)?,
-        Film::Webp => super::films::webp(&stage.frames, fps)?,
+        Film::Gif => frames.encode(args.quality)?,
+        Film::Apng => super::films::apng(&frames, fps)?,
+        Film::Webp => super::films::webp(&frames, fps)?,
         Film::Page => unreachable!("a page is written before a frame is drawn"),
     };
     crate::files::write_atomic(&args.output, &bytes)

@@ -76,18 +76,30 @@ pub struct Timing {
     pub hold: Option<f32>,
 }
 
-/// The frames of a picture that moves, as they are drawn: each one unlike
-/// the one before it deflated, with how long it stays; and the colors
-/// seen, from pixels spread over them, for its table. One frame at a time
-/// is held as it is.
+/// One kept frame: its deflated pixels in `Frames::packed`, the rectangle
+/// `(left, top, right, bottom)` it replaces on the frame before it (the whole
+/// frame for the first), and how long it stays (`0` when [`Frames::retime`]
+/// skips emitting it while keeping its patch to reconstruct later frames).
+#[derive(Clone)]
+struct Kept {
+    range: std::ops::Range<usize>,
+    rect: (usize, usize, usize, usize),
+    stay: u16,
+}
+
+/// The frames of a picture that moves, as they are drawn: of the first frame
+/// the whole picture, and of each later one unlike the one before it only the
+/// box that changed, deflated, with how long it stays; and the colors seen,
+/// from pixels spread over them, for its table. One frame at a time is held
+/// as it is.
 #[derive(Default)]
 pub struct Frames {
     width: usize,
     height: usize,
-    /// Each frame unlike the one before it: where it lies deflated in
-    /// `packed`, and how long it stays.
-    kept: Vec<(std::ops::Range<usize>, u16)>,
-    /// The deflated frames, one after another, in one buffer. A buffer
+    /// Each frame unlike the one before it: its deflated patch in `packed`,
+    /// the rectangle it covers, and how long it stays.
+    kept: Vec<Kept>,
+    /// The deflated patches, one after another, in one buffer. A buffer
     /// each, small and kept, lay between the large ones a frame drawn
     /// without a GPU takes and frees, and glibc's heap grew past them by
     /// megabytes a frame (REQ-074); one buffer that grows by doubling
@@ -104,6 +116,8 @@ pub struct Frames {
     canvas: Option<(usize, usize)>,
     /// A frame as it is set in the canvas, its buffer kept for the next.
     placed: Vec<u8>,
+    /// Reused scratch buffer for the changed rectangle before deflation.
+    patch: Vec<u8>,
 }
 
 impl Frames {
@@ -137,85 +151,148 @@ impl Frames {
         }
     }
 
+    /// Frees the recording scratch buffers (`last`, `placed`, `patch`) once
+    /// every frame has been pushed, before encoding allocates its own buffers.
+    pub fn release_scratch(&mut self) {
+        self.last = Vec::new();
+        self.placed = Vec::new();
+        self.patch = Vec::new();
+    }
+
     /// Adds a frame as [`Self::push`] does, as it is.
     fn keep(&mut self, width: usize, height: usize, rgba: &[u8], stay: u16) {
         if self.kept.is_empty() {
             (self.width, self.height) = (width, height);
+            if rgba.len() != width * height * 4 {
+                self.mixed = true;
+                return;
+            }
+            self.count_first(rgba);
+            let deflated = miniz_oxide::deflate::compress_to_vec(rgba, PACKED);
+            let at = self.packed.len();
+            self.packed.extend_from_slice(&deflated);
+            self.kept.push(Kept {
+                range: at..self.packed.len(),
+                rect: (0, 0, width, height),
+                stay,
+            });
+            self.last.clear();
+            self.last.extend_from_slice(rgba);
+            return;
         }
         if (width, height) != (self.width, self.height) || rgba.len() != width * height * 4 {
             self.mixed = true;
             return;
         }
-        // How many pixels changed since the frame before: none makes that
+        // Only the box that changed since the frame before: none makes that
         // one stay longer.
-        let changed = (!self.kept.is_empty()).then(|| {
-            let before = self.last.as_chunks::<4>().0;
-            rgba.as_chunks::<4>()
-                .0
-                .iter()
-                .zip(before)
-                .filter(|(now, was)| now != was)
-                .count()
-        });
-        if changed == Some(0)
-            && let Some((_, last)) = self.kept.last_mut()
-        {
-            *last = last.saturating_add(stay);
+        let Some((left, top, right, bottom)) = changed(&self.last, rgba, width, height, 0) else {
+            if let Some(last) = self.kept.last_mut() {
+                last.stay = last.stay.saturating_add(stay);
+            }
             return;
+        };
+        self.count_rect(rgba, (left, top, right, bottom));
+        let row_bytes = (right - left) * 4;
+        self.patch.clear();
+        self.patch.reserve((bottom - top) * row_bytes);
+        for y in top..bottom {
+            let start = (y * width + left) * 4;
+            let slice = &rgba[start..start + row_bytes];
+            self.patch.extend_from_slice(slice);
+            self.last[start..start + row_bytes].copy_from_slice(slice);
         }
-        self.count(rgba, changed);
-        let deflated = miniz_oxide::deflate::compress_to_vec(rgba, PACKED);
+        let deflated = miniz_oxide::deflate::compress_to_vec(&self.patch, PACKED);
         let at = self.packed.len();
         self.packed.extend_from_slice(&deflated);
-        self.kept.push((at..self.packed.len(), stay));
-        self.last.clear();
-        self.last.extend_from_slice(rgba);
+        self.kept.push(Kept {
+            range: at..self.packed.len(),
+            rect: (left, top, right, bottom),
+            stay,
+        });
     }
 
-    /// Counts the colors of `rgba` for the table: those of the first frame,
-    /// at most [`LEARNED`] of them, else those of the `changed` pixels that
-    /// changed since the frame before, at most [`CHANGED`], spread over
-    /// them where there are more.
-    fn count(&mut self, rgba: &[u8], changed: Option<usize>) {
+    /// Counts the colors of the first frame for the table, at most [`LEARNED`]
+    /// pixels spread evenly over it.
+    fn count_first(&mut self, rgba: &[u8]) {
         let pixels = rgba.as_chunks::<4>().0;
-        let before = self.last.as_chunks::<4>().0;
-        let count = |pixel: &[u8; 4]| {
+        let step = pixels.len().div_ceil(LEARNED).max(1);
+        for pixel in pixels.iter().step_by(step) {
             *self.seen.entry([pixel[0], pixel[1], pixel[2]]).or_default() += 1;
-        };
-        match changed {
-            None => {
-                let step = pixels.len().div_ceil(LEARNED).max(1);
-                pixels.iter().step_by(step).for_each(count);
-            }
-            Some(changed) => {
-                let step = changed.div_ceil(CHANGED).max(1);
-                pixels
-                    .iter()
-                    .zip(before)
-                    .filter(|(now, was)| now != was)
-                    .map(|(now, _)| now)
-                    .step_by(step)
-                    .for_each(count);
+        }
+    }
+
+    /// Counts the colors of pixels that changed inside `rect`, at most
+    /// [`CHANGED`] of them spread evenly across the changed pixels.
+    fn count_rect(
+        &mut self,
+        rgba: &[u8],
+        (left, top, right, bottom): (usize, usize, usize, usize),
+    ) {
+        let mut changed_count = 0usize;
+        for y in top..bottom {
+            let start = (y * self.width + left) * 4;
+            let end = (y * self.width + right) * 4;
+            let before = self.last[start..end].as_chunks::<4>().0;
+            let now = rgba[start..end].as_chunks::<4>().0;
+            changed_count += now.iter().zip(before).filter(|(a, b)| a != b).count();
+        }
+        let step = changed_count.div_ceil(CHANGED).max(1);
+        let mut index = 0usize;
+        for y in top..bottom {
+            let start = (y * self.width + left) * 4;
+            let end = (y * self.width + right) * 4;
+            let before = self.last[start..end].as_chunks::<4>().0;
+            let now = rgba[start..end].as_chunks::<4>().0;
+            for (pixel, was) in now.iter().zip(before) {
+                if pixel != was {
+                    if index.is_multiple_of(step) {
+                        *self.seen.entry([pixel[0], pixel[1], pixel[2]]).or_default() += 1;
+                    }
+                    index += 1;
+                }
             }
         }
     }
 
-    /// How many frames are kept: each unlike the one before it.
+    /// Unpacks one kept patch onto `canvas` in place.
+    fn apply_patch(&self, frame: &Kept, canvas: &mut Vec<u8>) -> Result<()> {
+        let (left, top, right, bottom) = frame.rect;
+        let expected = (right - left) * (bottom - top) * 4;
+        let patch = miniz_oxide::inflate::decompress_to_vec_with_limit(
+            &self.packed[frame.range.clone()],
+            expected,
+        )
+        .map_err(|e| anyhow::anyhow!("a frame does not unpack: {e}"))?;
+        anyhow::ensure!(patch.len() == expected, "a frame unpacks to the wrong size");
+        if left == 0 && top == 0 && right == self.width && bottom == self.height {
+            *canvas = patch;
+        } else {
+            let row_bytes = (right - left) * 4;
+            for (row, y) in (top..bottom).enumerate() {
+                let dst = (y * self.width + left) * 4;
+                let src = row * row_bytes;
+                canvas[dst..dst + row_bytes].copy_from_slice(&patch[src..src + row_bytes]);
+            }
+        }
+        Ok(())
+    }
+
+    /// How many frames are kept to emit: each unlike the one before it.
     pub fn len(&self) -> usize {
-        self.kept.len()
+        self.kept.iter().filter(|frame| frame.stay > 0).count()
     }
 
     /// Hands each frame kept to `take` as it was drawn (RGBA), with how
     /// long it stays, in order.
     pub fn each(&self, mut take: impl FnMut(&[u8], u16) -> Result<()>) -> Result<()> {
         anyhow::ensure!(!self.mixed, "a frame of another size");
-        for (at, stay) in &self.kept {
-            let rgba = miniz_oxide::inflate::decompress_to_vec_with_limit(
-                &self.packed[at.clone()],
-                self.width * self.height * 4,
-            )
-            .map_err(|e| anyhow::anyhow!("a frame does not unpack: {e}"))?;
-            take(&rgba, *stay)?;
+        let mut canvas = Vec::new();
+        for frame in &self.kept {
+            self.apply_patch(frame, &mut canvas)?;
+            if frame.stay > 0 {
+                take(&canvas, frame.stay)?;
+            }
         }
         Ok(())
     }
@@ -239,26 +316,32 @@ impl Frames {
         per_second: f32,
         rest: Rest,
     ) -> Result<()> {
-        if self.kept.is_empty() {
+        let active: Vec<usize> = (0..self.kept.len())
+            .filter(|&i| self.kept[i].stay > 0)
+            .collect();
+        if active.is_empty() {
             return Ok(());
         }
         let of = |seconds: f32| (seconds * per_second).round().max(0.0) as u32;
         let units = |n: u32| u16::try_from(n).unwrap_or(u16::MAX);
         let frame = u32::from(frame.max(1));
-        let rest_at = match rest {
+        let rest_pos = match rest {
             Rest::First => 0,
-            Rest::Last => self.kept.len() - 1,
+            Rest::Last => active.len() - 1,
         };
         let hold = timing.hold.map(of);
         if let Some(hold) = hold {
-            self.kept[rest_at].1 = units(hold.max(frame));
+            self.kept[active[rest_pos]].stay = units(hold.max(frame));
         }
         let Some(total) = timing.duration.map(of) else {
             return Ok(());
         };
-        let stays: Vec<u32> = self.kept.iter().map(|(_, stay)| u32::from(*stay)).collect();
-        let fixed = if hold.is_some() { stays[rest_at] } else { 0 };
-        let free = |i: &usize| !(hold.is_some() && *i == rest_at);
+        let stays: Vec<u32> = active
+            .iter()
+            .map(|&i| u32::from(self.kept[i].stay))
+            .collect();
+        let fixed = if hold.is_some() { stays[rest_pos] } else { 0 };
+        let free = |i: &usize| !(hold.is_some() && *i == rest_pos);
         let motions: Vec<usize> = (0..stays.len())
             .filter(free)
             .filter(|&i| stays[i] <= frame)
@@ -276,19 +359,19 @@ impl Frames {
         if room >= floor {
             if held > 0 {
                 let share = f64::from(room - floor) / f64::from(held);
-                for &(i, extra) in &holds {
+                for &(pos, extra) in &holds {
                     let grown = least + (f64::from(extra) * share).round() as u32;
-                    self.kept[i].1 = units(frame + grown);
+                    self.kept[active[pos]].stay = units(frame + grown);
                 }
             } else if hold.is_none() || motions.is_empty() {
-                self.kept[rest_at].1 = units(stays[rest_at] + room);
+                self.kept[active[rest_pos]].stay = units(stays[rest_pos] + room);
             } else {
                 // The rest holds as asked: the motions take the time left,
                 // each frame a little longer.
                 let count = motions.len() as u32;
-                for (n, &i) in motions.iter().enumerate() {
+                for (n, &pos) in motions.iter().enumerate() {
                     let more = room / count + u32::from((n as u32) < room % count);
-                    self.kept[i].1 = units(frame + more);
+                    self.kept[active[pos]].stay = units(frame + more);
                 }
             }
             return Ok(());
@@ -305,41 +388,57 @@ impl Frames {
         );
         let slots = ((total - holding) / frame).clamp(1, motions.len().max(1) as u32) as usize;
         let mut taken = vec![false; stays.len()];
-        for (j, &i) in motions.iter().enumerate() {
+        for (j, &pos) in motions.iter().enumerate() {
             let slot = |j: usize| j * slots / motions.len();
-            let ends = i == 0 || i + 1 == stays.len();
-            taken[i] = ends || j == 0 || slot(j) != slot(j - 1);
+            let ends = pos == 0 || pos + 1 == stays.len();
+            taken[pos] = ends || j == 0 || slot(j) != slot(j - 1);
         }
-        let mut kept: Vec<(std::ops::Range<usize>, u16)> = Vec::with_capacity(self.kept.len());
-        for (i, (at, stay)) in self.kept.iter().enumerate() {
-            let stay = if !free(&i) {
-                *stay
-            } else if stays[i] > frame {
+        let mut next_stay = vec![0u16; self.kept.len()];
+        for (pos, &idx) in active.iter().enumerate() {
+            next_stay[idx] = if !free(&pos) {
+                self.kept[idx].stay
+            } else if stays[pos] > frame {
                 units(frame + least)
-            } else if taken[i] {
+            } else if taken[pos] {
                 units(frame)
             } else {
-                continue;
+                0
             };
-            // Two frames alike now side by side are one that stays longer,
-            // as when they were drawn: a picture in full color takes no
-            // frame like the one before it.
-            match kept.last_mut() {
-                Some((before, kept_stay))
-                    if self.packed[before.clone()] == self.packed[at.clone()] =>
-                {
-                    *kept_stay = kept_stay.saturating_add(stay);
-                }
-                _ => kept.push((at.clone(), stay)),
+        }
+        // Two frames alike now side by side are one that stays longer, as when
+        // they were drawn: a picture in full color takes no frame like the one
+        // before it. Patches of skipped frames stay in `kept` with `stay == 0`
+        // so later patches reconstruct the exact pixels.
+        let mut canvas = Vec::new();
+        let mut last_emitted: Vec<u8> = Vec::new();
+        let mut prev_emitted: Option<usize> = None;
+        for (i, &stay) in next_stay.iter().enumerate() {
+            self.apply_patch(&self.kept[i], &mut canvas)?;
+            if stay == 0 {
+                self.kept[i].stay = 0;
+                continue;
+            }
+            if let Some(prev) = prev_emitted
+                && canvas == last_emitted
+            {
+                self.kept[prev].stay = self.kept[prev].stay.saturating_add(stay);
+                self.kept[i].stay = 0;
+            } else {
+                self.kept[i].stay = stay;
+                last_emitted.clear();
+                last_emitted.extend_from_slice(&canvas);
+                prev_emitted = Some(i);
             }
         }
-        self.kept = kept;
         Ok(())
     }
 
     /// The frames' size in pixels; `None` before the first.
     pub fn size(&self) -> Option<(usize, usize)> {
-        (!self.kept.is_empty()).then_some((self.width, self.height))
+        self.kept
+            .iter()
+            .any(|frame| frame.stay > 0)
+            .then_some((self.width, self.height))
     }
 
     /// The GIF of the frames, looping, in `quality`; and how many frames
@@ -371,33 +470,34 @@ impl Frames {
         // drawn again once it strays from that, so small steps do not add
         // up.
         let mut shown: Option<Vec<u8>> = None;
+        let mut canvas = Vec::new();
         // The frame before, held back until it is known how long it stays.
         let mut held: Option<gif::Frame<'static>> = None;
-        for (at, stay) in &self.kept {
-            let rgba = miniz_oxide::inflate::decompress_to_vec_with_limit(
-                &self.packed[at.clone()],
-                w * h * 4,
-            )
-            .map_err(|e| anyhow::anyhow!("a frame does not unpack: {e}"))?;
+        for frame in &self.kept {
+            self.apply_patch(frame, &mut canvas)?;
+            if frame.stay == 0 {
+                continue;
+            }
+            let stay = frame.stay;
             // The part that changed: all of the first frame. A frame with
             // nothing to draw only makes the one before it stay longer.
             let part = match &shown {
                 None => Some((0, 0, w, h)),
-                Some(shown) => changed(shown, &rgba, w, h, quality.lossy),
+                Some(shown) => changed(shown, &canvas, w, h, quality.lossy),
             };
             let Some((left, top, right, bottom)) = part else {
                 if let Some(last) = held.as_mut() {
-                    last.delay = last.delay.saturating_add(*stay);
+                    last.delay = last.delay.saturating_add(stay);
                 }
                 continue;
             };
             let first = shown.is_none();
-            let screen = shown.get_or_insert_with(|| rgba.clone());
+            let screen = shown.get_or_insert_with(|| canvas.clone());
             let mut buffer = Vec::with_capacity((right - left) * (bottom - top));
             for y in top..bottom {
                 for x in left..right {
                     let at = (y * w + x) * 4;
-                    let pixel = &rgba[at..at + 4];
+                    let pixel = &canvas[at..at + 4];
                     if !first && !differs(&screen[at..at + 4], pixel, quality.lossy) {
                         buffer.push(clear);
                     } else {
@@ -411,7 +511,7 @@ impl Frames {
                 count += 1;
             }
             held = Some(gif::Frame {
-                delay: *stay,
+                delay: stay,
                 dispose: gif::DisposalMethod::Keep,
                 transparent: (!first).then_some(clear),
                 left: u16::try_from(left).context("too wide for a GIF")?,
@@ -594,7 +694,12 @@ mod tests {
     }
 
     fn stays(frames: &Frames) -> Vec<u16> {
-        frames.kept.iter().map(|(_, stay)| *stay).collect()
+        frames
+            .kept
+            .iter()
+            .filter(|frame| frame.stay > 0)
+            .map(|frame| frame.stay)
+            .collect()
     }
 
     /// `--size WxH`: a picture is set in the middle of its frame, the
@@ -661,8 +766,6 @@ mod tests {
         assert_eq!(s[5], 10, "{s:?}");
         assert_eq!(s.iter().map(|&s| u32::from(s)).sum::<u32>(), 100, "{s:?}");
         let mut shorter = moving();
-        let first = shorter.kept[0].0.clone();
-        let last = shorter.kept[5].0.clone();
         shorter
             .retime(
                 Timing {
@@ -674,13 +777,17 @@ mod tests {
                 Rest::Last,
             )
             .unwrap();
-        assert_eq!(shorter.kept.first().map(|k| k.0.clone()), Some(first));
-        assert_eq!(shorter.kept.last().map(|k| k.0.clone()), Some(last));
-        for pair in shorter.kept.windows(2) {
-            assert_ne!(
-                shorter.packed[pair[0].0.clone()],
-                shorter.packed[pair[1].0.clone()]
-            );
+        let mut emitted = Vec::new();
+        shorter
+            .each(|rgba, _| {
+                emitted.push(rgba.to_vec());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(emitted.first(), Some(&picture(1, 1, [10, 0, 0, 255])));
+        assert_eq!(emitted.last(), Some(&picture(1, 1, [40, 0, 0, 255])));
+        for pair in emitted.windows(2) {
+            assert_ne!(pair[0], pair[1]);
         }
     }
 
