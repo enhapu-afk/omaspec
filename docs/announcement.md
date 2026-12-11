@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7.2: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7.3: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,24 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7.3
+
+- **Optional editorial look (`--look editorial`, REQ-195).** Draws with 1-px hairlines,
+  no shadows (`<filter>`), and a strictly neutral achromatic palette when unmarked,
+  reserving a single cobalt accent color (`#1D4ED8` / `#EFF6FF` / `#1E3A8A`) for marked
+  nodes (`<<accent>>`/`<<highlight>>`, `:::accent`/`:::highlight`, or explicit node
+  colors) with ≥ 4.5:1 contrast enforced throughout. Available in `render`, `play`,
+  `export`, `[look]` in `omaspec-project.toml`, and *Edit → Skin → Editorial*.
+- **Steadier layouts on small edits (REQ-002).** Unlabelled flat dead-end leaves pull
+  less aggressively during upward straightening passes and zero-crossing framed layouts
+  keep unframed boxes from jumping across sibling containers — cutting total `moved`
+  across the 81-diagram line suite by 32.8 % (`1336.1 → 897.6`, `smart-home.puml`
+  `88.7 → 11.4`) with zero regressions.
+- **`timeline TD` long-word and tall-row polish (REQ-194).** Vertical timelines widen
+  columns cleanly for long unbreakable words, wrap ultra-long tokens inside their
+  cards, and space rows by their true tallest event height so section headers never
+  touch or overlap wrapped events.
 
 ## New in 1.7.2
 

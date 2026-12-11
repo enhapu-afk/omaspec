@@ -357,7 +357,14 @@ and broader `Color this box` and `Label to the other side` support), plus
 layout and playback fixes for component interface circle labels, `gitGraph`
 merge lines, tall diagrams in `play --whole`/`--size`, sequence `--build`
 first-label reveal, `skinparam nodesep`/`ranksep` on state diagrams, and
-treemap `valueFormat` (REQ-027 addendum, REQ-185, REQ-190..REQ-193).
+treemap `valueFormat` (REQ-027 addendum, REQ-185, REQ-190..REQ-193). 1.7.3
+followed on 2026-12-11 with the optional `--look editorial` hairline look
+(strictly neutral without marks, zero `<filter>`, single accent for
+`<<accent>>`/`:::accent`/explicitly colored nodes at ≥ 4.5:1 contrast),
+substantially steadier graph layouts on small edits (`tests/lines.txt` total
+`moved` `1336.1 → 897.6`, −32.8 %, with zero quality regressions), and
+`timeline TD` long-word widening/wrapping and tall-row vertical spacing
+(REQ-002, REQ-194, REQ-195).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and
