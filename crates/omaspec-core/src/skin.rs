@@ -25,16 +25,20 @@ pub enum Pack {
     /// A palette by kind: blue boxes, violet interfaces, green stores,
     /// amber actors, yellow notes, on white.
     Vivid,
+    /// Hairline borders, no shadows, neutral base on white, with at most one
+    /// accent color reserved for marked elements (REQ-195).
+    Editorial,
 }
 
 impl Pack {
-    pub const ALL: [Pack; 6] = [
+    pub const ALL: [Pack; 7] = [
         Pack::Plain,
         Pack::Spec,
         Pack::Presentation,
         Pack::Omarchy,
         Pack::Sketch,
         Pack::Vivid,
+        Pack::Editorial,
     ];
 
     /// The paper a pack draws on: what a presentation veils in.
@@ -43,6 +47,7 @@ impl Pack {
             Pack::Plain => PLAIN.paper,
             Pack::Sketch => SKETCH.paper,
             Pack::Vivid => VIVID.paper,
+            Pack::Editorial => EDITORIAL.paper,
             Pack::Presentation => PRESENTATION.paper,
             Pack::Spec | Pack::Omarchy => "#FFFFFF",
         }
@@ -56,6 +61,7 @@ impl Pack {
             Pack::Omarchy => "omarchy",
             Pack::Sketch => "sketch",
             Pack::Vivid => "vivid",
+            Pack::Editorial => "editorial",
         }
     }
 }
@@ -131,6 +137,54 @@ const VIVID: Swatch = Swatch {
     stores: ("#DCFCE7", "#16A34A"),
     note: ("#FEF9C3", "#A16207"),
     marks: "#1F2328",
+};
+
+/// Neutral hairlines on crisp white paper with no shadows and no chromatic
+/// accent until an element is explicitly marked (REQ-195). Every base color
+/// is true achromatic neutral (`R == G == B`).
+const EDITORIAL: Swatch = Swatch {
+    paper: "#FFFFFF",
+    text: "#171717",
+    line: "#262626",
+    muted: "#525252",
+    boxes: ("#FFFFFF", "#262626"),
+    interface: ("#FFFFFF", "#262626"),
+    diamond: ("#FFFFFF", "#262626"),
+    containers: ("#FAFAFA", "#525252"),
+    people: ("#FFFFFF", "#262626"),
+    stores: ("#F5F5F5", "#262626"),
+    note: ("#FAFAFA", "#525252"),
+    marks: "#171717",
+};
+
+/// Single accent palette for marked elements (`<<accent>>`/`<<highlight>>`,
+/// `:::accent`/`:::highlight`) in [`Pack::Editorial`] (REQ-195).
+/// Text `#1E3A8A` on fill `#EFF6FF` has 9.4:1 contrast; border `#1D4ED8`
+/// on white has 6.7:1 contrast.
+pub const EDITORIAL_ACCENT_FILL: &str = "#EFF6FF";
+pub const EDITORIAL_ACCENT_BORDER: &str = "#1D4ED8";
+pub const EDITORIAL_ACCENT_TEXT: &str = "#1E3A8A";
+
+/// Neutral class spots for [`Pack::Editorial`]: zero stray chromatic circles
+/// when no element is marked.
+const EDITORIAL_SPOTS: Spots<'static> = Spots {
+    class: "#F5F5F5",
+    interface: "#F5F5F5",
+    abstract_class: "#F5F5F5",
+    enumeration: "#F5F5F5",
+    annotation: "#F5F5F5",
+    letter: "#171717",
+};
+
+const EDITORIAL_COLORS: Colors<'static> = Colors {
+    background: EDITORIAL.paper,
+    surface: EDITORIAL.boxes.0,
+    text: EDITORIAL.text,
+    accent: EDITORIAL.line,
+    muted: EDITORIAL.muted,
+    note: EDITORIAL.note.0,
+    destroy: EDITORIAL.line,
+    spots: EDITORIAL_SPOTS,
 };
 
 /// One blue on white, as the presentation pack draws in Mermaid.
@@ -406,11 +460,16 @@ pub fn edit_in(
         Language::Mermaid => mermaid_block(code, &lines),
     };
     let text = pack.map(|p| match language {
-        Language::PlantUml if p == Pack::Omarchy => {
+        Language::PlantUml if matches!(p, Pack::Omarchy | Pack::Editorial) => {
+            let colors = if p == Pack::Editorial {
+                &EDITORIAL_COLORS
+            } else {
+                colors
+            };
             match crate::kind::plantuml_block(code).as_str() {
-                "json" => tables_omarchy("jsonDiagram", colors, font),
-                "yaml" => tables_omarchy("yamlDiagram", colors, font),
-                "nwdiag" => network_omarchy(colors, font),
+                "json" => tables_styled("jsonDiagram", p, colors, font),
+                "yaml" => tables_styled("yamlDiagram", p, colors, font),
+                "nwdiag" => network_styled(p, colors, font),
                 // What it destroys is read without a pack already there,
                 // which may hold the style itself.
                 _ => {
@@ -418,7 +477,7 @@ pub fn edit_in(
                         Some(range) => format!("{}{}", &code[..range.start], &code[range.end..]),
                         None => code.to_owned(),
                     };
-                    plantuml(p, colors, font, styled(&bare), self::flows(&bare))
+                    plantuml(p, colors, font, styled(&bare), self::flows(&bare), &bare)
                 }
             }
         }
@@ -432,7 +491,7 @@ pub fn edit_in(
                 Styled::Destroy => Styled::Nothing,
                 other => other,
             };
-            plantuml(p, colors, font, styled, self::flows(&bare))
+            plantuml(p, colors, font, styled, self::flows(&bare), &bare)
         }
         Language::Mermaid => mermaid(p, colors, font),
     });
@@ -469,9 +528,9 @@ pub fn edit_sketch_in(
         Language::PlantUml => {
             let kind = crate::kind::plantuml_block(code);
             let mut rendered = match kind.as_str() {
-                "json" => tables_omarchy("jsonDiagram", colors, font),
-                "yaml" => tables_omarchy("yamlDiagram", colors, font),
-                "nwdiag" => network_omarchy(colors, font),
+                "json" => tables_styled("jsonDiagram", Pack::Omarchy, colors, font),
+                "yaml" => tables_styled("yamlDiagram", Pack::Omarchy, colors, font),
+                "nwdiag" => network_styled(Pack::Omarchy, colors, font),
                 _ => {
                     let bare = match &block {
                         Some(range) => format!("{}{}", &code[..range.start], &code[range.end..]),
@@ -483,6 +542,7 @@ pub fn edit_sketch_in(
                         font,
                         styled(&bare),
                         self::flows(&bare),
+                        &bare,
                     );
                     if let Some(nl) = out.find('\n') {
                         out.insert_str(nl + 1, "skinparam handwritten true\n");
@@ -638,7 +698,14 @@ fn styled(code: &str) -> Styled {
 
 /// The pack's block for a PlantUML diagram; with what of it the Omarchy
 /// colors color through a style.
-fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled, flows: bool) -> String {
+fn plantuml(
+    pack: Pack,
+    c: &Colors,
+    font: Option<&str>,
+    styled: Styled,
+    flows: bool,
+    bare: &str,
+) -> String {
     let mut body: Vec<String> = match pack {
         Pack::Plain => {
             let mut lines = vec![
@@ -684,6 +751,106 @@ fn plantuml(pack: Pack, c: &Colors, font: Option<&str>, styled: Styled, flows: b
             lines.extend(painted(&VIVID, styled));
             lines.extend(diamond_style(&VIVID, styled));
             lines.extend(flow_style(VIVID.boxes, styled, flows));
+            lines
+        }
+        Pack::Editorial => {
+            let mut lines = vec![
+                "skinparam shadowing false".into(),
+                "skinparam ArrowThickness 1".into(),
+            ];
+            lines.extend(painted(&EDITORIAL, styled));
+            // Hairline 1-px borders across all diagram types.
+            for name in [
+                "State",
+                "Note",
+                "Activity",
+                "ActivityDiamond",
+                "Partition",
+                "Swimlane",
+                "SequenceGroup",
+                "SequenceDivider",
+                "SequenceReference",
+                "SequenceBox",
+                "Participant",
+                "Actor",
+                "Boundary",
+                "Control",
+                "Entity",
+                "Database",
+                "Collections",
+                "Queue",
+                "Class",
+                "Interface",
+                "Object",
+                "Component",
+                "Usecase",
+                "Rectangle",
+                "Node",
+                "Package",
+                "Artifact",
+                "Cloud",
+                "Folder",
+                "Frame",
+                "Legend",
+                "Stack",
+                "Hexagon",
+                "Card",
+                "File",
+                "Storage",
+                "Json",
+            ] {
+                if STRUCTURE_ONLY.contains(&name) && !styled.boxes() {
+                    continue;
+                }
+                lines.push(format!("skinparam {name}BorderThickness 1"));
+            }
+            if styled == Styled::Destroy {
+                lines.push(format!(
+                    "<style>\nsequenceDiagram {{\n  lifeLine {{\n    destroy {{\n      \
+                     LineColor {}\n    }}\n  }}\n}}\n</style>",
+                    EDITORIAL.line
+                ));
+            }
+            if styled == Styled::Spots {
+                lines.push(spots_style(&EDITORIAL_COLORS));
+            }
+            lines.extend(flow_style(EDITORIAL.boxes, styled, flows));
+            // Reserve the single editorial accent color for elements marked
+            // with `<<accent>>` or `<<highlight>>`.
+            let lower = bare.to_ascii_lowercase();
+            let kind = crate::classify(bare, Language::PlantUml).kind;
+            for tag in ["accent", "highlight"] {
+                if !lower.contains(&format!("<<{tag}>>")) {
+                    continue;
+                }
+                match kind {
+                    crate::Kind::State => {
+                        lines.push(format!(
+                            "skinparam StateBackgroundColor<<{tag}>> {EDITORIAL_ACCENT_FILL}"
+                        ));
+                        lines.push(format!(
+                            "skinparam StateBorderColor<<{tag}>> {EDITORIAL_ACCENT_BORDER}"
+                        ));
+                        lines.push(format!(
+                            "skinparam StateFontColor<<{tag}>> {EDITORIAL_ACCENT_TEXT}"
+                        ));
+                        lines.push(format!("skinparam StateBorderThickness<<{tag}>> 1"));
+                    }
+                    crate::Kind::Structure => {
+                        lines.push(format!(
+                            "skinparam BackgroundColor<<{tag}>> {EDITORIAL_ACCENT_FILL}"
+                        ));
+                        lines.push(format!(
+                            "skinparam BorderColor<<{tag}>> {EDITORIAL_ACCENT_BORDER}"
+                        ));
+                        lines.push(format!(
+                            "skinparam FontColor<<{tag}>> {EDITORIAL_ACCENT_TEXT}"
+                        ));
+                        lines.push(format!("skinparam BorderThickness<<{tag}>> 1"));
+                    }
+                    _ => {}
+                }
+            }
             lines
         }
         Pack::Omarchy => {
@@ -840,22 +1007,27 @@ fn spots_style(c: &Colors) -> String {
     style
 }
 
-fn tables_omarchy(diagram: &str, c: &Colors, font: Option<&str>) -> String {
+fn tables_styled(diagram: &str, pack: Pack, c: &Colors, font: Option<&str>) -> String {
     // A font name is read in `root` only.
     let font = font.map_or_else(String::new, |f| {
         format!("root {{\n  FontName {}\n}}\n", f.trim())
     });
+    let (hl_bg, hl_fg) = if pack == Pack::Editorial {
+        (EDITORIAL_ACCENT_FILL, EDITORIAL_ACCENT_TEXT)
+    } else {
+        (c.accent, c.background)
+    };
     format!(
         "{PLANTUML_MARK}{} (Omaspec)\n\
          <style>\n\
          {font}document {{\n  BackGroundColor {bg}\n  FontColor {text}\n}}\n\
          {diagram} {{\n  \
            node {{\n    BackGroundColor {surface}\n    LineColor {accent}\n    FontColor {text}\n  }}\n  \
-           highlight {{\n    BackGroundColor {accent}\n    FontColor {bg}\n  }}\n\
+           highlight {{\n    BackGroundColor {hl_bg}\n    FontColor {hl_fg}\n  }}\n\
          }}\n\
          </style>\n\
          {PLANTUML_END}\n",
-        Pack::Omarchy.name(),
+        pack.name(),
         bg = c.background,
         text = c.text,
         surface = c.surface,
@@ -863,9 +1035,9 @@ fn tables_omarchy(diagram: &str, c: &Colors, font: Option<&str>) -> String {
     )
 }
 
-/// The Omarchy pack for an `@startnwdiag` diagram, which PlantUML draws
-/// from its styles alone (`nwdiagDiagram`).
-fn network_omarchy(c: &Colors, font: Option<&str>) -> String {
+/// The Omarchy/editorial pack for an `@startnwdiag` diagram, which PlantUML
+/// draws from its styles alone (`nwdiagDiagram`).
+fn network_styled(pack: Pack, c: &Colors, font: Option<&str>) -> String {
     // A font name is read in `root` only.
     let font = font.map_or_else(String::new, |f| {
         format!("root {{\n  FontName {}\n}}\n", f.trim())
@@ -882,7 +1054,7 @@ fn network_omarchy(c: &Colors, font: Option<&str>) -> String {
          }}\n\
          </style>\n\
          {PLANTUML_END}\n",
-        Pack::Omarchy.name(),
+        pack.name(),
         bg = c.background,
         text = c.text,
         surface = c.surface,
@@ -906,6 +1078,7 @@ fn mermaid(pack: Pack, c: &Colors, font: Option<&str>) -> String {
         ),
         Pack::Sketch => format!(r#"{{"look": "handDrawn", {}}}"#, mermaid_painted(&SKETCH)),
         Pack::Vivid => format!("{{{}}}", mermaid_painted(&VIVID)),
+        Pack::Editorial => format!("{{{}}}", mermaid_painted(&EDITORIAL)),
         Pack::Omarchy => format!(
             r#"{{"theme": "base", "themeVariables": {{"background": "{bg}", "primaryColor": "{surface}", "primaryTextColor": "{text}", "primaryBorderColor": "{accent}", "lineColor": "{accent}", "secondaryColor": "{surface}", "tertiaryColor": "{bg}", "textColor": "{text}", "clusterBkg": "{bg}", "clusterBorder": "{muted}", "edgeLabelBackground": "{bg}", "actorBkg": "{surface}", "actorBorder": "{accent}", "actorLine": "{muted}", "activationBkgColor": "{surface}", "activationBorderColor": "{muted}", "noteBkg": "{note}", "noteBorderColor": "{muted}"}}}}"#,
             bg = c.background,
@@ -954,6 +1127,7 @@ mod tests {
         for pack in [
             Pack::Plain,
             Pack::Vivid,
+            Pack::Editorial,
             Pack::Sketch,
             Pack::Presentation,
             Pack::Omarchy,
@@ -995,6 +1169,7 @@ mod tests {
         for pack in [
             Pack::Plain,
             Pack::Vivid,
+            Pack::Editorial,
             Pack::Sketch,
             Pack::Presentation,
             Pack::Omarchy,
@@ -1027,6 +1202,7 @@ mod tests {
         for pack in [
             Pack::Plain,
             Pack::Vivid,
+            Pack::Editorial,
             Pack::Sketch,
             Pack::Presentation,
             Pack::Omarchy,

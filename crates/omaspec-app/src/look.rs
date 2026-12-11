@@ -39,6 +39,8 @@ pub enum Look {
     Sketch,
     /// A palette by kind on white.
     Vivid,
+    /// Hairlines, no shadows, neutral base on white, one accent for marked elements.
+    Editorial,
     /// The colors of the active Omarchy theme.
     Omarchy,
     /// Omaspec's light palette.
@@ -53,10 +55,11 @@ pub enum Look {
 }
 
 impl Look {
-    pub const ALL: [Look; 8] = [
+    pub const ALL: [Look; 9] = [
         Look::Plain,
         Look::Sketch,
         Look::Vivid,
+        Look::Editorial,
         Look::Omarchy,
         Look::Light,
         Look::Dark,
@@ -69,6 +72,7 @@ impl Look {
             Look::Plain => "plain",
             Look::Sketch => "sketch",
             Look::Vivid => "vivid",
+            Look::Editorial => "editorial",
             Look::Omarchy => "omarchy",
             Look::Light => "light",
             Look::Dark => "dark",
@@ -87,6 +91,7 @@ impl Look {
             Look::Plain => Kind::Pack(Pack::Plain),
             Look::Sketch => Kind::Pack(Pack::Sketch),
             Look::Vivid => Kind::Pack(Pack::Vivid),
+            Look::Editorial => Kind::Pack(Pack::Editorial),
             Look::Omarchy => Kind::Colors(Hex::of_omarchy()),
             Look::Light => Kind::Colors(Hex::from(&LIGHT)),
             Look::Dark => Kind::Colors(Hex::from(&DARK)),
@@ -136,6 +141,7 @@ impl Skin {
             LookPack::Sketch if look.colors.is_empty() => Kind::Pack(Pack::Sketch),
             LookPack::Sketch => Kind::Sketch(colors(&skin::SKETCH_COLORS)),
             LookPack::Vivid => Kind::Pack(Pack::Vivid),
+            LookPack::Editorial => Kind::Pack(Pack::Editorial),
             LookPack::Light => Kind::Colors(colors(&LIGHT)),
             LookPack::Dark => Kind::Colors(colors(&DARK)),
             LookPack::Auto => Kind::Auto(Hex::from(&LIGHT), Hex::from(&DARK)),
@@ -810,5 +816,233 @@ mod tests {
         for look in Look::ALL {
             assert_eq!(Look::from_name(look.name()), Some(look));
         }
+    }
+
+    /// REQ-195: `--look editorial` renders with 1-px hairlines, no `<filter>`,
+    /// no chromatic accent on unmarked diagrams, a single accent color ONLY
+    /// on marked nodes, and >= 4.5:1 text contrast everywhere.
+    #[test]
+    fn editorial_look_has_hairlines_no_filters_single_accent_and_high_contrast() {
+        let skin = Look::Editorial.skin().unwrap();
+        let mut maps = Maps::default();
+        let mut renderer = Renderer::new(&omaspec_render::Config {
+            java_fallback: false,
+            ..crate::commands::render_config()
+        });
+        let mut draw = |label: &str, text: &str, lang: Language| {
+            render(
+                &mut maps,
+                &mut renderer,
+                text,
+                lang,
+                None,
+                None,
+                Some(&skin),
+            )
+            .unwrap_or_else(|err| panic!("{label}: editorial look failed natively: {err:?}"))
+        };
+        let is_chromatic = |hex: &str| -> bool {
+            let h = hex.trim_start_matches('#');
+            if h.len() != 6 {
+                return false;
+            }
+            let Ok(r) = u8::from_str_radix(&h[0..2], 16) else {
+                return false;
+            };
+            let Ok(g) = u8::from_str_radix(&h[2..4], 16) else {
+                return false;
+            };
+            let Ok(b) = u8::from_str_radix(&h[4..6], 16) else {
+                return false;
+            };
+            r != g || g != b
+        };
+        let hex_colors = |svg: &str| -> Vec<String> {
+            let mut out = Vec::new();
+            let bytes = svg.as_bytes();
+            let mut i = 0;
+            while i + 7 <= bytes.len() {
+                if bytes[i] == b'#'
+                    && bytes[i + 1..i + 7].iter().all(|b| b.is_ascii_hexdigit())
+                    && !bytes.get(i + 7).is_some_and(|b| b.is_ascii_hexdigit())
+                {
+                    out.push(svg[i..i + 7].to_ascii_uppercase());
+                    i += 7;
+                } else {
+                    i += 1;
+                }
+            }
+            out
+        };
+        let assert_legible = |svg: &str, label: &str| {
+            let pairs = omaspec_render::contrast::pairs(svg).expect("contrast pairs");
+            assert!(!pairs.is_empty(), "{label}: no text pairs");
+            for pair in pairs {
+                if matches!(pair.kind, omaspec_render::contrast::Kind::Text(_)) {
+                    assert!(
+                        pair.ratio() >= 4.5,
+                        "{label}: text contrast {:.2} < 4.5 ({pair:?})",
+                        pair.ratio()
+                    );
+                }
+            }
+        };
+
+        // 1. Unmarked diagrams across both languages: no <filter>, no accent color, >= 4.5:1 contrast.
+        let unmarked = [
+            (
+                "puml-state",
+                Language::PlantUml,
+                "@startuml\n[*] --> Idle\nIdle --> Busy : run\n@enduml\n",
+            ),
+            (
+                "puml-class",
+                Language::PlantUml,
+                "@startuml\nclass Order\nclass Item\nOrder --> Item\n@enduml\n",
+            ),
+            (
+                "puml-component",
+                Language::PlantUml,
+                "@startuml\n[API] --> [Worker]\ndatabase DB\n[Worker] --> DB\n@enduml\n",
+            ),
+            (
+                "puml-seq",
+                Language::PlantUml,
+                "@startuml\nAlice -> Bob : hello\nBob --> Alice : ok\n@enduml\n",
+            ),
+            (
+                "puml-act",
+                Language::PlantUml,
+                "@startuml\nstart\npartition Work {\n  :Step one;\n  :Step two;\n}\nstop\n@enduml\n",
+            ),
+            (
+                "puml-mindmap",
+                Language::PlantUml,
+                "@startmindmap\n* Root\n** One\n** Two\n@endmindmap\n",
+            ),
+            (
+                "puml-json",
+                Language::PlantUml,
+                "@startjson\n{\"name\": \"Omaspec\", \"ok\": true}\n@endjson\n",
+            ),
+            (
+                "mmd-flow",
+                Language::Mermaid,
+                "flowchart TD\nA[Start] --> B[End]\n",
+            ),
+            (
+                "mmd-state",
+                Language::Mermaid,
+                "stateDiagram-v2\n[*] --> Idle\nIdle --> Busy : work\n",
+            ),
+            (
+                "mmd-class",
+                Language::Mermaid,
+                "classDiagram\nclass Order\nclass Item\nOrder --> Item\n",
+            ),
+            (
+                "mmd-seq",
+                Language::Mermaid,
+                "sequenceDiagram\nAlice->>Bob: hello\nBob-->>Alice: ok\n",
+            ),
+        ];
+        for (label, lang, src) in unmarked {
+            let rendered = draw(label, src, lang);
+            assert!(
+                !rendered.svg.contains("<filter"),
+                "{label}: unexpected <filter> in editorial SVG"
+            );
+            let chromatic: Vec<String> = hex_colors(&rendered.svg)
+                .into_iter()
+                .filter(|c| is_chromatic(c))
+                .collect();
+            assert!(
+                chromatic.is_empty(),
+                "{label}: unmarked editorial SVG has chromatic colors: {chromatic:?}"
+            );
+            assert_legible(&rendered.svg, label);
+        }
+
+        // 2. Marked node in Mermaid flowchart, state, and class (`:::accent`):
+        // only that node carries the editorial accent fill.
+        for (label, src) in [
+            (
+                "mmd-flow-marked",
+                "flowchart TD\nA[Neutral] --> B[Focus]:::accent\nB --> C[Plain]\n",
+            ),
+            (
+                "mmd-state-marked",
+                "stateDiagram-v2\n[*] --> Idle\nIdle --> Busy : go\nBusy:::accent\n",
+            ),
+            (
+                "mmd-class-marked",
+                "classDiagram\nclass Order\nclass Item:::accent\nOrder --> Item\n",
+            ),
+        ] {
+            let marked = draw(label, src, Language::Mermaid);
+            assert!(!marked.svg.contains("<filter"), "{label}");
+            assert_eq!(
+                marked
+                    .svg
+                    .matches(omaspec_core::skin::EDITORIAL_ACCENT_FILL)
+                    .count(),
+                1,
+                "{label}: only the marked node should carry the accent fill: {}",
+                marked.svg
+            );
+            assert_eq!(
+                marked
+                    .svg
+                    .matches(omaspec_core::skin::EDITORIAL_ACCENT_BORDER)
+                    .count(),
+                1,
+                "{label}: only the marked node should carry the accent border: {}",
+                marked.svg
+            );
+            assert_legible(&marked.svg, label);
+        }
+
+        // 3. Marked node in PlantUML state & structure (`<<accent>>`), and
+        // explicit dark color (`#1D4ED8`) turned into a legible tint (NOT white).
+        for (label, src) in [
+            (
+                "puml-state-marked",
+                "@startuml\nstate Neutral\nstate Focus <<accent>>\nNeutral --> Focus\n@enduml\n",
+            ),
+            (
+                "puml-struct-marked",
+                "@startuml\nrectangle Neutral\nrectangle Focus <<accent>>\nNeutral --> Focus\n@enduml\n",
+            ),
+        ] {
+            let marked = draw(label, src, Language::PlantUml);
+            assert!(!marked.svg.contains("<filter"), "{label}");
+            assert_eq!(
+                marked
+                    .svg
+                    .matches(omaspec_core::skin::EDITORIAL_ACCENT_FILL)
+                    .count(),
+                1,
+                "{label}: {}",
+                marked.svg
+            );
+            assert_legible(&marked.svg, label);
+        }
+
+        let puml_explicit = draw(
+            "puml-state-explicit-dark-accent",
+            "@startuml\nstate Neutral\nstate Focus #1D4ED8\nNeutral --> Focus\n@enduml\n",
+            Language::PlantUml,
+        );
+        assert!(!puml_explicit.svg.contains("<filter"));
+        let chromatic: Vec<String> = hex_colors(&puml_explicit.svg)
+            .into_iter()
+            .filter(|c| is_chromatic(c))
+            .collect();
+        assert!(
+            !chromatic.is_empty(),
+            "explicit accent color must stay chromatic (not bleached to white): {}",
+            puml_explicit.svg
+        );
+        assert_legible(&puml_explicit.svg, "puml-state-explicit-dark-accent");
     }
 }

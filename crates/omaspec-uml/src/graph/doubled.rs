@@ -342,7 +342,7 @@ pub(super) fn order_ranks(
                     } else {
                         nest::By::Succs
                     };
-                    nest::sort_row(&mut rows[rank], slots, &pos, by, frames, keys, false);
+                    nest::sort_row(&mut rows[rank], slots, &pos, by, frames, keys, false, false);
                 }
                 _ => {
                     let pos = super::positions(rows, slots.len());

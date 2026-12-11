@@ -320,6 +320,10 @@ pub const TABLE: &[Entry] = &[
         .menu(Edit)
         .child("Skin")
         .short("Vivid"),
+    cmd("Skin: editorial", "", Command::Skin(Some(Pack::Editorial)))
+        .menu(Edit)
+        .child("Skin")
+        .short("Editorial"),
     cmd("Skin: remove", "", Command::Skin(None))
         .menu(Edit)
         .child("Skin")

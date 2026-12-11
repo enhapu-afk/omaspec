@@ -15,9 +15,25 @@ use omaspec_uml::structure::{Skinparam, draw_mapped, from_mermaid};
 /// The SVG and its map of lines, or `None` when this drawer leaves the
 /// diagram to mmdr. Lines by hand (docs/adr/0016) are drawn here.
 pub fn try_draw(theme: &Theme, source: &str) -> Option<(String, Map)> {
-    let mut diagram = from_mermaid(source)?;
-    diagram.frame.skinparams = skin_of(theme)?;
-    diagram.frame.skinparams.extend(super::sketch_param(source));
+    let prepared = super::editorial_class_defs(source);
+    let mut diagram = from_mermaid(&prepared)?;
+    let mut params = skin_of(theme)?;
+    if omaspec_core::skin::current(source) == Some(omaspec_core::skin::Pack::Editorial) {
+        let mut add = |key: &str, value: &str| {
+            params.push(Skinparam {
+                key: key.to_owned(),
+                value: value.to_owned(),
+                line: 0,
+                declared: None,
+            });
+        };
+        add("shadowing", "false");
+        add("arrowThickness", "1");
+        add("noteBorderThickness", "1");
+    }
+    params.extend(super::sketch_param(source));
+    params.append(&mut diagram.frame.skinparams);
+    diagram.frame.skinparams = params;
     diagram.frame.by_hand = omaspec_uml::hand::numbered(source);
     diagram.frame.held = omaspec_uml::hand::held(source);
     diagram.frame.unplaced = diagram.root.hold(&diagram.frame.held);

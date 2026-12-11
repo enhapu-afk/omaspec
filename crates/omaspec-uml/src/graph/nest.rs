@@ -678,7 +678,7 @@ pub(super) fn order_cross_holds(
         for row in boxes.iter_mut() {
             if frames_disagree(row, frames, &keys) {
                 let row_pos = positions(std::slice::from_ref(row), slots);
-                sort_row(row, slots, &row_pos, By::Place, frames, &keys, false);
+                sort_row(row, slots, &row_pos, By::Place, frames, &keys, false, false);
             }
         }
     }
@@ -780,6 +780,7 @@ pub(super) enum By {
 /// sibling frames in the order of `keys`. `frames` holds the frames
 /// around each slot, outermost first. A slot with no neighbor keeps its
 /// place.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sort_row(
     row: &mut [usize],
     slots: &[Slot],
@@ -788,6 +789,7 @@ pub(super) fn sort_row(
     frames: &[Vec<usize>],
     keys: &[f32],
     clamp_dead: bool,
+    hold_unframed: bool,
 ) {
     let mut bary: Vec<(f32, bool)> = row
         .iter()
@@ -795,7 +797,17 @@ pub(super) fn sort_row(
             let s = &slots[slot];
             let neighbors: Vec<usize> = match by {
                 By::Preds => s.preds.clone(),
+                // When the whole layout already has zero crossings, keep
+                // unframed real boxes from jumping across sibling frames
+                // purely on normalized-position drift when a neighbor rank
+                // gains a node (REQ-002).
+                By::Succs if hold_unframed && s.real.is_some() && frames[slot].is_empty() => {
+                    Vec::new()
+                }
                 By::Succs => s.succs.clone(),
+                By::Both if hold_unframed && s.real.is_some() && frames[slot].is_empty() => {
+                    Vec::new()
+                }
                 By::Both => {
                     // When a real box's successors hang exclusively from it (no
                     // other parent anchors them), pulling the box toward their

@@ -4,7 +4,16 @@
 use super::*;
 
 /// Places every slot across the flow.
-pub(super) fn place_across(slots: &mut [Slot], rows: &[Vec<usize>], held_real: &[bool]) {
+pub(super) fn place_across(
+    nodes: &[Node],
+    slots: &mut [Slot],
+    rows: &[Vec<usize>],
+    held_real: &[bool],
+) {
+    let flat: Vec<bool> = slots
+        .iter()
+        .map(|slot| slot.real.is_some_and(|real| nodes[real].flat))
+        .collect();
     let widths: Vec<f32> = rows.iter().map(|row| row_width(slots, row)).collect();
     let max_width = widths.iter().copied().fold(0.0, f32::max);
     for (row, width) in rows.iter().zip(widths) {
@@ -17,7 +26,7 @@ pub(super) fn place_across(slots: &mut [Slot], rows: &[Vec<usize>], held_real: &
             }
         }
     }
-    straighten(slots, rows, held_real);
+    straighten(slots, rows, held_real, &flat);
 }
 
 /// The same with frames, which keep their padding and stay apart on every
@@ -84,7 +93,7 @@ pub(super) fn place_framed(
             (0..rows.len().saturating_sub(1)).rev().collect()
         };
         for rank in ranks {
-            let wants = row_wants(slots, &rows[rank], down, &flat, &follows);
+            let wants = row_wants(slots, &rows[rank], down, &flat, &follows, held_real);
             placer.fit(slots, &mut borders, &wants);
         }
     }
@@ -115,6 +124,7 @@ pub(super) fn row_wants(
     down: bool,
     flat: &[bool],
     follows: &[Option<Vec<usize>>],
+    held_real: &[bool],
 ) -> Vec<(usize, f32, f32)> {
     row.iter()
         .map(|&slot| {
@@ -154,9 +164,23 @@ pub(super) fn row_wants(
             let (want, weight) = if neighbors.is_empty() {
                 (own, 0.05)
             } else {
-                let sum: f32 = neighbors.iter().map(|&n| toward(n)).sum();
+                // In upward passes, an unlabelled flat dead-end leaf can follow
+                // its parent in the downward pass; pull toward it more gently so
+                // adding a leaf box does not drag an established spine sideways
+                // (REQ-002).
+                let mut sum = 0.0;
+                let mut total = 0.0;
+                for &n in neighbors {
+                    let soft = !down
+                        && s.real.is_some()
+                        && slots[n].pack_cross == 0.0
+                        && dead_end_leaf(slots, held_real, n).is_some_and(|leaf| flat[leaf]);
+                    let w = if soft { 0.25 } else { 1.0 };
+                    sum += toward(n) * w;
+                    total += w;
+                }
                 let weight = if s.real.is_none() { 2.0 } else { 1.0 };
-                (sum / neighbors.len() as f32, weight)
+                (sum / total, weight)
             };
             (slot, want - s.before - s.box_cross / 2.0, weight)
         })
@@ -349,7 +373,12 @@ pub(super) fn gap(slots: &[Slot], a: usize, b: usize) -> f32 {
 /// connect to, keeping their order and gaps, so a line between two boxes
 /// runs straight where it can. A few passes down and up; each fits one
 /// rank by least squares under its order.
-pub(super) fn straighten(slots: &mut [Slot], rows: &[Vec<usize>], held_real: &[bool]) {
+pub(super) fn straighten(
+    slots: &mut [Slot],
+    rows: &[Vec<usize>],
+    held_real: &[bool],
+    flat: &[bool],
+) {
     for pass in 0..STRAIGHTEN_PASSES {
         let down = pass % 2 == 0;
         let ranks: Vec<usize> = if down {
@@ -358,7 +387,7 @@ pub(super) fn straighten(slots: &mut [Slot], rows: &[Vec<usize>], held_real: &[b
             (0..rows.len().saturating_sub(1)).rev().collect()
         };
         for rank in ranks {
-            fit_row(slots, &rows[rank], down);
+            fit_row(slots, &rows[rank], down, held_real, flat);
         }
     }
     tuck_dead_ends_unframed(slots, rows, held_real);
@@ -576,7 +605,13 @@ pub(super) fn tuck_dead_ends_framed(
 /// line passing through counts double, so long lines stay straight; a box
 /// with no neighbor barely pulls, and wants to stay beside the box it
 /// stands next to in its rank, so it goes where that one goes.
-pub(super) fn fit_row(slots: &mut [Slot], row: &[usize], down: bool) {
+pub(super) fn fit_row(
+    slots: &mut [Slot],
+    row: &[usize],
+    down: bool,
+    held_real: &[bool],
+    flat: &[bool],
+) {
     let lone: Vec<bool> = row
         .iter()
         .map(|&slot| slots[slot].preds.is_empty() && slots[slot].succs.is_empty())
@@ -594,9 +629,19 @@ pub(super) fn fit_row(slots: &mut [Slot], row: &[usize], down: bool) {
             let (want, weight) = if neighbors.is_empty() {
                 (center(s), 0.05)
             } else {
-                let sum: f32 = neighbors.iter().map(|&n| center(&slots[n])).sum();
+                let mut sum = 0.0;
+                let mut total = 0.0;
+                for &n in neighbors {
+                    let soft = !down
+                        && s.real.is_some()
+                        && slots[n].pack_cross == 0.0
+                        && dead_end_leaf(slots, held_real, n).is_some_and(|leaf| flat[leaf]);
+                    let w = if soft { 0.25 } else { 1.0 };
+                    sum += center(&slots[n]) * w;
+                    total += w;
+                }
                 let weight = if s.real.is_none() { 2.0 } else { 1.0 };
-                (sum / neighbors.len() as f32, weight)
+                (sum / total, weight)
             };
             (slot, want - s.before - s.box_cross / 2.0, weight)
         })

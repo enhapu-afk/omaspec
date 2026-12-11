@@ -1511,6 +1511,52 @@ fn render_takes_a_look_and_keeps_the_file_s_source() {
     assert!(svg.contains("@media (prefers-color-scheme: dark)"));
     assert_eq!(embed::source_from_svg(&svg).unwrap().code, code);
 
+    // REQ-195: `--look editorial` renders hairlines with no filters and no accent color
+    // when no node is marked, and highlights only a marked node.
+    let editorial = out("editorial.svg");
+    assert_eq!(
+        omaspec(&["render", path, "--look", "editorial", "-o", &editorial])
+            .status
+            .code(),
+        Some(0)
+    );
+    let svg = fs::read_to_string(&editorial).unwrap();
+    assert!(!svg.contains("<filter"), "editorial must not emit filters");
+    assert!(
+        !svg.contains(omaspec_core::skin::EDITORIAL_ACCENT_FILL),
+        "unmarked editorial diagram must not carry accent fill"
+    );
+    assert_eq!(embed::source_from_svg(&svg).unwrap().code, code);
+
+    let marked_file = dir.join("marked.mmd");
+    fs::write(
+        &marked_file,
+        "flowchart TD\nA[Base] --> B[Focus]:::accent\nB --> C[End]\n",
+    )
+    .unwrap();
+    let marked_svg = out("editorial-marked.svg");
+    assert_eq!(
+        omaspec(&[
+            "render",
+            marked_file.to_str().unwrap(),
+            "--look",
+            "editorial",
+            "-o",
+            &marked_svg
+        ])
+        .status
+        .code(),
+        Some(0)
+    );
+    let svg = fs::read_to_string(&marked_svg).unwrap();
+    assert!(!svg.contains("<filter"), "editorial must not emit filters");
+    assert_eq!(
+        svg.matches(omaspec_core::skin::EDITORIAL_ACCENT_FILL)
+            .count(),
+        1,
+        "only the marked node carries the editorial accent fill"
+    );
+
     // auto is an SVG's: a PNG is light or dark.
     let png = omaspec(&["render", path, "--look", "auto", "-o", &out("auto.png")]);
     assert_eq!(png.status.code(), Some(2));

@@ -70,7 +70,8 @@ pub fn look_of(source: &str) -> Option<Look> {
             .next_back()
             .unwrap_or(Color::WHITE)
     };
-    if from.is_dark() == to.is_dark() {
+    let editorial = lines[first].trim().contains("skin: editorial");
+    if from.is_dark() == to.is_dark() && !editorial {
         return None;
     }
     let own: Vec<Color> = lines[..first]
@@ -110,10 +111,18 @@ impl Look {
     }
 
     /// `color` on the look's paper: its hue, at the lightness as far
-    /// from that paper as it was from the file's, on the other side.
+    /// from that paper as it was from the file's, on the other side. When
+    /// both papers share the same lightness (such as `--look editorial`
+    /// enforcing contrast on a user-colored node), move the color to a
+    /// legible tint of the same hue instead of clamping it to paper white.
     pub fn turn(&self, color: Color) -> Color {
         let (l, ..) = oklab(color);
-        self.at(color, (self.to - (l - self.from)).clamp(0.0, 1.0))
+        let target = if (self.from - self.to).abs() < 0.1 {
+            if self.paper.is_dark() { 0.25 } else { 0.88 }
+        } else {
+            (self.to - (l - self.from)).clamp(0.0, 1.0)
+        };
+        self.at(color, target)
     }
 
     /// `color` at the OKLab `lightness`, its hue kept, giving up as much

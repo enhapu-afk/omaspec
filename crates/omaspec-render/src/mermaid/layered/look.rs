@@ -31,6 +31,10 @@ pub(super) struct Palette {
     pub decision: Option<(Paint, Color)>,
     pub terminal: Option<(Paint, Color)>,
     pub store: Option<(Paint, Color)>,
+    /// Whether the editorial skin pack is active (REQ-195): unmarked nodes
+    /// stay neutral with 1-px hairlines, and `accent` / `highlight` classes
+    /// take the single editorial accent color unless defined by the author.
+    pub editorial: bool,
 }
 
 /// The colors of `theme`, and, with a skin pack in `source`, the colors
@@ -43,7 +47,9 @@ pub(super) fn palette(theme: &Theme, source: &str) -> Option<Palette> {
     let border = must_color(&theme.primary_border_color)?;
     let line = must_color(&theme.line_color)?;
     let background = must_color(&theme.background)?;
-    let packed = omaspec_core::skin::current(source).is_some();
+    let pack = omaspec_core::skin::current(source);
+    let packed = pack.is_some();
+    let editorial = pack == Some(omaspec_core::skin::Pack::Editorial);
     let init = packed
         .then(|| super::super::head::init(source).ok().flatten())
         .flatten();
@@ -87,6 +93,7 @@ pub(super) fn palette(theme: &Theme, source: &str) -> Option<Palette> {
         decision,
         terminal,
         store,
+        editorial,
     })
 }
 
@@ -188,14 +195,16 @@ fn dash_of(value: &str) -> Option<Option<(f32, f32)>> {
 }
 
 /// The style of a node or subgraph: `classDef default` (Mermaid gives it to
-/// every node), its classes, then its own `style` lines.
-pub(super) fn styled_node(graph: &Graph, id: &str) -> NodeStyle {
+/// every node), its classes, then its own `style` lines. Under
+/// `--look editorial` (`editorial`), classes named `accent` or `highlight`
+/// without a user `classDef` take the single editorial accent palette.
+pub(super) fn styled_node(graph: &Graph, id: &str, editorial: bool) -> NodeStyle {
     let mut style = NodeStyle::default();
     if let Some(def) = graph.class_defs.get("default") {
         overlay_node(&mut style, def);
     }
-    apply_classes(&mut style, graph, graph.node_classes.get(id));
-    apply_classes(&mut style, graph, graph.subgraph_classes.get(id));
+    apply_classes(&mut style, graph, graph.node_classes.get(id), editorial);
+    apply_classes(&mut style, graph, graph.subgraph_classes.get(id), editorial);
     if let Some(add) = graph.node_styles.get(id) {
         overlay_node(&mut style, add);
     }
@@ -205,13 +214,25 @@ pub(super) fn styled_node(graph: &Graph, id: &str) -> NodeStyle {
     style
 }
 
-fn apply_classes(style: &mut NodeStyle, graph: &Graph, names: Option<&Vec<String>>) {
+fn apply_classes(
+    style: &mut NodeStyle,
+    graph: &Graph,
+    names: Option<&Vec<String>>,
+    editorial: bool,
+) {
     let Some(names) = names else {
         return;
     };
     for name in names {
         if let Some(def) = graph.class_defs.get(name) {
             overlay_node(style, def);
+        } else if editorial
+            && (name.eq_ignore_ascii_case("accent") || name.eq_ignore_ascii_case("highlight"))
+        {
+            style.fill = Some(omaspec_core::skin::EDITORIAL_ACCENT_FILL.to_owned());
+            style.stroke = Some(omaspec_core::skin::EDITORIAL_ACCENT_BORDER.to_owned());
+            style.text_color = Some(omaspec_core::skin::EDITORIAL_ACCENT_TEXT.to_owned());
+            style.stroke_width = Some(1.0);
         }
     }
 }

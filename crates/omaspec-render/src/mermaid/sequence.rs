@@ -85,6 +85,23 @@ fn skin_of(theme: &Theme, source: &str) -> Option<Vec<Skinparam>> {
     add("noteBackgroundColor", &theme.sequence_note_fill);
     add("noteBorderColor", &theme.sequence_note_border);
     add("noteFontColor", &theme.text_color);
+    if omaspec_core::skin::current(source) == Some(omaspec_core::skin::Pack::Editorial) {
+        add("shadowing", "false");
+        add("arrowThickness", "1");
+        add("sequenceGroupBorderThickness", "1");
+        add("noteBorderThickness", "1");
+        for element in [
+            "participant",
+            "actor",
+            "boundary",
+            "control",
+            "entity",
+            "database",
+            "sequenceBox",
+        ] {
+            add(&format!("{element}BorderThickness"), "1");
+        }
+    }
     let fonts = omaspec_core::settings::sequence_fonts(source);
     if let Some(size) = fonts.actor {
         let size = plain_number(size);

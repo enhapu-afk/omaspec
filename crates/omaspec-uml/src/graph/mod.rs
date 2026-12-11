@@ -919,7 +919,7 @@ fn in_ranks(
             }
         }
         None => {
-            place_across(&mut slots, &rows, &held_real);
+            place_across(nodes, &mut slots, &rows, &held_real);
             ports = self::ports(nodes, &slots, &chains, edges, &labels);
             for (row, wants) in rows
                 .iter()
@@ -1668,7 +1668,16 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
     let pos = nest::positions(rows, slots);
     let keys = nest::keys(rows, &pos, frames, count);
     for row in rows.iter_mut() {
-        nest::sort_row(row, slots, &pos, nest::By::Place, frames, &keys, false);
+        nest::sort_row(
+            row,
+            slots,
+            &pos,
+            nest::By::Place,
+            frames,
+            &keys,
+            false,
+            false,
+        );
     }
     let mut best = (order::crossings(rows, slots), rows.to_vec());
     for _ in 0..4 {
@@ -1677,7 +1686,16 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
         if let Some(first) = rows.first_mut()
             && nest::frames_disagree(first, frames, &keys)
         {
-            nest::sort_row(first, slots, &pos, nest::By::Place, frames, &keys, false);
+            nest::sort_row(
+                first,
+                slots,
+                &pos,
+                nest::By::Place,
+                frames,
+                &keys,
+                false,
+                false,
+            );
         }
         for rank in 1..rows.len() {
             let pos = nest::positions(rows, slots);
@@ -1689,6 +1707,7 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
                 frames,
                 &keys,
                 false,
+                false,
             );
         }
         let pos = nest::positions(rows, slots);
@@ -1696,8 +1715,18 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
         if let Some(last) = rows.last_mut()
             && nest::frames_disagree(last, frames, &keys)
         {
-            nest::sort_row(last, slots, &pos, nest::By::Place, frames, &keys, false);
+            nest::sort_row(
+                last,
+                slots,
+                &pos,
+                nest::By::Place,
+                frames,
+                &keys,
+                false,
+                false,
+            );
         }
+        let clean = order::crossings(rows, slots) == 0;
         for rank in (0..rows.len().saturating_sub(1)).rev() {
             let pos = nest::positions(rows, slots);
             let clamp_dead = order::between_ranks(&rows[rank], &rows[rank + 1], slots) == 0
@@ -1710,6 +1739,7 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
                 frames,
                 &keys,
                 clamp_dead,
+                clean,
             );
         }
         order::transpose(rows, slots, |a, b| frames[a] == frames[b]);
@@ -1722,6 +1752,7 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
     // between where it comes from and where it goes.
     let pos = nest::positions(rows, slots);
     let keys = nest::keys(rows, &pos, frames, count);
+    let clean = order::crossings(rows, slots) == 0;
     for rank in 0..rows.len() {
         let pos = nest::positions(rows, slots);
         let clamp_dead = (rank == 0
@@ -1736,6 +1767,7 @@ fn sweep_framed(rows: &mut [Vec<usize>], slots: &[Slot], frames: &[Vec<usize>], 
             frames,
             &keys,
             clamp_dead,
+            clean,
         );
     }
     // The order that crosses least stays, and two neighbors in the same

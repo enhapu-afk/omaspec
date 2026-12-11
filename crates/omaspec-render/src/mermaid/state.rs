@@ -13,9 +13,24 @@ use super::{font_name, plain_number};
 /// The SVG and its map, or `None` when mmdr draws the diagram. `fenced`
 /// is the text inside a Markdown fence, on its own lines.
 pub fn try_draw(theme: &Theme, fenced: &str, over: super::Over) -> Option<(String, Map)> {
-    let mut diagram = from_mermaid(fenced)?;
+    let prepared = super::editorial_class_defs(fenced);
+    let mut diagram = from_mermaid(&prepared)?;
     // The theme first; the states' own colors over it.
     let mut params = skin_of(theme)?;
+    if omaspec_core::skin::current(fenced) == Some(omaspec_core::skin::Pack::Editorial) {
+        let mut add = |key: &str, value: &str| {
+            params.push(Skinparam {
+                key: key.to_owned(),
+                value: value.to_owned(),
+                line: 0,
+                declared: None,
+            });
+        };
+        add("shadowing", "false");
+        add("arrowThickness", "1");
+        add("stateBorderThickness", "1");
+        add("noteBorderThickness", "1");
+    }
     params.extend(super::sketch_param(fenced));
     params.append(&mut diagram.frame.skinparams);
     diagram.frame.skinparams = params;

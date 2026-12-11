@@ -15,8 +15,10 @@ use crate::svg::{Align, Canvas, Layer, Stroke};
 use crate::text::{self, Block, Family, Font};
 
 const BOX_W: f32 = 150.0;
+/// Widest a timeline card grows for a single long unbreakable word before
+/// breaking the word itself across lines.
+const MAX_BOX_W: f32 = 240.0;
 const GAP: f32 = 50.0;
-const STEP: f32 = BOX_W + GAP;
 const SECTION_H: f32 = 44.0;
 const PERIOD_H: f32 = 50.0;
 const EVENT_H: f32 = 40.0;
@@ -27,7 +29,8 @@ const INSET: f32 = 8.0;
 const DOWN_X: f32 = 28.0;
 const ARROW_X: f32 = 8.0;
 const BESIDE: f32 = 24.0;
-const EVENT_STEP: f32 = BOX_W + 16.0;
+const EVENT_GAP_X: f32 = 16.0;
+#[cfg(test)]
 const ROW: f32 = PERIOD_H + GAP;
 /// The default timeline scale: Mermaid's `cScale`, darkened once. A theme
 /// replaces it.
@@ -128,13 +131,13 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
     // the timeline drawn as a whole.
     canvas.whole();
     let names = Names::of(diagram);
-    if diagram.down {
-        paint_down(&mut canvas, diagram, (family, &names), top)?;
+    let total_width = if diagram.down {
+        paint_down(&mut canvas, diagram, (family, &names), top)?
     } else {
-        paint_across(&mut canvas, diagram, (family, &names), top)?;
-    }
+        paint_across(&mut canvas, diagram, (family, &names), top)?
+    };
     if let Some(block) = &title {
-        let (x, align) = title_anchor(diagram);
+        let (x, align) = title_anchor(diagram, total_width);
         canvas.part("title", |canvas| {
             canvas.text(Layer::Front, block, (x, 0.0), align);
         });
@@ -205,17 +208,14 @@ fn at(names: &[String], slot: usize) -> &str {
     names.get(slot).map_or("", String::as_str)
 }
 
-fn title_anchor(diagram: &Diagram) -> (f32, Align) {
+fn title_anchor(diagram: &Diagram, total_width: f32) -> (f32, Align) {
     if diagram.period_count() == 0 {
         return (0.0, Align::Left);
     }
     if diagram.down {
-        let width = diagram.sections.iter().map(row_width).fold(0.0, f32::max);
-        return (DOWN_X + width / 2.0, Align::Center);
+        return (DOWN_X + total_width / 2.0, Align::Center);
     }
-    let count = diagram.period_count();
-    let width = (count - 1) as f32 * STEP + BOX_W;
-    (width / 2.0, Align::Center)
+    (total_width / 2.0, Align::Center)
 }
 
 fn paint_across(
@@ -223,14 +223,17 @@ fn paint_across(
     diagram: &Diagram,
     (family, names): (Family, &Names),
     top: f32,
-) -> Result<(), Declined> {
+) -> Result<f32, Declined> {
     let bands = diagram
         .sections
         .iter()
         .any(|section| !section.label.is_empty());
+    let col_widths = across_widths(diagram, family)?;
+    let col_xs = column_offsets(&col_widths, GAP);
     let period_y = if bands { top + SECTION_H + 16.0 } else { top };
-    let event_y = period_y + PERIOD_H + 28.0;
-    let depth = event_depth(diagram, family)?;
+    let period_h = across_period_height(diagram, &col_widths, family)?;
+    let event_y = period_y + period_h + 28.0;
+    let depth = event_depth_in(diagram, &col_widths, family)?;
     let line_bottom = if depth > 0.0 {
         event_y + depth + 12.0
     } else {
@@ -239,23 +242,28 @@ fn paint_across(
     let arrow_y = if depth > 0.0 {
         line_bottom + 28.0
     } else {
-        period_y + PERIOD_H + 36.0
+        period_y + period_h + 36.0
     };
     let place = Place {
         section_y: top,
         period_y,
+        period_h,
         event_y,
         line_bottom,
         arrow_y,
         bands,
+        col_xs: &col_xs,
+        col_widths: &col_widths,
     };
     paint(canvas, diagram, (family, names), &place)?;
-    let count = diagram.period_count();
-    if count > 0 {
-        let width = (count - 1) as f32 * STEP + BOX_W;
+    let width = col_widths
+        .last()
+        .zip(col_xs.last())
+        .map_or(0.0, |(&w, &x)| x + w);
+    if width > 0.0 {
         paint_arrow(canvas, width, place.arrow_y, diagram.look.ink);
     }
-    Ok(())
+    Ok(width)
 }
 
 impl Diagram {
@@ -277,14 +285,171 @@ fn title_block(diagram: &Diagram, family: Family) -> Result<Option<Block>, Decli
         .map_err(|reason| Declined::at(title.line, reason))
 }
 
+/// How wide a card needs to be for `words`: `BOX_W` when its words fit, or
+/// wider up to `MAX_BOX_W` for a single long unbreakable word (such as a
+/// German compound word).
+fn needed_card_width(
+    words: &str,
+    diagram: &Diagram,
+    family: Family,
+    line: usize,
+) -> Result<f32, Declined> {
+    let font = Font::new(diagram.look.label_size, Color::BLACK);
+    let block = text::wrapped(words, font, family, BOX_W - 2.0 * INSET)
+        .map_err(|reason| Declined::at(line, reason))?;
+    if block.width <= BOX_W - 2.0 * INSET {
+        Ok(BOX_W)
+    } else {
+        Ok((block.width + 2.0 * INSET).ceil().min(MAX_BOX_W))
+    }
+}
+
+/// Breaks any single plain token wider than `max_width` across lines so a
+/// card's words never overflow past its border while leaving `[[…]]` links
+/// intact.
+fn break_overlong(
+    words: &str,
+    font: Font,
+    family: Family,
+    max_width: f32,
+) -> Result<String, String> {
+    let mut paragraphs = Vec::new();
+    for para in words.split('\n') {
+        let mut out_words = Vec::new();
+        let mut rest = para;
+        while !rest.is_empty() {
+            rest = rest.trim_start();
+            if rest.is_empty() {
+                break;
+            }
+            if rest.starts_with("[[")
+                && let Some(end) = rest.find("]]")
+            {
+                out_words.push(rest[..end + 2].to_owned());
+                rest = &rest[end + 2..];
+                continue;
+            }
+            let next = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            let token = &rest[..next];
+            rest = &rest[next..];
+            if text::block(token, font, family)?.width <= max_width {
+                out_words.push(token.to_owned());
+                continue;
+            }
+            let mut piece = String::new();
+            for ch in token.chars() {
+                let mut candidate = piece.clone();
+                candidate.push(ch);
+                if !piece.is_empty() && text::block(&candidate, font, family)?.width > max_width {
+                    out_words.push(std::mem::take(&mut piece));
+                }
+                piece.push(ch);
+            }
+            if !piece.is_empty() {
+                out_words.push(piece);
+            }
+        }
+        paragraphs.push(out_words.join(" "));
+    }
+    Ok(paragraphs.join("\n"))
+}
+
+/// A card's words, wrapped inside `card_width` (breaking at spaces first,
+/// and inside any single token still wider than the card).
+fn card_words_in(
+    words: &str,
+    diagram: &Diagram,
+    ink: Color,
+    family: Family,
+    line: usize,
+    card_width: f32,
+) -> Result<Block, Declined> {
+    let font = Font::new(diagram.look.label_size, ink);
+    let max_width = (card_width - 2.0 * INSET).max(1.0);
+    let block = text::wrapped(words, font, family, max_width)
+        .map_err(|reason| Declined::at(line, reason))?;
+    if block.width <= max_width {
+        return Ok(block);
+    }
+    let broken = break_overlong(words, font, family, max_width)
+        .map_err(|reason| Declined::at(line, reason))?;
+    text::wrapped(&broken, font, family, max_width).map_err(|reason| Declined::at(line, reason))
+}
+
+/// Column widths for a horizontal timeline, one per period.
+fn across_widths(diagram: &Diagram, family: Family) -> Result<Vec<f32>, Declined> {
+    let mut widths = Vec::with_capacity(diagram.period_count());
+    for period in diagram.sections.iter().flat_map(|s| s.periods.iter()) {
+        let mut w = needed_card_width(&period.label, diagram, family, period.line)?;
+        for event in &period.events {
+            w = w.max(needed_card_width(
+                &event.label,
+                diagram,
+                family,
+                event.line,
+            )?);
+        }
+        widths.push(w);
+    }
+    Ok(widths)
+}
+
+fn column_offsets(widths: &[f32], gap: f32) -> Vec<f32> {
+    let mut offsets = Vec::with_capacity(widths.len());
+    let mut x = 0.0;
+    for &w in widths {
+        offsets.push(x);
+        x += w + gap;
+    }
+    offsets
+}
+
+fn across_period_height(
+    diagram: &Diagram,
+    col_widths: &[f32],
+    family: Family,
+) -> Result<f32, Declined> {
+    let mut tallest = PERIOD_H;
+    for (index, period) in diagram
+        .sections
+        .iter()
+        .flat_map(|s| s.periods.iter())
+        .enumerate()
+    {
+        let block = card_words_in(
+            &period.label,
+            diagram,
+            Color::BLACK,
+            family,
+            period.line,
+            col_widths[index],
+        )?;
+        tallest = tallest.max(card_height(&block, PERIOD_H));
+    }
+    Ok(tallest)
+}
+
 /// How far down the events of the period with the most reach, each card
 /// as tall as its words need.
-fn event_depth(diagram: &Diagram, family: Family) -> Result<f32, Declined> {
+fn event_depth_in(diagram: &Diagram, col_widths: &[f32], family: Family) -> Result<f32, Declined> {
     let mut deepest: f32 = 0.0;
-    for period in diagram.sections.iter().flat_map(|s| s.periods.iter()) {
+    for (index, period) in diagram
+        .sections
+        .iter()
+        .flat_map(|s| s.periods.iter())
+        .enumerate()
+    {
         let mut depth = 0.0;
+        let width = col_widths[index];
         for (slot, event) in period.events.iter().enumerate() {
-            let block = card_words(&event.label, diagram, Color::BLACK, family, event.line)?;
+            let block = card_words_in(
+                &event.label,
+                diagram,
+                Color::BLACK,
+                family,
+                event.line,
+                width,
+            )?;
             depth += card_height(&block, EVENT_H) + if slot > 0 { EVENT_GAP } else { 0.0 };
         }
         deepest = deepest.max(depth);
@@ -292,8 +457,16 @@ fn event_depth(diagram: &Diagram, family: Family) -> Result<f32, Declined> {
     Ok(deepest)
 }
 
+/// How far down the events of the period with the most reach, at default width.
+#[cfg(test)]
+fn event_depth(diagram: &Diagram, family: Family) -> Result<f32, Declined> {
+    let widths = across_widths(diagram, family)?;
+    event_depth_in(diagram, &widths, family)
+}
+
 /// A card's words, broken at spaces to stay inside it, as Mermaid breaks
 /// them.
+#[cfg(test)]
 fn card_words(
     words: &str,
     diagram: &Diagram,
@@ -301,9 +474,7 @@ fn card_words(
     family: Family,
     line: usize,
 ) -> Result<Block, Declined> {
-    let font = Font::new(diagram.look.label_size, ink);
-    text::wrapped(words, font, family, BOX_W - 2.0 * INSET)
-        .map_err(|reason| Declined::at(line, reason))
+    card_words_in(words, diagram, ink, family, line, BOX_W)
 }
 
 /// How tall a card is with `block` in it: `least`, or more for its words.
@@ -311,20 +482,23 @@ fn card_height(block: &Block, least: f32) -> f32 {
     least.max(block.height + 2.0 * INSET)
 }
 
-struct Place {
+struct Place<'a> {
     section_y: f32,
     period_y: f32,
+    period_h: f32,
     event_y: f32,
     line_bottom: f32,
     arrow_y: f32,
     bands: bool,
+    col_xs: &'a [f32],
+    col_widths: &'a [f32],
 }
 
 fn paint(
     canvas: &mut Canvas,
     diagram: &Diagram,
     (family, names): (Family, &Names),
-    place: &Place,
+    place: &Place<'_>,
 ) -> Result<(), Declined> {
     let mut index = 0usize;
     for (section_index, section) in diagram.sections.iter().enumerate() {
@@ -332,8 +506,9 @@ fn paint(
         if count == 0 {
             continue;
         }
-        let x = index as f32 * STEP;
-        let width = count as f32 * BOX_W + (count - 1) as f32 * GAP;
+        let x = place.col_xs[index];
+        let last = index + count - 1;
+        let width = place.col_xs[last] + place.col_widths[last] - x;
         if place.bands {
             let fill = fill_of(diagram, section_index);
             canvas.part(
@@ -395,34 +570,57 @@ fn paint_period(
     period: &Period,
     fill: Color,
     index: usize,
-    place: &Place,
+    place: &Place<'_>,
 ) -> Result<(), Declined> {
-    let x = index as f32 * STEP;
-    let center = x + BOX_W / 2.0;
+    let x = place.col_xs[index];
+    let width = place.col_widths[index];
+    let center = x + width / 2.0;
     if !period.events.is_empty() {
         let dash = Stroke::new(diagram.look.ink, 2.0).dashed(5.0, 5.0);
         canvas.line(
             Layer::Background,
-            (center, place.period_y + PERIOD_H),
+            (center, place.period_y + place.period_h),
             (center, place.line_bottom),
             dash,
         );
     }
-    canvas.card(Layer::Bars, (x, place.period_y, BOX_W, PERIOD_H), 5.0, fill);
-    let label = card_words(&period.label, diagram, on_fill(fill), family, period.line)?;
+    canvas.card(
+        Layer::Bars,
+        (x, place.period_y, width, place.period_h),
+        5.0,
+        fill,
+    );
+    let label = card_words_in(
+        &period.label,
+        diagram,
+        on_fill(fill),
+        family,
+        period.line,
+        width,
+    )?;
     canvas.text(
         Layer::Front,
         &label,
-        (center, place.period_y + (PERIOD_H - label.height) / 2.0),
+        (
+            center,
+            place.period_y + (place.period_h - label.height) / 2.0,
+        ),
         Align::Center,
     );
     let card = event_fill(fill);
     let mut y = place.event_y;
     for (slot, event) in period.events.iter().enumerate() {
-        let block = card_words(&event.label, diagram, on_fill(card), family, event.line)?;
+        let block = card_words_in(
+            &event.label,
+            diagram,
+            on_fill(card),
+            family,
+            event.line,
+            width,
+        )?;
         let height = card_height(&block, EVENT_H);
         canvas.part(at(events, slot), |canvas| {
-            canvas.card(Layer::Bars, (x, y, BOX_W, height), 5.0, card);
+            canvas.card(Layer::Bars, (x, y, width, height), 5.0, card);
             canvas.text(
                 Layer::Front,
                 &block,
@@ -455,6 +653,78 @@ fn paint_arrow_down(canvas: &mut Canvas, x: f32, y0: f32, y1: f32, ink: Color) {
     );
 }
 
+/// Column widths for a vertical timeline: the period column and each event
+/// slot column across the diagram.
+struct DownCols {
+    period: f32,
+    events: Vec<f32>,
+    event_xs: Vec<f32>,
+}
+
+impl DownCols {
+    fn of(diagram: &Diagram, family: Family) -> Result<Self, Declined> {
+        let mut period_w = BOX_W;
+        let mut events: Vec<f32> = Vec::new();
+        for period in diagram.sections.iter().flat_map(|s| s.periods.iter()) {
+            period_w = period_w.max(needed_card_width(
+                &period.label,
+                diagram,
+                family,
+                period.line,
+            )?);
+            for (slot, event) in period.events.iter().enumerate() {
+                let w = needed_card_width(&event.label, diagram, family, event.line)?;
+                if slot == events.len() {
+                    events.push(w);
+                } else {
+                    events[slot] = events[slot].max(w);
+                }
+            }
+        }
+        let mut event_xs = Vec::with_capacity(events.len());
+        let mut x = DOWN_X + period_w + BESIDE;
+        for &w in &events {
+            event_xs.push(x);
+            x += w + EVENT_GAP_X;
+        }
+        Ok(Self {
+            period: period_w,
+            events,
+            event_xs,
+        })
+    }
+
+    fn section_width(
+        &self,
+        section: &Section,
+        diagram: &Diagram,
+        family: Family,
+    ) -> Result<f32, Declined> {
+        let count = section
+            .periods
+            .iter()
+            .map(|period| period.events.len())
+            .max()
+            .unwrap_or(0);
+        let base = if count == 0 {
+            self.period
+        } else {
+            let last = count - 1;
+            self.event_xs[last] + self.events[last] - DOWN_X
+        };
+        if section.label.is_empty() {
+            return Ok(base);
+        }
+        let block = text::block(
+            &section.label,
+            Font::new(diagram.look.label_size, Color::BLACK),
+            family,
+        )
+        .map_err(|reason| Declined::at(section.line, reason))?;
+        Ok(base.max((block.width + 2.0 * INSET).ceil()))
+    }
+}
+
 /// Periods in one column. The section band sits over its rows. Events sit
 /// to the right of their period, on the same row.
 fn paint_down(
@@ -462,21 +732,24 @@ fn paint_down(
     diagram: &Diagram,
     (family, names): (Family, &Names),
     top: f32,
-) -> Result<(), Declined> {
+) -> Result<f32, Declined> {
     let bands = diagram
         .sections
         .iter()
         .any(|section| !section.label.is_empty());
+    let cols = DownCols::of(diagram, family)?;
     let mut y = top;
     let mut index = 0usize;
     let mut last_bottom = top;
+    let mut max_width: f32 = 0.0;
     for (section_index, section) in diagram.sections.iter().enumerate() {
         if section.periods.is_empty() {
             continue;
         }
+        let width = cols.section_width(section, diagram, family)?;
+        max_width = max_width.max(width);
         if bands {
             let fill = fill_of(diagram, section_index);
-            let width = row_width(section);
             canvas.part(
                 names.section(section_index),
                 |canvas| -> Result<(), Declined> {
@@ -504,18 +777,26 @@ fn paint_down(
             let fill = fill_of(diagram, if bands { section_index } else { index });
             let at = (section_index, period_index);
             canvas.id_on(names.period(at), Layer::Bars);
-            canvas.part(names.period(at), |canvas| {
-                paint_period_down(canvas, diagram, (family, names.events(at)), period, fill, y)
+            let row_h = canvas.part(names.period(at), |canvas| {
+                paint_period_down(
+                    canvas,
+                    diagram,
+                    (family, names.events(at)),
+                    period,
+                    fill,
+                    &cols,
+                    y,
+                )
             })?;
-            last_bottom = y + PERIOD_H;
-            y += ROW;
+            last_bottom = y + row_h;
+            y += row_h + GAP;
             index += 1;
         }
     }
     if index > 0 {
         paint_arrow_down(canvas, ARROW_X, top, last_bottom, diagram.look.ink);
     }
-    Ok(())
+    Ok(max_width)
 }
 
 fn paint_period_down(
@@ -524,56 +805,62 @@ fn paint_period_down(
     (family, events): (Family, &[String]),
     period: &Period,
     fill: Color,
+    cols: &DownCols,
     y: f32,
-) -> Result<(), Declined> {
+) -> Result<f32, Declined> {
     let x = DOWN_X;
-    canvas.card(Layer::Bars, (x, y, BOX_W, PERIOD_H), 5.0, fill);
-    let label = card_words(&period.label, diagram, on_fill(fill), family, period.line)?;
+    let label = card_words_in(
+        &period.label,
+        diagram,
+        on_fill(fill),
+        family,
+        period.line,
+        cols.period,
+    )?;
+    let period_h = card_height(&label, PERIOD_H);
+    let card = event_fill(fill);
+    let mut measured = Vec::with_capacity(period.events.len());
+    let mut row_h = period_h;
+    for (slot, event) in period.events.iter().enumerate() {
+        let w = cols.events[slot];
+        let block = card_words_in(&event.label, diagram, on_fill(card), family, event.line, w)?;
+        let height = card_height(&block, EVENT_H);
+        row_h = row_h.max(height);
+        measured.push((block, w, height));
+    }
+    let mid = y + row_h / 2.0;
+    let period_y = mid - period_h / 2.0;
+    canvas.card(Layer::Bars, (x, period_y, cols.period, period_h), 5.0, fill);
     canvas.text(
         Layer::Front,
         &label,
-        (x + BOX_W / 2.0, y + (PERIOD_H - label.height) / 2.0),
+        (
+            x + cols.period / 2.0,
+            period_y + (period_h - label.height) / 2.0,
+        ),
         Align::Center,
     );
-    if period.events.is_empty() {
-        return Ok(());
+    if measured.is_empty() {
+        return Ok(row_h);
     }
-    let mid = y + PERIOD_H / 2.0;
-    let far = x + BOX_W + BESIDE + (period.events.len() - 1) as f32 * EVENT_STEP + BOX_W;
+    let last = measured.len() - 1;
+    let far = cols.event_xs[last] + cols.events[last];
     let dash = Stroke::new(diagram.look.ink, 2.0).dashed(5.0, 5.0);
-    canvas.line(Layer::Background, (x + BOX_W, mid), (far, mid), dash);
-    let card = event_fill(fill);
-    for (slot, event) in period.events.iter().enumerate() {
-        let ex = x + BOX_W + BESIDE + slot as f32 * EVENT_STEP;
-        let block = card_words(&event.label, diagram, on_fill(card), family, event.line)?;
-        let height = card_height(&block, EVENT_H);
-        // Level with its period, however tall its words make it.
+    canvas.line(Layer::Background, (x + cols.period, mid), (far, mid), dash);
+    for (slot, (block, w, height)) in measured.into_iter().enumerate() {
+        let ex = cols.event_xs[slot];
         let event_y = mid - height / 2.0;
         canvas.part(at(events, slot), |canvas| {
-            canvas.card(Layer::Bars, (ex, event_y, BOX_W, height), 5.0, card);
+            canvas.card(Layer::Bars, (ex, event_y, w, height), 5.0, card);
             canvas.text(
                 Layer::Front,
                 &block,
-                (ex + BOX_W / 2.0, event_y + (height - block.height) / 2.0),
+                (ex + w / 2.0, event_y + (height - block.height) / 2.0),
                 Align::Center,
             );
         });
     }
-    Ok(())
-}
-
-fn row_width(section: &Section) -> f32 {
-    let events = section
-        .periods
-        .iter()
-        .map(|period| period.events.len())
-        .max()
-        .unwrap_or(0);
-    if events == 0 {
-        BOX_W
-    } else {
-        BOX_W + BESIDE + events as f32 * BOX_W + (events - 1) as f32 * 16.0
-    }
+    Ok(row_h)
 }
 
 fn fill_of(diagram: &Diagram, index: usize) -> Color {
@@ -1198,6 +1485,100 @@ mod tests {
             "---\ndisplayMode: compact\n---\ntimeline\n",
             1,
             "a front matter setting",
+        );
+    }
+
+    /// REQ-194: in `timeline TD`, tall multi-line events push later section
+    /// headers below them without overlap, and single long words (such as
+    /// German compounds) widen or wrap inside their card instead of
+    /// overflowing its borders.
+    #[test]
+    fn vertical_timeline_keeps_long_words_and_tall_events_clear() {
+        let diagram = chart(
+            "timeline TD\n\
+             title souveräner Arbeitsplatz\n\
+             section 2026\n\
+             strategisch : Kooperationsvereinbarung one two three four five six seven eight nine ten\n\
+             organisatorisch : Messenger asdf asdf\n\
+             section 2025\n\
+             organisatorisch : Cloud Plattform\n\
+             section 2024\n\
+             organisatorisch : Videokonferenzsystem blub\n",
+        );
+        let family = Canvas::new(&diagram.look.font_name, false).family();
+        let cols = DownCols::of(&diagram, family).unwrap();
+        // The event column widens past BOX_W for "Kooperationsvereinbarung".
+        assert!(cols.events[0] > BOX_W, "event col width: {:?}", cols.events);
+        let block = card_words_in(
+            &diagram.sections[0].periods[0].events[0].label,
+            &diagram,
+            Color::BLACK,
+            family,
+            0,
+            cols.events[0],
+        )
+        .unwrap();
+        assert!(
+            block.width <= cols.events[0] - 2.0 * INSET + 0.5,
+            "word overflowed card: {} > {}",
+            block.width,
+            cols.events[0] - 2.0 * INSET
+        );
+
+        let svg = draw(&diagram).unwrap();
+        // Parse every <rect> as (y, bottom, h) for sections and events.
+        let rect_y_h = |piece: &str| -> (f32, f32) {
+            (
+                attr(piece, "y").parse().unwrap(),
+                attr(piece, "height").parse().unwrap(),
+            )
+        };
+        let mut sections: Vec<(f32, f32)> = Vec::new();
+        let mut events: Vec<(f32, f32)> = Vec::new();
+        for piece in svg.split("<rect ").skip(1) {
+            let (y, h) = rect_y_h(piece);
+            if (h - SECTION_H).abs() < 0.1 {
+                sections.push((y, y + h));
+            } else if attr(piece, "x").parse::<f32>().unwrap() > DOWN_X + cols.period {
+                events.push((y, y + h));
+            }
+        }
+        assert_eq!(sections.len(), 3, "{svg}");
+        assert_eq!(events.len(), 4, "{svg}");
+        // Section 1 sits cleanly above event 0; section 2 sits cleanly below event 1.
+        assert!(
+            sections[0].1 + 8.0 <= events[0].0,
+            "section 0 overlaps event 0: {:?} vs {:?}",
+            sections[0],
+            events[0]
+        );
+        assert!(
+            events[0].1 + 8.0 <= events[1].0,
+            "tall event 0 overlaps event 1: {:?} vs {:?}",
+            events[0],
+            events[1]
+        );
+        assert!(
+            events[1].1 + 8.0 <= sections[1].0,
+            "event 1 overlaps section 1: {:?} vs {:?}",
+            events[1],
+            sections[1]
+        );
+        assert!(
+            events[2].1 + 8.0 <= sections[2].0,
+            "event 2 overlaps section 2: {:?} vs {:?}",
+            events[2],
+            sections[2]
+        );
+
+        // An ultra-long unbroken token past MAX_BOX_W wraps inside its card.
+        let huge = "a".repeat(80);
+        let huge_block =
+            card_words_in(&huge, &diagram, Color::BLACK, family, 0, MAX_BOX_W).unwrap();
+        assert!(huge_block.lines.len() >= 2, "{huge_block:?}");
+        assert!(
+            huge_block.width <= MAX_BOX_W - 2.0 * INSET + 0.5,
+            "{huge_block:?}"
         );
     }
 }

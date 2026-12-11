@@ -1114,3 +1114,78 @@ fn an_edge_from_the_last_sibling_keeps_sibling_order() {
         &laid.nodes[3..=5]
     );
 }
+
+/// REQ-002: adding an unlabelled leaf box keeps existing boxes in their
+/// relative order and limits horizontal drift across both framed and unframed
+/// graphs.
+#[test]
+fn adding_a_leaf_keeps_sibling_order_and_spine_steady() {
+    // 1. Unframed continuing spine: 0 -> 1 -> 2 -> 3, plus a new leaf 1 -> 4.
+    let before = layout(
+        &[node(80.0, 32.0); 4],
+        &[edge(0, 1), edge(1, 2), edge(2, 3)],
+        Direction::Down,
+    );
+    let after = layout(
+        &[node(80.0, 32.0); 5],
+        &[edge(0, 1), edge(1, 2), edge(2, 3), edge(1, 4)],
+        Direction::Down,
+    );
+    let shift_spine =
+        ((after.nodes[1].x - after.nodes[2].x) - (before.nodes[1].x - before.nodes[2].x)).abs();
+    assert!(
+        shift_spine < 30.0,
+        "new leaf dragged spine too far: shift={shift_spine:.1}, before={:?}, after={:?}",
+        before.nodes,
+        after.nodes
+    );
+
+    // 2. Framed diagram with an unframed sibling on rank 0 (as in smart-home.puml):
+    // adding a leaf off frame 0 must not teleport the unframed sibling across frame 1.
+    let frame = Frame {
+        top: 20.0,
+        bottom: 12.0,
+        left: 12.0,
+        right: 12.0,
+        ..Frame::default()
+    };
+    let frames = [frame, frame, frame];
+    let nodes_before = vec![node(80.0, 32.0); 6];
+    let within_before = [Some(0), Some(1), Some(1), None, Some(2), Some(2)];
+    let edges_before = [edge(0, 4), edge(1, 4), edge(2, 4), edge(3, 4), edge(4, 5)];
+    let laid_before = framed(
+        &nodes_before,
+        &frames,
+        &within_before,
+        &edges_before,
+        &[],
+        Direction::Down,
+    );
+
+    let nodes_after = vec![node(80.0, 32.0); 7];
+    let within_after = [Some(0), Some(1), Some(1), None, Some(2), Some(2), None];
+    let edges_after = [
+        edge(0, 4),
+        edge(1, 4),
+        edge(2, 4),
+        edge(3, 4),
+        edge(4, 5),
+        edge(0, 6),
+    ];
+    let laid_after = framed(
+        &nodes_after,
+        &frames,
+        &within_after,
+        &edges_after,
+        &[],
+        Direction::Down,
+    );
+    // Relative left-to-right order of frame 0, frame 1, and unframed node 3 stays identical.
+    assert_eq!(
+        laid_before.nodes[2].x < laid_before.nodes[3].x,
+        laid_after.nodes[2].x < laid_after.nodes[3].x,
+        "unframed sibling jumped across frame 1: before={:?}, after={:?}",
+        laid_before.nodes,
+        laid_after.nodes
+    );
+}

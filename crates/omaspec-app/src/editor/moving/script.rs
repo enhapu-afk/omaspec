@@ -498,7 +498,9 @@ pub(in crate::editor) fn colors(
         ),
         Look::Auto => (light(), Some(Look::Light.skin())),
         Look::File => (light(), Some(None)),
-        Look::Plain | Look::Sketch | Look::Vivid | Look::Light => (light(), Some(look.skin())),
+        Look::Plain | Look::Sketch | Look::Vivid | Look::Editorial | Look::Light => {
+            (light(), Some(look.skin()))
+        }
     })
 }
 

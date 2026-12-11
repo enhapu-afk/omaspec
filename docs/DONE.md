@@ -4013,6 +4013,34 @@ is open and the reasoning around it.
       `WGPU_BACKEND` still overrides the backend and `tiny-skia` remains the
       fallback. Documented in `vendor/README.md` and
       `packaging/windows/README-WINDOWS.txt`.
+- [x] Tester run of 2026-12-11 (REQ-194 polish, REQ-195, REQ-002):
+      - **REQ-194 (`timeline TD` long words & tall rows)**: `omaspec-uml/src/timeline.rs`
+        widens columns up to `MAX_BOX_W` (240 px) for long unbreakable tokens
+        (such as German compounds like `Kooperationsvereinbarung` or
+        `Videokonferenzsystem`), breaks any even longer token inside its card,
+        and advances `paint_down` by each row's actual tallest card height so
+        tall wrapped events never overlap neighboring section headers or rows.
+      - **REQ-195 (`--look editorial`)**: `Pack::Editorial` (`omaspec-core/src/skin.rs`),
+        `LookPack::Editorial` (`omaspec-core/src/project.rs`), `Look::Editorial`
+        (`omaspec-app/src/look.rs`), and the editor's *Skin: editorial* command
+        draw with 1-px hairlines, zero `<filter>` shadows, and a strictly
+        achromatic neutral base (`R == G == B`) when unmarked; marked nodes
+        (`<<accent>>`/`<<highlight>>`, `:::accent`/`:::highlight`, or explicit
+        node colors) carry a single accent color (`#1D4ED8` / `#EFF6FF` /
+        `#1E3A8A`) with >= 4.5:1 WCAG contrast enforced by `legible::repair`
+        (`repaint.rs` runs on `editorial` too).
+      - **REQ-002 (layout stability on small edits)**: `graph/place.rs`
+        (`row_wants`, `fit_row`) gently down-weights unlabelled flat dead-end
+        leaves (`0.25`) in upward straightening passes so adding a leaf node
+        does not drag an established spine sideways, and `graph/nest.rs`
+        (`sort_row`, `sweep_framed`) keeps unframed real boxes from jumping
+        across sibling frames when the layout already has zero crossings.
+        Across all 81 measured diagrams in `tests/lines.txt`, total `moved`
+        dropped from `1336.1` to `897.6` (−32.8 %, `smart-home.puml`
+        `88.7 → 11.4`, `state-loops.mmd` `41.9 → 12.7`, `regions.puml`
+        `44.9 → 18.0`, `crossings.puml` `28.2 → 5.6`) with zero regressions in
+        crossings, through-boxes, jogs, near-lines, words, bends or reordered
+        crossings (`hidden-arrows.puml` also improved `2 → 0` bends).
 - [x] Refactoring pass on `omaspec-uml` `svg`, `sequence/parse` and
       `state/parse` (2026-12-04): split `svg.rs` (2,968 → 1,230 lines) into
       `svg/{text,parts,tests}.rs`, `sequence/parse.rs` (3,051 → 1,601 lines)

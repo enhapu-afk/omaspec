@@ -788,7 +788,7 @@ struct PlayArgs {
     #[arg(long, conflicts_with_all = ["events", "steps", "fold", "dive", "build", "lockstep", "history", "from", "traffic", "themes"])]
     ink: bool,
     /// The look the film is drawn in: light (Omaspec's light palette
-    /// around the diagram in its light look), dark, plain, vivid or
+    /// around the diagram in its light look), dark, plain, vivid, editorial or
     /// sketch on the light palette, file (the file's own colors on it),
     /// omarchy (the active theme, as without it); auto is light in a
     /// film. With `--ink` the look the sketch is inked into. Not with

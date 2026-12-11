@@ -828,6 +828,46 @@ fn sketch_param(source: &str) -> Option<omaspec_uml::sequence::Skinparam> {
     })
 }
 
+/// Under `--look editorial` (REQ-195), appends default `classDef` rules for
+/// `accent` and `highlight` at the end of a Mermaid diagram (preserving all
+/// source line numbers) whenever the diagram references them without defining
+/// its own `classDef`.
+fn editorial_class_defs(source: &str) -> std::borrow::Cow<'_, str> {
+    if omaspec_core::skin::current(source) != Some(omaspec_core::skin::Pack::Editorial) {
+        return std::borrow::Cow::Borrowed(source);
+    }
+    let lower = source.to_ascii_lowercase();
+    let has_def = |tag: &str| {
+        source.lines().any(|line| {
+            let trimmed = line.trim_start();
+            trimmed
+                .get(..8)
+                .is_some_and(|head| head.eq_ignore_ascii_case("classdef"))
+                && trimmed[8..].starts_with(char::is_whitespace)
+                && trimmed[8..]
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(tag))
+        })
+    };
+    let mut extra = String::new();
+    for tag in ["accent", "highlight"] {
+        if lower.contains(tag) && !has_def(tag) {
+            extra.push_str(&format!(
+                "\nclassDef {tag} fill:{},stroke:{},color:{},stroke-width:1px",
+                omaspec_core::skin::EDITORIAL_ACCENT_FILL,
+                omaspec_core::skin::EDITORIAL_ACCENT_BORDER,
+                omaspec_core::skin::EDITORIAL_ACCENT_TEXT,
+            ));
+        }
+    }
+    if extra.is_empty() {
+        std::borrow::Cow::Borrowed(source)
+    } else {
+        std::borrow::Cow::Owned(format!("{}{extra}\n", source.trim_end_matches('\n')))
+    }
+}
+
 /// How much larger than its text a diagram's title is. Mermaid sets its
 /// titles 18 pixels high; a quarter above Omaspec's text of 14 is about
 /// that, and it grows with a `fontSize` of the file's own.

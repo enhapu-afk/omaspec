@@ -59,10 +59,12 @@ pub enum LookPack {
     Sketch,
     /// A palette by kind on white.
     Vivid,
+    /// Hairlines, no shadows, neutral base on white, one accent for marked elements.
+    Editorial,
 }
 
 impl LookPack {
-    pub const ALL: [LookPack; 8] = [
+    pub const ALL: [LookPack; 9] = [
         LookPack::Plain,
         LookPack::Spec,
         LookPack::Presentation,
@@ -71,6 +73,7 @@ impl LookPack {
         LookPack::Auto,
         LookPack::Sketch,
         LookPack::Vivid,
+        LookPack::Editorial,
     ];
 
     pub fn name(self) -> &'static str {
@@ -83,6 +86,7 @@ impl LookPack {
             LookPack::Auto => "auto",
             LookPack::Sketch => "sketch",
             LookPack::Vivid => "vivid",
+            LookPack::Editorial => "editorial",
         }
     }
 }
@@ -186,7 +190,9 @@ impl Project {
         {
             let why = match look.pack {
                 LookPack::Plain | LookPack::Spec => "draws in black and white",
-                LookPack::Presentation | LookPack::Vivid => "has a palette of its own",
+                LookPack::Presentation | LookPack::Vivid | LookPack::Editorial => {
+                    "has a palette of its own"
+                }
                 LookPack::Auto => "takes Omaspec's two palettes",
                 LookPack::Light | LookPack::Dark | LookPack::Sketch => "",
             };

@@ -344,7 +344,7 @@ fn style_decline(graph: &Graph, palette: &Palette, source: &str) -> Option<Decli
         None
     };
     for id in graph.nodes.keys() {
-        let style = styled_node(graph, id);
+        let style = styled_node(graph, id, palette.editorial);
         if look_for(&style, palette.fill, palette.border, palette.text).is_none() {
             let own_bad = graph
                 .node_styles
@@ -365,7 +365,7 @@ fn style_decline(graph: &Graph, palette: &Palette, source: &str) -> Option<Decli
     }
     for sub in &graph.subgraphs {
         let id = sub.id.as_deref().unwrap_or("");
-        let style = styled_node(graph, id);
+        let style = styled_node(graph, id, palette.editorial);
         if look_for(
             &style,
             palette.cluster_fill,
@@ -1248,7 +1248,7 @@ fn measure_group(
     };
     let sub = &tree.graph.subgraphs[index];
     let id = sub.id.as_deref().unwrap_or("");
-    let style = styled_node(tree.graph, id);
+    let style = styled_node(tree.graph, id, palette.editorial);
     let look = look_for(
         &style,
         palette.cluster_fill,
@@ -1356,7 +1356,7 @@ fn passes_another(tree: &Tree, id: &str, children: &Scene) -> bool {
 fn measure_leaf(tree: &Tree, id: &str, palette: &Palette, family: Family) -> Option<Measured> {
     let node = tree.graph.nodes.get(id)?;
     let kind = *tree.kinds.get(id)?;
-    let style = styled_node(tree.graph, id);
+    let style = styled_node(tree.graph, id, palette.editorial);
     let (fill, border) = match kind {
         Kind::Node(shape) => palette.of(shape),
         Kind::Cluster => (palette.fill, palette.border),
