@@ -10,6 +10,11 @@ yanked = "deny"
 # Only the crates Omaspec depends on itself: one deeper down (in iced, usvg,
 # syntect) is for that crate to replace. Vulnerabilities are denied at any depth.
 unmaintained = "workspace"
+ignore = [
+    # owned_ttf_parser 0.25.2 made PreParsedSubtables::face private, which
+    # breaks ab_glyph 0.2.32 (the latest release, pulled in via winit/sctk-adwaita).
+    { crate = "owned_ttf_parser@0.25.1", reason = "owned_ttf_parser 0.25.2 breaks ab_glyph 0.2.32" },
+]
 
 [licenses]
 version = 2

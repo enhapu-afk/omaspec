@@ -115,14 +115,18 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     let (Ok(a_real), Ok(b_real)) = (a.canonicalize(), b.canonicalize()) else {
         return false;
     };
-    if a_real == b_real {
-        return true;
-    }
     #[cfg(windows)]
-    if let (Some(a_str), Some(b_str)) = (a_real.to_str(), b_real.to_str()) {
-        return same_windows_path(a_str, b_str);
+    {
+        a_real == b_real
+            || matches!(
+                (a_real.to_str(), b_real.to_str()),
+                (Some(a_str), Some(b_str)) if same_windows_path(a_str, b_str)
+            )
     }
-    false
+    #[cfg(not(windows))]
+    {
+        a_real == b_real
+    }
 }
 
 /// Lexical Windows path equivalence ignoring `\\?\` / `\\?\UNC\` prefixes,
