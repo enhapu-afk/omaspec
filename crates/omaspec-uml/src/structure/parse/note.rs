@@ -142,10 +142,28 @@ impl Parser {
             return Ok(next);
         }
         if let Some((side, after)) = side_of(rest) {
-            // Without `of`, on what was made last (`note left: …`, or a
-            // block), as PlantUML reads it: an element, or a note.
+            // Without `of`, on what was made last (`note left: …`, `#color`,
+            // or a block), as PlantUML reads it: an element, or a note.
             let words = after.trim_start();
-            if keyword(after, "of").is_none() && (words.is_empty() || words.starts_with(':')) {
+            if keyword(after, "of").is_none()
+                && (words.is_empty() || words.starts_with(':') || words.starts_with('#'))
+            {
+                let (colors, inline) = if words.starts_with('#') {
+                    note_colors(words, no)?
+                } else {
+                    ("", words.strip_prefix(':').map(str::trim))
+                };
+                let (_, fill, line_color, more) = if colors.is_empty() {
+                    (String::new(), None, None, More::default())
+                } else {
+                    take_colors(colors, no)?
+                };
+                if more != More::default() {
+                    return Err(Declined::at(
+                        no,
+                        "a style on a note beyond its colors is not supported yet",
+                    ));
+                }
                 let (target, on) = match &self.recent {
                     Recent::Element(key, _) if key.starts_with(UNNAMED) => {
                         return Err(Declined::at(
@@ -167,8 +185,8 @@ impl Parser {
                         return Err(Declined::at(no, "a note needs an element before it"));
                     }
                 };
-                let (body, next) = match words.strip_prefix(':') {
-                    Some(text) => (text_at(text.trim(), no), at + 1),
+                let (body, next) = match inline {
+                    Some(text) => (text_at(text, no), at + 1),
                     None => block_text(lines, at, "note", end_note)?,
                 };
                 self.recent = Recent::Note;
@@ -180,8 +198,8 @@ impl Parser {
                     side,
                     text: body,
                     line: no,
-                    fill: None,
-                    line_color: None,
+                    fill,
+                    line_color,
                 });
                 return Ok(next);
             }

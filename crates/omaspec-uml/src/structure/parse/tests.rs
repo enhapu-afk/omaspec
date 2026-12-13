@@ -2415,3 +2415,31 @@ fn extends_and_a_direction() {
     );
     assert_eq!(element(&diagram.root, "Side").shape, Shape::Interface);
 }
+
+#[test]
+fn note_without_of_takes_colors() {
+    let source = "\
+@startuml
+class A
+note bottom #pink
+  summary
+end note
+class B
+note bottom #lightgreen;line:darkgreen : inline
+@enduml
+";
+    let d = diagram(source);
+    assert_eq!(d.root.notes.len(), 2);
+    assert_eq!(d.root.notes[0].side, Side::Bottom);
+    assert_eq!(d.root.notes[0].fill.as_deref(), Some("pink"));
+    assert_eq!(d.root.notes[0].text.value, "summary");
+    assert_eq!(d.root.notes[1].side, Side::Bottom);
+    assert_eq!(d.root.notes[1].fill.as_deref(), Some("lightgreen"));
+    assert_eq!(d.root.notes[1].line_color.as_deref(), Some("darkgreen"));
+    assert_eq!(d.root.notes[1].text.value, "inline");
+    assert!(crate::render(source).is_ok());
+
+    let colored = "@startuml\n[<color:red>Web</color>] --> [<color:red>DB</color>]\n@enduml\n";
+    let svg = crate::render(colored).expect("bracket component with color tag");
+    assert!(svg.contains("#FF0000") || svg.contains("#ff0000"), "{svg}");
+}

@@ -367,8 +367,19 @@ fn measure_node(
     let skin = &*every.stereotyped(node.stereotype.as_deref());
     let (fill, border, mark) = match node.kind {
         Kind::Note => {
-            let border = Stroke::new(skin.note.border, skin.note.thickness);
-            (skin.note.fill, border, skin.note.border)
+            let fill = match &node.fill {
+                Some(_) if let Some(g) = gradient_of(node, skin)? => Some(g.from),
+                Some(v) => color::parse(v).map_err(|err| Declined::at(node.line, err))?,
+                None => skin.note.fill,
+            };
+            let border_color = match &node.line_color {
+                Some(v) => color::parse(v)
+                    .map_err(|err| Declined::at(node.line, err))?
+                    .unwrap_or(skin.note.border),
+                None => skin.note.border,
+            };
+            let border = Stroke::new(border_color, skin.note.thickness);
+            (fill, border, border_color)
         }
         _ => paints(node, skin)?,
     };
@@ -506,7 +517,16 @@ fn measure_node(
         Kind::Data => data::measure(node, skin, family)?,
         // Its words are its own line's, or its block's.
         Kind::Note => {
-            let text = node.label.measure_written(skin.note.font, family)?;
+            let mut font = skin.note.font;
+            if let Some(ink) = node.text_color.as_deref() {
+                if let Some(c) = color::parse(ink).map_err(|err| Declined::at(node.line, err))? {
+                    font.color = c;
+                }
+            } else if node.fill.is_some() {
+                let gradient = gradient_of(node, skin)?;
+                font.color = contrast_ink(font.color, fill, gradient);
+            }
+            let text = node.label.measure_written(font, family)?;
             let (width, height) = note_size(&text);
             (width, height, text, Vec::new())
         }
@@ -660,7 +680,14 @@ fn link_notes(
         if edge.points.len() < 2 {
             continue;
         }
-        let text = note.measure_written(skin.note.font, family)?;
+        let (colors, font) = match arrow.note_color.as_deref() {
+            Some(raw) => {
+                let (c, f) = resolve_note_colors(raw, note.line, skin)?;
+                (Some(c), f)
+            }
+            None => (None, skin.note.font),
+        };
+        let text = note.measure_written(font, family)?;
         let (w, h) = note_size(&text);
         let words = match &arrow.label {
             Some(label) => label.measure(skin.arrow_font, family)?,
@@ -683,13 +710,68 @@ fn link_notes(
             tether: None,
             on: Some(slot),
             line: note.line,
-            colors: None,
+            colors,
         });
     }
     for (node, placed) in container.nodes.iter().zip(scene.nodes.iter_mut()) {
         link_notes(&node.children, &mut placed.children, skin, family)?;
     }
     Ok(())
+}
+
+fn contrast_ink(default: Color, fill: Paint, gradient: Option<color::Gradient>) -> Color {
+    let grounds = color::grounds(fill, gradient);
+    if !grounds.is_empty() && grounds.iter().any(|g| default.contrast(*g) < 4.5) {
+        let white = grounds
+            .iter()
+            .map(|g| Color::WHITE.contrast(*g))
+            .fold(f32::INFINITY, f32::min);
+        let black = grounds
+            .iter()
+            .map(|g| Color::BLACK.contrast(*g))
+            .fold(f32::INFINITY, f32::min);
+        if white > black {
+            Color::WHITE
+        } else {
+            Color::BLACK
+        }
+    } else {
+        default
+    }
+}
+
+fn resolve_note_colors(
+    raw: &str,
+    line: usize,
+    skin: &Skin,
+) -> Result<(graph::open::NoteColors, Font), Declined> {
+    let mut font = skin.note.font;
+    let inline = color::Inline::read(raw).map_err(|err| Declined::at(line, err))?;
+    let (fill, gradient) = match inline.fill.as_deref() {
+        Some(v) => color::parse_fill(v).map_err(|err| Declined::at(line, err))?,
+        None => (skin.note.fill, skin.note.gradient),
+    };
+    let border = match inline.line.as_deref() {
+        Some(v) => color::parse(v)
+            .map_err(|err| Declined::at(line, err))?
+            .unwrap_or(skin.note.border),
+        None => skin.note.border,
+    };
+    if let Some(ink) = inline.text.as_deref() {
+        if let Some(c) = color::parse(ink).map_err(|err| Declined::at(line, err))? {
+            font.color = c;
+        }
+    } else if inline.fill.is_some() {
+        font.color = contrast_ink(font.color, fill, gradient);
+    }
+    Ok((
+        graph::open::NoteColors {
+            fill,
+            gradient,
+            border,
+        },
+        font,
+    ))
 }
 
 /// Whether the line `points` runs past the right half of the room at `at`,
@@ -780,48 +862,12 @@ fn place_notes(
         if note.target >= rects.len() {
             return Err(Declined::at(note.line, "a note needs a state"));
         }
-        let mut font = skin.note.font;
-        let colors = if let Some(raw) = &note.color {
-            let inline = color::Inline::read(raw).map_err(|err| Declined::at(note.line, err))?;
-            let (fill, gradient) = match inline.fill.as_deref() {
-                Some(v) => color::parse_fill(v).map_err(|err| Declined::at(note.line, err))?,
-                None => (skin.note.fill, skin.note.gradient),
-            };
-            let border = match inline.line.as_deref() {
-                Some(v) => color::parse(v)
-                    .map_err(|err| Declined::at(note.line, err))?
-                    .unwrap_or(skin.note.border),
-                None => skin.note.border,
-            };
-            if let Some(ink) = inline.text.as_deref() {
-                if let Some(c) = color::parse(ink).map_err(|err| Declined::at(note.line, err))? {
-                    font.color = c;
-                }
-            } else if inline.fill.is_some() {
-                let grounds = color::grounds(fill, gradient);
-                if !grounds.is_empty() && grounds.iter().any(|g| font.color.contrast(*g) < 4.5) {
-                    let white = grounds
-                        .iter()
-                        .map(|g| Color::WHITE.contrast(*g))
-                        .fold(f32::INFINITY, f32::min);
-                    let black = grounds
-                        .iter()
-                        .map(|g| Color::BLACK.contrast(*g))
-                        .fold(f32::INFINITY, f32::min);
-                    font.color = if white > black {
-                        Color::WHITE
-                    } else {
-                        Color::BLACK
-                    };
-                }
+        let (colors, font) = match note.color.as_deref() {
+            Some(raw) => {
+                let (c, f) = resolve_note_colors(raw, note.line, skin)?;
+                (Some(c), f)
             }
-            Some(graph::open::NoteColors {
-                fill,
-                gradient,
-                border,
-            })
-        } else {
-            None
+            None => (None, skin.note.font),
         };
         let text = note.text.measure_written(font, family)?;
         let (w, h) = note_size(&text);

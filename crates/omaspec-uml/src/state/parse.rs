@@ -116,6 +116,9 @@ struct Parser {
     /// The states open around the line being read, by the names they were
     /// opened with, each with its region.
     place: Vec<(String, usize)>,
+    /// The last state declared or described, for a `note left/right/top/bottom`
+    /// without `of` (which PlantUML attaches to it).
+    last_state: Option<String>,
 }
 
 struct Decl {
@@ -336,6 +339,7 @@ impl Parser {
             None => self.push(plain_node(&decl.key, &decl.label, decl.line)),
         };
         apply(self.node_mut(&path), &decl)?;
+        self.last_state = Some(decl.key.clone());
         if !decl.open {
             return Ok(());
         }
@@ -472,6 +476,7 @@ impl Parser {
                 toward: raw.toward,
                 weight: None,
                 note: None,
+                note_color: None,
             },
         ));
         Ok(())
@@ -519,12 +524,26 @@ impl Parser {
                 next,
             )
         };
-        if head.target == "[*]" {
-            return Err(Declined::at(no, "a note on `[*]` is not supported yet"));
-        }
-        self.written
-            .push(crate::Mention::used(&head.target, no).within(&self.place));
-        let path = self.resolve(&head.target, no);
+        let target_name = match head.target {
+            Some(target) => {
+                if target == "[*]" {
+                    return Err(Declined::at(no, "a note on `[*]` is not supported yet"));
+                }
+                self.written
+                    .push(crate::Mention::used(&target, no).within(&self.place));
+                target
+            }
+            None => match &self.last_state {
+                Some(last) => last.clone(),
+                None => {
+                    return Err(Declined::refused(
+                        no,
+                        "a state note without `of` needs a `state` declaration before it; use `note bottom of <State>` or `legend bottom … end legend`",
+                    ));
+                }
+            },
+        };
+        let path = self.resolve(&target_name, no);
         self.not_a_note(&path, no)?;
         let (target, home) = path.split_last().expect("a node has a path");
         let target = *target;
@@ -593,15 +612,31 @@ impl Parser {
         } else {
             return Ok(None);
         };
-        if alias.is_empty() || alias.contains(char::is_whitespace) || alias.contains('"') {
+        let (alias, colors) = match alias.find(char::is_whitespace) {
+            Some(at) => (&alias[..at], alias[at..].trim()),
+            None => (alias, ""),
+        };
+        if alias.is_empty() || alias.contains('"') || alias.starts_with('#') {
             return Err(Declined::at(no, "a note's `as` needs one name"));
         }
+        let inline = if colors.is_empty() {
+            None
+        } else if colors.starts_with('#') {
+            Some(crate::color::Inline::read(colors).map_err(|err| Declined::at(no, err))?)
+        } else {
+            return Err(Declined::at(no, "a note's `as` needs one name"));
+        };
         if self.find(alias).is_some() {
             return Err(Declined::at(no, format!("`{alias}` is declared already")));
         }
         let mut node = plain_node(alias, "", no);
         node.kind = Kind::Note;
         node.label = label;
+        if let Some(inline) = inline {
+            node.fill = inline.fill;
+            node.line_color = inline.line;
+            node.text_color = inline.text;
+        }
         self.push(node);
         Ok(Some(next))
     }
@@ -620,19 +655,26 @@ impl Parser {
                 (word.eq_ignore_ascii_case("link") && after.starts_with(':')).then_some(after)
             })
         }
-        let Some(after) = on_link(rest) else {
-            let mut words = rest.split_whitespace();
-            let side = words.next().unwrap_or_default();
-            if ["left", "right", "top", "bottom"].contains(&side.to_ascii_lowercase().as_str())
-                && keyword(rest, side).and_then(on_link).is_some()
-            {
-                return Err(Declined::at(
-                    no,
-                    format!("`note {side} on link` is not supported yet; `note on link` is"),
-                ));
-            }
+        let Some(after) = on_link(rest).or_else(|| {
+            let side = rest.split_whitespace().next()?;
+            ["left", "right", "top", "bottom"]
+                .contains(&side.to_ascii_lowercase().as_str())
+                .then(|| keyword(rest, side).and_then(on_link))
+                .flatten()
+        }) else {
             return Ok(None);
         };
+        let mut after = after.trim_start();
+        let mut color = None;
+        if after.starts_with('#') {
+            let word = &after[..after.find(char::is_whitespace).unwrap_or(after.len())];
+            let end = match word.find(':') {
+                Some(colon) if !crate::color::Inline::written(word) => colon,
+                _ => word.len(),
+            };
+            color = Some(after[..end].to_owned());
+            after = after[end..].trim_start();
+        }
         let (note, next) = if let Some(words) = after.strip_prefix(':') {
             let words = words.trim();
             if words.is_empty() {
@@ -676,6 +718,7 @@ impl Parser {
             return Err(Declined::at(no, "a transition takes one note"));
         }
         arrow.note = Some(note);
+        arrow.note_color = color;
         Ok(Some(next))
     }
 
@@ -763,6 +806,7 @@ impl Parser {
         }
         let path = self.resolve(name, line);
         self.node_mut(&path).description.push(text_at(body, line));
+        self.last_state = Some(name.to_owned());
         Ok(())
     }
 

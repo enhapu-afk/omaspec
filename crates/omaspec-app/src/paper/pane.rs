@@ -297,14 +297,14 @@ impl Paper {
             _ => None,
         };
         let scroller = match (&self.diagram, &self.overview.shown) {
-            (Some(diagram), Some(_))
+            (Some(diagram), Some(overview))
                 if self.play_bar == PlayBar::Shown
                     && scroll::ScrollLayer::needed(diagram.size, self.view, self.viewport) =>
             {
                 Some(
                     Canvas::new(scroll::ScrollLayer {
                         diagram: diagram.size,
-                        map: &diagram.drawn.map,
+                        overview,
                         view: self.view,
                         palette: p.clone(),
                     })

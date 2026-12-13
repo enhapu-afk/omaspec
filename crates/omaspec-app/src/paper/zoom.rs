@@ -16,8 +16,16 @@ const SHARPER_PIXELS: f32 = 4_000_000.0;
 
 impl Paper {
     pub fn set_scale_factor(&mut self, factor: f32) -> Task<Message> {
+        if (self.scale_factor - factor).abs() < 1e-4 {
+            return Task::none();
+        }
         self.scale_factor = factor;
-        self.rasterize(Duration::ZERO)
+        let delay = if self.overview.shown.is_some() {
+            RASTER_DELAY
+        } else {
+            Duration::ZERO
+        };
+        self.rasterize(delay)
     }
 
     /// Zooms by `factor` around the middle of the pane.

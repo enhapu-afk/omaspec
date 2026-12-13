@@ -194,7 +194,8 @@ pub(super) fn relation_only(text: &str) -> bool {
         && relation(text, 0, 0, true).is_ok()
 }
 
-/// The part of a line before `: label`. `:User:` is a name, not a label.
+/// The part of a line before `: label`. `:User:` is a name, not a label;
+/// colons inside `[…]` or inline `<color:…>` tags are not label colons.
 pub(super) fn before_label(text: &str) -> String {
     let mut quote = false;
     let chars: Vec<(usize, char)> = text.char_indices().collect();
@@ -203,14 +204,35 @@ pub(super) fn before_label(text: &str) -> String {
         out.push_str(&text[end..]);
         return before_label(&out);
     }
-    for (i, (b, c)) in chars.iter().enumerate() {
-        if *c == '"' {
+    let mut i = 0;
+    while i < chars.len() {
+        let (b, c) = chars[i];
+        if c == '"' {
             quote = !quote;
+            i += 1;
             continue;
         }
-        if !quote && *c == ':' && chars.get(i + 1).is_none_or(|(_, n)| *n != ':') {
-            return text[..*b].trim_end().to_owned();
+        if !quote
+            && c == '['
+            && let Some(end) = chars[i + 1..].iter().position(|(_, ch)| *ch == ']')
+        {
+            i += end + 2;
+            continue;
         }
+        if !quote
+            && c == '<'
+            && chars
+                .get(i + 1)
+                .is_some_and(|(_, ch)| ch.is_ascii_alphabetic() || matches!(ch, '/' | '&' | '$'))
+            && let Some(end) = chars[i + 1..].iter().position(|(_, ch)| *ch == '>')
+        {
+            i += end + 2;
+            continue;
+        }
+        if !quote && c == ':' && chars.get(i + 1).is_none_or(|(_, n)| *n != ':') {
+            return text[..b].trim_end().to_owned();
+        }
+        i += 1;
     }
     text.to_owned()
 }
@@ -256,7 +278,15 @@ pub(super) fn ends_wrapped(text: &str, open: char, close: char) -> bool {
 pub(super) fn inner_is_arrow(inner: &str) -> bool {
     let inner = inner.trim_start();
     let inner = inner.strip_prefix(['o', 'O', 'x', 'X']).unwrap_or(inner);
-    inner.starts_with(['-', '<'])
+    if inner.starts_with('-') {
+        return true;
+    }
+    let Some(after) = inner.strip_prefix('<') else {
+        return false;
+    };
+    // Sequence incoming arrows `[<-`, `[<<-`, `[</-`, `[<\-`, not markup tags
+    // like `[<color:red>Web</color>]` or `[<b>Box</b>]`.
+    after.starts_with(['-', '<', '/', '\\'])
 }
 
 /// Whether `lines` hold what only PlantUML's description diagrams have,

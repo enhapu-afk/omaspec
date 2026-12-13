@@ -1115,3 +1115,54 @@ fn the_examples_parse() {
     assert_eq!(codes(&d), ["User", "Web", "Auth", "Sessions"]);
     assert_eq!(messages(&d).len(), 10);
 }
+
+#[test]
+fn note_bottom_and_top_without_or_with_of() {
+    let source = "\
+@startuml
+Alice -> Bob : hi
+Bob -> Charlie : ok
+note bottom
+  summary
+end note
+note top #pink : headline
+note bottom of Alice : mine
+@enduml
+";
+    let d = diagram(source);
+    let notes: Vec<&Note> = d
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Note(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes.len(), 3);
+    assert_eq!(notes[0].place, NotePlace::Over(1, 2));
+    assert_eq!(notes[0].text.value, "summary");
+    assert_eq!(notes[1].place, NotePlace::Over(1, 2));
+    assert_eq!(notes[1].color.as_deref(), Some("#pink"));
+    assert_eq!(notes[1].text.value, "headline");
+    assert_eq!(notes[2].place, NotePlace::Over(0, 0));
+    assert_eq!(notes[2].text.value, "mine");
+    assert!(crate::render(source).is_ok());
+
+    let solo = "@startuml\nparticipant Alice\nnote bottom : solo\n@enduml\n";
+    let d = diagram(solo);
+    let note = d
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::Note(n) => Some(n),
+            _ => None,
+        })
+        .expect("note");
+    assert_eq!(note.place, NotePlace::Over(0, 0));
+    assert!(crate::render(solo).is_ok());
+
+    let colored_group =
+        "@startuml\nA -> B : hi\nalt <color:red>ok</color>\n  A -> B : yes\nend\n@enduml\n";
+    let svg = crate::render(colored_group).expect("alt with color tag");
+    assert!(svg.contains("#FF0000") || svg.contains("#ff0000"), "{svg}");
+}

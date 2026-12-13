@@ -2,7 +2,7 @@
 //! folding source blocks and converting a tab to the other language.
 
 use iced::animation::Easing;
-use iced::{Animation, Task, window};
+use iced::{Animation, Task};
 use omaspec_core::Language;
 
 use super::doc::Doc;
@@ -130,9 +130,24 @@ impl App {
         if let Some(line) = self.doc().paper.cell_at(at) {
             return Ok(self.jump_to(line));
         }
-        // A click directly on a wire's label always lands on that wire.
+        // A click directly on a wire's label always lands on that wire's label text
+        // (so Ctrl+click places the caret on the transition/edge label and lights
+        // the label in the diagram, while right-click still targets that wire).
         if let Some(line) = self.doc().paper.wire_label_at(at).and_then(|w| w.line) {
-            return Ok(self.jump_to(line));
+            let column = self
+                .doc()
+                .paper
+                .label_at(at)
+                .and_then(|(label, source)| {
+                    self.doc()
+                        .paper
+                        .written_at(&source, &label.text, label.nth)
+                        .filter(|&(l, _)| l == line)
+                        .map(|(_, col)| col)
+                })
+                .or_else(|| wire_label_column(&self.doc().text(), line))
+                .unwrap_or(0);
+            return Ok(self.jump_to_at(line, column));
         }
         // A non-frame box takes precedence over a wire's screen-pixel reach
         // halo: on zoomed-out diagrams or small boxes, the halo around an
@@ -147,7 +162,8 @@ impl App {
         if on_box.is_none()
             && let Some(line) = self.doc().paper.wire_at(at).and_then(|w| w.line)
         {
-            return Ok(self.jump_to(line));
+            let column = wire_label_column(&self.doc().text(), line).unwrap_or(0);
+            return Ok(self.jump_to_at(line, column));
         }
         if let Some((label, source)) = self.doc().paper.label_at(at) {
             // When clicking the header of a box whose name also appears earlier
@@ -195,11 +211,11 @@ impl App {
         };
         self.after(Alarm::Flash(key), FLASH);
         self.follow_caret(key);
-        let front = match self.detached {
-            Some(_) => window::gain_focus(self.main),
-            None => Task::none(),
-        };
-        Task::batch([self.focus_editor(), front])
+        // Keep the detached diagram window active when Ctrl+clicking inside it:
+        // the editor still scrolls, moves the caret, and flashes the target line
+        // immediately, while the detached window stays smooth and foregrounded
+        // so the flying pill animates at full frame rate and Ctrl stays held.
+        self.focus_editor()
     }
 
     /// The active tab written in the other language, in a new tab.
@@ -251,6 +267,47 @@ impl App {
         }
         Task::none()
     }
+}
+
+/// Finds the byte column where an edge's label text begins on `row`
+/// (`A --> B : label` or Mermaid `A -->|label| B`).
+fn wire_label_column(source: &str, row: usize) -> Option<usize> {
+    let line = source.split('\n').nth(row)?.trim_end_matches('\r');
+    // Mermaid pipe label: `-->|label|`.
+    if let Some(open) = line.find('|')
+        && let Some(close) = line[open + 1..].find('|')
+    {
+        let inner = &line[open + 1..open + 1 + close];
+        let trimmed = inner.trim_start();
+        if !trimmed.is_empty() {
+            return Some(open + 1 + (inner.len() - trimmed.len()));
+        }
+    }
+    // PlantUML / Mermaid state transition label after an unquoted `:` outside
+    // arrow style brackets (`-[#pink;line:red]->`) and member `::`.
+    let bytes = line.as_bytes();
+    let mut quoted = false;
+    let mut bracket = 0usize;
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'"' => quoted = !quoted,
+            b'[' if !quoted => bracket += 1,
+            b']' if !quoted => bracket = bracket.saturating_sub(1),
+            b':' if !quoted
+                && bracket == 0
+                && bytes.get(i + 1) != Some(&b':')
+                && (i == 0 || bytes[i - 1] != b':') =>
+            {
+                let after = &line[i + 1..];
+                let trimmed = after.trim_start();
+                if !trimmed.is_empty() {
+                    return Some(i + 1 + (after.len() - trimmed.len()));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Finds a declaration line for `name` in `source` (`state …`, `class …`,

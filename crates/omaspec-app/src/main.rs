@@ -1,3 +1,8 @@
+// On Windows, launch as a GUI subsystem binary so double-clicking `omaspec.exe`
+// never pops open (or keeps open) a terminal window. Redirected CLI pipes and
+// file outputs (`omaspec render ...`, `omaspec mcp`, CI smoke tests) still work.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod at_once;
 mod check;
 mod check_command;

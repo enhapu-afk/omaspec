@@ -655,12 +655,19 @@ pub(super) fn note_of(after: &str, line: usize) -> Result<(&str, &str, Option<&s
     let Some(at) = colors_at(after).filter(|at| *at < name_end) else {
         return Ok((name, "", inline));
     };
+    let (colors, inline) = note_colors(&after[at..], line)?;
+    Ok((after[..at].trim(), colors, inline))
+}
+
+/// Splits leading `#color` / `#fill;line:…` words and an optional `: words`
+/// tail off `text` (which starts at `#`).
+pub(super) fn note_colors(text: &str, line: usize) -> Result<(&str, Option<&str>), Declined> {
     // Each color is a word of its own; one that is not a style ends at a
     // `:` as well, the words' (`#red: words`).
-    let mut end = at;
-    while after[end..].trim_start().starts_with('#') {
-        end += after[end..].len() - after[end..].trim_start().len();
-        let word = &after[end..];
+    let mut end = 0;
+    while text[end..].trim_start().starts_with('#') {
+        end += text[end..].len() - text[end..].trim_start().len();
+        let word = &text[end..];
         let word = &word[..word.find(char::is_whitespace).unwrap_or(word.len())];
         // `#red:wait;retry` is a color and words, `#pink;line:red` a style.
         end += match word.find(':') {
@@ -668,7 +675,7 @@ pub(super) fn note_of(after: &str, line: usize) -> Result<(&str, &str, Option<&s
             _ => word.len(),
         };
     }
-    let left = after[end..].trim_start();
+    let left = text[end..].trim_start();
     let inline = if left.is_empty() {
         None
     } else if let Some(words) = left.strip_prefix(':') {
@@ -682,7 +689,7 @@ pub(super) fn note_of(after: &str, line: usize) -> Result<(&str, &str, Option<&s
             ),
         ));
     };
-    Ok((after[..at].trim(), &after[at..end], inline))
+    Ok((&text[..end], inline))
 }
 
 /// Where the colors after a name start: the first `#` after a space,

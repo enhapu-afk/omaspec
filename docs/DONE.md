@@ -7118,3 +7118,22 @@ was open.
       (`ui::hint`, `editor/tools.rs`), ordered typography scale (`TYPE_*` in
       `ui.rs`), per-SVG Inter font subsetting (`omaspec-render`), and
       Windows `x86_64` release zips with bundled themes.
+- [x] PlantUML `note bottom`/`note top` without `of` in sequence diagrams
+      (`sequence/parse.rs`), state diagrams after a `state` declaration or
+      description (`state/parse.rs`, `state/parse/arrow.rs`, with a clear
+      `refused` hint pointing to `legend bottom … end legend` otherwise), and
+      structure notes with `#color` (`structure/parse/note.rs`); Ctrl+click on
+      state-machine transition labels now moves both the caret and the glowing
+      pill onto the label (`editor/tabs.rs`).
+- [x] Windows GUI subsystem (`windows_subsystem = "windows"` in `main.rs`) so
+      double-clicking `omaspec.exe` opens no console window; smoother monitor
+      DPI transitions (`editor/panes.rs`, `paper/zoom.rs`); detached window
+      Ctrl+click keeps the diagram window foregrounded for smooth flying-pill
+      animation and skips redundant internal-focus disk rescans (`editor/tabs.rs`,
+      `editor/update.rs`); corner minimap now renders the actual rasterized
+      diagram miniature (`paper/scroll.rs`); `<color:…>` tags work in sequence
+      `alt`/`opt`/`loop` headers, bracket components (`[<color:…>Name</color>]`)
+      and Mermaid `journey` tasks; activity `floating note` attaches to any step
+      (including `start`, `stop`, `endif`, `end fork`, and stacked notes), and
+      state diagrams support colored floating notes (`note "…" as N #color`,
+      `note as N #color`) and `note left/right/top/bottom on link [#color]`.

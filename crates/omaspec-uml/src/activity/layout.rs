@@ -341,7 +341,7 @@ impl Layout<'_> {
             let exit = goes_on.then_some(pt(d / 2.0, d, lane));
             Tile::new(vec![shape], Vec::new(), pt(d / 2.0, 0.0, lane), exit)
         };
-        Ok(match &step.node {
+        let mut tile = match &step.node {
             Node::Start => circle(
                 Shape::Start {
                     center: (10.0, 10.0),
@@ -449,7 +449,42 @@ impl Layout<'_> {
                 flow,
                 kind,
             } => self.group(title, color.as_deref(), flow, *kind, lane)?,
-        })
+        };
+        if !step.notes.is_empty() {
+            self.attach_step_notes(&mut tile, &step.notes, lane)?;
+        }
+        Ok(tile)
+    }
+
+    /// Places floating notes attached to `step` beside its laid-out `tile`,
+    /// stacking multiple notes on the same side with a small gap.
+    fn attach_step_notes(
+        &self,
+        tile: &mut Tile,
+        notes: &[Note],
+        lane: usize,
+    ) -> Result<(), Declined> {
+        let (bl, bt, br, bb) = tile.bounds;
+        let base_w = (br - bl).max(0.0);
+        let base_h = (bb - bt).max(0.0);
+        let (mut left_y, mut right_y): (Option<f32>, Option<f32>) = (None, None);
+        for note in notes {
+            let mut shape = self.note_beside(note, (bl, bt, base_w, base_h), lane)?;
+            if let Shape::Note { rect, .. } = &mut shape {
+                let cursor = if note.right {
+                    &mut right_y
+                } else {
+                    &mut left_y
+                };
+                if let Some(y) = *cursor {
+                    rect.1 = y;
+                }
+                *cursor = Some(rect.1 + rect.3 + 8.0);
+            }
+            tile.shapes.push(shape);
+        }
+        tile.measure();
+        Ok(())
     }
 
     /// `note` beside the box `rect`, its middle level with the box's.

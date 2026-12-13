@@ -355,7 +355,7 @@ pub(super) fn description(text: &str, line: usize) -> Option<(Result<String, Dec
 
 pub(super) struct NoteHead {
     pub(super) side: Side,
-    pub(super) target: String,
+    pub(super) target: Option<String>,
     pub(super) color: Option<String>,
     pub(super) label: Option<String>,
     pub(super) one_line: bool,
@@ -365,34 +365,62 @@ pub(super) fn note_head(text: &str, line: usize) -> Result<NoteHead, Declined> {
     let Some(rest) = keyword(text, "note") else {
         return Err(Declined::at(line, "`note` is not supported yet"));
     };
-    let mut words = rest.split_whitespace();
-    let side_word = words.next().unwrap_or("");
-    let side = match side_word.to_ascii_lowercase().as_str() {
-        "left" => Side::Left,
-        "right" => Side::Right,
-        "top" => Side::Top,
-        "bottom" => Side::Bottom,
-        "over" => {
-            return Err(Declined::at(
-                line,
-                "PlantUML takes `note left of`, `right of`, `top of` or `bottom of` in a state diagram, not `note over`",
-            ));
-        }
-        _ => {
-            return Err(Declined::at(
-                line,
-                format!("`note {}` is not supported yet", snippet(rest)),
-            ));
-        }
-    };
-    let Some(rest) = keyword(rest, side_word) else {
-        return Err(Declined::at(line, "`note` is not supported yet"));
-    };
-    let Some(rest) = keyword(rest, "of") else {
+    let (side, rest) = if let Some((side, rest)) = [
+        ("left", Side::Left),
+        ("right", Side::Right),
+        ("top", Side::Top),
+        ("bottom", Side::Bottom),
+    ]
+    .into_iter()
+    .find_map(|(word, side)| {
+        keyword(rest, word).map(|r| (side, r)).or_else(|| {
+            let tail = rest.get(word.len()..)?;
+            (rest[..word.len()].eq_ignore_ascii_case(word) && tail.starts_with(':'))
+                .then_some((side, tail))
+        })
+    }) {
+        (side, rest)
+    } else if keyword(rest, "over").is_some() {
+        return Err(Declined::at(
+            line,
+            "PlantUML takes `note left of`, `right of`, `top of` or `bottom of` in a state diagram, not `note over`",
+        ));
+    } else {
         return Err(Declined::at(
             line,
             format!("`note {}` is not supported yet", snippet(rest)),
         ));
+    };
+    let Some(rest) = keyword(rest, "of") else {
+        let rest = rest.trim_start();
+        let (color, tail) = if rest.starts_with('#') {
+            let word = &rest[..rest.find(char::is_whitespace).unwrap_or(rest.len())];
+            let end = match word.find(':') {
+                Some(colon) if !crate::color::Inline::written(word) => colon,
+                _ => word.len(),
+            };
+            (Some(rest[..end].to_owned()), rest[end..].trim_start())
+        } else {
+            (None, rest)
+        };
+        let (one_line, label) = if let Some(after) = tail.strip_prefix(':') {
+            let text = after.trim();
+            (true, (!text.is_empty()).then(|| text.to_owned()))
+        } else if tail.is_empty() {
+            (false, None)
+        } else {
+            return Err(Declined::at(
+                line,
+                format!("`{}` is not supported yet", snippet(text)),
+            ));
+        };
+        return Ok(NoteHead {
+            side,
+            target: None,
+            color,
+            label,
+            one_line,
+        });
     };
     let colon = unquoted_colon(rest);
     let one_line = colon.is_some();
@@ -410,7 +438,7 @@ pub(super) fn note_head(text: &str, line: usize) -> Result<NoteHead, Declined> {
     }
     Ok(NoteHead {
         side,
-        target,
+        target: Some(target),
         color,
         label,
         one_line,

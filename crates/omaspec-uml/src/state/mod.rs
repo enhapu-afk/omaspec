@@ -390,6 +390,8 @@ pub struct Transition {
     pub weight: Option<f32>,
     /// A note on it (`note on link`), drawn under its words.
     pub note: Option<Text>,
+    /// Optional `#color` style on `note on link #color`.
+    pub note_color: Option<String>,
 }
 
 /// Which way a transition's arrow points on the page, as PlantUML writes

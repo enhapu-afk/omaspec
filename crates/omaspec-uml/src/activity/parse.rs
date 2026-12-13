@@ -206,9 +206,9 @@ struct Parser {
     pending: Option<Arrow>,
     /// Whether a step came yet: swimlanes must come first.
     any_step: bool,
-    /// A note before the first action of its flow, waiting for it, with
-    /// its line.
-    waiting: Option<(Note, usize)>,
+    /// A note before the first step of its flow, waiting for it, with
+    /// its line and whether it was written `floating note`.
+    waiting: Option<(Note, usize, bool)>,
 }
 
 /// A block that is open, with what it holds so far.
@@ -217,6 +217,7 @@ struct Open {
     lane: usize,
     /// The arrow that leads to the block.
     arrow: Option<Arrow>,
+    notes: Vec<Note>,
     line: usize,
 }
 
@@ -411,12 +412,14 @@ impl Parser {
             return self.arrow(lines, at);
         }
         // `floating note`: Omaspec draws every note as PlantUML draws a
-        // floating one, without a tail to its action.
+        // floating one, without a tail to its action; a floating note may
+        // also stand beside non-action steps (`start`, `stop`, `endif`,
+        // `end fork`) or beside another note.
         if let Some(rest) = word(text, "floating").and_then(|rest| word(rest, "note")) {
-            return self.note(lines, at, rest);
+            return self.note(lines, at, rest, true);
         }
         if let Some(rest) = word(text, "note") {
-            return self.note(lines, at, rest);
+            return self.note(lines, at, rest, false);
         }
         if self.conditional(text, no)? {
             return Ok(at + 1);
@@ -533,6 +536,7 @@ impl Parser {
                     node: Node::Label { name },
                     lane: self.lane,
                     arrow: None,
+                    notes: Vec::new(),
                     line: no,
                 });
             }
@@ -557,7 +561,7 @@ impl Parser {
     }
 
     fn finish(mut self) -> Result<Diagram, Declined> {
-        if let Some((_, line)) = self.waiting {
+        if let Some((_, line, _)) = self.waiting {
             return Err(waits(line));
         }
         // A block left open ends with the diagram, the innermost first, as
@@ -605,21 +609,27 @@ impl Parser {
     }
 
     fn add(&mut self, mut node: Node, no: usize) -> Result<(), Declined> {
-        // A note that came before is the action's, as PlantUML puts it.
-        if let Some((note, line)) = self.waiting.take() {
-            let Node::Action {
+        // A note that came before is the action's, as PlantUML puts it; a
+        // floating note before `start` or another step attaches to that step.
+        let mut notes = Vec::new();
+        if let Some((note, line, floating)) = self.waiting.take() {
+            if let Node::Action {
                 note: slot @ None, ..
             } = &mut node
-            else {
+            {
+                *slot = Some(note);
+            } else if floating {
+                notes.push(note);
+            } else {
                 return Err(waits(line));
-            };
-            *slot = Some(note);
+            }
         }
         let arrow = self.pending.take();
         self.push(Step {
             node,
             lane: self.lane,
             arrow,
+            notes,
             line: no,
         });
         Ok(())
@@ -631,8 +641,13 @@ impl Parser {
     }
 
     fn open(&mut self, what: Opened, no: usize) -> Result<(), Declined> {
-        if let Some((_, line)) = self.waiting {
-            return Err(waits(line));
+        let mut notes = Vec::new();
+        if let Some((note, line, floating)) = self.waiting.take() {
+            if floating {
+                notes.push(note);
+            } else {
+                return Err(waits(line));
+            }
         }
         if self.blocks.len() >= MAX_DEPTH {
             return Err(Declined::at(
@@ -646,6 +661,7 @@ impl Parser {
             what,
             lane: self.lane,
             arrow,
+            notes,
             line: no,
         });
         Ok(())
@@ -656,7 +672,7 @@ impl Parser {
     /// in ends, or the swimlane changes, before one comes.
     fn settled(&self) -> Result<(), Declined> {
         match self.waiting {
-            Some((_, line)) => Err(waits(line)),
+            Some((_, line, _)) => Err(waits(line)),
             None => Ok(()),
         }
     }
@@ -677,12 +693,14 @@ impl Parser {
             what,
             lane,
             arrow,
+            notes,
             line,
         } = open;
         self.push(Step {
             node: node(what),
             lane,
             arrow,
+            notes,
             line,
         });
     }
@@ -913,8 +931,14 @@ impl Parser {
         Ok(next)
     }
 
-    /// `note left: text`, `note right #color` … `end note`, after an action.
-    fn note(&mut self, lines: &[Line], at: usize, rest: &str) -> Result<usize, Declined> {
+    /// `note left: text`, `floating note right #color` … `end note`.
+    fn note(
+        &mut self,
+        lines: &[Line],
+        at: usize,
+        rest: &str,
+        floating: bool,
+    ) -> Result<usize, Declined> {
         let no = lines[at].no;
         let mut rest = rest;
         let mut right = false;
@@ -1010,10 +1034,14 @@ impl Parser {
                 *slot = Some(note);
                 Ok(next)
             }
-            // Before the first action of its flow, not after a group
+            Some(step) if floating => {
+                step.notes.push(note);
+                Ok(next)
+            }
+            // Before the first step of its flow, not after a group
             // that holds none.
             None if free && depth == 0 => {
-                self.waiting = Some((note, no));
+                self.waiting = Some((note, no, floating));
                 Ok(next)
             }
             _ => Err(Declined::at(

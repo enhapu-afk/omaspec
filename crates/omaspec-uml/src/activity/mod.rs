@@ -77,6 +77,9 @@ pub struct Step {
     pub lane: usize,
     /// `-> label;` before it: the arrow that leads to it.
     pub arrow: Option<Arrow>,
+    /// Additional floating notes beside this step (on non-action steps or when
+    /// an action carries more than one note).
+    pub notes: Vec<Note>,
     pub line: usize,
 }
 

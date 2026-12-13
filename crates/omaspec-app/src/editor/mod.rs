@@ -339,6 +339,9 @@ struct App {
     /// Alt went down and no other key since: letting it go shows or hides
     /// the bar.
     alt_armed: bool,
+    /// The window that last lost focus and when, so switching between the main
+    /// and detached windows does not trigger redundant filesystem rescans.
+    last_unfocused: Option<(window::Id, Instant)>,
     /// An example opened to be played: its tab plays once it is drawn.
     play_when_drawn: Option<u64>,
     /// The trace each tab follows as it is written, by its key: watched,
@@ -484,6 +487,7 @@ impl App {
             outline_shown: session.outline,
             toolbar: session.toolbar,
             alt_armed: false,
+            last_unfocused: None,
             play_when_drawn: None,
             traces: HashMap::new(),
             follow_theme: session.follow_theme,
@@ -728,7 +732,7 @@ impl App {
                 window::Event::Rescaled(factor) => Some(Message::ScaleFactor(id, factor)),
                 window::Event::Resized(size) => Some(Message::WindowSized(id, size)),
                 window::Event::CloseRequested => Some(Message::CloseRequested(id)),
-                window::Event::Focused => Some(Message::Focused),
+                window::Event::Focused => Some(Message::Focused(id)),
                 window::Event::Unfocused => Some(Message::Unfocused(id)),
                 window::Event::FileDropped(path) => Some(Message::Open(path)),
                 _ => None,

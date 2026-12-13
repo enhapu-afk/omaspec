@@ -655,3 +655,17 @@ fn declines_what_it_does_not_draw() {
         assert!(err.reason.contains(part), "{source}: {}", err.reason);
     }
 }
+
+#[test]
+fn floating_notes_attach_to_any_step_and_stack() {
+    for source in [
+        "@startuml\nstart\nfloating note left: after start\n:A;\nstop\n@enduml\n",
+        "@startuml\nstart\n:A;\nstop\nfloating note left: after stop\n@enduml\n",
+        "@startuml\nfloating note left: before start\nstart\n:A;\nstop\n@enduml\n",
+        "@startuml\nstart\nif (ok?) then (yes)\n  :A;\nendif\nfloating note right: after if\nstop\n@enduml\n",
+        "@startuml\nstart\nfork\n  :A;\nfork again\n  :B;\nend fork\nfloating note right: after fork\nstop\n@enduml\n",
+        "@startuml\nstart\n:A;\nfloating note left: one\nfloating note right: two\nstop\n@enduml\n",
+    ] {
+        assert!(crate::render(source).is_ok(), "{source}");
+    }
+}

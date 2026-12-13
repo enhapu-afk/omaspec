@@ -388,6 +388,17 @@ pub(super) fn split_label(text: &str) -> (&str, Option<&str>) {
             i += end + 2;
             continue;
         }
+        // Inline `<color:red>` / `<back:…>` tags hold their own colons.
+        if !quote
+            && c == '<'
+            && chars
+                .get(i + 1)
+                .is_some_and(|(_, ch)| ch.is_ascii_alphabetic() || matches!(ch, '/' | '&' | '$'))
+            && let Some(end) = chars[i + 1..].iter().position(|(_, ch)| *ch == '>')
+        {
+            i += end + 2;
+            continue;
+        }
         // `#line:red` is a line's own style, not its label.
         // After the space before it, whatever its width (`\u{a0}`).
         let word = text[..b]

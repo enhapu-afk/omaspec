@@ -273,11 +273,24 @@ impl App {
                 }
                 self.pick()
             }
-            Message::Focused => {
+            Message::Focused(window) => {
+                // Switching focus between the main and detached Omaspec windows
+                // (or clicking the detached diagram window, which has no file
+                // tree) must not trigger synchronous disk walks or full project
+                // rescans that stall animations like the flying pill.
+                let internal = self.last_unfocused.is_some_and(|(other, at)| {
+                    other != window
+                        && crate::clock::now().saturating_duration_since(at)
+                            < Duration::from_millis(500)
+                });
+                if Some(window) == self.detached || internal {
+                    return Task::none();
+                }
                 self.fill_tree();
                 Task::batch([self.rescan(), self.load_specs()])
             }
             Message::Unfocused(window) => {
+                self.last_unfocused = Some((window, crate::clock::now()));
                 if window == self.main {
                     self.alt_armed = false;
                 }

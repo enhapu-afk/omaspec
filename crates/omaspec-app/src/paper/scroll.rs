@@ -4,17 +4,19 @@
 
 use iced::mouse;
 use iced::widget::canvas::{self, Action, Frame, Geometry, Path, Stroke};
+use iced::widget::image;
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector};
-use omaspec_render::Map;
 use omaspec_theme::Palette;
 
+use super::raster::Raster;
 use super::{Message, View};
 use crate::ui;
 
 const BAR_THICK: f32 = 6.0;
 const BAR_MARGIN: f32 = 4.0;
 const MIN_THUMB: f32 = 24.0;
-const MAP_MAX: f32 = 112.0;
+const MAP_MAX: f32 = 156.0;
+const MAP_PAD: f32 = 4.0;
 const MAP_INSET: f32 = 14.0;
 
 #[derive(Debug, Default)]
@@ -31,7 +33,7 @@ enum DragKind {
 
 pub(super) struct ScrollLayer<'a> {
     pub diagram: Size,
-    pub map: &'a Map,
+    pub overview: &'a Raster,
     pub view: View,
     pub palette: Palette,
 }
@@ -52,7 +54,9 @@ impl ScrollLayer<'_> {
             || vis.y + vis.height < diagram.height - 1.0
     }
 
-    fn minimap_rect(&self, bounds: Size) -> Option<(Rectangle, f32)> {
+    /// Returns `(card_rect, image_rect, scale)` for the corner minimap, where
+    /// `image_rect` holds the rasterized overview inside `card_rect`.
+    fn minimap_rect(&self, bounds: Size) -> Option<(Rectangle, Rectangle, f32)> {
         if bounds.width < 320.0 || bounds.height < 240.0 {
             return None;
         }
@@ -61,13 +65,21 @@ impl ScrollLayer<'_> {
         if !zoomed {
             return None;
         }
+        let inner_max = MAP_MAX - MAP_PAD * 2.0;
         let scale =
-            (MAP_MAX / self.diagram.width.max(1.0)).min(MAP_MAX / self.diagram.height.max(1.0));
-        let w = (self.diagram.width * scale).max(28.0);
-        let h = (self.diagram.height * scale).max(20.0);
-        let x = bounds.width - MAP_INSET - w;
-        let y = bounds.height - MAP_INSET - h;
-        Some((Rectangle::new(Point::new(x, y), Size::new(w, h)), scale))
+            (inner_max / self.diagram.width.max(1.0)).min(inner_max / self.diagram.height.max(1.0));
+        let img_w = (self.diagram.width * scale).max(1.0);
+        let img_h = (self.diagram.height * scale).max(1.0);
+        let card_w = (img_w + MAP_PAD * 2.0).max(28.0);
+        let card_h = (img_h + MAP_PAD * 2.0).max(24.0);
+        let x = bounds.width - MAP_INSET - card_w;
+        let y = bounds.height - MAP_INSET - card_h;
+        let card = Rectangle::new(Point::new(x, y), Size::new(card_w, card_h));
+        let img = Rectangle::new(
+            Point::new(x + (card_w - img_w) * 0.5, y + (card_h - img_h) * 0.5),
+            Size::new(img_w, img_h),
+        );
+        Some((card, img, scale))
     }
 
     fn hbar_thumb(&self, bounds: Size, reserve_right: f32) -> Option<(Rectangle, Rectangle, f32)> {
@@ -133,17 +145,17 @@ impl canvas::Program<Message> for ScrollLayer<'_> {
     ) -> Option<Action<Message>> {
         let size = bounds.size();
         let mini = self.minimap_rect(size);
-        let reserve_r = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _)| size.width - r.x + 6.0);
-        let reserve_b = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _)| size.height - r.y + 6.0);
+        let reserve_r = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _, _)| size.width - r.x + 6.0);
+        let reserve_b = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _, _)| size.height - r.y + 6.0);
         match event {
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let pos = cursor.position_in(bounds)?;
-                if let Some((rect, scale)) = mini
-                    && rect.contains(pos)
+                if let Some((card, img, scale)) = mini
+                    && card.contains(pos)
                 {
                     state.dragging = Some(DragKind::Minimap);
                     return Some(
-                        Action::publish(self.pan_to_minimap(rect, scale, pos)).and_capture(),
+                        Action::publish(self.pan_to_minimap(img, scale, pos)).and_capture(),
                     );
                 }
                 if let Some((track, thumb, units_per_px)) = self.vbar_thumb(size, reserve_b)
@@ -181,8 +193,8 @@ impl canvas::Program<Message> for ScrollLayer<'_> {
                     .map(|p| Point::new(p.x - bounds.x, p.y - bounds.y))?;
                 match kind {
                     DragKind::Minimap => {
-                        let (rect, scale) = mini?;
-                        Some(Action::publish(self.pan_to_minimap(rect, scale, pos)).and_capture())
+                        let (_, img, scale) = mini?;
+                        Some(Action::publish(self.pan_to_minimap(img, scale, pos)).and_capture())
                     }
                     DragKind::Vertical { last_y } => {
                         let (_, _, units_per_px) = self.vbar_thumb(size, reserve_b)?;
@@ -234,8 +246,8 @@ impl canvas::Program<Message> for ScrollLayer<'_> {
         let p = &self.palette;
         let pos = cursor.position_in(bounds);
         let mini = self.minimap_rect(size);
-        let reserve_r = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _)| size.width - r.x + 6.0);
-        let reserve_b = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _)| size.height - r.y + 6.0);
+        let reserve_r = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _, _)| size.width - r.x + 6.0);
+        let reserve_b = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _, _)| size.height - r.y + 6.0);
 
         if let Some((_, thumb, _)) = self.vbar_thumb(size, reserve_b) {
             let hot = matches!(state.dragging, Some(DragKind::Vertical { .. }))
@@ -255,33 +267,31 @@ impl canvas::Program<Message> for ScrollLayer<'_> {
                 fill,
             );
         }
-        if let Some((rect, scale)) = mini {
-            let bg = ui::alpha(p.dark_background, 0.88);
-            let border = ui::alpha(p.foreground, 0.22);
-            let card = Path::rounded_rectangle(rect.position(), rect.size(), 6.0.into());
+        if let Some((card_rect, img_rect, scale)) = mini {
+            let bg = ui::alpha(p.dark_background, 0.92);
+            let border = ui::alpha(p.foreground, 0.28);
+            let card = Path::rounded_rectangle(card_rect.position(), card_rect.size(), 6.0.into());
             frame.fill(&card, bg);
             frame.stroke(&card, Stroke::default().with_color(border).with_width(1.0));
 
-            let box_fill = ui::alpha(p.foreground, 0.16);
-            for place in self.map.places.iter().take(200) {
-                let bx = rect.x + place.rect.x * scale;
-                let by = rect.y + place.rect.y * scale;
-                let bw = (place.rect.w * scale).max(1.5);
-                let bh = (place.rect.h * scale).max(1.5);
-                if bx >= rect.x
-                    && by >= rect.y
-                    && bx + bw <= rect.x + rect.width
-                    && by + bh <= rect.y + rect.height
-                {
-                    frame.fill_rectangle(Point::new(bx, by), Size::new(bw, bh), box_fill);
-                }
-            }
+            let paper = Path::rounded_rectangle(img_rect.position(), img_rect.size(), 3.0.into());
+            frame.fill(&paper, self.overview.paper);
+            frame.draw_image(
+                img_rect,
+                canvas::Image {
+                    border_radius: 3.0.into(),
+                    ..canvas::Image::new(self.overview.handle.clone())
+                        .filter_method(image::FilterMethod::Linear)
+                },
+            );
 
             let vis = self.view.visible(size);
-            let vx = (rect.x + vis.x * scale).clamp(rect.x, rect.x + rect.width);
-            let vy = (rect.y + vis.y * scale).clamp(rect.y, rect.y + rect.height);
-            let vr = (rect.x + (vis.x + vis.width) * scale).clamp(vx, rect.x + rect.width);
-            let vb = (rect.y + (vis.y + vis.height) * scale).clamp(vy, rect.y + rect.height);
+            let vx = (img_rect.x + vis.x * scale).clamp(img_rect.x, img_rect.x + img_rect.width);
+            let vy = (img_rect.y + vis.y * scale).clamp(img_rect.y, img_rect.y + img_rect.height);
+            let vr =
+                (img_rect.x + (vis.x + vis.width) * scale).clamp(vx, img_rect.x + img_rect.width);
+            let vb =
+                (img_rect.y + (vis.y + vis.height) * scale).clamp(vy, img_rect.y + img_rect.height);
             let vrect = Path::rounded_rectangle(
                 Point::new(vx, vy),
                 Size::new((vr - vx).max(4.0), (vb - vy).max(4.0)),
@@ -290,15 +300,15 @@ impl canvas::Program<Message> for ScrollLayer<'_> {
             frame.fill(
                 &vrect,
                 Color {
-                    a: 0.14,
+                    a: 0.18,
                     ..ui::color(p.accent)
                 },
             );
             frame.stroke(
                 &vrect,
                 Stroke::default()
-                    .with_color(ui::alpha(p.accent, 0.85))
-                    .with_width(1.2),
+                    .with_color(ui::alpha(p.accent, 0.95))
+                    .with_width(1.5),
             );
         }
         vec![frame.into_geometry()]
@@ -318,13 +328,13 @@ impl canvas::Program<Message> for ScrollLayer<'_> {
         };
         let size = bounds.size();
         let mini = self.minimap_rect(size);
-        if let Some((rect, _)) = mini
-            && rect.contains(pos)
+        if let Some((card, _, _)) = mini
+            && card.contains(pos)
         {
             return mouse::Interaction::Pointer;
         }
-        let reserve_r = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _)| size.width - r.x + 6.0);
-        let reserve_b = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _)| size.height - r.y + 6.0);
+        let reserve_r = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _, _)| size.width - r.x + 6.0);
+        let reserve_b = mini.map_or(BAR_THICK + BAR_MARGIN, |(r, _, _)| size.height - r.y + 6.0);
         if self
             .vbar_thumb(size, reserve_b)
             .is_some_and(|(track, _, _)| track.contains(pos))

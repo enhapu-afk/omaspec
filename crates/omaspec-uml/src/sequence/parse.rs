@@ -1173,6 +1173,54 @@ impl Parser {
                     (NotePlace::Message(side), rest)
                 }
             }
+        } else if let Some(rest) = word_then(rest, "bottom").or_else(|| word_then(rest, "top")) {
+            let beside = keyword(rest, "of").or_else(|| {
+                let (code, _) = name(rest.trim_start())?;
+                self.diagram
+                    .participants
+                    .iter()
+                    .any(|p| p.code == code)
+                    .then_some(rest)
+            });
+            match beside {
+                Some(rest) => {
+                    let (code, rest) = name(rest)
+                        .ok_or_else(|| Declined::at(no, "`note … of` needs a participant"))?;
+                    let p = self.participant(&code, no);
+                    (NotePlace::Over(p, p), rest)
+                }
+                None => {
+                    let span = self
+                        .diagram
+                        .items
+                        .iter()
+                        .rev()
+                        .find_map(|item| match item {
+                            Item::Message(m) => match (m.from, m.to) {
+                                (End::Participant(a), End::Participant(b)) => {
+                                    Some((a.min(b), a.max(b)))
+                                }
+                                (End::Participant(p), _) | (_, End::Participant(p)) => Some((p, p)),
+                                _ => None,
+                            },
+                            _ => None,
+                        })
+                        .or_else(|| {
+                            self.diagram
+                                .participants
+                                .len()
+                                .checked_sub(1)
+                                .map(|last| (last, last))
+                        });
+                    let Some((a, b)) = span else {
+                        return Err(Declined::at(
+                            no,
+                            "a note without participants is not supported yet",
+                        ));
+                    };
+                    (NotePlace::Over(a, b), rest)
+                }
+            }
         } else if let Some(rest) = keyword(rest, "over") {
             let (over, rest) = self.names(rest, no)?;
             (NotePlace::Over(over[0], over[over.len() - 1]), rest)
@@ -1381,8 +1429,10 @@ impl Parser {
             let (tab, rest) = if let Some((tab, rest)) = tabbed {
                 (Some(tab), rest.trim_start())
             } else if let Some(rest) = keyword(text, word) {
-                // `Loop -> Bob` is a message from a participant named Loop.
-                if rest.starts_with(['-', '<']) {
+                // `Loop -> Bob` / `Loop <- Bob` is a message from a participant
+                // named Loop; `alt <color:red>ok</color>` is markup.
+                if rest.starts_with('-') || (rest.starts_with('<') && arrow::reads_as_message(text))
+                {
                     continue;
                 }
                 (None, rest)

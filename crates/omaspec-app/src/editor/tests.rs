@@ -5671,7 +5671,8 @@ fn a_new_project_is_made_shown_and_its_first_diagram_opened() {
     // project belongs to it; a file that does not hold is told.
     let file = root.join(omaspec_core::project::FILE);
     std::fs::write(&file, "name = \"Laden\"\n").unwrap();
-    let _ = app.update(Message::Focused);
+    let main = app.main;
+    let _ = app.update(Message::Focused(main));
     assert_eq!(app.project_name.as_deref(), Some("Laden"));
     std::fs::create_dir_all(root.join("orders")).unwrap();
     let _ = app.set_folder(Some(root.join("orders")));
@@ -8220,6 +8221,123 @@ fn label_to_the_other_side_flips_and_returns_across_edge_kinds() {
     press(&mut app, Command::LabelSide);
     assert!(app.doc().text().contains("' Idle -> Busy label left"));
     let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn ctrl_click_on_state_transition_label_highlights_the_label() {
+    let holds = |app: &App, label: &str| {
+        let paper = &app.doc().paper;
+        let Some(aim) = paper.breath_target() else {
+            return false;
+        };
+        let on_screen = paper
+            .view
+            .on_screen(aim, iced::Rectangle::with_size(paper.viewport()));
+        let spot = paper.screen_of(label);
+        spot.x >= on_screen.x - 1.0
+            && spot.x <= on_screen.x + on_screen.width + 1.0
+            && spot.y >= on_screen.y - 1.0
+            && spot.y <= on_screen.y + on_screen.height + 1.0
+    };
+
+    // PlantUML state machine: Ctrl+click on each transition label must jump to
+    // that line and move the glowing pill onto the transition label, not onto
+    // the source state at column 0.
+    let puml =
+        "@startuml\n[*] --> Idle : boot\nIdle --> Busy : go\nBusy --> Idle : stop\n@enduml\n";
+    let mut app = open(&[]);
+    select_all_and_paste(&mut app, puml);
+    show(&mut app, puml, Language::PlantUml);
+    let key = app.doc().key;
+
+    for (label, expected_line, not_state) in [
+        ("boot", 1usize, "Idle"),
+        ("go", 2usize, "Idle"),
+        ("stop", 3usize, "Busy"),
+    ] {
+        let spot = app.doc().paper.screen_of(label);
+        let _ = app.update(Message::Paper(key, paper::Message::Pick(spot)));
+        assert_eq!(
+            app.doc().editor.cursor().row as usize,
+            expected_line,
+            "caret line after Ctrl+click on `{label}`"
+        );
+        assert!(
+            app.doc().editor.cursor().col > 0,
+            "caret column should sit on `{label}`"
+        );
+        assert!(
+            holds(&app, label),
+            "pill should highlight `{label}`, got {:?}",
+            app.doc().paper.breath_target()
+        );
+        assert!(
+            !holds(&app, not_state),
+            "pill should not stay on `{not_state}` after Ctrl+click on `{label}`"
+        );
+    }
+
+    // Mermaid stateDiagram-v2: same behavior on transition labels.
+    let mmd = "stateDiagram-v2\n    [*] --> Walk\n    Walk --> Hurry : after 10 s\n    Hurry --> Walk : pause\n";
+    let mut app = open(&[]);
+    select_all_and_paste(&mut app, mmd);
+    show(&mut app, mmd, Language::Mermaid);
+    let key = app.doc().key;
+
+    for (label, expected_line, not_state) in
+        [("after 10 s", 2usize, "Walk"), ("pause", 3usize, "Hurry")]
+    {
+        let spot = app.doc().paper.screen_of(label);
+        let _ = app.update(Message::Paper(key, paper::Message::Pick(spot)));
+        assert_eq!(
+            app.doc().editor.cursor().row as usize,
+            expected_line,
+            "caret line after Ctrl+click on `{label}`"
+        );
+        assert!(
+            app.doc().editor.cursor().col > 0,
+            "caret column should sit on `{label}`"
+        );
+        assert!(
+            holds(&app, label),
+            "pill should highlight `{label}`, got {:?}",
+            app.doc().paper.breath_target()
+        );
+        assert!(
+            !holds(&app, not_state),
+            "pill should not stay on `{not_state}` after Ctrl+click on `{label}`"
+        );
+    }
+}
+
+#[test]
+fn detached_window_inherits_scale_and_animates_pill_without_focus_rescan() {
+    let puml = "@startuml\n[*] --> Idle : boot\nIdle --> Busy : go\n@enduml\n";
+    let mut app = open(&[]);
+    let main = app.main;
+    let _ = app.update(Message::ScaleFactor(main, 1.5));
+    select_all_and_paste(&mut app, puml);
+    show(&mut app, puml, Language::PlantUml);
+
+    // Detaching inherits the main window's scale factor (no 1.0 -> 1.5 jump).
+    press(&mut app, Command::Detach);
+    let detached = app.detached.expect("detached window");
+    assert!((app.detached_scale - 1.5).abs() < 1e-4);
+
+    // Ctrl+clicking from one label to another in the detached diagram starts
+    // the flying pill animation (`animating == true`) and updates the caret.
+    let key = app.doc().key;
+    let spot1 = app.doc().paper.screen_of("Idle");
+    let _ = app.update(Message::Paper(key, paper::Message::Pick(spot1)));
+    let spot2 = app.doc().paper.screen_of("go");
+    let _ = app.update(Message::Paper(key, paper::Message::Pick(spot2)));
+    assert_eq!(app.doc().editor.cursor().row, 2);
+    assert!(app.animating(crate::clock::now()));
+
+    // Switching focus between detached and main within 500ms skips disk rescans.
+    let _ = app.update(Message::Unfocused(detached));
+    let _ = app.update(Message::Focused(main));
+    assert!(app.detached == Some(detached));
 }
 
 mod film;

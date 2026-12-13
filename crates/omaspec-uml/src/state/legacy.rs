@@ -635,6 +635,7 @@ fn transition(shape: &Shape, label: Option<&str>, line: usize) -> Transition {
         toward: shape.toward,
         weight: None,
         note: None,
+        note_color: None,
     }
 }
 

@@ -626,14 +626,36 @@ impl Chart {
 }
 
 /// `name: score` or `name: score: actors`. The score is a plain number.
+/// Colons inside inline markup tags (`<color:red>…`) belong to the tag.
 fn task_of(line: usize, text: &str) -> Result<Task, Reason> {
-    if !text.contains(':') {
+    let mut parts = Vec::new();
+    let bytes = text.as_bytes();
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'<'
+            && bytes
+                .get(i + 1)
+                .is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'/' | b'&' | b'$'))
+            && let Some(end) = text[i + 1..].find('>')
+        {
+            i += end + 2;
+            continue;
+        }
+        if bytes[i] == b':' {
+            parts.push(text[start..i].trim());
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if parts.is_empty() {
         return Err(Reason {
             line,
             what: "an unknown line",
         });
     }
-    let mut parts = text.split(':').map(str::trim);
+    parts.push(text[start..].trim());
+    let mut parts = parts.into_iter();
     let label = parts.next().unwrap_or("");
     let score = parts.next().unwrap_or("");
     let people = parts.next();
@@ -886,5 +908,14 @@ mod tests {
             1,
             "a front matter setting",
         );
+    }
+
+    #[test]
+    fn color_tag_in_task_label_keeps_its_colon() {
+        let d = chart("journey\n  section S\n    <color:red>Wake</color>: 5: Me\n");
+        assert_eq!(d.sections[0].tasks[0].label, "<color:red>Wake</color>");
+        assert_eq!(d.sections[0].tasks[0].score, 5.0);
+        let svg = draw(&d).expect("journey with color tag");
+        assert!(svg.contains("#FF0000") || svg.contains("#ff0000"), "{svg}");
     }
 }

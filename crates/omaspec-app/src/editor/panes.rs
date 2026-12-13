@@ -11,15 +11,30 @@ use super::{
 
 impl App {
     /// A window moved to a screen of another scale: the icons, the
-    /// thumbnails and both diagram panes drawn for it.
+    /// thumbnails and the diagram panes drawn for it. Ignores redundant
+    /// reports of the same scale so dragging across monitors stays smooth.
     pub(super) fn scale_factor(&mut self, window: window::Id, factor: f32) -> Task<Message> {
-        if Some(window) == self.detached {
+        let on_detached = Some(window) == self.detached;
+        let prev = if on_detached {
+            self.detached_scale
+        } else {
+            self.main_scale
+        };
+        if (prev - factor).abs() < 1e-4 {
+            return Task::none();
+        }
+        let thumbs = if on_detached {
             self.detached_scale = factor;
+            Task::none()
         } else {
             self.main_scale = factor;
             self.icons = icons_for(&self.palette, factor);
+            self.draw_thumbs()
+        };
+        // Only re-rasterize the diagram when the window holding it rescaled.
+        if self.detached.is_some() != on_detached {
+            return thumbs;
         }
-        let thumbs = self.draw_thumbs();
         let factor = self.paper_scale();
         let key = self.doc().key;
         let b = match &mut self.compare {
@@ -61,6 +76,7 @@ impl App {
             ..Default::default()
         });
         self.detached = Some(id);
+        self.detached_scale = self.main_scale;
         if self.focus == Pane::Diagram {
             self.set_focus(Pane::Source);
         }

@@ -217,19 +217,44 @@ fn a_note_on_link_goes_with_the_transition_before_it() {
             "hidden arrow takes no note",
         ),
         ("A --> B\nnote on link : n\nnote on link : m", "one note"),
-        (
-            "A --> B\nnote left on link : n",
-            "`note left on link` is not supported yet",
-        ),
-        (
-            "A --> B\nnote on link #red : n",
-            "`note on link #red : n` is not supported yet",
-        ),
         ("A --> B\nnote on link :", "needs text"),
     ] {
         let err = declined(&format!("@startuml\n{source}\n@enduml\n"));
         assert!(err.reason.contains(part), "{source}: {}", err.reason);
     }
+    let sided = diagram(
+        "@startuml\n[*] --> A\nA --> B\nnote left on link #pink : side\nB --> A\nnote on link #lightgreen;line:darkgreen : styled\n@enduml\n",
+    );
+    assert_eq!(sided.root.edges[1].note.as_ref().unwrap().value, "side");
+    assert_eq!(sided.root.edges[1].note_color.as_deref(), Some("#pink"));
+    assert_eq!(sided.root.edges[2].note.as_ref().unwrap().value, "styled");
+    assert_eq!(
+        sided.root.edges[2].note_color.as_deref(),
+        Some("#lightgreen;line:darkgreen")
+    );
+    assert!(
+        crate::render("@startuml\n[*] --> A\nA --> B\nnote left on link #pink : side\n@enduml\n")
+            .is_ok()
+    );
+
+    let floating = "\
+@startuml
+[*] --> Idle
+note \"floating\" as N1 #pink
+note as N2 #lightgreen;line:darkgreen
+  multi
+end note
+@enduml
+";
+    let d = diagram(floating);
+    let n1 = d.root.nodes.iter().find(|n| n.key == "N1").unwrap();
+    assert_eq!(n1.kind, Kind::Note);
+    assert_eq!(n1.fill.as_deref(), Some("pink"));
+    let n2 = d.root.nodes.iter().find(|n| n.key == "N2").unwrap();
+    assert_eq!(n2.kind, Kind::Note);
+    assert_eq!(n2.fill.as_deref(), Some("lightgreen"));
+    assert_eq!(n2.line_color.as_deref(), Some("darkgreen"));
+    assert!(crate::render(floating).is_ok());
 }
 
 /// A state's style in one word (`#pink;line:red;line.bold;text:red`),
@@ -907,4 +932,45 @@ fn left_to_right_is_recorded_on_the_container() {
             .iter()
             .all(|region| region.children.direction == Direction::Down)
     );
+}
+
+#[test]
+fn note_without_of_attaches_to_last_declared_state() {
+    let source = "\
+@startuml
+state Idle
+Idle --> Busy : go
+note bottom
+  summary
+end note
+note bottom #pink : inline
+note bottom: tight
+@enduml
+";
+    let d = diagram(source);
+    let idle = d.root.nodes.iter().position(|n| n.key == "Idle").unwrap();
+    assert_eq!(d.root.notes.len(), 3);
+    for note in &d.root.notes {
+        assert_eq!(note.target, idle);
+        assert_eq!(note.side, Side::Bottom);
+    }
+    assert_eq!(d.root.notes[0].text.value, "summary");
+    assert_eq!(d.root.notes[1].color.as_deref(), Some("#pink"));
+    assert_eq!(d.root.notes[1].text.value, "inline");
+    assert_eq!(d.root.notes[2].text.value, "tight");
+    assert!(crate::render(source).is_ok());
+
+    let after_desc = "@startuml\n[*] --> Idle\nIdle : running\nnote left : desc\n@enduml\n";
+    let d = diagram(after_desc);
+    assert_eq!(d.root.notes.len(), 1);
+    assert_eq!(d.root.notes[0].side, Side::Left);
+    assert!(crate::render(after_desc).is_ok());
+
+    // Without any `state` declaration or description, Java PlantUML rejects
+    // `note bottom` too: decline as refused with a clear hint.
+    let err = declined(
+        "@startuml\n[*] --> Idle\nIdle --> Busy : go\nnote bottom\n  summary\nend note\n@enduml\n",
+    );
+    assert!(err.refused, "{err:?}");
+    assert!(err.reason.contains("legend bottom"), "{}", err.reason);
 }

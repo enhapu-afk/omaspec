@@ -67,8 +67,8 @@ pub enum Message {
     /// Replace every match in every tab.
     ReplaceSubmit,
     PickerClick(usize),
-    /// The window got the focus back: files may have come or gone.
-    Focused,
+    /// A window got the focus back: files may have come or gone.
+    Focused(window::Id),
     /// The window lost focus: disarms a pending Alt tap (e.g. Alt+Tab).
     Unfocused(window::Id),
     Copied(Result<&'static str, String>),
