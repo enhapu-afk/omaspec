@@ -374,7 +374,14 @@ multiplicity-only edges, a Windows menu bar that survives `Alt+Tab` and `Alt`
 taps, immediate folder and expanded-subfolder persistence across restarts,
 normalized default export directories beside each source file plus a
 persistent global default export folder setting, and lower-memory delta frame
-storage for GIF/WebP/APNG plays.
+storage for GIF/WebP/APNG plays. 1.7.5 followed on 2026-12-13 with the Windows
+GUI subsystem (`windows_subsystem = "windows"`, no terminal window on
+double-click), smoother multi-monitor DPI scaling and detached-window Ctrl+click
+with live flying-pill animation and instant focus switching, a real diagram
+miniature in the corner minimap, state-machine Ctrl+click pill highlighting on
+transition labels, `<color:…>` support in sequence group headers, bracket
+components, and Mermaid journeys, plus PlantUML `note bottom`/`note top` without
+`of`, activity `floating note` on any step, and colored state floating/link notes.
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and

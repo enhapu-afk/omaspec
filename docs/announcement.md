@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7.4: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7.5: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,31 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7.5
+
+- **Windows GUI launch & smoother multi-monitor DPI.** Double-clicking
+  `omaspec.exe` on Windows no longer opens or keeps open a console window
+  (`windows_subsystem = "windows"`), while redirected CLI pipes keep working.
+  Detached windows inherit the main window's DPI scale immediately, redundant
+  scale-factor events are ignored, and re-rasterization debounces across monitor
+  boundaries.
+- **Detached window pill & real corner minimap.** Ctrl+clicking in the detached
+  diagram window keeps it foregrounded so the glowing pill glides smoothly from
+  text to text, and internal focus switches between main and detached windows no
+  longer trigger synchronous filesystem rescans. The corner minimap now renders
+  the actual rasterized diagram miniature with a crisp viewport frame.
+- **State-machine Ctrl+click pill on transition labels.** Ctrl+clicking a
+  transition label in PlantUML or Mermaid `stateDiagram-v2` jumps to the label's
+  column and moves the glowing pill onto the transition label instead of column 0.
+- **Complete `<color:…>` and PlantUML note coverage.** Inline `<color:…>` tags
+  now work in sequence `alt`/`opt`/`loop`/`group` headers, bracket components
+  (`[ <color:…>Name</color> ]`), and Mermaid `journey` tasks. PlantUML
+  `note bottom`/`note top` without `of` works in sequence, state (after `state`
+  declarations/descriptions, with a clear `legend bottom` hint otherwise), and
+  colored structure notes; activity `floating note` attaches to any step
+  (`start`, `stop`, `endif`, `end fork`, stacked notes); and state diagrams
+  support colored floating notes and `note left/right/top/bottom on link [#color]`.
 
 ## New in 1.7.4
 
