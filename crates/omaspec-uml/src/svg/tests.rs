@@ -442,6 +442,19 @@ fn an_emoji_is_set_in_the_emoji_faces() {
         "{lengths} {}",
         block.width
     );
+    // Each emoji and the piece after it starts its own text chunk with an
+    // explicit `x` matching the cumulative width of preceding pieces (REQ-196).
+    let xs: Vec<f32> = svg
+        .split("<tspan")
+        .skip(1)
+        .filter_map(|piece| {
+            let attrs = piece.split_once('>')?.0;
+            let after = attrs.split(" x=\"").nth(1)?;
+            after.split('"').next()?.parse::<f32>().ok()
+        })
+        .collect();
+    assert_eq!(xs.len(), 5, "{svg}");
+    assert!(xs.windows(2).all(|w| w[1] > w[0]), "{xs:?}");
 }
 
 /// Each icon in the words has an id of its own, and a mark seen as

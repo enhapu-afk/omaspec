@@ -235,6 +235,45 @@ impl Paper {
             .position()
     }
 
+    /// Every box in the drawn map: `(name, rect in diagram units, frame)`.
+    pub fn places(&self) -> Vec<(String, iced::Rectangle, bool)> {
+        let Some(diagram) = &self.diagram else {
+            return Vec::new();
+        };
+        diagram
+            .drawn
+            .map
+            .places
+            .iter()
+            .map(|p| {
+                (
+                    p.name.clone(),
+                    iced::Rectangle::new(
+                        Point::new(p.rect.x, p.rect.y),
+                        Size::new(p.rect.w, p.rect.h),
+                    ),
+                    p.frame,
+                )
+            })
+            .collect()
+    }
+
+    /// All wires in the rendered map.
+    pub fn wires(&self) -> Vec<omaspec_uml::map::Wire> {
+        self.diagram
+            .as_ref()
+            .map(|d| d.drawn.map.wires.clone())
+            .unwrap_or_default()
+    }
+
+    /// Converts a diagram point to a pane point.
+    pub fn to_screen(&self, p: Point) -> Point {
+        let pane = iced::Rectangle::with_size(self.viewport);
+        self.view
+            .on_screen(iced::Rectangle::new(p, Size::ZERO), pane)
+            .position()
+    }
+
     /// Where the line `key` draws runs, half way along its longest run,
     /// in the pane; and the way down the pane, across that run.
     pub fn screen_of_line(&self, key: &str) -> (Point, Vector) {

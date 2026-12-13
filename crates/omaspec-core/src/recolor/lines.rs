@@ -348,12 +348,11 @@ fn action_color(
         let between = &code[first.start + first_line.len()..last_range.start];
         format!("{unprefixed}{between}{ended}")
     };
-    let range = first.start..last_range.end;
     let before = &code[first.start..last_range.end - newline.len()];
     match (new.trim_end() == before.trim_end(), color) {
         (true, None) => Err(format!("{label} has no color of its own")),
         (true, Some(_)) => Err(format!("{label} has that color already")),
-        (false, _) => Ok((range, format!("{new}{newline}"))),
+        (false, _) => Ok(super::minimal_edit(first.start, before, &new)),
     }
 }
 

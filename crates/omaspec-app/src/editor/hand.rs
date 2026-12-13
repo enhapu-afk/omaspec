@@ -142,7 +142,7 @@ impl App {
         let wire = self
             .doc()
             .paper
-            .wire_on(row)
+            .labeled_wire_on(row)
             .or_else(|| {
                 let block = omaspec_uml::hand::read(&text)?;
                 let entry = block.entries.iter().find(|e| e.line == row)?;
@@ -156,6 +156,10 @@ impl App {
             self.notice = Some("no line of the diagram at the caret".into());
             return Task::none();
         };
+        if wire.fixed {
+            self.notice = Some(format!("{} is fixed by this diagram's layout", wire.key));
+            return Task::none();
+        }
         let Some(side) = other_side(&wire) else {
             self.notice = Some(format!("{} has no label to move", wire.key));
             return Task::none();
@@ -251,31 +255,10 @@ impl App {
 /// `None` without a label.
 fn other_side(wire: &omaspec_uml::map::Wire) -> Option<omaspec_uml::hand::Side> {
     use omaspec_uml::hand::Side;
-    let label = wire.labels.first()?;
-    let (cx, cy) = (label.x + label.w / 2.0, label.y + label.h / 2.0);
-    // The run of the line nearest the label's middle.
-    let nearest = wire.path.windows(2).min_by(|a, b| {
-        let gap = |run: &[(f32, f32)]| {
-            let (p, q) = (run[0], run[1]);
-            let (dx, dy) = (q.0 - p.0, q.1 - p.1);
-            let len = (dx * dx + dy * dy).max(f32::EPSILON);
-            let t = (((cx - p.0) * dx + (cy - p.1) * dy) / len).clamp(0.0, 1.0);
-            let (x, y) = (p.0 + dx * t, p.1 + dy * t);
-            (cx - x).hypot(cy - y)
-        };
-        gap(a).total_cmp(&gap(b))
-    })?;
-    let (p, q) = (nearest[0], nearest[1]);
-    Some(if (q.0 - p.0).abs() <= (q.1 - p.1).abs() {
-        // A run that goes down: the label lies left or right of it.
-        if cx < (p.0 + q.0) / 2.0 {
-            Side::Right
-        } else {
-            Side::Left
-        }
-    } else if cy < (p.1 + q.1) / 2.0 {
-        Side::Below
-    } else {
-        Side::Above
+    Some(match wire.label_side()? {
+        Side::Left => Side::Right,
+        Side::Right => Side::Left,
+        Side::Above => Side::Below,
+        Side::Below => Side::Above,
     })
 }

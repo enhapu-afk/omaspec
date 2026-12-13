@@ -41,10 +41,11 @@ pub struct Session {
     pub picked: bool,
     /// The menu bar is shown (docs/adr/0025); hidden by default on Omarchy
     /// (a tap on Alt or the View menu shows it), shown by default on Windows.
-    /// Saved under a name of its own on Windows so earlier sessions that
-    /// saved `menu_bar: false` show it too.
+    /// Saved under a name of its own on Windows so earlier sessions where
+    /// `menu_bar: false` or an Alt+Tab-triggered `win_menu_bar: false` was
+    /// recorded still start with the menu bar visible.
     #[cfg_attr(not(windows), serde(default))]
-    #[cfg_attr(windows, serde(default = "shown", rename = "win_menu_bar"))]
+    #[cfg_attr(windows, serde(default = "shown", rename = "windows_menu_bar"))]
     pub menu_bar: bool,
     /// The toolbar over the diagram is shown, with the menu bar.
     #[serde(default = "shown")]
@@ -72,6 +73,13 @@ pub struct Session {
     /// `None` follows Omarchy or the desktop's light/dark preference.
     #[serde(default)]
     pub theme: Option<String>,
+    /// Expanded subfolders in the sidebar tree, relative to `folder`.
+    #[serde(default)]
+    pub open_dirs: Vec<PathBuf>,
+    /// Optional default export folder applied to all files; `None` defaults to
+    /// each diagram file's own folder.
+    #[serde(default)]
+    pub export_dir: Option<PathBuf>,
     #[serde(default)]
     pub docs: Vec<SavedDoc>,
     /// The files opened last, the newest first.
@@ -96,6 +104,8 @@ impl Default for Session {
             orbit: false,
             outline: false,
             theme: None,
+            open_dirs: Vec::new(),
+            export_dir: None,
             docs: Vec::new(),
             recent: Vec::new(),
         }
@@ -265,6 +275,12 @@ impl App {
             orbit: self.look.views.orbit,
             outline: self.outline_shown,
             theme: self.chosen_theme.clone(),
+            open_dirs: {
+                let mut dirs: Vec<PathBuf> = self.open_dirs.iter().cloned().collect();
+                dirs.sort();
+                dirs
+            },
+            export_dir: self.export_dir.clone(),
             recent: self.recent_files.clone(),
             docs: self
                 .docs
@@ -345,6 +361,8 @@ mod tests {
             orbit: false,
             outline: false,
             theme: Some("catppuccin-mocha".into()),
+            open_dirs: vec!["sub".into()],
+            export_dir: Some("/exports".into()),
             docs: vec![SavedDoc {
                 path: None,
                 text: Some("@startuml\n@enduml\n".into()),

@@ -217,6 +217,79 @@ impl App {
             Answer::Chosen { path, .. } => self.make_project(&path, language, git),
         }
     }
+
+    /// The global export folder if configured and still an existing directory.
+    pub(super) fn active_export_dir(&self) -> Option<&Path> {
+        self.export_dir.as_deref().filter(|dir| dir.is_dir())
+    }
+
+    /// Asks for a global default export folder applied to all files: in the
+    /// desktop's folder dialog, else in the bottom line.
+    pub(super) fn set_export_dir_asking(&mut self) -> Task<Message> {
+        if !self.dialogs {
+            self.settings_open = false;
+            return self.ask(Asking::ExportDir);
+        }
+        let asked = self.export_dir_asked();
+        self.close_picker();
+        Task::perform(file_dialog::open(asked), Message::ExportDirAnswered)
+    }
+
+    /// What the folder dialog asks when choosing the global export folder.
+    pub(super) fn export_dir_asked(&self) -> file_dialog::Opening {
+        let folder = self
+            .active_export_dir()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| self.start_folder());
+        file_dialog::Opening {
+            title: "Choose default export folder".into(),
+            accept: "Choose".into(),
+            folder,
+            kinds: Vec::new(),
+            directory: true,
+        }
+    }
+
+    /// Applies the folder the dialog chose as the global export path; falls
+    /// back to the bottom-line prompt where no dialog came.
+    pub(super) fn export_dir_answered(&mut self, answer: Answer) -> Task<Message> {
+        match answer {
+            Answer::Cancelled => Task::none(),
+            Answer::Unavailable(why) => {
+                self.settings_open = false;
+                let task = self.ask(Asking::ExportDir);
+                self.notice = Some(format!("no folder dialog ({why}): name the folder here"));
+                task
+            }
+            Answer::Chosen { path, .. } => {
+                if !path.is_dir() {
+                    self.notice = Some(format!("{} is not a folder", path.display()));
+                    return Task::none();
+                }
+                self.apply_export_dir(path);
+                Task::none()
+            }
+        }
+    }
+
+    /// Stores `path` as the global default export folder and persists the session.
+    pub(super) fn apply_export_dir(&mut self, path: PathBuf) {
+        let path = std::path::absolute(&path).unwrap_or(path);
+        self.notice = Some(format!("default export folder: {}", path.display()));
+        self.export_dir = Some(path);
+        self.write_session();
+    }
+
+    /// Clears the global default export folder so exports default beside each
+    /// source file again, and persists the session.
+    pub(super) fn clear_export_dir(&mut self) {
+        if self.export_dir.take().is_some() {
+            self.notice = Some("exports now default to each file's folder".into());
+            self.write_session();
+        } else {
+            self.notice = Some("exports already default to each file's folder".into());
+        }
+    }
 }
 
 #[cfg(test)]

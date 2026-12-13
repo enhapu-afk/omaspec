@@ -130,10 +130,35 @@ impl App {
         if let Some(line) = self.doc().paper.cell_at(at) {
             return Ok(self.jump_to(line));
         }
-        if let Some(line) = self.doc().paper.wire_at(at).and_then(|w| w.line) {
+        // A click directly on a wire's label always lands on that wire.
+        if let Some(line) = self.doc().paper.wire_label_at(at).and_then(|w| w.line) {
+            return Ok(self.jump_to(line));
+        }
+        // A non-frame box takes precedence over a wire's screen-pixel reach
+        // halo: on zoomed-out diagrams or small boxes, the halo around an
+        // arrow attached to the box's edge otherwise steals clicks from the
+        // box and lands at col 0 of `A --> B` (highlighting/coloring `A`).
+        let on_box = self
+            .doc()
+            .paper
+            .place_at(at)
+            .filter(|p| !p.frame)
+            .map(|p| p.name.clone());
+        if on_box.is_none()
+            && let Some(line) = self.doc().paper.wire_at(at).and_then(|w| w.line)
+        {
             return Ok(self.jump_to(line));
         }
         if let Some((label, source)) = self.doc().paper.label_at(at) {
+            // When clicking the header of a box whose name also appears earlier
+            // inside another box (e.g. `+customer: Customer` inside `class Order`),
+            // prefer the box's own declaration line.
+            if label.nth == 0
+                && on_box.as_deref() == Some(label.text.as_str())
+                && let Some((line, column)) = find_decl_in_source(&source, &label.text)
+            {
+                return Ok(self.jump_to_at(line, column));
+            }
             let written = self.doc().paper.written_at(&source, &label.text, label.nth);
             return match written {
                 Some((line, column)) => Ok(self.jump_to_at(line, column)),
@@ -145,11 +170,15 @@ impl App {
                 .map_or(0, |sign| sign.start);
             return Ok(self.jump_to_at(line, column));
         }
-        if let Some(name) = self.doc().paper.place_at(at).map(|p| p.name.clone()) {
+        if let Some(name) = on_box.or_else(|| self.doc().paper.place_at(at).map(|p| p.name.clone()))
+        {
             let text = self.doc().text();
             if let Some((line, column)) = find_name_in_source(&text, &name) {
                 return Ok(self.jump_to_at(line, column));
             }
+        }
+        if let Some(line) = self.doc().paper.wire_at(at).and_then(|w| w.line) {
+            return Ok(self.jump_to(line));
         }
         Err("no label there to find in the source".into())
     }
@@ -224,9 +253,19 @@ impl App {
     }
 }
 
+/// Finds a declaration line for `name` in `source` (`state …`, `class …`,
+/// `component …`, `A[Label]`, etc.).
+fn find_decl_in_source(source: &str, name: &str) -> Option<(usize, usize)> {
+    find_in_source(source, name, true)
+}
+
 /// Finds `name` as a standalone word in `source`, preferring a declaration
 /// line over a later reference (used when right-clicking a box body).
 fn find_name_in_source(source: &str, name: &str) -> Option<(usize, usize)> {
+    find_in_source(source, name, false)
+}
+
+fn find_in_source(source: &str, name: &str, decl_only: bool) -> Option<(usize, usize)> {
     if name.is_empty() {
         return None;
     }
@@ -242,7 +281,7 @@ fn find_name_in_source(source: &str, name: &str) -> Option<(usize, usize)> {
             let end = col + name.len();
             let boundary = !(name.starts_with(is_word) && line[..col].ends_with(is_word))
                 && !(name.ends_with(is_word) && line[end..].starts_with(is_word));
-            if !boundary {
+            if !boundary || in_longer_quote(line, col, end) {
                 continue;
             }
             if first.is_none() {
@@ -273,5 +312,25 @@ fn find_name_in_source(source: &str, name: &str) -> Option<(usize, usize)> {
             }
         }
     }
-    first
+    if decl_only { None } else { first }
+}
+
+/// Whether `line[from..to]` is only a word inside a longer quoted string
+/// (`"Order History"` when looking for `"Order"`).
+fn in_longer_quote(line: &str, from: usize, to: usize) -> bool {
+    let mut quoted: Option<usize> = None;
+    for (at, ch) in line.char_indices() {
+        if ch == '"' {
+            match quoted {
+                None => quoted = Some(at),
+                Some(open) => {
+                    if open < from && to <= at {
+                        return line[open + 1..at].trim() != &line[from..to];
+                    }
+                    quoted = None;
+                }
+            }
+        }
+    }
+    false
 }

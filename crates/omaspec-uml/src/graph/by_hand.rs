@@ -63,6 +63,11 @@ pub trait Laid {
     fn labels(&self, _path: &[usize], _slot: usize) -> Vec<Rect> {
         Vec::new()
     }
+    /// Whether the first entry of [`Self::labels`] is the wire's middle label
+    /// rather than only end multiplicities.
+    fn has_middle_label(&self, path: &[usize], slot: usize) -> bool {
+        !self.labels(path, slot).is_empty()
+    }
     /// Everything drawn: lines, labels, notes. A line with fewer than two
     /// points is not drawn.
     fn drawn(&self) -> Drawn;
@@ -318,6 +323,7 @@ pub fn wires(
                 to: end(to),
                 entry: hand.map(|&(entry, _)| entry),
                 labels: laid.labels(&arrow.path, arrow.slot),
+                has_label: laid.has_middle_label(&arrow.path, arrow.slot),
                 stroke,
                 heads,
                 fixed: false,

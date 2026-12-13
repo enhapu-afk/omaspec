@@ -195,7 +195,8 @@ pub(super) fn link_inward(
         if points.len() < 2 {
             return None;
         }
-        let label_at = label_at.unwrap_or_else(|| label_on(&points, &label));
+        let label_before = tree.labels.get(index).copied().flatten();
+        let label_at = label_at.unwrap_or_else(|| label_on_sided(&points, &label, label_before));
         scene
             .scene_at(&outer[..outer.len() - 1])?
             .edges
@@ -203,6 +204,7 @@ pub(super) fn link_inward(
                 points,
                 label,
                 label_at,
+                label_before,
                 look: Look {
                     edge: index,
                     stroke,
@@ -370,7 +372,11 @@ fn cross(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> bool {
     side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
 }
 
-pub(super) fn label_on(points: &[(f32, f32)], label: &Block) -> (f32, f32) {
+pub(super) fn label_on_sided(
+    points: &[(f32, f32)],
+    label: &Block,
+    before: Option<bool>,
+) -> (f32, f32) {
     let mut best = (points[0], points[0]);
     let mut best_len = -1.0;
     for pair in points.windows(2) {
@@ -380,10 +386,28 @@ pub(super) fn label_on(points: &[(f32, f32)], label: &Block) -> (f32, f32) {
             best = (pair[0], pair[1]);
         }
     }
-    (
-        (best.0.0 + best.1.0) / 2.0 - label.width / 2.0,
-        (best.0.1 + best.1.1) / 2.0 - label.height / 2.0,
-    )
+    let (mx, my) = ((best.0.0 + best.1.0) / 2.0, (best.0.1 + best.1.1) / 2.0);
+    match before {
+        Some(want) => {
+            let vertical = (best.1.0 - best.0.0).abs() <= (best.1.1 - best.0.1).abs();
+            if vertical {
+                let x = if want {
+                    mx - label.width - 4.0
+                } else {
+                    mx + 4.0
+                };
+                (x, my - label.height / 2.0)
+            } else {
+                let y = if want {
+                    my - label.height - 4.0
+                } else {
+                    my + 4.0
+                };
+                (mx - label.width / 2.0, y)
+            }
+        }
+        None => (mx - label.width / 2.0, my - label.height / 2.0),
+    }
 }
 
 pub(super) fn placements(nodes: &[Placed]) -> Vec<Placement> {

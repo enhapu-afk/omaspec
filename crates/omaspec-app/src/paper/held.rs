@@ -504,6 +504,7 @@ mod tests {
             },
             entry: None,
             labels: Vec::new(),
+            has_label: false,
             stroke: omaspec_uml::Stroke::new(omaspec_uml::Color::BLACK, 1.0),
             heads: Vec::new(),
             fixed: false,

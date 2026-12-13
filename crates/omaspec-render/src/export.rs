@@ -1288,4 +1288,93 @@ mod tests {
             String::from_utf8(export(dirty, Format::Svg, &Options::default()).unwrap()).unwrap();
         assert!(!cleaned.contains("script"), "{cleaned}");
     }
+
+    /// Emoji sequences separated by spaces or digits keep their positions in
+    /// usvg/PNG export and never overflow into neighboring cells or outside
+    /// mindmap nodes (REQ-196).
+    #[test]
+    fn emoji_sequences_stay_within_their_cells_and_nodes_when_rasterized() {
+        fn collect_texts<'a>(group: &'a usvg::Group, out: &mut Vec<&'a usvg::Text>) {
+            for node in group.children() {
+                match node {
+                    usvg::Node::Group(g) => collect_texts(g, out),
+                    usvg::Node::Text(t) => out.push(t),
+                    _ => {}
+                }
+            }
+        }
+        fn text_string(t: &usvg::Text) -> String {
+            t.chunks().iter().map(|c| c.text()).collect()
+        }
+
+        // Salt: `{ A | 🏆 🦀 🎮 ✅ | B }` — middle cell stays strictly left of B.
+        let salt_svg = omaspec_uml::render("@startsalt\n{ A | 🏆 🦀 🎮 ✅ | B }\n@endsalt\n")
+            .expect("salt renders");
+        let salt_tree = parse(&salt_svg).expect("salt SVG parses");
+        let mut salt_texts = Vec::new();
+        collect_texts(salt_tree.root(), &mut salt_texts);
+        let emojis = salt_texts
+            .iter()
+            .find(|t| text_string(t).contains('🏆'))
+            .expect("emoji text");
+        let b = salt_texts
+            .iter()
+            .find(|t| text_string(t) == "B")
+            .expect("B text");
+        let eb = emojis.abs_bounding_box();
+        let bb = b.abs_bounding_box();
+        assert!(
+            eb.right() < bb.left(),
+            "emojis ({}..{}) must stay left of B ({}..{})",
+            eb.left(),
+            eb.right(),
+            bb.left(),
+            bb.right(),
+        );
+        assert!(
+            eb.right() < salt_tree.size().width(),
+            "emojis ({}) must fit inside canvas ({})",
+            eb.right(),
+            salt_tree.size().width(),
+        );
+
+        // PlantUML and Mermaid mindmaps: emoji sequences stay inside their node box.
+        let puml_mindmap = omaspec_uml::render(
+            "@startmindmap\n* 🏆 🎵 ☕\n** 🏆  🦀\n** 🏆 123 🦀\n@endmindmap\n",
+        )
+        .expect("plantuml mindmap renders");
+        let mmd_mindmap = crate::mermaid::render("mindmap\n  root((🏆 🎵 ☕))\n    🏆 🦀 🎮 ✅\n")
+            .expect("mermaid mindmap renders");
+        for (name, svg) in [("puml", puml_mindmap), ("mmd", mmd_mindmap)] {
+            let tree = parse(&svg).expect("mindmap SVG parses");
+            let mut texts = Vec::new();
+            collect_texts(tree.root(), &mut texts);
+            for t in texts {
+                let s = text_string(t);
+                if s.contains('🏆') {
+                    let b = t.abs_bounding_box();
+                    assert!(
+                        b.right() <= tree.size().width(),
+                        "{name} `{s}` overflowed canvas: {} > {}",
+                        b.right(),
+                        tree.size().width()
+                    );
+                    // Double-space `🏆  🦀` must not collapse 🦀 back onto 🏆.
+                    if s == "🏆  🦀" {
+                        let chunks = t.chunks();
+                        assert!(
+                            chunks.len() >= 3,
+                            "{name} expected separate chunks for `{s}`"
+                        );
+                        let first_x = chunks[0].x().unwrap_or(0.0);
+                        let last_x = chunks[chunks.len() - 1].x().unwrap_or(0.0);
+                        assert!(
+                            last_x > first_x + 15.0,
+                            "{name} `{s}` collapsed: first_x={first_x}, last_x={last_x}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

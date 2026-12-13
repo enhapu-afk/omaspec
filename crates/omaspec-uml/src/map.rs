@@ -159,6 +159,9 @@ pub struct Wire {
     /// Where its words are: its label, and in a class diagram the
     /// multiplicities at its ends.
     pub labels: Vec<Rect>,
+    /// Whether `labels[0]` is the wire's middle label (false when `labels` is
+    /// empty or holds only end multiplicities).
+    pub has_label: bool,
     /// How it is drawn: its color, width and dash.
     pub stroke: Stroke,
     /// The marks at its ends, as drawn.
@@ -170,6 +173,89 @@ pub struct Wire {
     /// marks them: [`WORDS`] in its middle, [`FROM`] beside its start and
     /// [`TO`] beside its end, a multiplicity's.
     pub words: [Option<String>; 3],
+}
+
+/// Which side of `path` a label rectangle `rect` lies on, measured from the
+/// straight run of `path` nearest to the rectangle itself (rather than its
+/// center, so a wide label sitting cleanly beside a vertical run is not
+/// mistaken for belonging to a nearby horizontal run at a corner).
+pub fn label_side_of(path: &[(f32, f32)], rect: Rect) -> Option<crate::hand::Side> {
+    use crate::hand::Side;
+    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    let nearest = path.windows(2).min_by(|a, b| {
+        let gap = |run: &[(f32, f32)]| rect_segment_distance(rect, run[0], run[1]);
+        gap(a).total_cmp(&gap(b))
+    })?;
+    let (p, q) = (nearest[0], nearest[1]);
+    Some(if (q.0 - p.0).abs() <= (q.1 - p.1).abs() {
+        if cx < (p.0 + q.0) / 2.0 {
+            Side::Left
+        } else {
+            Side::Right
+        }
+    } else if cy < (p.1 + q.1) / 2.0 {
+        Side::Above
+    } else {
+        Side::Below
+    })
+}
+
+/// Shortest Euclidean distance between axis-aligned `rect` and segment `p..q`.
+fn rect_segment_distance(rect: Rect, p: (f32, f32), q: (f32, f32)) -> f32 {
+    let (x0, x1) = (rect.x, rect.x + rect.w);
+    let (y0, y1) = (rect.y, rect.y + rect.h);
+    if (p.0 - q.0).abs() <= 0.01 {
+        let x = (p.0 + q.0) / 2.0;
+        let (sy0, sy1) = (p.1.min(q.1), p.1.max(q.1));
+        let dx = if x < x0 {
+            x0 - x
+        } else if x > x1 {
+            x - x1
+        } else {
+            0.0
+        };
+        let dy = if sy1 < y0 {
+            y0 - sy1
+        } else if sy0 > y1 {
+            sy0 - y1
+        } else {
+            0.0
+        };
+        return dx.hypot(dy);
+    }
+    if (p.1 - q.1).abs() <= 0.01 {
+        let y = (p.1 + q.1) / 2.0;
+        let (sx0, sx1) = (p.0.min(q.0), p.0.max(q.0));
+        let dx = if sx1 < x0 {
+            x0 - sx1
+        } else if sx0 > x1 {
+            sx0 - x1
+        } else {
+            0.0
+        };
+        let dy = if y < y0 {
+            y0 - y
+        } else if y > y1 {
+            y - y1
+        } else {
+            0.0
+        };
+        return dx.hypot(dy);
+    }
+    // General (slanted) segment: sample endpoints, box-clamped projections, and midpoint.
+    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+    let len2 = (dx * dx + dy * dy).max(f32::EPSILON);
+    let dist_to_box = |pt: (f32, f32)| {
+        let cx = pt.0.clamp(x0, x1);
+        let cy = pt.1.clamp(y0, y1);
+        (pt.0 - cx).hypot(pt.1 - cy)
+    };
+    let mut best = dist_to_box(p).min(dist_to_box(q));
+    for corner in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+        let t = (((corner.0 - p.0) * dx + (corner.1 - p.1) * dy) / len2).clamp(0.0, 1.0);
+        best = best.min(dist_to_box((p.0 + dx * t, p.1 + dy * t)));
+    }
+    best
 }
 
 /// Which of a line's [`Wire::words`] are in its middle.
@@ -212,6 +298,19 @@ pub enum HeadFill {
 }
 
 impl Wire {
+    /// The rectangle of the wire's middle label, if it has one (excluding end
+    /// multiplicities).
+    pub fn middle_label(&self) -> Option<Rect> {
+        self.has_label
+            .then(|| self.labels.first().copied())
+            .flatten()
+    }
+
+    /// Which side of `self.path` the wire's middle label currently lies on.
+    pub fn label_side(&self) -> Option<crate::hand::Side> {
+        label_side_of(&self.path, self.middle_label()?)
+    }
+
     /// Its corners: where its runs meet.
     pub fn corners(&self) -> &[(f32, f32)] {
         match self.path.len() {

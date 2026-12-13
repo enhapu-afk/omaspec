@@ -193,17 +193,23 @@ pub fn aimed<'a>(
         }
         super::note::Aim::Outside => {}
     }
-    let occs = line_occs(line, &prep);
-    let on_line = best_covering(&occs, col)
-        .or_else(|| alias_use(line, col, &aliases))
-        .or_else(|| nearest_bracket(line, col, &occs));
     let run_here = wrapped.iter().find(|run| run.rows.contains(&row));
-    let chosen = on_line.or_else(|| {
-        run_here.map(|run| Chosen {
+    // A line whose whole text is part of a multi-line wrapped label (such as
+    // a multi-line activity `:Fold the nested state…`) belongs to that label,
+    // not to a shorter box elsewhere whose name happens to appear as a word in it.
+    let occs = if run_here.is_some() {
+        Vec::new()
+    } else {
+        line_occs(line, &prep)
+    };
+    let chosen = run_here
+        .map(|run| Chosen {
             text: run.label,
             start: 0,
         })
-    })?;
+        .or_else(|| best_covering(&occs, col))
+        .or_else(|| alias_use(line, col, &aliases))
+        .or_else(|| nearest_bracket(line, col, &occs))?;
     // Any line of a wrap is that wrap, counted where it begins.
     let (at, start) = match run_here {
         Some(run) if run.label == chosen.text => (run.rows[0], 0),
@@ -1365,5 +1371,25 @@ App -> Courier : go
             took < std::time::Duration::from_secs(2),
             "aimed took {took:?}"
         );
+    }
+
+    #[test]
+    fn wrapped_multiline_action_beats_shorter_box_word_inside_it() {
+        let source = "\
+@startuml
+start
+partition Diagram {
+  :Fold the nested state at the caret
+  to its box, or unfold it;
+}
+partition Fold {
+  :Collapse the block;
+}
+stop
+@enduml
+";
+        let full = "Fold the nested state at the caret to its box, or unfold it";
+        let labels = ["Diagram", full, "Fold", "Collapse the block"];
+        assert_eq!(aimed(source, 3, 3, labels), Some((full.to_owned(), 0)));
     }
 }

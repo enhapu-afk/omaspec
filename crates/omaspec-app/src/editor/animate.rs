@@ -117,8 +117,17 @@ impl App {
             .rsplit_once('.')
             .map_or(name.as_str(), |(stem, _)| stem);
         let file = format!("{stem}-fold.{ENDING}");
+        if let Some(dir) = self.active_export_dir() {
+            return dir.join(file);
+        }
         match &doc.path {
-            Some(path) => path.with_file_name(file),
+            Some(path) => {
+                let abs = std::path::absolute(path).ok();
+                let base = abs.as_deref().unwrap_or(path);
+                base.parent()
+                    .filter(|d| !d.as_os_str().is_empty())
+                    .map_or_else(|| folder.join(&file), |d| d.join(&file))
+            }
             None => folder.join(file),
         }
     }

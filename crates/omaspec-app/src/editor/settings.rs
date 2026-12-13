@@ -203,7 +203,11 @@ impl App {
             ),
             switch(
                 "Menu bar",
-                "Keep File, Edit, View, Diagram, Project and Help visible (Alt)",
+                if cfg!(windows) {
+                    "Keep File, Edit, View, Diagram, Project and Help visible"
+                } else {
+                    "Keep File, Edit, View, Diagram, Project and Help visible (Alt)"
+                },
                 self.bar_shown,
                 Command::ToggleMenuBar,
             ),
@@ -245,6 +249,61 @@ impl App {
                 self.look.views.orbit,
                 Command::StateOrbit,
             ),
+            Space::new().height(6),
+            heading("Export"),
+            {
+                let export_value = match &self.export_dir {
+                    Some(dir) => super::home_relative(dir),
+                    None => "Same folder as the diagram file (default)".into(),
+                };
+                let action_btn = |label: &'static str, primary: bool, cmd: Command| {
+                    let fill = if primary {
+                        Some(ui::color(p.accent))
+                    } else {
+                        Some(ui::color(p.dark_background))
+                    };
+                    let ink = if primary { p.background } else { p.foreground };
+                    let edge = Some(ui::alpha(p.accent, if primary { 0.85 } else { 0.35 }));
+                    button(
+                        ui::pill(
+                            text(label)
+                                .font(self.font)
+                                .size(ui::TYPE_SMALL)
+                                .color(ui::color(ink)),
+                            fill,
+                            edge,
+                        )
+                        .padding([3, 10]),
+                    )
+                    .padding(0)
+                    .on_press(Message::Command(cmd))
+                    .style(|_: &Theme, _| button::Style::default())
+                };
+                let mut actions = row![action_btn("Choose…", true, Command::SetExportDir)]
+                    .spacing(6)
+                    .align_y(Alignment::Center);
+                if self.export_dir.is_some() {
+                    actions = actions.push(action_btn("Reset", false, Command::ClearExportDir));
+                }
+                row![
+                    column![
+                        text("Default export folder")
+                            .font(self.font)
+                            .size(ui::TYPE_BODY)
+                            .color(ui::color(p.foreground)),
+                        text(export_value)
+                            .font(self.font)
+                            .size(ui::TYPE_SMALL)
+                            .color(ui::color(ui::quiet(p))),
+                    ]
+                    .spacing(2)
+                    .width(Length::Fill),
+                    actions,
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .padding([8, 12])
+            },
         ]
         .spacing(4);
 

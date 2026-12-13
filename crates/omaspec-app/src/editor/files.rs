@@ -136,6 +136,7 @@ impl App {
         let suggested = PathBuf::from(super::prompt::suggested_export(
             &self.docs[index],
             &folder,
+            self.active_export_dir(),
             format,
         ));
         let looks = self.export_looks(format);
@@ -152,7 +153,10 @@ impl App {
         file_dialog::Asked {
             title: format!("Export the diagram as {name}"),
             accept: "Export".into(),
-            folder: suggested.parent().map_or(folder, Path::to_path_buf),
+            folder: suggested
+                .parent()
+                .filter(|d| !d.as_os_str().is_empty())
+                .map_or(folder, Path::to_path_buf),
             name: suggested
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())

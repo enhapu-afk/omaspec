@@ -4013,6 +4013,83 @@ is open and the reasoning around it.
       `WGPU_BACKEND` still overrides the backend and `tiny-skia` remains the
       fallback. Documented in `vendor/README.md` and
       `packaging/windows/README-WINDOWS.txt`.
+- [x] Tester run of 2026-12-12 (REQ-006 addendum, REQ-196):
+      - **REQ-006 addendum (`--look dark` with named `<color:…>` and inline colors)**:
+        `omaspec_uml::repaint::written` now recognizes named colors inside
+        Creole/HTML tags (`<color:…>`, `<back:…>`, `<u:…>`/`<s:…>`/`<w:…>`,
+        `<font color=…>`, `<span style="color: …">`), PlantUML inline box/edge
+        styles (`#back:…;line:…;text:…;header:…`, `##[dashed]green`,
+        `-[DarkBlue,bold]->`), CSS-style `<style>` declarations, and Mermaid
+        `rect <color>`, instead of splitting only on `,`/`;`/` ` and missing
+        `>`-terminated tags; `omaspec_render::legible::suspect` also checks
+        direct contrast against the look's paper. Named dark colors (`blue`,
+        `green`, `DarkBlue`, `navy`, etc.) now lighten on dark looks identically
+        to their hex equivalents even when no hex color appears in the diagram.
+      - **REQ-196 (PNG/usvg emoji sequence shifting and clipping)**:
+        `omaspec_uml::svg::Canvas::write_line` emits an explicit `x` coordinate
+        on each emoji `<tspan>` and the piece immediately following it so each
+        starts its own SVG text chunk. Because `usvg` shapes an entire chunk in
+        one pass, adjacent spaces or digits between emojis (`🏆 🦀 🎮 ✅`,
+        `🏆 🎵 ☕`, `🏆  🦀`, `🏆 123 🦀`) no longer inherit `Noto Color Emoji`'s
+        wide glyph advance or collapse backwards, and symbols like `❤️` or `⭐`
+        beside words stay colored instead of falling back to monochrome outlines.
+      - **Color this box (diagram highlight & target fidelity)**:
+        - `land_on` (`omaspec-app/src/editor/tabs.rs`) prioritizes non-frame
+          boxes over `wire_at`'s screen-pixel reach halo (so zoomed-out
+          diagrams and small boxes like `delivery-drone.puml` no longer land at
+          col 0 of an incoming `A --> B` transition and highlight/color `A`),
+          prefers a box's declaration line over incidental references inside
+          other classes' members (`+customer: Customer`), and skips words that
+          are only part of a longer quoted string (`"Order History"` vs
+          `"Order"`, `"Low battery"` vs `battery`).
+        - `locate::column_of` (`omaspec-core/src/locate/mod.rs`) adds an exact
+          delimited-label tier above plain word matching so `"Order"`, `"API"`,
+          `"Claim"`, and `"Web"` beat earlier longer labels; `locate::aimed`
+          (`locate/aim.rs`) prefers a multi-line wrapped action over a shorter
+          box name appearing as a word inside it; and `Paper::aim_at`
+          (`paper/breath.rs`) falls back to `recolor::box_at` + `map.places`
+          for formatted/bulleted boxes (`agent-platform.puml`).
+        - `recolor` (`omaspec-core/src/recolor/`) applies minimal-diff edits
+          without touching the trailing newline so coloring a box never moves
+          the caret to the next line or onto `#color`, and `color_box`
+          (`editor/fold.rs`) checks `recolor::uses_map` so non-colorable
+          activity shapes (`if` diamonds, legacy activity nodes) do not open a
+          broken picker.
+      - **Windows menu bar, folder persistence, and default/global export path**:
+        - `window::Event::Unfocused` disarms pending Alt taps so `Alt+Tab`
+          never hides the menu bar; on Windows, tapping Alt only reveals a
+          hidden bar and never hides a visible one, and the Windows session key
+          migrates (`windows_menu_bar`, defaulting to `true`) so sessions
+          affected by earlier Alt-tap hides show the menu bar again.
+        - Opening a folder (`OpenFolder`, drag-and-drop onto the window, or CLI
+          folder argument) normalizes the path, ensures the sidebar is open,
+          writes the session immediately, and persists expanded sidebar
+          subfolders (`session.open_dirs`) across restarts.
+        - Native Windows file dialogs normalize directory paths (absolute,
+          backslashes, `\\?\` / `\\?\UNC\` stripped) so Win32
+          `SHCreateItemFromParsingName` reliably opens beside each diagram's
+          own source file by default; added a persistent global default export
+          folder (`session.export_dir`, configurable in Settings → Export,
+          File → Default export folder… / Reset export folder, and Command
+          Palette) that applies to all diagram, animation, and project exports.
+      - **Label to the other side (all edge types & layouts)**:
+        - `route::place_labels_sided` (`omaspec-uml/src/graph/route.rs`) and
+          `open::Wire::label_before` (`graph/open.rs`) preserve user-chosen
+          label sides during clash avoidance and mirrored (`BT`/`RL`) layouts,
+          instead of silently moving labels back to the original side;
+          `label_spot_sided` checks the label's actual rectangle-to-segment
+          side (`omaspec_uml::map::label_side_of`) so wide labels near corners
+          are never misclassified onto a perpendicular run.
+        - `graph::level` honors `label_before` on detoured and 2-parallel
+          level edges; `graph::ports::loop_label` honors `label_before` on
+          self-loops; `structure/draw.rs` passes `label_before` to
+          `place_inward_label`; and `mermaid/layered/lanes.rs` preserves
+          `label_before` across swimlanes.
+        - `map::Wire::has_label` distinguishes middle edge labels from end
+          multiplicities (`Order *-- "1..*" Line`), and `Paper::labeled_wire_on`
+          ignores fixed wires and prefers labeled wires on chained arrow lines
+          (`A --> B -->|go| C`). Verified 226/226 labeled wires across
+          `examples/` (right-click targeting, 1st flip, and 2nd flip-back).
 - [x] Tester run of 2026-12-11 (REQ-194 polish, REQ-195, REQ-002):
       - **REQ-194 (`timeline TD` long words & tall rows)**: `omaspec-uml/src/timeline.rs`
         widens columns up to `MAX_BOX_W` (240 px) for long unbreakable tokens

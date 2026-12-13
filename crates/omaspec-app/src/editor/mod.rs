@@ -235,6 +235,9 @@ struct App {
 
     /// The folder in the sidebar and the picker.
     folder: Option<PathBuf>,
+    /// Optional default export folder applied to all diagram exports; `None`
+    /// defaults to each diagram file's own folder.
+    export_dir: Option<PathBuf>,
     /// The diagrams in it, relative to it. The file picker uses this; the
     /// sidebar draws `tree` instead.
     files: Vec<PathBuf>,
@@ -421,6 +424,7 @@ impl App {
             worker: None,
             store,
             folder: None,
+            export_dir: session.export_dir.clone(),
             files: Vec::new(),
             open_dirs: HashSet::new(),
             tree: HashMap::new(),
@@ -544,10 +548,12 @@ impl App {
             .first()
             .and_then(|f| std::path::absolute(f).ok())
             .and_then(|f| f.parent().map(Path::to_owned));
-        let folder = start
-            .folder
-            .and_then(|f| std::path::absolute(f).ok())
-            .or(session.folder)
+        let start_folder = start.folder.and_then(|f| std::path::absolute(f).ok());
+        let restored_folder = session.folder.filter(|d| d.is_dir());
+        let restoring_same = start_folder.is_none() && restored_folder.is_some();
+        let folder = start_folder
+            .clone()
+            .or(restored_folder)
             .or(from_files)
             .or_else(|| start.files.is_empty().then(working_folder).flatten());
 
@@ -571,9 +577,16 @@ impl App {
             ])
         });
         let scan = app.set_folder(folder);
+        if restoring_same && !session.open_dirs.is_empty() {
+            app.open_dirs = session.open_dirs.into_iter().collect();
+            app.fill_tree();
+        }
         // A session may still name the help folder; leaving it then closes it.
         if let Some(dir) = app.folder.clone().filter(|dir| help::is_help_dir(dir)) {
             app.help = Some(Help { dir, back: None });
+        }
+        if start_folder.is_some() {
+            app.write_session();
         }
         (app, Task::batch([shown, scan]))
     }
@@ -619,9 +632,11 @@ impl App {
         }
     }
 
-    /// A tap on Alt alone, down and up with no other key or mouse press
-    /// between, shows or hides the menu bar; Alt with a key (Alt+F fits) or
-    /// Alt+drag on the diagram does not.
+    /// A tap on Alt alone, down and up with no other key, mouse press, or
+    /// focus loss between, shows or hides the menu bar on Linux; on Windows
+    /// (where the menu bar stays visible by default) it reveals a hidden bar
+    /// but never hides a visible one. Alt with a key (Alt+F fits) or Alt+drag
+    /// on the diagram does not trigger it.
     fn alt_tap(&mut self, event: &iced::keyboard::Event) {
         use iced::keyboard::Event;
         match event {
@@ -639,7 +654,9 @@ impl App {
             Event::KeyReleased {
                 key: Key::Named(Named::Alt),
                 ..
-            } if std::mem::take(&mut self.alt_armed) => self.toggle_menu_bar(),
+            } if std::mem::take(&mut self.alt_armed) && (!cfg!(windows) || !self.bar_shown) => {
+                self.toggle_menu_bar();
+            }
             _ => {}
         }
     }
@@ -712,6 +729,7 @@ impl App {
                 window::Event::Resized(size) => Some(Message::WindowSized(id, size)),
                 window::Event::CloseRequested => Some(Message::CloseRequested(id)),
                 window::Event::Focused => Some(Message::Focused),
+                window::Event::Unfocused => Some(Message::Unfocused(id)),
                 window::Event::FileDropped(path) => Some(Message::Open(path)),
                 _ => None,
             }),

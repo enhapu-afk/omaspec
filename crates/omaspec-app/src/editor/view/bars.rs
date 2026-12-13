@@ -63,6 +63,11 @@ fn prompt_text(asking: Asking) -> (&'static str, &'static str, &'static str) {
             "folder for the SVGs and the ZIP",
             EXPORT_HINT,
         ),
+        Asking::ExportDir => (
+            "Default export folder",
+            "folder for all exports (leave empty to save beside each file)",
+            "Enter saves · empty resets to each file's folder · Esc cancels",
+        ),
         Asking::Rename => (
             "Rename everywhere",
             "the new name",

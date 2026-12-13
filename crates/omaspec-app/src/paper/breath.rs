@@ -425,6 +425,7 @@ impl Paper {
             return self
                 .unwritten(source, row, col)
                 .or_else(|| self.shape_of_row(source, row, col))
+                .or_else(|| self.box_place_of(source, row, col))
                 .map(Aim::shape);
         };
         let (x, y, w, h) = seat.bounds();
@@ -433,6 +434,25 @@ impl Paper {
             pick::Seat::Shape { .. } => Aim::shape(rect),
             pick::Seat::Words { ink, ground, .. } => Aim::words(rect, ink, ground),
         })
+    }
+
+    /// Fallback when a box's drawn text does not match the source verbatim
+    /// (for example Creole bullets `* …`, `<size:…>`, `<color:…>`, or the
+    /// caret sitting on a declaration's keyword/alias): resolves the box
+    /// from the source and looks up its rectangle in the layout map.
+    fn box_place_of(&self, source: &str, row: usize, col: usize) -> Option<Rectangle> {
+        let diagram = self.diagram.as_ref()?;
+        let tree = self.shown_tree()?;
+        if !std::sync::Arc::ptr_eq(tree, &diagram.drawn.tree) {
+            return None;
+        }
+        let target = omaspec_core::recolor::box_at(source, diagram.language, row, col)?;
+        let omaspec_core::recolor::Target::Named(name) = target else {
+            return None;
+        };
+        let place = diagram.drawn.map.places.iter().find(|p| p.name == name)?;
+        let r = place.rect;
+        Some(Rectangle::new(Point::new(r.x, r.y), Size::new(r.w, r.h)))
     }
 
     /// The shape without words the zero-based line `row` draws, for the

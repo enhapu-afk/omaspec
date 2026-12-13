@@ -112,6 +112,7 @@ pub(super) fn layout_regions(
             points: Vec::new(),
             label: Block::empty(),
             label_at: (0.0, 0.0),
+            label_before: arrow.label_before,
             look: arrow_look(skin, arrow)?,
         });
     }
@@ -307,6 +308,7 @@ pub(super) fn link_crossings(
                 points: linked.points,
                 label,
                 label_at: linked.label_at,
+                label_before: crossing.arrow.label_before,
                 look: stroke,
             };
         }

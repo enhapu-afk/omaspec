@@ -150,6 +150,18 @@ pub fn target(code: &str, language: Language, row: usize, col: usize) -> Option<
     }
 }
 
+/// Whether `color_box` should fall back to the rendered diagram map
+/// (`Target::Named`) for this diagram flavor. Tree and activity diagrams
+/// color boxes by source line (`Target::Line`) alone, so falling back to
+/// map names would offer a picker for non-colorable shapes (`if` diamonds,
+/// legacy activity nodes) that `edit` then rejects.
+pub fn uses_map(code: &str, language: Language) -> bool {
+    matches!(
+        flavor(code, language),
+        Flavor::State | Flavor::Structure | Flavor::Style { er: false }
+    )
+}
+
 /// Source-level fallback for graph diagrams (state, structure, flowchart,
 /// class, block) when the caret is on an alias, declaration keyword,
 /// formatted/multi-line label, or description whose text does not match a
@@ -198,13 +210,37 @@ fn changed(
     range: Range<usize>,
     old: &str,
     new: Option<String>,
-    newline: &str,
+    _newline: &str,
 ) -> Result<Edit, String> {
     match new {
         Some(new) if new == old => Err(format!("{label} has that color already")),
-        Some(new) => Ok((range, format!("{new}{newline}"))),
+        Some(new) => Ok(minimal_edit(range.start, old, &new)),
         None => Err(format!("{label} has no color of its own")),
     }
+}
+
+/// The smallest byte replacement turning `old` (at `line_start` in the source)
+/// into `new`, preserving untouched text and the trailing newline so the caret
+/// stays on the box rather than jumping to the next line or onto `#color`.
+fn minimal_edit(line_start: usize, old: &str, new: &str) -> Edit {
+    let prefix = old
+        .char_indices()
+        .zip(new.chars())
+        .take_while(|&((_, a), b)| a == b)
+        .last()
+        .map_or(0, |((i, ch), _)| i + ch.len_utf8());
+    let old_rest = &old[prefix..];
+    let new_rest = &new[prefix..];
+    let suffix = old_rest
+        .chars()
+        .rev()
+        .zip(new_rest.chars().rev())
+        .take_while(|&(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum::<usize>();
+    let start = line_start + prefix;
+    let end = line_start + old.len() - suffix;
+    (start..end, new[prefix..new.len() - suffix].to_owned())
 }
 
 /// `line` without its line break, and that break.
@@ -910,5 +946,40 @@ mod tests {
             "classDiagram\n  class Order\n  Order --> Line\n  style Order fill:#ffcc00\n"
         );
         assert!(edit(classes, Language::Mermaid, &named("Order"), None).is_err());
+    }
+
+    #[test]
+    fn minimal_edits_do_not_replace_untouched_text_or_newlines() {
+        // WBS node: inserts `[#e5484d]` right after `***` without touching ` Tests\n`.
+        let wbs = "@startwbs\n*** Tests\n@endwbs\n";
+        let (range, text) = edit(
+            wbs,
+            Language::PlantUml,
+            &Target::Line {
+                line: 1,
+                label: "Tests".into(),
+            },
+            Some("#e5484d"),
+        )
+        .unwrap();
+        assert_eq!(text, "[#e5484d]");
+        assert_eq!(range.start, range.end);
+        assert_eq!(&wbs[..range.start], "@startwbs\n***");
+
+        // Activity action: appends ` <<#e5484d>>` before `\n`, leaving `\n` intact.
+        let act =
+            "@startuml\nstart\n:Write the review;\nnote right\n  ok\nend note\nstop\n@enduml\n";
+        let (range, text) = edit(
+            act,
+            Language::PlantUml,
+            &Target::Line {
+                line: 2,
+                label: "Write the review".into(),
+            },
+            Some("#e5484d"),
+        )
+        .unwrap();
+        assert!(!text.contains('\n'), "{text:?}");
+        assert!(!act[range.clone()].contains('\n'), "{:?}", &act[range]);
     }
 }

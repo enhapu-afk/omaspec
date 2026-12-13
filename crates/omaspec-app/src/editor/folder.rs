@@ -273,6 +273,7 @@ impl App {
             self.open_dirs.insert(dir);
         }
         self.fill_tree();
+        self.keep_session();
     }
 
     /// Looks for diagrams in the folder, in the background.

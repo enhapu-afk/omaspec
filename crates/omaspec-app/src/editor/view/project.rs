@@ -26,7 +26,7 @@ impl App {
                 .into()
         };
         let Some(folder) = &self.folder else {
-            return column![self.heading("project"), hint("Ctrl+O opens a folder")]
+            return column![self.heading("project"), hint("Ctrl+Shift+O opens a folder")]
                 .padding([0, 8])
                 .height(Length::Fill)
                 .into();

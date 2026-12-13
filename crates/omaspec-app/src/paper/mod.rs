@@ -880,6 +880,17 @@ impl Paper {
         }
     }
 
+    /// The line whose label covers `at`, a point of the pane.
+    pub fn wire_label_at(&self, at: Point) -> Option<&omaspec_uml::map::Wire> {
+        let map = &self.diagram.as_ref()?.drawn.map;
+        let p = self.view.to_diagram(at, self.viewport);
+        map.wires.iter().find(|wire| {
+            wire.labels
+                .iter()
+                .any(|r| r.x <= p.x && p.x <= r.x + r.w && r.y <= p.y && p.y <= r.y + r.h)
+        })
+    }
+
     /// The line drawn at `at`, a point of the pane, if one runs there or
     /// its label covers that point.
     pub fn wire_at(&self, at: Point) -> Option<&omaspec_uml::map::Wire> {
@@ -888,11 +899,7 @@ impl Paper {
         if let Some(index) = hand::wire_at(map, (p.x, p.y), hand::reach(self.view.zoom)) {
             return map.wires.get(index);
         }
-        map.wires.iter().find(|wire| {
-            wire.labels
-                .iter()
-                .any(|r| r.x <= p.x && p.x <= r.x + r.w && r.y <= p.y && p.y <= r.y + r.h)
-        })
+        self.wire_label_at(at)
     }
 
     /// The smallest box of the diagram at `at`, a point of the pane.
@@ -945,7 +952,17 @@ impl Paper {
         let map = &self.diagram.as_ref()?.drawn.map;
         map.wires
             .iter()
-            .find(|w| w.line == Some(row) || w.entry == Some(row))
+            .find(|w| !w.fixed && (w.line == Some(row) || w.entry == Some(row)))
+    }
+
+    /// The movable wire on `row`, preferring one that carries a middle label
+    /// when a single source line writes several arrows (`A --> B -->|go| C`).
+    pub fn labeled_wire_on(&self, row: usize) -> Option<&omaspec_uml::map::Wire> {
+        let map = &self.diagram.as_ref()?.drawn.map;
+        map.wires
+            .iter()
+            .find(|w| !w.fixed && w.has_label && (w.line == Some(row) || w.entry == Some(row)))
+            .or_else(|| self.wire_on(row))
     }
 
     /// The line with `key`, if drawn in the map.

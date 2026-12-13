@@ -28,6 +28,7 @@ pub(super) fn wire(from: &str, to: &str, points: &[(f32, f32)]) -> Wire {
         to: end(points[points.len() - 1].0, points[points.len() - 1].1),
         entry: None,
         labels: Vec::new(),
+        has_label: false,
         stroke: omaspec_uml::Stroke::new(omaspec_uml::Color::BLACK, 1.0),
         heads: Vec::new(),
         fixed: false,

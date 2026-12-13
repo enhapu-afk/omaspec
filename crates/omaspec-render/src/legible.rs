@@ -314,7 +314,10 @@ fn suspect(svg: &str, look: &Look) -> bool {
             if let Some(color) = value(tag, name)
                 && look.owns(color)
                 && ((color.is_dark() == dark) != ground
-                    || ground && color.contrast(look.paper()) > MIDDLE)
+                    || ground && color.contrast(look.paper()) > MIDDLE
+                    || !ground
+                        && color.contrast(look.paper())
+                            < if words && name == "fill" { TEXT } else { LINE })
             {
                 return true;
             }
@@ -751,5 +754,64 @@ mod tests {
         let svg = drawn(&source);
         assert!(svg.contains("#08427B"), "{svg}");
         assert_eq!(repair(&svg, &look), svg);
+    }
+
+    /// Named inline colors (`<color:blue>`, `<color:DarkBlue>`, `<color:navy>`,
+    /// `<font color=…>`, `<span style="color: …">`) are lightened on a dark
+    /// look identically to their hex equivalents, even when no hex color
+    /// appears anywhere in the diagram (REQ-006).
+    #[test]
+    fn named_inline_colors_turn_on_a_dark_look_without_any_hex_color() {
+        let named = concat!(
+            "@startuml\n",
+            "Alice -> Bob : <color:blue>blue</color> <color:green>green</color> ",
+            "<color:DarkBlue>DarkBlue</color> <color:navy>navy</color>\n",
+            "@enduml\n",
+        );
+        let hex = concat!(
+            "@startuml\n",
+            "Alice -> Bob : <color:#0000FF>blue</color> <color:#008000>green</color> ",
+            "<color:#00008B>DarkBlue</color> <color:#000080>navy</color>\n",
+            "@enduml\n",
+        );
+        let named_svg = drawn(&dark(named));
+        let hex_svg = drawn(&dark(hex));
+        fn text_of(svg: &str) -> Vec<&str> {
+            svg.split("<text ")
+                .skip(1)
+                .filter_map(|rest| rest.split("</text>").next())
+                .collect()
+        }
+        assert_eq!(text_of(&named_svg), text_of(&hex_svg));
+        for pair in contrast::pairs(&named_svg).unwrap() {
+            if let Kind::Text(words) = &pair.kind {
+                assert!(
+                    pair.ratio() >= TEXT - 0.1,
+                    "{words}: contrast {:.2} < {TEXT}",
+                    pair.ratio()
+                );
+            }
+        }
+
+        // Class diagram with named inline colors and no hex colors.
+        let class = concat!(
+            "@startuml\n",
+            "class Service {\n",
+            "  +<color:DarkBlue>run()</color>\n",
+            "  -<font color=navy>secret</font>\n",
+            "  #<span style=\"color: blue\">open</span>\n",
+            "}\n",
+            "@enduml\n",
+        );
+        let class_svg = drawn(&dark(class));
+        for pair in contrast::pairs(&class_svg).unwrap() {
+            if let Kind::Text(words) = &pair.kind {
+                assert!(
+                    pair.ratio() >= TEXT - 0.1,
+                    "class {words}: contrast {:.2} < {TEXT}",
+                    pair.ratio()
+                );
+            }
+        }
     }
 }

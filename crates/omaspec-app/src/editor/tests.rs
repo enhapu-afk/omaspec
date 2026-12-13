@@ -2721,6 +2721,216 @@ fn a_mermaid_flowchart_label_moves_to_the_other_side() {
 }
 
 #[test]
+fn color_the_box_highlights_and_colors_the_clicked_box() {
+    let overlaps = |a: iced::Rectangle, b: iced::Rectangle| {
+        let cx = a.x + a.width / 2.0;
+        let cy = a.y + a.height / 2.0;
+        b.x - 4.0 <= cx
+            && cx <= b.x + b.width + 4.0
+            && b.y - 4.0 <= cy
+            && cy <= b.y + b.height + 4.0
+    };
+
+    // 1. Zoomed-out state machine: arrows attached to a box must not steal
+    //    right-clicks from the box, and a choice diamond whose name appears
+    //    inside a longer quoted label (`"Low battery"` vs `battery`) must
+    //    still land on its own declaration.
+    let drone_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drone/delivery-drone.puml");
+    let drone_src = std::fs::read_to_string(&drone_path).unwrap();
+    let mut app = open(std::slice::from_ref(&drone_path));
+    show(&mut app, &drone_src, Language::PlantUml);
+    let places = app.doc().paper.places();
+    for target_name in ["Ready", "CheckWeather", "SensorFault", "battery"] {
+        let (_, rect, _) = places
+            .iter()
+            .find(|(n, _, _)| n == target_name)
+            .unwrap_or_else(|| panic!("missing {target_name}"));
+        let center = iced::Point::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+        let at = app.doc().paper.to_screen(center);
+        let key = app.doc().key;
+        let _ = app.update(Message::Paper(
+            key,
+            paper::Message::Context(at, iced::Point::new(700.0, 200.0)),
+        ));
+        app.close_menu();
+        let bt = app
+            .doc()
+            .paper
+            .breath_target()
+            .unwrap_or_else(|| panic!("no highlight for {target_name}"));
+        assert!(
+            overlaps(bt, *rect) || overlaps(*rect, bt),
+            "{target_name}: expected highlight on {rect:?}, got {bt:?}"
+        );
+        press(&mut app, Command::ColorBox);
+        pick_red(&mut app, target_name);
+        let key = app.doc().key;
+        app.follow_caret(key);
+        let bt2 = app.doc().paper.breath_target().expect("still highlighted");
+        assert!(
+            overlaps(bt2, *rect) || overlaps(*rect, bt2),
+            "{target_name} after color: expected {rect:?}, got {bt2:?}"
+        );
+        act(&mut app, Action::Undo);
+    }
+
+    // 2. Substring labels, class member references, duplicate WBS/mindmap
+    //    nodes, and multi-line activities sharing a word with another box.
+    let box_cases: &[(&str, Language, &str, &str, &str)] = &[
+        (
+            "puml-state-sub",
+            Language::PlantUml,
+            "@startuml\nstate \"Order History\" as History\nstate \"Order\" as Order\nHistory --> Order\n@enduml\n",
+            "Order",
+            "Order",
+        ),
+        (
+            "mmd-state-sub",
+            Language::Mermaid,
+            "stateDiagram-v2\n  state \"Order History\" as History\n  state \"Order\" as Order\n  History --> Order\n",
+            "Order",
+            "Order",
+        ),
+        (
+            "puml-class-member",
+            Language::PlantUml,
+            "@startuml\nclass Order {\n  +customer: Customer\n}\nclass Customer {\n  +name: String\n}\nOrder --> Customer\n@enduml\n",
+            "Customer",
+            "Customer",
+        ),
+        (
+            "mmd-class-member",
+            Language::Mermaid,
+            "classDiagram\n  class Order {\n    +Customer customer\n  }\n  class Customer {\n    +String name\n  }\n  Order --> Customer\n",
+            "Customer",
+            "Customer",
+        ),
+        (
+            "puml-wbs-dup",
+            Language::PlantUml,
+            "@startwbs\n* Launch\n** Build\n*** Tests\n** Budget\n*** Tests\n@endwbs\n",
+            "Tests (2)",
+            "Tests",
+        ),
+        (
+            "puml-activity-word-clash",
+            Language::PlantUml,
+            "@startuml\nstart\npartition Diagram {\n  :Fold the nested state at the caret\n  to its box, or unfold it;\n}\npartition Fold {\n  :Collapse the block;\n}\nstop\n@enduml\n",
+            "action-Fold_20_the_20_nested_20_state_20_at_20_the_20_caret_20_to_20_its_20_box_2c__20_or_20_unfold_20_it",
+            "Fold the nested state at the caret",
+        ),
+        (
+            "puml-formatted-bullets",
+            Language::PlantUml,
+            "@startuml\nrectangle \"🔒 <size:16>Identity & auth</size>\\n* SSO and OAuth\" as auth #DDEEDD\n@enduml\n",
+            "auth",
+            "auth",
+        ),
+    ];
+
+    for &(case_name, lang, source, place_name, picker_name) in box_cases {
+        let work = temp_dir(case_name);
+        let ext = if lang == Language::Mermaid {
+            "mmd"
+        } else {
+            "puml"
+        };
+        let file = work.join(format!("{case_name}.{ext}"));
+        std::fs::write(&file, source).unwrap();
+        let mut app = open(std::slice::from_ref(&file));
+        show(&mut app, source, lang);
+        let places = app.doc().paper.places();
+        let (_, rect, _) = places
+            .iter()
+            .find(|(n, _, _)| n == place_name)
+            .unwrap_or_else(|| panic!("{case_name}: missing {place_name}"));
+        let center = iced::Point::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+        let at = app.doc().paper.to_screen(center);
+        let key = app.doc().key;
+        let _ = app.update(Message::Paper(
+            key,
+            paper::Message::Context(at, iced::Point::new(700.0, 200.0)),
+        ));
+        app.close_menu();
+        let bt = app
+            .doc()
+            .paper
+            .breath_target()
+            .unwrap_or_else(|| panic!("{case_name}: no highlight for {place_name}"));
+        assert!(
+            overlaps(bt, *rect) || overlaps(*rect, bt),
+            "{case_name}: expected highlight on {rect:?}, got {bt:?}"
+        );
+        press(&mut app, Command::ColorBox);
+        pick_red(&mut app, picker_name);
+        let key = app.doc().key;
+        app.follow_caret(key);
+        let bt2 = app
+            .doc()
+            .paper
+            .breath_target()
+            .unwrap_or_else(|| panic!("{case_name}: lost highlight after color"));
+        assert!(
+            overlaps(bt2, *rect) || overlaps(*rect, bt2),
+            "{case_name} after color: expected {rect:?}, got {bt2:?}"
+        );
+    }
+
+    // 3. Sequence and timing substring labels (`"API Gateway"` vs `"API"`,
+    //    `"Web Browser"` vs `"Web"`).
+    for (name, source, label, expected_target) in [
+        (
+            "seq-sub",
+            "@startuml\nparticipant \"API Gateway\" as GW\nparticipant \"API\" as API\nGW -> API : API\n@enduml\n",
+            "API",
+            "API",
+        ),
+        (
+            "timing-sub",
+            "@startuml\nrobust \"Web Browser\" as WB\nconcise \"Web\" as W\n@0\nWB is Idle\nW is Idle\n@enduml\n",
+            "Web",
+            "W",
+        ),
+    ] {
+        let mut app = open(&[]);
+        select_all_and_paste(&mut app, source);
+        show(&mut app, source, Language::PlantUml);
+        let at = app.doc().paper.screen_of(label);
+        let key = app.doc().key;
+        let _ = app.update(Message::Paper(
+            key,
+            paper::Message::Context(at, iced::Point::new(700.0, 200.0)),
+        ));
+        app.close_menu();
+        press(&mut app, Command::ColorBox);
+        pick_red(&mut app, expected_target);
+        assert!(
+            app.notice
+                .as_deref()
+                .is_some_and(|n| n.starts_with(&format!("{expected_target} colored"))),
+            "{name}: {:?}",
+            app.notice
+        );
+    }
+
+    // 4. Non-colorable activity decision diamond does not open a broken picker.
+    let act_src = "@startuml\nstart\nif (Card?) then (yes)\n  :Charge;\nendif\nstop\n@enduml\n";
+    let mut app = open(&[]);
+    select_all_and_paste(&mut app, act_src);
+    show(&mut app, act_src, Language::PlantUml);
+    let at = app.doc().paper.screen_of("Card?");
+    let key = app.doc().key;
+    let _ = app.update(Message::Paper(
+        key,
+        paper::Message::Context(at, iced::Point::new(700.0, 200.0)),
+    ));
+    app.close_menu();
+    press(&mut app, Command::ColorBox);
+    assert!(app.picker.is_none());
+}
+
+#[test]
 fn color_the_box_finds_aliases_and_formatted_labels() {
     // Alias on a state whose display text differs from its alias (and uses <color:...>).
     let puml = "@startuml\nstate \"<color:'red'>Apps running</color>\" as Running\n[*] --> Running\n@enduml\n";
@@ -6876,6 +7086,14 @@ fn the_menu_bar_shows_on_alt_and_its_menus_walk_with_the_arrows() {
         release_key(alt.clone(), Modifiers::empty()),
     ));
     assert_eq!(app.bar_shown, !initial);
+    // Focus loss while Alt is held (e.g. Alt+Tab) disarms the tap too.
+    let _ = app.update(Message::Key(main, press_key(alt.clone(), Modifiers::ALT)));
+    let _ = app.update(Message::Unfocused(main));
+    let _ = app.update(Message::Key(
+        main,
+        release_key(alt.clone(), Modifiers::empty()),
+    ));
+    assert_eq!(app.bar_shown, !initial);
     // Another tap restores it; the View entry toggles it again.
     let _ = app.update(Message::Key(main, press_key(alt.clone(), Modifiers::ALT)));
     let _ = app.update(Message::Key(main, release_key(alt, Modifiers::empty())));
@@ -7645,6 +7863,363 @@ fn export_look_and_fold_pickers_offer_all_choices_in_order() {
             fold: "Alpha".to_owned(),
         })
     );
+}
+
+#[test]
+fn opened_folder_and_expanded_subfolders_persist_across_restarts() {
+    let base = temp_dir("persist-folder");
+    let state = base.join("state");
+    let project = base.join("many-diagrams");
+    let sub = project.join("flows");
+    std::fs::create_dir_all(&sub).unwrap();
+    for i in 0..12 {
+        std::fs::write(
+            sub.join(format!("d{i}.puml")),
+            format!("@startuml\nA -> B : msg {i}\n@enduml\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(project.join("main.mmd"), "flowchart LR\n  A --> B\n").unwrap();
+
+    let store = Store::at(&state).unwrap().unwrap();
+    let (mut app, _) = App::new(Start::default(), Some(store));
+    // Even if the sidebar was hidden, opening a folder opens it and persists right away.
+    press(&mut app, Command::ToggleSidebar);
+    assert!(!app.sidebar_open());
+    let _ = app.update(Message::Open(project.clone()));
+    assert!(app.sidebar_open());
+    assert_eq!(app.folder.as_deref(), Some(project.as_path()));
+    let _ = app.update(Message::ToggleDir(PathBuf::from("flows")));
+    assert!(app.open_dirs.contains(Path::new("flows")));
+    app.save_session().unwrap();
+    drop(app);
+
+    let store = Store::at(&state).unwrap().unwrap();
+    let (reopened, _) = App::new(Start::default(), Some(store));
+    assert_eq!(reopened.folder.as_deref(), Some(project.as_path()));
+    assert!(reopened.sidebar_open());
+    assert!(reopened.open_dirs.contains(Path::new("flows")));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn export_defaults_to_source_folder_and_respects_global_export_dir() {
+    let base = temp_dir("export-dir");
+    let state = base.join("state");
+    let dir_a = base.join("proj-a");
+    let dir_b = base.join("proj-b");
+    let global_out = base.join("all-exports");
+    std::fs::create_dir_all(&dir_a).unwrap();
+    std::fs::create_dir_all(&dir_b).unwrap();
+    std::fs::create_dir_all(&global_out).unwrap();
+    let file_a = dir_a.join("alpha.puml");
+    let file_b = dir_b.join("beta.mmd");
+    std::fs::write(&file_a, "@startuml\n[*] --> On\n@enduml\n").unwrap();
+    std::fs::write(&file_b, "flowchart LR\n  A --> B\n").unwrap();
+
+    let store = Store::at(&state).unwrap().unwrap();
+    let (mut app, _) = App::new(
+        Start {
+            files: vec![file_a.clone(), file_b.clone()],
+            folder: Some(dir_a.clone()),
+            ..Start::default()
+        },
+        Some(store),
+    );
+    // Default export goes beside each file's own folder (dir_a for alpha, dir_b for beta).
+    let _ = app.select(0);
+    let asked_a = app.export_asked(Format::Svg);
+    assert_eq!(asked_a.folder, dir_a);
+    assert_eq!(asked_a.name, "alpha.svg");
+
+    let _ = app.select(1);
+    let asked_b = app.export_asked(Format::Png);
+    assert_eq!(asked_b.folder, dir_b);
+    assert_eq!(asked_b.name, "beta.png");
+
+    // Configure global export folder: applies to all files and persists immediately.
+    let _ = app.update(Message::ExportDirAnswered(
+        crate::file_dialog::Answer::Chosen {
+            path: global_out.clone(),
+            choices: Vec::new(),
+        },
+    ));
+    assert_eq!(app.export_dir.as_deref(), Some(global_out.as_path()));
+    assert_eq!(app.export_asked(Format::Png).folder, global_out);
+    assert_eq!(app.export_asked(Format::Png).name, "beta.png");
+    assert_eq!(
+        app.suggested_animation().parent(),
+        Some(global_out.as_path())
+    );
+    let _ = app.select(0);
+    assert_eq!(app.export_asked(Format::Svg).folder, global_out);
+    assert_eq!(app.export_asked(Format::Svg).name, "alpha.svg");
+    // Prompt fallback uses global export folder too.
+    let _ = app.ask(Asking::Export(Format::Pdf));
+    assert_eq!(
+        app.prompt.as_ref().unwrap().input,
+        global_out.join("alpha.pdf").display().to_string()
+    );
+    drop(app);
+
+    // Reload session: global export folder survives restart.
+    let store = Store::at(&state).unwrap().unwrap();
+    let (mut reopened, _) = App::new(Start::default(), Some(store));
+    assert_eq!(reopened.export_dir.as_deref(), Some(global_out.as_path()));
+    // Reset returns to each file's own folder.
+    press(&mut reopened, Command::ClearExportDir);
+    assert_eq!(reopened.export_dir, None);
+    let _ = reopened.select(1);
+    assert_eq!(reopened.export_asked(Format::Png).folder, dir_b);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn label_to_the_other_side_flips_and_returns_across_edge_kinds() {
+    let assert_flips = |label: &str, source: &str, lang: Language, needle: &str, key_str: &str| {
+        let mut app = open(&[]);
+        select_all_and_paste(&mut app, source);
+        show(&mut app, source, lang);
+
+        let wire0 = app
+            .doc()
+            .paper
+            .wires()
+            .into_iter()
+            .find(|w| w.key.to_string() == key_str)
+            .unwrap_or_else(|| panic!("{label}: wire {key_str} not found"));
+        let side0 = wire0
+            .label_side()
+            .unwrap_or_else(|| panic!("{label}: wire {key_str} has no label side"));
+        let lbl0 = wire0.middle_label().unwrap();
+
+        // Right-click directly on the label lands on this wire.
+        let doc_key = app.doc().key;
+        let screen_lbl = app.doc().paper.to_screen(iced::Point::new(
+            lbl0.x + lbl0.w / 2.0,
+            lbl0.y + lbl0.h / 2.0,
+        ));
+        let _ = app.update(Message::Paper(
+            doc_key,
+            paper::Message::Context(screen_lbl, iced::Point::new(100.0, 100.0)),
+        ));
+        let landed_row = app.doc().editor.cursor().row as usize;
+        assert_eq!(
+            app.doc()
+                .paper
+                .labeled_wire_on(landed_row)
+                .map(|w| w.key.to_string()),
+            Some(key_str.to_owned()),
+            "{label}: right-click on label of {key_str} landed on row {landed_row}"
+        );
+
+        // 1st press flips side.
+        let line = source
+            .lines()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("{label}: needle {needle:?} not found"));
+        let _ = app.update(Message::JumpTo(line));
+        press(&mut app, Command::LabelSide);
+        let moved1 = app.doc().text();
+        assert_ne!(moved1, source, "{label}: 1st press did not edit source");
+        show(&mut app, &moved1, lang);
+        let wire1 = app
+            .doc()
+            .paper
+            .wires()
+            .into_iter()
+            .find(|w| w.key.to_string() == key_str)
+            .unwrap();
+        let side1 = wire1.label_side().unwrap();
+        assert_ne!(
+            side1.before(),
+            side0.before(),
+            "{label}: 1st press failed to flip {key_str} (before={side0:?}, after={side1:?})"
+        );
+
+        // 2nd press flips back.
+        let _ = app.update(Message::JumpTo(line));
+        press(&mut app, Command::LabelSide);
+        let moved2 = app.doc().text();
+        assert_ne!(moved2, moved1, "{label}: 2nd press did not edit source");
+        show(&mut app, &moved2, lang);
+        let wire2 = app
+            .doc()
+            .paper
+            .wires()
+            .into_iter()
+            .find(|w| w.key.to_string() == key_str)
+            .unwrap();
+        let side2 = wire2.label_side().unwrap();
+        assert_ne!(
+            side2.before(),
+            side1.before(),
+            "{label}: 2nd press failed to flip back {key_str} (before={side1:?}, after={side2:?})"
+        );
+    };
+
+    // 1. Self-loops in both Down and Right directions.
+    assert_flips(
+        "self-loop TD",
+        "@startuml\n[*] --> Playing\nPlaying --> Playing : seek\n@enduml\n",
+        Language::PlantUml,
+        "Playing --> Playing",
+        "Playing -> Playing",
+    );
+    assert_flips(
+        "self-loop LR",
+        "@startuml\nleft to right direction\n[*] --> Hover\nHover --> Hover : hold\n@enduml\n",
+        Language::PlantUml,
+        "Hover --> Hover",
+        "Hover -> Hover",
+    );
+
+    // 2. Parallel & detoured level edges (door.puml).
+    let door = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/door/door.puml"),
+    )
+    .unwrap();
+    assert_flips(
+        "door Closed -> Locked",
+        &door,
+        Language::PlantUml,
+        "Closed --> Locked",
+        "Closed -> Locked",
+    );
+    assert_flips(
+        "door Locked -> Closed",
+        &door,
+        Language::PlantUml,
+        "Locked --> Closed",
+        "Locked -> Closed",
+    );
+
+    // 3. Corner-adjacent labels & nested states (agent.puml).
+    let agent = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/gallery/agent.puml"),
+    )
+    .unwrap();
+    assert_flips(
+        "agent Thinking -> [*]",
+        &agent,
+        Language::PlantUml,
+        "Thinking --> [*] : answers",
+        "Thinking -> [*]",
+    );
+    assert_flips(
+        "agent Approval -> Thinking",
+        &agent,
+        Language::PlantUml,
+        "Approval --> Thinking : denied",
+        "Approval -> Thinking",
+    );
+
+    // 4. Mermaid swimlanes (repair-shop.mmd).
+    let shop = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/gallery/repair-shop.mmd"),
+    )
+    .unwrap();
+    assert_flips(
+        "swimlane agree -> repair",
+        &shop,
+        Language::Mermaid,
+        "agree -->|yes| repair",
+        "agree -> repair",
+    );
+    assert_flips(
+        "swimlane agree -> call",
+        &shop,
+        Language::Mermaid,
+        "agree -.->|no| call",
+        "agree -> call",
+    );
+
+    // 5. Mirrored flowchart directions (BT and RL).
+    assert_flips(
+        "flowchart BT",
+        "flowchart BT\n  A -->|go| B\n",
+        Language::Mermaid,
+        "A -->|go| B",
+        "A -> B",
+    );
+    assert_flips(
+        "flowchart RL",
+        "flowchart RL\n  A -->|go| B\n",
+        Language::Mermaid,
+        "A -->|go| B",
+        "A -> B",
+    );
+
+    // 6. Chained Mermaid arrows where only the second edge has a label.
+    assert_flips(
+        "chained arrows",
+        "flowchart LR\n  A --> B -->|go| C\n",
+        Language::Mermaid,
+        "A --> B -->|go| C",
+        "B -> C",
+    );
+
+    // 7. Class diagram with multiplicities: labeled edge flips, multiplicity-only edge refuses cleanly.
+    let bookshop = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/gallery/bookshop.puml"),
+    )
+    .unwrap();
+    assert_flips(
+        "bookshop Customer -> Order",
+        &bookshop,
+        Language::PlantUml,
+        "Customer \"1\" --> \"*\" Order : places",
+        "Customer -> Order",
+    );
+    let mut app = open(&[]);
+    select_all_and_paste(&mut app, &bookshop);
+    show(&mut app, &bookshop, Language::PlantUml);
+    let mult_line = bookshop
+        .lines()
+        .position(|l| l.contains("Order *-- \"1..*\" Line"))
+        .unwrap();
+    let _ = app.update(Message::JumpTo(mult_line));
+    press(&mut app, Command::LabelSide);
+    assert_eq!(app.doc().text(), bookshop);
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|n| n.contains("has no label to move")),
+        "{:?}",
+        app.notice
+    );
+
+    // 8. CRLF source: hand::label preserves CRLF line endings, and a CRLF file
+    //    opened from disk flips cleanly in the editor.
+    let crlf = "@startuml\r\n[*] --> Idle\r\nIdle --> Busy : go\r\n@enduml\r\n";
+    let key = omaspec_uml::hand::Key {
+        from: "Idle".into(),
+        to: "Busy".into(),
+        nth: 1,
+    };
+    let (range, repl) = omaspec_core::hand::label(
+        crlf,
+        Language::PlantUml,
+        &key,
+        Some(omaspec_uml::hand::Side::Left),
+    )
+    .unwrap();
+    let edited = format!("{}{repl}{}", &crlf[..range.start], &crlf[range.end..]);
+    assert!(
+        edited.contains("' Idle -> Busy label left\r\n"),
+        "{edited:?}"
+    );
+    assert!(!edited.replace("\r\n", "").contains('\n'));
+    let work = temp_dir("label-side-crlf");
+    let file = work.join("crlf.puml");
+    std::fs::write(&file, crlf).unwrap();
+    let mut app = open(std::slice::from_ref(&file));
+    let text = app.doc().text();
+    show(&mut app, &text, Language::PlantUml);
+    let _ = app.update(Message::JumpTo(2));
+    press(&mut app, Command::LabelSide);
+    assert!(app.doc().text().contains("' Idle -> Busy label left"));
+    let _ = std::fs::remove_dir_all(&work);
 }
 
 mod film;

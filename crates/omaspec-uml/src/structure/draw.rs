@@ -383,6 +383,20 @@ impl Laid for Scene {
             .collect()
     }
 
+    fn has_middle_label(&self, path: &[usize], slot: usize) -> bool {
+        let mut here = self;
+        for &index in path {
+            let Some(node) = here.nodes.get(index) else {
+                return false;
+            };
+            here = &node.children;
+        }
+        here.edges
+            .get(slot)
+            .and_then(PlacedEdge::label_rect)
+            .is_some()
+    }
+
     fn drawn(&self) -> Drawn {
         let mut drawn = Drawn::default();
         drawn_in(self, &mut drawn);
@@ -701,6 +715,7 @@ fn link_crossings(
                     &others,
                     &used_labels,
                     &used_lines,
+                    crossing.arrow.label_before,
                 ),
             };
             if blocks.label.width > 0.0 && blocks.label.height > 0.0 {
@@ -742,6 +757,7 @@ fn link_crossings(
             points,
             label: blocks.label,
             label_at,
+            label_before: crossing.arrow.label_before,
             look: Look {
                 note: blocks.note,
                 qualifiers: blocks.qualifiers,
@@ -793,6 +809,7 @@ fn place_inward_label(
     others: &[Rect],
     used_labels: &[Rect],
     used_lines: &[LineSegment],
+    label_before: Option<bool>,
 ) -> (f32, f32) {
     if w <= 0.0 || h <= 0.0 || points.is_empty() {
         return points.first().copied().unwrap_or((0.0, 0.0));
@@ -810,7 +827,9 @@ fn place_inward_label(
         origin: (frame.x, frame.y),
         on_line: false,
     };
-    if let Some((cx, cy)) = crate::graph::route::label_spot(points, (w, h), &room, None) {
+    if let Some((cx, cy)) =
+        crate::graph::route::label_spot_sided(points, (w, h), &room, None, label_before)
+    {
         return (cx - w / 2.0, cy - h / 2.0);
     }
     let a = points[0];

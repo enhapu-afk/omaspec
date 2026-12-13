@@ -493,18 +493,23 @@ pub(super) fn between(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
     }
 }
 
-/// Beside a self-loop, on its far side.
+/// Beside a self-loop, on its far side by default, or on the opposite
+/// side (`label_before == Some(true)`) clear of the box.
 pub(super) fn loop_label(points: &[(f32, f32)], edge: &Edge, direction: Direction) -> (f32, f32) {
     if edge.label_width == 0.0 && edge.label_height == 0.0 || points.len() < 2 {
         return (0.0, 0.0);
     }
     let mid_x = points.iter().map(|p| p.0).sum::<f32>() / points.len() as f32;
     let mid_y = points.iter().map(|p| p.1).sum::<f32>() / points.len() as f32;
+    let min_x = points.iter().map(|p| p.0).fold(f32::INFINITY, f32::min);
     let far_x = points.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
+    let min_y = points.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
     let far_y = points.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
-    match direction {
-        Direction::Down => (far_x + LOOP_WORDS, mid_y - edge.label_height / 2.0),
-        Direction::Right => (mid_x - edge.label_width / 2.0, far_y + LOOP_WORDS),
+    match (direction, edge.label_before) {
+        (Direction::Down, Some(true)) => (min_x + 2.0, min_y - edge.label_height - LOOP_WORDS),
+        (Direction::Down, _) => (far_x + LOOP_WORDS, mid_y - edge.label_height / 2.0),
+        (Direction::Right, Some(true)) => (min_x - edge.label_width - LOOP_WORDS, min_y + 2.0),
+        (Direction::Right, _) => (mid_x - edge.label_width / 2.0, far_y + LOOP_WORDS),
     }
 }
 

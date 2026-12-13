@@ -454,6 +454,7 @@ impl Canvas {
         let mut at = x;
         let mut placed = false;
         let mut prev_shifted = false;
+        let mut prev_picture = false;
         // The handwriting face has no arrows: drawn in its hand instead.
         let runs = if self.font == HAND_FONT {
             hand_arrows(&line.runs, self.family)
@@ -466,6 +467,7 @@ impl Canvas {
                 beside.icons.push((at, baseline, icon.clone(), s.color));
                 at += run.width;
                 placed = false;
+                prev_picture = false;
                 continue;
             }
             if let Some(back) = s.back {
@@ -551,17 +553,30 @@ impl Canvas {
                 crate::text::Script::Sup => baseline - s.size * 0.45,
             };
             let shifted = s.script != crate::text::Script::Normal;
+            let mut piece_x = at;
             for (words, width, picture) in pieces {
                 out.push_str("<tspan");
                 if !placed {
-                    let _ = write!(out, r#" x="{}" y="{}""#, n(at), n(run_y));
+                    let _ = write!(out, r#" x="{}" y="{}""#, n(piece_x), n(run_y));
                     placed = true;
-                } else if shifted {
-                    let _ = write!(out, r#" y="{}""#, n(run_y));
-                } else if prev_shifted {
-                    let _ = write!(out, r#" y="{}""#, n(baseline));
+                } else {
+                    // Each emoji and the piece after it starts its own SVG
+                    // text chunk: usvg shapes one chunk in a single pass, so
+                    // otherwise spaces or digits between emojis take the emoji
+                    // face's wide advance, and symbols like ❤️ or ⭐ beside
+                    // words fall back to a text face's monochrome outlines
+                    // (REQ-196).
+                    if picture || prev_picture {
+                        let _ = write!(out, r#" x="{}""#, n(piece_x));
+                    }
+                    if shifted {
+                        let _ = write!(out, r#" y="{}""#, n(run_y));
+                    } else if prev_shifted {
+                        let _ = write!(out, r#" y="{}""#, n(baseline));
+                    }
                 }
                 prev_shifted = shifted;
+                prev_picture = picture;
                 if picture {
                     // The emoji face has one cut: a bold or a slant asked
                     // of it is a browser's own, thickened or skewed.
@@ -601,6 +616,7 @@ impl Canvas {
                     let _ = write!(out, r#" textLength="{}" lengthAdjust="spacing""#, n(width));
                 }
                 let _ = write!(out, ">{}</tspan>", escape(words));
+                piece_x += width;
             }
             at += run.width;
             if run.link.is_some() {

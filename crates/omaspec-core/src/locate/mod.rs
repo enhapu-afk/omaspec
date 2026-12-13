@@ -137,18 +137,27 @@ fn by_words(
     })
 }
 
-/// How a line is allowed to hold the label. A whole word outranks a part of
-/// one, and the written case outranks any case. The first tier that hits a
-/// line wins, for every line, so a later exact word beats an earlier guess.
+/// How a line is allowed to hold the label. An exact standalone label
+/// (not merely a word inside a longer quoted or bracketed label) outranks
+/// a plain word match, which outranks a substring, and the written case
+/// outranks any case. The first tier that hits a line wins, for every
+/// line, so a later exact label beats an earlier incidental mention.
 #[derive(Clone, Copy)]
 enum Tier {
+    Exact,
     Word,
     Part,
     WordAnyCase,
     PartAnyCase,
 }
 
-const TIERS: [Tier; 4] = [Tier::Word, Tier::Part, Tier::WordAnyCase, Tier::PartAnyCase];
+const TIERS: [Tier; 5] = [
+    Tier::Exact,
+    Tier::Word,
+    Tier::Part,
+    Tier::WordAnyCase,
+    Tier::PartAnyCase,
+];
 
 /// The lines of the first tier that holds `wanted` at all: each with
 /// where the match starts and ends in the line as read.
@@ -198,6 +207,9 @@ fn span_in(line: &str, wanted: &str, lower: &str, tier: Tier) -> Option<(usize, 
         return None;
     }
     match tier {
+        Tier::Exact => text::locate_in(line, wanted, false)
+            .into_iter()
+            .find(|&(from, to)| is_exact_label(line, from, to)),
         Tier::Word => text::locate_in(line, wanted, false).into_iter().next(),
         Tier::Part => line.find(wanted).map(|at| (at, at + wanted.len())),
         Tier::WordAnyCase => {
@@ -211,6 +223,35 @@ fn span_in(line: &str, wanted: &str, lower: &str, tier: Tier) -> Option<(usize, 
             unfold(line, at, at + lower.len())
         }
     }
+}
+
+/// Whether `line[from..to]` is not merely one word inside a longer quoted
+/// (`"Order History"`) or bracketed (`[Order History]`) label.
+fn is_exact_label(line: &str, from: usize, to: usize) -> bool {
+    let mut quoted: Option<usize> = None;
+    for (at, ch) in line.char_indices() {
+        if ch == '"' {
+            match quoted {
+                None => quoted = Some(at),
+                Some(open) => {
+                    if open < from && to <= at {
+                        return line[open + 1..at].trim() == &line[from..to];
+                    }
+                    quoted = None;
+                }
+            }
+        }
+    }
+    if let Some(open) = line[..from].rfind('[')
+        && !line[open + 1..from].contains(']')
+        && let Some(rel_close) = line[to..].find(']')
+    {
+        let close = to + rel_close;
+        if !line[to..close].contains('[') {
+            return line[open + 1..close].trim() == &line[from..to];
+        }
+    }
+    true
 }
 
 /// `folded[from..to]` of `text.to_lowercase()`, as bytes of `text`.
@@ -486,5 +527,22 @@ stateDiagram-v2
         let code = "sequenceDiagram\n  loop three times\n  end";
         let (_, col) = column_of(code, "[three times]", 0).unwrap();
         assert!(code.split('\n').nth(1).unwrap()[col..].starts_with("three"));
+    }
+
+    #[test]
+    fn exact_delimited_label_beats_word_inside_longer_label() {
+        let state =
+            "@startuml\nstate \"Order History\" as History\nstate \"Order\" as Order\n@enduml\n";
+        assert_eq!(line_of(state, "Order", 0), Some(2));
+
+        let seq =
+            "@startuml\nparticipant \"API Gateway\" as GW\nparticipant \"API\" as API\n@enduml\n";
+        assert_eq!(line_of(seq, "API", 0), Some(2));
+
+        let arch = "Business_Service(claimService, \"Claim registration\")\nBusiness_Object(claim, \"Claim\")\n";
+        assert_eq!(line_of(arch, "Claim", 0), Some(1));
+
+        let flow = "flowchart TD\n  A[Order History]\n  B[Order]\n";
+        assert_eq!(line_of(flow, "Order", 0), Some(2));
     }
 }

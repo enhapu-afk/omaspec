@@ -338,7 +338,7 @@ fn reroute(
             .extend(points.windows(2).map(|pair| (pair[0], pair[1])));
         around.used.extend([points[0], points[points.len() - 1]]);
         wire.points = points.clone();
-        wire.label_at = super::nest::label_on(&wire.points, &wire.label);
+        wire.label_at = super::nest::label_on_sided(&wire.points, &wire.label, wire.label_before);
         lines.push(points);
     }
     // Words that meet a box, a name or other words move along their line.
@@ -347,15 +347,17 @@ fn reroute(
         .iter()
         .map(|wire| (wire.label_at, (wire.label.width, wire.label.height)))
         .collect();
+    let prefer: Vec<Option<bool>> = scene.edges.iter().map(|wire| wire.label_before).collect();
     let solids: Vec<Rect> = boxes.iter().chain(&names).copied().collect();
     let drawn: Vec<Vec<(f32, f32)>> = lines
         .iter()
         .map(|line| omaspec_uml::curve::flatten(line, curve))
         .collect();
     let frames: Vec<Rect> = bands.iter().map(|band| band.rect).collect();
-    let _ = route::place_labels(
+    let _ = route::place_labels_sided(
         &drawn,
         &mut labels,
+        &prefer,
         &solids,
         &frames,
         (scene.width, scene.height),

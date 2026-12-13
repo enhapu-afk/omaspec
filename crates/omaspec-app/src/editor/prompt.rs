@@ -32,6 +32,9 @@ pub(super) enum Asking {
     /// The folder to export the project into. A folder that is there asks
     /// once more.
     ExportProject,
+    /// The global default export folder applied to all diagram exports; empty
+    /// resets to each file's own folder.
+    ExportDir,
     /// The new name of what the caret names ([`App::renaming`]).
     Rename,
     /// The trace to follow as it is written on this tab ([`super::follow`]).
@@ -141,12 +144,31 @@ impl App {
                     std::path::MAIN_SEPARATOR
                 )
             }
-            Asking::Export(format) => suggested_export(doc, &folder, format),
+            Asking::Export(format) => {
+                suggested_export(doc, &folder, self.active_export_dir(), format)
+            }
             Asking::Animation => self.suggested_animation().display().to_string(),
-            Asking::ExportProject => self
-                .project_to_export()
-                .unwrap_or(folder)
-                .join(crate::project_export::FOLDER)
+            Asking::ExportProject => {
+                let project = self.project_to_export().unwrap_or(folder);
+                match self.active_export_dir() {
+                    Some(dir) => {
+                        let name = project
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .filter(|n| !n.is_empty())
+                            .unwrap_or_else(|| crate::project_export::FOLDER.into());
+                        dir.join(name).display().to_string()
+                    }
+                    None => project
+                        .join(crate::project_export::FOLDER)
+                        .display()
+                        .to_string(),
+                }
+            }
+            Asking::ExportDir => self
+                .export_dir
+                .as_deref()
+                .unwrap_or(&folder)
                 .display()
                 .to_string(),
             Asking::Rename => self
@@ -580,45 +602,95 @@ impl App {
     /// Opens `path`: a folder becomes the folder, a file opens in a tab.
     pub(super) fn open_path(&mut self, path: PathBuf) -> Task<Message> {
         if path.is_dir() {
+            let path = std::path::absolute(&path).unwrap_or(path);
+            if !self.sidebar_open() {
+                self.toggle_sidebar();
+            }
             self.notice = Some(format!("folder {}", path.display()));
             let scan = self.set_folder(Some(path));
-            self.keep_session();
+            self.write_session();
             return Task::batch([scan, self.focus_editor()]);
         }
         self.open(&path)
     }
+
+    /// Sets or clears the global default export folder from the bottom-line prompt.
+    pub(super) fn export_dir_submitted(&mut self) -> Task<Message> {
+        let Some(input) = self.prompt.as_ref().map(|p| p.input.trim().to_owned()) else {
+            return Task::none();
+        };
+        if input.is_empty() {
+            self.prompt = None;
+            self.clear_export_dir();
+            return self.focus_editor();
+        }
+        let Some(path) = expand(&input) else {
+            self.notice =
+                Some("name a folder for exports, or clear to use each file's folder".into());
+            return Task::none();
+        };
+        if !path.is_dir() {
+            self.notice = Some(format!("{} is not a folder", path.display()));
+            return Task::none();
+        }
+        self.prompt = None;
+        self.apply_export_dir(path);
+        self.focus_editor()
+    }
 }
 
-/// Where an export starts: beside a saved diagram, or `untitled` in the
-/// folder. Never the source file itself.
-pub(super) fn suggested_export(doc: &Doc, folder: &Path, kind: Format) -> String {
-    let path = match &doc.path {
+/// Where an export starts: in the global `export_dir` when set, otherwise
+/// beside a saved diagram's own file, or `untitled` in `folder`. Never the
+/// source file itself.
+pub(super) fn suggested_export(
+    doc: &Doc,
+    folder: &Path,
+    export_dir: Option<&Path>,
+    kind: Format,
+) -> String {
+    let target_dir = export_dir
+        .filter(|d| !d.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            doc.path.as_deref().and_then(|p| {
+                let abs = std::path::absolute(p).ok();
+                let base = abs.as_deref().unwrap_or(p);
+                base.parent()
+                    .filter(|d| !d.as_os_str().is_empty())
+                    .map(Path::to_path_buf)
+            })
+        })
+        .unwrap_or_else(|| folder.to_path_buf());
+    let file_name = match &doc.path {
         Some(path) => {
-            let out = if doc.is_document() {
+            let stem = if doc.is_document() {
                 // A document's diagram by its number: README-2.svg.
                 let name = doc
                     .shown_diagram()
                     .map_or_else(|| doc.name(), |(_, _, name)| name);
-                let stem = name
-                    .rsplit_once('.')
-                    .map_or(name.as_str(), |(stem, _)| stem);
-                path.with_file_name(format!("{stem}.{}", kind.extension()))
+                name.rsplit_once('.')
+                    .map_or(name.as_str(), |(stem, _)| stem)
+                    .to_owned()
             } else {
-                path.with_extension(kind.extension())
-            };
-            if doc.path.as_deref() == Some(out.as_path()) {
-                let stem = path
-                    .file_stem()
+                path.file_stem()
                     .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "diagram".into());
-                path.with_file_name(format!("{stem}-export.{}", kind.extension()))
+                    .unwrap_or_else(|| "diagram".into())
+            };
+            let candidate = format!("{stem}.{}", kind.extension());
+            let out = target_dir.join(&candidate);
+            if doc
+                .path
+                .as_deref()
+                .is_some_and(|src| crate::files::same_path(src, &out))
+            {
+                format!("{stem}-export.{}", kind.extension())
             } else {
-                out
+                candidate
             }
         }
-        None => folder.join(format!("untitled.{}", kind.extension())),
+        None => format!("untitled.{}", kind.extension()),
     };
-    path.display().to_string()
+    target_dir.join(file_name).display().to_string()
 }
 
 /// A path typed into the prompt: `~` is the home folder, a relative path

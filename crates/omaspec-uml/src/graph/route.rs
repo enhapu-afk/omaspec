@@ -247,16 +247,26 @@ pub fn label_spot_sided(
             + if beside { 15.0 } else { 0.0 }
             + moved * 0.1;
         let tier = if let Some(want) = prefer_before {
+            let visual = actual_side_rect(
+                points,
+                Rect {
+                    x: at.0 - size.0 / 2.0,
+                    y: at.1 - size.1 / 2.0,
+                    w: size.0,
+                    h: size.1,
+                },
+            );
             match side {
-                Some(s) if s == want => {
+                Some(s) if s == want && visual == Some(want) => {
                     if covered > 0.0 || crossed > 0.0 || struck > 0.0 {
                         1u8
                     } else {
                         0
                     }
                 }
-                None => 2,
-                Some(_) => 3,
+                Some(s) if s == want => 2,
+                None => 3,
+                Some(_) => 4,
             }
         } else if room.on_line {
             0u8
@@ -274,7 +284,19 @@ pub fn label_spot_sided(
         (tier, cost)
     };
     let current = keep.map(|at| {
-        let side = if room.on_line { None } else { prefer_before };
+        let side = if room.on_line {
+            None
+        } else {
+            actual_side_rect(
+                points,
+                Rect {
+                    x: at.0 - size.0 / 2.0,
+                    y: at.1 - size.1 / 2.0,
+                    w: size.0,
+                    h: size.1,
+                },
+            )
+        };
         (at, total / 2.0, side)
     });
     spots(points, size)
@@ -297,6 +319,21 @@ pub fn label_spot_sided(
 pub fn place_labels(
     lines: &[Vec<Point>],
     labels: &mut [(Point, (f32, f32))],
+    boxes: &[Rect],
+    frames: &[Rect],
+    size: (f32, f32),
+) -> Rect {
+    place_labels_sided(lines, labels, &[], boxes, frames, size)
+}
+
+/// Like [`place_labels`], keeping each label whose writer chose a side
+/// (`prefer[index] = Some(before)`) on that side of its line even when it
+/// has to move off an obstacle, and moving it there if the layout put it on
+/// the opposite side.
+pub fn place_labels_sided(
+    lines: &[Vec<Point>],
+    labels: &mut [(Point, (f32, f32))],
+    prefer: &[Option<bool>],
     boxes: &[Rect],
     frames: &[Rect],
     (width, height): (f32, f32),
@@ -327,7 +364,11 @@ pub fn place_labels(
                 let (frame, rect) = (Bounds::of(frame), Bounds::of(rect));
                 !frame.encloses(rect) && frame.overlap(rect) > 0.0
             });
-        if clash {
+        let want = prefer.get(index).copied().flatten();
+        let keep = (x + w / 2.0, y + h / 2.0);
+        let wrong_side =
+            want.is_some_and(|want| actual_side_rect(&lines[index], rect) != Some(want));
+        if clash || wrong_side {
             let solids: Vec<Rect> = boxes.iter().chain(&placed).copied().collect();
             let room = LabelRoom {
                 solids: &solids,
@@ -336,8 +377,8 @@ pub fn place_labels(
                 origin: (0.0, 0.0),
                 on_line: false,
             };
-            let keep = (x + w / 2.0, y + h / 2.0);
-            if let Some((cx, cy)) = label_spot(&lines[index], (w, h), &room, Some(keep)) {
+            if let Some((cx, cy)) = label_spot_sided(&lines[index], (w, h), &room, Some(keep), want)
+            {
                 labels[index].0 = (cx - w / 2.0, cy - h / 2.0);
             }
         }
@@ -358,6 +399,13 @@ pub fn place_labels(
         w: right - left,
         h: bottom - top,
     }
+}
+
+/// Which side of `points`'s nearest run `rect` currently lies on: `Some(true)`
+/// for left of a vertical run or above a horizontal one, `Some(false)` for
+/// right or below, `None` when no run exists.
+fn actual_side_rect(points: &[Point], rect: Rect) -> Option<bool> {
+    crate::map::label_side_of(points, rect).map(crate::hand::Side::before)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1291,9 +1339,9 @@ fn spots(
         along += length;
         // Beside a vertical run to the left and right, beside a horizontal
         // one above and below.
-        let aside = if a.0 == b.0 {
+        let aside = if (a.0 - b.0).abs() <= 0.01 {
             (size.0 / 2.0 + 3.0, 0.0)
-        } else if a.1 == b.1 {
+        } else if (a.1 - b.1).abs() <= 0.01 {
             (0.0, size.1 / 2.0 + 3.0)
         } else {
             (0.0, 0.0)

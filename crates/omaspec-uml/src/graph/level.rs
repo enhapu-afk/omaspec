@@ -418,14 +418,15 @@ pub(super) fn level_route(
             (a.x + inset(a), b.right() - inset(b))
         };
         let out = lane as f32 * step;
-        let (from, to, run, words) = match below {
-            true => (
-                a.bottom(),
-                b.bottom(),
-                under + out,
-                under + out + LEVEL_LABEL,
-            ),
-            false => (a.y, b.y, over - out, over - out - along - LEVEL_LABEL),
+        let (from, to, run) = match below {
+            true => (a.bottom(), b.bottom(), under + out),
+            false => (a.y, b.y, over - out),
+        };
+        let label_above = edge.label_before.unwrap_or(!below);
+        let words = if label_above {
+            run - along - LEVEL_LABEL
+        } else {
+            run + LEVEL_LABEL
         };
         let points = [(leave, from), (leave, run), (arrive, run), (arrive, to)];
         let label = ((leave + arrive - across) / 2.0, words);
@@ -438,8 +439,10 @@ pub(super) fn level_route(
     }
     // Two lines between the same boxes have their words outside, one
     // over, one under; more have them all on one side, one in each gap.
-    let chosen = edge.label_before.unwrap_or(direction == Direction::Down);
-    let before = chosen != (count <= 2 && nth % 2 == 1);
+    // A side chosen by hand stands as asked.
+    let before = edge
+        .label_before
+        .unwrap_or((direction == Direction::Down) != (count <= 2 && nth % 2 == 1));
     let beside = if before {
         at - along - LEVEL_LABEL
     } else {

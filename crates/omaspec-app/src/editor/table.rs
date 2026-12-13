@@ -541,6 +541,20 @@ pub const TABLE: &[Entry] = &[
     .short("Animation…")
     .at(Spot::Diagram),
     cmd(
+        "Set default export folder for all files",
+        "",
+        Command::SetExportDir,
+    )
+    .menu(File)
+    .short("Default export folder…"),
+    cmd(
+        "Reset export folder to each file's folder",
+        "",
+        Command::ClearExportDir,
+    )
+    .menu(File)
+    .short("Reset export folder"),
+    cmd(
         "Check the project: lint every diagram and list the findings",
         "",
         Command::CheckProject,

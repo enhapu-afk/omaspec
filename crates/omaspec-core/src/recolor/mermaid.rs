@@ -30,7 +30,7 @@ fn appended(code: &str, text: &str) -> Result<Edit, String> {
 pub(super) fn style(code: &str, name: &str, color: Option<&str>) -> Result<Edit, String> {
     let wanted = key(name);
     for range in line_ranges(code) {
-        let (line, newline) = split_newline(&code[range.clone()]);
+        let (line, _) = split_newline(&code[range.clone()]);
         let trimmed = line.trim_start();
         let Some(rest) = trimmed.strip_prefix("style") else {
             continue;
@@ -56,11 +56,11 @@ pub(super) fn style(code: &str, name: &str, color: Option<&str>) -> Result<Edit,
             // The line held the fill alone: it goes.
             return Ok((range, String::new()));
         }
-        let new = format!("{}style {ids} {}{newline}", indent_of(line), kept.join(","));
-        if new == code[range.clone()] {
+        let new = format!("{}style {ids} {}", indent_of(line), kept.join(","));
+        if new == line {
             return Err(format!("{name} has that color already"));
         }
-        return Ok((range, new));
+        return Ok(super::minimal_edit(range.start, line, &new));
     }
     let Some(color) = color else {
         return Err(format!("{name} has no color of its own"));
@@ -201,7 +201,7 @@ fn arguments(line: &str) -> Option<(Range<usize>, Vec<Range<usize>>)> {
 
 pub(super) fn c4(code: &str, name: &str, color: Option<&str>) -> Result<Edit, String> {
     for range in line_ranges(code) {
-        let (line, newline) = split_newline(&code[range.clone()]);
+        let (line, _) = split_newline(&code[range.clone()]);
         match c4_call(line) {
             Some((call, alias)) if c4_style(&call) && alias == name => {}
             _ => continue,
@@ -255,7 +255,7 @@ pub(super) fn c4(code: &str, name: &str, color: Option<&str>) -> Result<Edit, St
         if new == line {
             return Err(format!("{name} has that color already"));
         }
-        return Ok((range, format!("{new}{newline}")));
+        return Ok(super::minimal_edit(range.start, line, &new));
     }
     let Some(color) = color else {
         return Err(format!("{name} has no color of its own"));

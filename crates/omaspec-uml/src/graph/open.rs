@@ -59,6 +59,9 @@ pub struct Wire<E> {
     pub points: Vec<Point>,
     pub label: Block,
     pub label_at: Point,
+    /// Side the writer chose for the label (`Some(true)` left/above,
+    /// `Some(false)` right/below); `None` leaves it to the layout.
+    pub label_before: Option<bool>,
     pub look: E,
 }
 
@@ -650,13 +653,15 @@ pub fn layout<C: Nested>(cx: &C, top: C::Container) -> Result<Scene<C::Item, C::
     collect(cx, &mut scene, &mut boxes, &mut frames, &mut wires);
     boxes.extend(marks);
     let lines: Vec<Vec<Point>> = wires.iter().map(|wire| wire.points.clone()).collect();
+    let prefer: Vec<Option<bool>> = wires.iter().map(|wire| wire.label_before).collect();
     let mut labels: Vec<_> = wires
         .iter()
         .map(|wire| (wire.label_at, (wire.label.width, wire.label.height)))
         .collect();
-    let mut room = route::place_labels(
+    let mut room = route::place_labels_sided(
         &lines,
         &mut labels,
+        &prefer,
         &boxes,
         &frames,
         (laid.width, laid.height),
@@ -1102,6 +1107,7 @@ impl<C: Nested> Flat<C> {
                     points,
                     label: line.label,
                     label_at: route.label_at,
+                    label_before: self.edges[line.at].label_before,
                     look: line.look,
                 }
             } else {
@@ -1110,6 +1116,7 @@ impl<C: Nested> Flat<C> {
                     points: Vec::new(),
                     label: Block::empty(),
                     label_at: (0.0, 0.0),
+                    label_before: self.edges[line.at].label_before,
                     look: line.look,
                 }
             };

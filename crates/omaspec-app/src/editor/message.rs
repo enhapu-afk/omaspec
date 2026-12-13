@@ -69,11 +69,15 @@ pub enum Message {
     PickerClick(usize),
     /// The window got the focus back: files may have come or gone.
     Focused,
+    /// The window lost focus: disarms a pending Alt tap (e.g. Alt+Tab).
+    Unfocused(window::Id),
     Copied(Result<&'static str, String>),
     Exported(Result<String, String>),
     /// What the desktop's dialog answered to where the export of this tab
     /// in this format goes.
     ExportAnswered(u64, Format, crate::file_dialog::Answer),
+    /// What the desktop's folder dialog answered for the global export folder.
+    ExportDirAnswered(crate::file_dialog::Answer),
     /// What the desktop's dialog answered to where the animation of this
     /// tab goes, and which container folds in it.
     AnimationAnswered(u64, crate::file_dialog::Answer),
@@ -241,6 +245,10 @@ pub enum Command {
     /// Asks where, then writes the project as SVGs linked to one another
     /// and a ZIP of them.
     ExportProject,
+    /// Sets a default folder that every diagram export starts in.
+    SetExportDir,
+    /// Clears the default export folder so exports default beside each file.
+    ClearExportDir,
     /// Lints every diagram of the project and lists the findings.
     CheckProject,
     /// Lists where the name at the caret is used in the project.

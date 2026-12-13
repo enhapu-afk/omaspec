@@ -157,8 +157,8 @@ pub async fn save(asked: Asked) -> Answer {
     let mut dialog = rfd::AsyncFileDialog::new()
         .set_title(&asked.title)
         .set_file_name(&asked.name);
-    if asked.folder.is_dir() {
-        dialog = dialog.set_directory(&asked.folder);
+    if let Some(dir) = windows_dialog_dir(&asked.folder) {
+        dialog = dialog.set_directory(&dir);
     }
     let (label, _, pattern) = &asked.kind;
     let exts = glob_extensions(pattern);
@@ -231,8 +231,8 @@ pub async fn open(asked: Opening) -> Answer {
 #[cfg(windows)]
 pub async fn open(asked: Opening) -> Answer {
     let mut dialog = rfd::AsyncFileDialog::new().set_title(&asked.title);
-    if asked.folder.is_dir() {
-        dialog = dialog.set_directory(&asked.folder);
+    if let Some(dir) = windows_dialog_dir(&asked.folder) {
+        dialog = dialog.set_directory(&dir);
     }
     if asked.directory {
         return match dialog.pick_folder().await {
@@ -263,6 +263,36 @@ pub async fn open(asked: Opening) -> Answer {
 #[cfg(not(any(target_os = "linux", windows)))]
 pub async fn open(_asked: Opening) -> Answer {
     Answer::Unavailable("no open dialog on this system yet".into())
+}
+
+/// Normalizes `dir` for Win32 `SHCreateItemFromParsingName` (used by
+/// `rfd::AsyncFileDialog::set_directory`), which silently ignores relative
+/// paths, forward slashes, or verbatim `\\?\UNC\` prefixes.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_dialog_dir(dir: &std::path::Path) -> Option<PathBuf> {
+    if dir.as_os_str().is_empty() || !dir.is_dir() {
+        return None;
+    }
+    let abs = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let Some(raw) = abs.to_str() else {
+        return Some(abs);
+    };
+    Some(PathBuf::from(normalize_win32_dir(raw)))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn normalize_win32_dir(raw: &str) -> String {
+    let replaced = raw.replace('/', "\\");
+    if let Some(unc) = replaced
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| replaced.strip_prefix(r"\\?\unc\"))
+    {
+        format!(r"\\{unc}")
+    } else if let Some(rest) = replaced.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        replaced
+    }
 }
 
 /// Extracts bare file extensions from whitespace-separated glob patterns
@@ -374,5 +404,21 @@ mod tests {
         );
         assert_eq!(glob_extensions("*.svg"), vec!["svg"]);
         assert!(glob_extensions("*.* *").is_empty());
+    }
+
+    #[test]
+    fn normalize_win32_dir_strips_verbatim_prefixes_and_fixes_slashes() {
+        assert_eq!(
+            normalize_win32_dir(r"\\?\C:\Users\me/diagrams"),
+            r"C:\Users\me\diagrams"
+        );
+        assert_eq!(
+            normalize_win32_dir(r"\\?\UNC\server\share/docs"),
+            r"\\server\share\docs"
+        );
+        assert_eq!(
+            normalize_win32_dir("C:/Work/project/sub"),
+            r"C:\Work\project\sub"
+        );
     }
 }

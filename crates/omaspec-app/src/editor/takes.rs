@@ -162,6 +162,8 @@ impl Command {
             | Command::SwitchField
             | Command::NextLook
             | Command::ExportProject
+            | Command::SetExportDir
+            | Command::ClearExportDir
             | Command::CheckProject
             | Command::OpenRecent
             | Command::NewTab

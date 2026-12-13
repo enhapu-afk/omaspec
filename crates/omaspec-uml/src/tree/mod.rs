@@ -224,6 +224,7 @@ fn wire(
         to: end(to_rect),
         entry: None,
         labels: Vec::new(),
+        has_label: false,
         stroke,
         heads: Vec::new(),
         fixed: true,

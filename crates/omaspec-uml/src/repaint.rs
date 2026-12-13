@@ -162,15 +162,46 @@ fn paper(line: &str, mermaid: bool) -> Option<Color> {
     crate::color::parse(value.trim()).ok().flatten()
 }
 
-/// The colors `line` writes: `#rgb`, `#rrggbb` and `#Name`, `rgb(…)` and
-/// its kin, Mermaid's `fill:` and `stroke:` and `color:` of a `style`,
-/// and the value of a skinparam or a `<style>` setting whose name ends in
+/// The colors `line` writes: `#rgb`, `#rrggbb` and `#Name` (and inline
+/// `#back:…;line:…;text:…;header:…`), `rgb(…)` and its kin, Creole and
+/// HTML color tags (`<color:…>`, `<back:…>`, `<u:…>`, `<font color=…>`,
+/// `<span style="color: …">`), Mermaid's `fill:` and `stroke:` and `color:`
+/// of a `style` (and `rect <color>`), arrow brackets (`-[blue]->`), and
+/// the value of a skinparam or a `<style>` setting whose name ends in
 /// `Color`.
 fn written(line: &str) -> Vec<Color> {
     let parse = |value: &str| crate::color::parse(value.trim()).ok().flatten();
+    let push_fill = |out: &mut Vec<Color>, value: &str| {
+        let value = value.trim().trim_matches(['"', '\'', ';']);
+        for part in value.split(['/', '|', '\\', '-']) {
+            let part = part.trim().trim_matches(['"', '\'']);
+            if !part.is_empty() {
+                out.extend(parse(part));
+            }
+        }
+    };
     let mut out = Vec::new();
     for (at, _) in line.match_indices('#') {
-        let word: String = line[at + 1..]
+        let after_hash = &line[at + 1..];
+        let token = after_hash
+            .split(|c: char| c.is_whitespace() || matches!(c, '>' | '"' | '\'' | ')' | '}' | ','))
+            .next()
+            .unwrap_or_default();
+        // Inline border style `##[dashed]green`.
+        if let Some(rest) = token.strip_prefix("#[")
+            && let Some((_, color)) = rest.split_once(']')
+        {
+            push_fill(&mut out, color);
+        }
+        // Inline box/edge style `#back:pink;line.dotted:blue;text:navy;header:blue/red`.
+        if token.contains(':') {
+            for part in token.split(';') {
+                if let Some((_, val)) = part.split_once(':') {
+                    push_fill(&mut out, val);
+                }
+            }
+        }
+        let word: String = after_hash
             .chars()
             .take_while(char::is_ascii_alphanumeric)
             .collect();
@@ -204,13 +235,47 @@ fn written(line: &str) -> Vec<Color> {
             }
         }
     }
-    for key in ["fill:", "stroke:", "color:"] {
+    for key in ["fill:", "stroke:", "color:", "back:", "color="] {
         for (at, _) in lower.match_indices(key) {
-            let value = line[at + key.len()..]
-                .split([',', ';', ' '])
+            let rest = line[at + key.len()..].trim_start_matches([' ', '\t', '"', '\'']);
+            let value = rest
+                .split([',', ';', ' ', '\t', '>', '"', '\'', '}', ')'])
                 .next()
                 .unwrap_or_default();
             out.extend(parse(value));
+        }
+    }
+    // Creole/HTML tags whose color is written with a space or `=` or on a
+    // line decoration (`<color DarkBlue>`, `<back Yellow>`, `<u:DarkBlue>`).
+    let mut rest = line;
+    while let Some(open) = rest.find('<') {
+        let Some(close) = rest[open + 1..].find('>') else {
+            break;
+        };
+        let tag = rest[open + 1..open + 1 + close].trim();
+        if let Some((name, val)) = tag.split_once([':', ' ', '=']) {
+            let name = name.trim().to_ascii_lowercase();
+            if matches!(
+                name.as_str(),
+                "color" | "back" | "u" | "s" | "strike" | "del" | "w"
+            ) {
+                let val = val
+                    .trim_start_matches([':', '=', ' ', '\t'])
+                    .trim()
+                    .trim_matches(['"', '\'']);
+                out.extend(parse(val));
+            }
+        }
+        rest = &rest[open + 1 + close + 1..];
+    }
+    // Arrow brackets (`A -[DarkBlue,bold]-> B`, `A .[blue;red].> B`).
+    for marker in ["-[", ".["] {
+        for (at, _) in line.match_indices(marker) {
+            if let Some(close) = line[at + 2..].find(']') {
+                for part in line[at + 2..at + 2 + close].split([',', ';']) {
+                    out.extend(parse(part));
+                }
+            }
         }
     }
     // A skinparam for a stereotype (`classBackgroundColor<< My Thing >>
@@ -229,14 +294,13 @@ fn written(line: &str) -> Vec<Color> {
     };
     // A color, or the two a gradient runs between (`pink/lightyellow`),
     // with or without their `#`.
-    if let Some((key, value)) = setting
-        && key.to_ascii_lowercase().ends_with("color")
-    {
-        out.extend(
-            value
-                .split(['/', '|', '\\', '-'])
-                .filter_map(|part| parse(part).or_else(|| parse(&format!("#{part}")))),
-        );
+    if let Some((key, value)) = setting {
+        let key_clean = key.trim_end_matches(':');
+        if key_clean.to_ascii_lowercase().ends_with("color") {
+            push_fill(&mut out, value);
+        } else if key.eq_ignore_ascii_case("rect") {
+            out.extend(parse(value));
+        }
     }
     let mut seen = Vec::with_capacity(out.len());
     out.retain(|color| {
@@ -389,6 +453,34 @@ mod tests {
         );
         assert!(colors("A -> B : issue #42 fixed").len() <= 1);
         assert!(colors("A -> B : hello").is_empty());
+    }
+
+    #[test]
+    fn named_inline_and_tag_colors_are_recognized() {
+        let blue = Color::hex(0x0000FF);
+        let dark_blue = Color::hex(0x00008B);
+        let navy = Color::hex(0x000080);
+        let yellow = Color::hex(0xFFFF00);
+        assert_eq!(written("A -> B : <color:DarkBlue>hi</color>"), [dark_blue]);
+        assert_eq!(written("A -> B : <color:'navy'>hi</color>"), [navy]);
+        assert_eq!(written("A -> B : <color DarkBlue>hi</color>"), [dark_blue]);
+        assert_eq!(written("A -> B : <back:yellow>hi</back>"), [yellow]);
+        assert_eq!(written("A -> B : <u:blue>hi</u>"), [blue]);
+        assert_eq!(
+            written("A -> B : <font color=\"DarkBlue\">hi</font>"),
+            [dark_blue]
+        );
+        assert_eq!(
+            written("A -> B : <span style=\"color: navy\">hi</span>"),
+            [navy]
+        );
+        assert_eq!(written("A -[DarkBlue,bold]-> B"), [dark_blue]);
+        assert_eq!(
+            written("class A #back:yellow;line:00008B;text:navy"),
+            [yellow, dark_blue, navy]
+        );
+        assert_eq!(written("  FontColor: DarkBlue;"), [dark_blue]);
+        assert_eq!(written("  rect lightblue"), [Color::hex(0xADD8E6)]);
     }
 
     #[test]

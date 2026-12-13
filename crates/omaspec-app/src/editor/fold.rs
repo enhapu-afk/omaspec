@@ -170,9 +170,9 @@ impl App {
         let language = self.doc().current_language();
         let target = recolor::target(&text, language, row, col)
             .or_else(|| {
-                self.doc()
-                    .paper
-                    .box_at_caret(&text, row, col)
+                recolor::uses_map(&text, language)
+                    .then(|| self.doc().paper.box_at_caret(&text, row, col))
+                    .flatten()
                     .map(Target::Named)
             })
             .or_else(|| recolor::box_at(&text, language, row, col));
@@ -223,6 +223,7 @@ impl App {
             Ok(edit) => {
                 self.doc_mut().replace(vec![edit]);
                 self.edited(key);
+                self.follow_caret(key);
                 self.notice = Some(match color {
                     Some(color) => format!("{name} colored {color} (Ctrl+Z undoes it)"),
                     None => format!("{name} in the diagram's colors again (Ctrl+Z undoes it)"),

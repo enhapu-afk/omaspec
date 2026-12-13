@@ -383,6 +383,7 @@ fn arrow(canvas: &mut Canvas, ink: Color, from: (f32, f32), card: &Card, to: &Ca
         to: end_of(to),
         entry: None,
         labels: Vec::new(),
+        has_label: false,
         stroke: dotted,
         heads: vec![Head {
             points: head.to_vec(),

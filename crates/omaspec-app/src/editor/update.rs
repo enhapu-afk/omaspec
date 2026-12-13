@@ -174,7 +174,13 @@ impl App {
             Message::ChooseTheme(name) => self.choose_theme(name),
             Message::Noop => Task::none(),
             Message::JumpTo(line) => self.jump_to(line),
-            Message::Open(path) => self.open(&path),
+            Message::Open(path) => {
+                if path.is_dir() {
+                    self.open_path(path)
+                } else {
+                    self.open(&path)
+                }
+            }
             Message::ToggleDir(dir) => {
                 self.toggle_dir(dir);
                 Task::none()
@@ -225,6 +231,7 @@ impl App {
                 Some(Asking::Export(_)) => self.export_submitted(),
                 Some(Asking::Animation) => self.animation_submitted(),
                 Some(Asking::ExportProject) => self.export_project_submitted(),
+                Some(Asking::ExportDir) => self.export_dir_submitted(),
                 Some(Asking::Rename) => self.rename_submitted(),
                 Some(Asking::FollowTrace(key)) => self.follow_submitted(key),
                 None => Task::none(),
@@ -270,6 +277,12 @@ impl App {
                 self.fill_tree();
                 Task::batch([self.rescan(), self.load_specs()])
             }
+            Message::Unfocused(window) => {
+                if window == self.main {
+                    self.alt_armed = false;
+                }
+                Task::none()
+            }
             Message::Copied(result) => {
                 self.notice = Some(match result {
                     Ok(what) => {
@@ -286,6 +299,7 @@ impl App {
             Message::ExportAnswered(key, format, answer) => {
                 self.export_answered(key, format, answer)
             }
+            Message::ExportDirAnswered(answer) => self.export_dir_answered(answer),
             Message::AnimationAnswered(key, answer) => self.animation_answered(key, answer),
             Message::PromptFold(name) => {
                 self.next_fold(Some(name));
@@ -646,6 +660,11 @@ impl App {
             Command::ExportPresentation => self.export(Format::Html),
             Command::ExportAnimation => self.export_animation(),
             Command::ExportProject => self.export_project(),
+            Command::SetExportDir => self.set_export_dir_asking(),
+            Command::ClearExportDir => {
+                self.clear_export_dir();
+                Task::none()
+            }
             Command::CloseOthers => self.close_others(),
             Command::RenderNow => self.render(key, true),
             Command::NewTab => {

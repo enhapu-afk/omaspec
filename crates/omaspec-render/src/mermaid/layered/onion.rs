@@ -603,6 +603,7 @@ fn route_onion_edges(
             points,
             label,
             label_at: linked.label_at,
+            label_before: tree.labels.get(index).copied().flatten(),
             look: Look {
                 edge: index,
                 stroke,

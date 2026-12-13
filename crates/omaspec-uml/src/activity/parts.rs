@@ -419,6 +419,7 @@ impl Found {
                 flat: false,
             },
             entry: None,
+            has_label: !labels.is_empty(),
             labels,
             stroke: self.runs[first].stroke,
             heads: self.runs[last]
