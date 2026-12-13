@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7.3: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7.4: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,34 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7.4
+
+- **Dark-look named colors & emoji PNG export (REQ-006 addendum, REQ-196).**
+  Named inline and tag colors (`blue`, `green`, `DarkBlue`, `navy`, etc. in
+  `<color:…>`, `<font color=…>`, `<span style="color:…">`, PlantUML inline
+  styles, CSS `<style>`, and Mermaid `rect`) now lighten on `--look dark`
+  identically to their hex equivalents even when no hex color appears in the
+  diagram. Emoji sequences in Salt and PlantUML/Mermaid mindmaps emit explicit
+  `x` coordinates per emoji chunk so `usvg` PNG exports never shift, overlap,
+  or clip emojis.
+- **Reliable *Color this box* & *Label to the other side*.** Right-clicking a
+  box no longer lets arrow halos steal clicks on zoomed-out diagrams, exact
+  delimited labels beat longer substrings, minimal-diff recolor edits keep
+  focus on the colored box, and *Label to the other side* now works cleanly on
+  self-loops, detoured/parallel level edges, swimlanes, mirrored `BT`/`RL`
+  flowcharts, corner-adjacent wide labels, and chained arrows (verified across
+  all 226 labeled wires in `examples/`).
+- **Windows menu bar, folder persistence & global export path.** `Alt+Tab` no
+  longer disarms/hides the menu bar and tapping `Alt` on Windows never hides a
+  visible bar; opening a folder (menu, CLI, or drag-and-drop) persists both the
+  folder and expanded subfolders immediately across restarts; exports reliably
+  default beside each file on Windows (normalized Win32 dialog paths); and a
+  new persistent global default export folder can be set or reset in
+  *Settings → Export*, *File → Default export folder…*, or the Command Palette.
+- **Lower-memory animation encoding.** `omaspec play` stores frame deltas and
+  drops the GPU stage before encoding, keeping 600-frame plays well within
+  memory budget.
 
 ## New in 1.7.3
 

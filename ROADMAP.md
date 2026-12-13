@@ -364,7 +364,17 @@ followed on 2026-12-11 with the optional `--look editorial` hairline look
 substantially steadier graph layouts on small edits (`tests/lines.txt` total
 `moved` `1336.1 → 897.6`, −32.8 %, with zero quality regressions), and
 `timeline TD` long-word widening/wrapping and tall-row vertical spacing
-(REQ-002, REQ-194, REQ-195).
+(REQ-002, REQ-194, REQ-195). 1.7.4 followed on 2026-12-13 with named dark
+color lightening in `--look dark` without requiring a hex color (REQ-006
+addendum), chunk-isolated emoji PNG export preventing Salt and mindmap emoji
+shifting/clipping (REQ-196), accurate `Color this box` targeting/highlighting
+and minimal-diff editing, reliable `Label to the other side` flipping across
+level edges, self-loops, swimlanes, mirrored `BT`/`RL` layouts, and
+multiplicity-only edges, a Windows menu bar that survives `Alt+Tab` and `Alt`
+taps, immediate folder and expanded-subfolder persistence across restarts,
+normalized default export directories beside each source file plus a
+persistent global default export folder setting, and lower-memory delta frame
+storage for GIF/WebP/APNG plays.
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and
