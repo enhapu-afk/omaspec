@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7.5: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7.6: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,33 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7.6
+
+- **Lint and render always agree (REQ-197).** Every Mermaid diagram that `render`
+  rejects (such as an incomplete edge `A -->`) is now reported as a `not-drawn`
+  error on its line with exit 1 in `lint`, `lint --strict`, `check`, and
+  `inspect`. PlantUML timing notes on `robust`/`analog`/`clock` rows are refused
+  as errors instead of falsely claiming Java draws them.
+- **Mermaid Markdown links, images, and `layout: grid` (REQ-198, REQ-199).**
+  `[text](url)` and `<a href>` render as clickable links in Mermaid labels,
+  `![alt](url)` renders as a clean `[image: alt]` notice without leaking `](`,
+  and `layout: grid` with `@{ row, column }` arranges nodes on aligned grid
+  tracks with no unheeded-setting warning.
+- **Colorblind-safe palettes (REQ-200).** Sequential palettes across charts,
+  git graphs, user journeys, and themes (`Palette::series()`) are ordered and
+  tested for ΔE2000 ≥ 10 between adjacent colors under Deuteranopia and
+  Protanopia.
+- **Timing & `@startchart` fixes (REQ-165, REQ-201–204).** Robust timing state
+  comments sit clear of vertical transition lines; dense scaled axes
+  (`scale 1 as 8 pixels`) stagger up to 4 rows without dropping highlight
+  boundaries; `@startchart` `annotation … <<arrow>>` points cleanly toward its
+  data point and clears x-axis tick labels; and line-chart `--build` animations
+  sweep left-to-right.
+- **First-class Windows desktop polish.** Persisted main and detached window
+  bounds, single-instance tab handoff via the private local `inbox/`,
+  DX12 `Mailbox` presentation, a lightweight `omaspec.com` console companion,
+  and user-level `install-windows.ps1` / `uninstall-windows.ps1` scripts.
 
 ## New in 1.7.5
 

@@ -382,6 +382,16 @@ miniature in the corner minimap, state-machine Ctrl+click pill highlighting on
 transition labels, `<color:…>` support in sequence group headers, bracket
 components, and Mermaid journeys, plus PlantUML `note bottom`/`note top` without
 `of`, activity `floating note` on any step, and colored state floating/link notes.
+1.7.6 followed on 2026-12-14 with Windows desktop polish (persisted window bounds,
+single-instance inbox handoff, DX12 `Mailbox`, `omaspec.com` console companion,
+and PowerShell install scripts), `lint`/`check`/`inspect` parity with `render`
+(REQ-197) and refused timing notes on robust rows, Mermaid Markdown/HTML links
+and images (REQ-198), Mermaid `layout: grid` with `@{ row, column }` (REQ-199),
+colorblind-safe sequential palettes verified to ΔE2000 ≥ 10 under Deuteranopia
+and Protanopia (REQ-200), collision-free timing state comments and 4-row dense
+scaled axis ticks (REQ-201, REQ-165), `@startchart` arrow annotations pointing
+toward data points clear of the x-axis (REQ-202, REQ-203), and left-to-right
+line-chart `--build` animations (REQ-204).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and
