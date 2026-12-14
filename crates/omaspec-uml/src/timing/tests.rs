@@ -701,3 +701,78 @@ fn highlight_caption_stays_within_its_zone() {
         "hotdog caption [{cap_l}, {cap_r}] overflows highlight zone [{zone_l}, {zone_r}]"
     );
 }
+
+/// REQ-201: a robust state comment sits beside the vertical transition line,
+/// never crossing on top of it.
+#[test]
+fn robust_state_comment_stays_clear_of_vertical_transition_line() {
+    let src = "@startuml\n\
+        robust \"User\" as U\n\
+        @0\n\
+        U is Sitting\n\
+        @5\n\
+        U is Standing : Back at seat\n\
+        @10\n\
+        U is Walking\n\
+        @enduml\n";
+    let svg = crate::render(src).unwrap();
+    let end = svg.find(">Back at seat</tspan>").unwrap();
+    let open = svg[..end].rfind("<tspan ").unwrap();
+    let tag = &svg[open..end];
+    let text_x = svg_attr(tag, "x");
+    // Find the first vertical transition segment inside `<polyline points="..."/>`.
+    let poly_start = svg.find("<polyline points=\"").unwrap() + 18;
+    let poly_end = svg[poly_start..].find('"').unwrap() + poly_start;
+    let pts: Vec<(f32, f32)> = svg[poly_start..poly_end]
+        .split_whitespace()
+        .map(|p| {
+            let (x, y) = p.split_once(',').unwrap();
+            (x.parse().unwrap(), y.parse().unwrap())
+        })
+        .collect();
+    let first_tx = pts
+        .windows(2)
+        .find_map(|w| {
+            ((w[0].0 - w[1].0).abs() < 0.1 && (w[0].1 - w[1].1).abs() > 5.0).then_some(w[0].0)
+        })
+        .unwrap_or_else(|| panic!("expected vertical transition segment in {pts:?}"));
+    assert!(
+        text_x >= first_tx + 2.0,
+        "comment left edge {text_x} should sit right of transition line {first_tx}"
+    );
+}
+
+/// REQ-165 addendum: `scale 1 as 8 pixels` over 0..70 keeps every tick value,
+/// including highlight boundary `12`.
+#[test]
+fn dense_scaled_axis_keeps_all_ticks_and_highlight_boundary() {
+    let src = "@startuml\n\
+        robust \"Web\" as W\n\
+        scale 1 as 8 pixels\n\
+        @0\n\
+        W is Idle\n\
+        @12\n\
+        W is Active\n\
+        @70\n\
+        W is Done\n\
+        highlight 12 to 20 #Gold\n\
+        @enduml\n";
+    let svg = crate::render(src).unwrap();
+    for t in 0..=70 {
+        let needle = format!(">{t}</tspan>");
+        assert!(
+            svg.contains(&needle),
+            "missing tick {t} in dense scaled axis"
+        );
+    }
+}
+
+/// REQ-197 addendum: a note on a robust row is refused as an error (PlantUML
+/// does not draw it either), not reported as `java-only`.
+#[test]
+fn note_on_robust_row_is_refused() {
+    let src = "@startuml\nrobust \"Web\" as W\n@0\nW is Idle\nnote top of W : hello\n@enduml\n";
+    let err = crate::render(src).unwrap_err();
+    assert!(err.refused, "expected refused error, got {err:?}");
+    assert_eq!(err.line, Some(4));
+}

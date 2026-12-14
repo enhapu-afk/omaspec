@@ -19,6 +19,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub mod cvd;
 pub mod tokens;
 
 /// Palette used when no Omarchy theme can be read: Omarchy's Tokyo Night.
@@ -347,6 +348,20 @@ impl Palette {
             ),
             ..self.clone()
         }
+    }
+
+    /// A sequential palette of the theme's chromatic accents ordered so
+    /// adjacent colors remain distinguishable (ΔE2000 ≥ 10) under
+    /// Deuteranopia and Protanopia (REQ-200).
+    pub fn series(&self) -> Vec<Rgb> {
+        cvd::order_for_cvd(&[
+            self.blue,
+            self.yellow,
+            self.magenta,
+            self.green,
+            self.cyan,
+            self.red,
+        ])
     }
 
     /// The built-in palette (Omarchy's Tokyo Night).
@@ -962,6 +977,50 @@ mod tests {
                     ratio >= tokens::MIN_CONTRAST,
                     "{} {rule}: {ratio:.2}",
                     bundled.name
+                );
+            }
+            let series = p.series();
+            if series.len() >= 2 {
+                for vision in [
+                    cvd::Vision::Normal,
+                    cvd::Vision::Deuteranopia,
+                    cvd::Vision::Protanopia,
+                ] {
+                    let min_de = cvd::min_adjacent_delta_e(&series, vision);
+                    assert!(
+                        min_de >= cvd::MIN_ADJACENT_DELTA_E,
+                        "{} series under {vision:?}: min ΔE2000 = {min_de:.2} < {}",
+                        bundled.name,
+                        cvd::MIN_ADJACENT_DELTA_E
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bundled_omarchy_themes_have_cvd_safe_series() {
+        let Ok(dirs) = fs::read_dir("/usr/share/omarchy/themes") else {
+            return;
+        };
+        for dir in dirs.flatten() {
+            let Ok(raw) = Palette::load(&dir.path().join("colors.toml")) else {
+                continue;
+            };
+            let name = dir.file_name();
+            let series = raw.legible().series();
+            if series.len() < 2 {
+                continue;
+            }
+            for vision in [
+                cvd::Vision::Normal,
+                cvd::Vision::Deuteranopia,
+                cvd::Vision::Protanopia,
+            ] {
+                let min_de = cvd::min_adjacent_delta_e(&series, vision);
+                assert!(
+                    min_de >= cvd::MIN_ADJACENT_DELTA_E,
+                    "{name:?} series under {vision:?}: min ΔE2000 = {min_de:.2}"
                 );
             }
         }

@@ -964,15 +964,46 @@ fn paint_robust(
         let mid_x = (start + end) / 2.0;
         let note_block =
             block(note, note_font, family, state.mark.line)?.written_on(state.mark.line);
-        let note_y = match &state.mark.kind {
-            StateKind::Normal => y_of(&state.mark.name) - note_block.height - 2.0,
-            StateKind::Simultaneous(items) => {
-                let top = items.iter().map(|s| y_of(s)).fold(f32::INFINITY, f32::min);
-                top - note_block.height - 2.0
-            }
-            _ => lane.body + 2.0,
+        let top_level = match &state.mark.kind {
+            StateKind::Normal => Some(y_of(&state.mark.name)),
+            StateKind::Simultaneous(items) => items.iter().map(|s| y_of(s)).reduce(f32::min),
+            _ => None,
         };
-        canvas.text(Layer::Front, &note_block, (mid_x, note_y), Align::Center);
+        // Place the state comment beside the vertical transition line, not on
+        // top of it (REQ-201): left-aligned just right of `start` like Java
+        // PlantUML when it fits or clears the right edge, right-aligned before
+        // `end` if a wall rises only on the right, or below the step in a
+        // narrow trough bounded by vertical walls on both sides.
+        let (note_x, note_y, align) = if let Some(level_y) = top_level {
+            let prev_ys = if index > 0 {
+                let prev = &row.states[index - 1].mark;
+                ys_of(&prev.kind, &prev.name)
+            } else if let Some(initial) = &row.initial {
+                ys_of(&initial.kind, &initial.name)
+            } else {
+                Vec::new()
+            };
+            let next_ys = row
+                .states
+                .get(index + 1)
+                .map(|next| ys_of(&next.mark.kind, &next.mark.name))
+                .unwrap_or_default();
+            let wall_left = prev_ys.iter().any(|&py| py < level_y - 0.5);
+            let wall_right = next_ys.iter().any(|&ny| ny < level_y - 0.5);
+            let above_y = level_y - note_block.height - 2.0;
+            let span = end - start;
+            let pad = 4.0;
+            if note_block.width + pad * 2.0 <= span || !wall_right {
+                (start + pad, above_y, Align::Left)
+            } else if !wall_left && end - pad - note_block.width >= axis.left + 2.0 {
+                (end - pad, above_y, Align::Right)
+            } else {
+                (mid_x, level_y + 2.0, Align::Center)
+            }
+        } else {
+            (mid_x, lane.body + 2.0, Align::Center)
+        };
+        canvas.text(Layer::Front, &note_block, (note_x, note_y), align);
     }
     Ok(())
 }
@@ -1576,32 +1607,88 @@ fn paint_axis(
         }
     }
     // Keep close ticks readable without silently dropping important instants
-    // like the start of a highlight zone (REQ-165): tighten the gap and drop
-    // colliding labels onto a second staggered row before giving up.
-    let mut free_top = f32::NEG_INFINITY;
-    let mut free_bot = f32::NEG_INFINITY;
-    let mut extra: f32 = 0.0;
+    // like highlight boundaries or dense scaled ticks (REQ-165): stagger
+    // colliding labels across up to 4 rows, and if even 4 rows are saturated,
+    // reserve slots for event/highlight instants first.
+    const MAX_ROWS: usize = 4;
+    const GAP: f32 = 2.0;
+    let important = event_times(diagram);
+    let is_important = |t: f64| important.iter().any(|&e| (e - t).abs() < 1e-6);
+    struct Tick {
+        x: f32,
+        label: Block,
+        important: bool,
+    }
+    let mut prepared = Vec::with_capacity(ticks.len());
     for t in ticks {
         let x = at(axis, t);
         let text = time::format_tick(t, diagram.time_kind, diagram.date_format.as_deref());
         let label = block(&text, font, family, crate::NO_LINE)?;
-        if x - label.width / 2.0 >= free_top {
-            canvas.line(Layer::Lifelines, (x, y), (x, y + 4.0), stroke);
-            canvas.text(Layer::Front, &label, (x, y + 5.0), Align::Center);
-            free_top = x + label.width / 2.0 + 2.0;
-        } else if x - label.width / 2.0 >= free_bot {
-            let row_offset = label.height + 1.0;
-            canvas.line(Layer::Lifelines, (x, y), (x, y + 4.0 + row_offset), stroke);
+        prepared.push(Tick {
+            x,
+            label,
+            important: is_important(t),
+        });
+    }
+    // First pass: regular left-to-right staggering across up to MAX_ROWS.
+    let mut rows_end = [f32::NEG_INFINITY; MAX_ROWS];
+    let mut placed: Vec<Option<usize>> = vec![None; prepared.len()];
+    let mut missed_important = false;
+    for (idx, tick) in prepared.iter().enumerate() {
+        let left = tick.x - tick.label.width / 2.0;
+        let right = tick.x + tick.label.width / 2.0 + GAP;
+        if let Some(row) = rows_end.iter().position(|&free| left >= free) {
+            rows_end[row] = right;
+            placed[idx] = Some(row);
+        } else if tick.important {
+            missed_important = true;
+        }
+    }
+    // If any highlight/event tick would have been dropped at extreme density,
+    // re-place with priority for important instants first.
+    if missed_important {
+        let mut occupied: [Vec<(f32, f32)>; MAX_ROWS] = Default::default();
+        placed.fill(None);
+        let try_place =
+            |occupied: &mut [Vec<(f32, f32)>; MAX_ROWS], left: f32, right: f32| -> Option<usize> {
+                for (row, spans) in occupied.iter_mut().enumerate() {
+                    if !spans.iter().any(|&(a, b)| left < b && right > a) {
+                        spans.push((left, right));
+                        return Some(row);
+                    }
+                }
+                None
+            };
+        for priority in [true, false] {
+            for (idx, tick) in prepared.iter().enumerate() {
+                if tick.important != priority {
+                    continue;
+                }
+                let left = tick.x - tick.label.width / 2.0;
+                let right = tick.x + tick.label.width / 2.0 + GAP;
+                placed[idx] = try_place(&mut occupied, left, right);
+            }
+        }
+    }
+    let mut extra: f32 = 0.0;
+    for (tick, row) in prepared.into_iter().zip(placed) {
+        if let Some(row) = row {
+            let row_offset = (tick.label.height + 1.0) * row as f32;
+            canvas.line(
+                Layer::Lifelines,
+                (tick.x, y),
+                (tick.x, y + 4.0 + row_offset),
+                stroke,
+            );
             canvas.text(
                 Layer::Front,
-                &label,
-                (x, y + 5.0 + row_offset),
+                &tick.label,
+                (tick.x, y + 5.0 + row_offset),
                 Align::Center,
             );
-            free_bot = x + label.width / 2.0 + 2.0;
             extra = extra.max(row_offset);
         } else {
-            canvas.line(Layer::Lifelines, (x, y), (x, y + 4.0), stroke);
+            canvas.line(Layer::Lifelines, (tick.x, y), (tick.x, y + 4.0), stroke);
         }
     }
     Ok(extra)

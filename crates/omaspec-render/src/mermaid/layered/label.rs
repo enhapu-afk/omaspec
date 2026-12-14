@@ -3,9 +3,9 @@
 //! markdown strings (`` "`**bold** words`" ``). Nothing else is markup:
 //! `--`, `//` or `**` outside a markdown string are drawn as written.
 
-use omaspec_uml::{Block, Family, Font, Style, measure_run, measure_styled};
+use omaspec_uml::{Block, Family, Font, Link, Style, measure_run, measure_styled_linked};
 
-type Piece = (String, Style);
+type Piece = (String, Style, Option<Link>);
 
 /// `raw` in `font`, each line broken at its spaces so it is no wider than
 /// `wrap`, when that is set. A word wider than that keeps its own line.
@@ -29,40 +29,52 @@ pub(super) fn measure(raw: &str, font: Font, family: Family, wrap: Option<f32>) 
             .collect(),
         None => lines,
     };
-    measure_styled(lines, font, family)
+    measure_styled_linked(lines, font, family)
 }
 
 /// Lines of `text` with its tags read and its entities decoded. A tag
 /// this does not know is left out and its content shown, as a browser
-/// shows an unknown element.
+/// shows an unknown element. Also reads inline Markdown links `[text](url)`
+/// and images `![alt](url)` (REQ-198).
 fn html(text: &str, base: Style) -> Vec<Vec<Piece>> {
     let mut lines = vec![Vec::new()];
     let mut style = base;
-    // Open tags: the name, and the style before it.
-    let mut open: Vec<(String, Style)> = Vec::new();
+    let mut link: Option<Link> = None;
+    // Open tags: the name, and the style and link before it.
+    let mut open: Vec<(String, Style, Option<Link>)> = Vec::new();
     let mut buf = String::new();
     let mut i = 0;
     while i < text.len() {
         let rest = &text[i..];
         if rest.starts_with('\n') {
-            flush(&mut lines, &mut buf, style);
+            flush(&mut lines, &mut buf, style, &link);
             lines.push(Vec::new());
             i += 1;
             continue;
         }
+        if let Some(md) = markdown_link(rest) {
+            flush(&mut lines, &mut buf, style, &link);
+            push_md_link(&mut lines, md, style, false);
+            i += md.len;
+            continue;
+        }
         if let Some(tag) = tag(rest) {
-            flush(&mut lines, &mut buf, style);
+            flush(&mut lines, &mut buf, style, &link);
             i += tag.len;
             if tag.name == "br" {
                 lines.push(Vec::new());
+            } else if tag.name == "img" && !tag.closing {
+                let alt = attr_value(&tag.arg, "alt").unwrap_or("").trim();
+                push_image_alt(&mut lines, alt, style);
             } else if tag.closing {
-                if let Some(at) = open.iter().rposition(|(name, _)| *name == tag.name) {
+                if let Some(at) = open.iter().rposition(|(name, _, _)| *name == tag.name) {
                     style = open[at].1;
+                    link = open[at].2.clone();
                     open.truncate(at);
                 }
             } else if !tag.empty {
-                open.push((tag.name.clone(), style));
-                apply(&mut style, &tag);
+                open.push((tag.name.clone(), style, link.clone()));
+                apply(&mut style, &mut link, &tag);
             }
             continue;
         }
@@ -75,20 +87,20 @@ fn html(text: &str, base: Style) -> Vec<Vec<Piece>> {
         buf.push(c);
         i += c.len_utf8();
     }
-    flush(&mut lines, &mut buf, style);
+    flush(&mut lines, &mut buf, style, &link);
     lines
 }
 
-fn flush(lines: &mut [Vec<Piece>], buf: &mut String, style: Style) {
+fn flush(lines: &mut [Vec<Piece>], buf: &mut String, style: Style, link: &Option<Link>) {
     if buf.is_empty() {
         return;
     }
     if let Some(line) = lines.last_mut() {
-        line.push((std::mem::take(buf), style));
+        line.push((std::mem::take(buf), style, link.clone()));
     }
 }
 
-fn apply(style: &mut Style, tag: &Tag) {
+fn apply(style: &mut Style, link: &mut Option<Link>, tag: &Tag) {
     match tag.name.as_str() {
         "b" | "strong" => style.bold = true,
         "i" | "em" => style.italic = true,
@@ -96,6 +108,18 @@ fn apply(style: &mut Style, tag: &Tag) {
         "s" | "del" | "strike" => style.strike = true,
         "code" | "tt" | "kbd" | "samp" => style.mono = true,
         "small" => style.size = (style.size * 0.8).max(style.size.min(5.0)),
+        "a" => {
+            if let Some(href) = attr_value(&tag.arg, "href") {
+                let url = decode_entities(href.trim());
+                if !url.is_empty() {
+                    let tooltip = attr_value(&tag.arg, "title")
+                        .map(|t| decode_entities(t.trim()))
+                        .filter(|t| !t.is_empty());
+                    *link = Some(Link { url, tooltip });
+                    style.underline = true;
+                }
+            }
+        }
         "color" => {
             let value = tag
                 .arg
@@ -123,6 +147,161 @@ fn apply(style: &mut Style, tag: &Tag) {
             }
         }
         _ => {}
+    }
+}
+
+/// A parsed inline Markdown link `[text](url)` or image `![alt](url)`.
+#[derive(Clone, Copy)]
+struct MdLink<'a> {
+    len: usize,
+    image: bool,
+    label: &'a str,
+    url: &'a str,
+    title: Option<&'a str>,
+}
+
+/// Parses `[text](url)` or `![alt](url)` (with optional `"title"`) at the start
+/// of `rest` (REQ-198).
+fn markdown_link(rest: &str) -> Option<MdLink<'_>> {
+    let (image, after_bang, prefix) = if let Some(after) = rest.strip_prefix("![") {
+        (true, after, 2)
+    } else {
+        let after = rest.strip_prefix('[')?;
+        // Leave PlantUML `[[url]]` untouched.
+        if after.starts_with('[') {
+            return None;
+        }
+        (false, after, 1)
+    };
+    let close_bracket = after_bang.find(']')?;
+    let label = &after_bang[..close_bracket];
+    if label.contains(['[', '\n']) {
+        return None;
+    }
+    let after_bracket = &after_bang[close_bracket + 1..];
+    let after_open_paren = after_bracket.strip_prefix('(')?;
+    // Walk to matching `)`, allowing balanced `(...)` inside URLs and quoted titles.
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut close_paren = None;
+    for (idx, c) in after_open_paren.char_indices() {
+        if c == '\n' {
+            return None;
+        }
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' => depth += 1,
+            ')' => {
+                if depth == 0 {
+                    close_paren = Some(idx);
+                    break;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    let close_paren = close_paren?;
+    let inner = after_open_paren[..close_paren].trim();
+    if inner.is_empty() {
+        return None;
+    }
+    let (url, title) = match inner.find(char::is_whitespace) {
+        Some(ws) => {
+            let url = &inner[..ws];
+            let tail = inner[ws..].trim();
+            let title = tail
+                .strip_prefix('"')
+                .and_then(|t| t.strip_suffix('"'))
+                .or_else(|| tail.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')))?;
+            (url, Some(title))
+        }
+        None => (inner, None),
+    };
+    let url = url
+        .strip_prefix('<')
+        .and_then(|u| u.strip_suffix('>'))
+        .unwrap_or(url);
+    if url.is_empty() {
+        return None;
+    }
+    let len = prefix + close_bracket + 2 + close_paren + 1;
+    Some(MdLink {
+        len,
+        image,
+        label,
+        url,
+        title,
+    })
+}
+
+fn decode_entities(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let rest = &text[i..];
+        if let Some((len, c)) = entity(rest) {
+            out.push(c);
+            i += len;
+        } else {
+            let c = rest.chars().next().unwrap_or(' ');
+            out.push(c);
+            i += c.len_utf8();
+        }
+    }
+    out
+}
+
+fn push_image_alt(lines: &mut [Vec<Piece>], alt: &str, style: Style) {
+    let decoded = decode_entities(alt.trim());
+    let shown = if decoded.is_empty() {
+        "[image]".to_owned()
+    } else {
+        format!("[image: {decoded}]")
+    };
+    let mut alt_style = style;
+    alt_style.italic = true;
+    if let Some(line) = lines.last_mut() {
+        line.push((shown, alt_style, None));
+    }
+}
+
+fn push_md_link(lines: &mut [Vec<Piece>], md: MdLink<'_>, style: Style, is_markdown: bool) {
+    if md.image {
+        push_image_alt(lines, md.label, style);
+        return;
+    }
+    let url = decode_entities(md.url);
+    let tooltip = md.title.map(decode_entities).filter(|t| !t.is_empty());
+    let link = Some(Link {
+        url: url.clone(),
+        tooltip,
+    });
+    let mut link_style = style;
+    link_style.underline = true;
+    if md.label.is_empty() {
+        if let Some(line) = lines.last_mut() {
+            line.push((url, link_style, link));
+        }
+        return;
+    }
+    let inner_pieces = if is_markdown {
+        markdown_inline(md.label, link_style)
+    } else {
+        vec![(decode_entities(md.label), link_style, None)]
+    };
+    if let Some(line) = lines.last_mut() {
+        for (text, st, _) in inner_pieces {
+            if !text.is_empty() {
+                line.push((text, st, link.clone()));
+            }
+        }
     }
 }
 
@@ -287,57 +466,72 @@ fn named(name: &str) -> Option<char> {
     })
 }
 
-/// A markdown string: `**bold**` or `__bold__`, `*italic*` or `_italic_`.
+/// A markdown string: `**bold**` or `__bold__`, `*italic*` or `_italic_`,
+/// `[text](url)` links and `![alt](url)` images (REQ-198).
 /// A marker without its partner later on the line is text.
 fn markdown(text: &str, base: Style) -> Vec<Vec<Piece>> {
     let mut lines = Vec::new();
     for line in text.split('\n') {
-        let mut pieces = Vec::new();
-        let mut style = base;
-        let mut buf = String::new();
-        let mut i = 0;
-        while i < line.len() {
-            let rest = &line[i..];
-            let marker = ["**", "__", "*", "_"]
-                .into_iter()
-                .find(|m| rest.starts_with(m));
-            if let Some(marker) = marker {
-                let bold = marker.len() == 2;
-                let on = if bold { style.bold } else { style.italic };
-                let inside_word = marker.starts_with('_')
-                    && !on
-                    && line[..i]
-                        .chars()
-                        .next_back()
-                        .is_some_and(char::is_alphanumeric);
-                if (on || rest[marker.len()..].contains(marker)) && !inside_word {
-                    if !buf.is_empty() {
-                        pieces.push((std::mem::take(&mut buf), style));
-                    }
-                    if bold {
-                        style.bold = !on;
-                    } else {
-                        style.italic = !on;
-                    }
-                    i += marker.len();
-                    continue;
-                }
-            }
-            if let Some((len, c)) = entity(rest) {
-                buf.push(c);
-                i += len;
-                continue;
-            }
-            let c = rest.chars().next().unwrap_or(' ');
-            buf.push(c);
-            i += c.len_utf8();
-        }
-        if !buf.is_empty() {
-            pieces.push((buf, style));
-        }
-        lines.push(pieces);
+        lines.push(markdown_inline(line, base));
     }
     lines
+}
+
+fn markdown_inline(line: &str, base: Style) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    let mut style = base;
+    let mut buf = String::new();
+    let mut i = 0;
+    while i < line.len() {
+        let rest = &line[i..];
+        if let Some(md) = markdown_link(rest) {
+            if !buf.is_empty() {
+                pieces.push((std::mem::take(&mut buf), style, None));
+            }
+            let mut single = vec![std::mem::take(&mut pieces)];
+            push_md_link(&mut single, md, style, true);
+            pieces = single.pop().unwrap_or_default();
+            i += md.len;
+            continue;
+        }
+        let marker = ["**", "__", "*", "_"]
+            .into_iter()
+            .find(|m| rest.starts_with(m));
+        if let Some(marker) = marker {
+            let bold = marker.len() == 2;
+            let on = if bold { style.bold } else { style.italic };
+            let inside_word = marker.starts_with('_')
+                && !on
+                && line[..i]
+                    .chars()
+                    .next_back()
+                    .is_some_and(char::is_alphanumeric);
+            if (on || rest[marker.len()..].contains(marker)) && !inside_word {
+                if !buf.is_empty() {
+                    pieces.push((std::mem::take(&mut buf), style, None));
+                }
+                if bold {
+                    style.bold = !on;
+                } else {
+                    style.italic = !on;
+                }
+                i += marker.len();
+                continue;
+            }
+        }
+        if let Some((len, c)) = entity(rest) {
+            buf.push(c);
+            i += len;
+            continue;
+        }
+        let c = rest.chars().next().unwrap_or(' ');
+        buf.push(c);
+        i += c.len_utf8();
+    }
+    if !buf.is_empty() {
+        pieces.push((buf, style, None));
+    }
+    pieces
 }
 
 /// `line` broken at its spaces into lines no wider than `width`.
@@ -346,18 +540,18 @@ fn wrapped(line: Vec<Piece>, width: f32, family: Family) -> Vec<Vec<Piece>> {
     let mut current: Vec<Piece> = Vec::new();
     let mut used = 0.0;
     let mut space: Option<Piece> = None;
-    for (text, style) in line {
+    for (text, style, link) in line {
         for (word, blank) in words(&text) {
             if blank {
                 if !current.is_empty() {
-                    space = Some((word.to_owned(), style));
+                    space = Some((word.to_owned(), style, link.clone()));
                 }
                 continue;
             }
             let w = measure_run(word, &style, family);
             let gap = space
                 .as_ref()
-                .map_or(0.0, |(s, style)| measure_run(s, style, family));
+                .map_or(0.0, |(s, style, _)| measure_run(s, style, family));
             if space.is_some() && used + gap + w > width + 0.5 {
                 out.push(merged(std::mem::take(&mut current)));
                 used = 0.0;
@@ -367,7 +561,7 @@ fn wrapped(line: Vec<Piece>, width: f32, family: Family) -> Vec<Vec<Piece>> {
                 current.push(piece);
                 used += gap;
             }
-            current.push((word.to_owned(), style));
+            current.push((word.to_owned(), style, link.clone()));
             used += w;
         }
     }
@@ -390,13 +584,15 @@ fn words(text: &str) -> impl Iterator<Item = (&str, bool)> {
     })
 }
 
-/// Neighbors in the same style joined into one piece.
+/// Neighbors in the same style and link joined into one piece.
 fn merged(pieces: Vec<Piece>) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::with_capacity(pieces.len());
-    for (text, style) in pieces {
+    for (text, style, link) in pieces {
         match out.last_mut() {
-            Some((last, last_style)) if *last_style == style => last.push_str(&text),
-            _ => out.push((text, style)),
+            Some((last, last_style, last_link)) if *last_style == style && *last_link == link => {
+                last.push_str(&text)
+            }
+            _ => out.push((text, style, link)),
         }
     }
     out
@@ -505,5 +701,58 @@ mod tests {
             assert_eq!(runs[1].text, " there", "{raw}");
             assert_eq!(runs[1].style.color, omaspec_uml::Color::BLACK, "{raw}");
         }
+    }
+
+    #[test]
+    fn markdown_links_html_anchors_and_images_are_parsed() {
+        let md = measure(
+            "`See [docs](https://example.com) now`",
+            font(),
+            Family::Sans,
+            None,
+        );
+        assert_eq!(text_of(&md), ["See docs now"]);
+        let runs = &md.lines[0].runs;
+        let docs = runs.iter().find(|r| r.text == "docs").unwrap();
+        assert_eq!(
+            docs.link.as_ref().map(|l| l.url.as_str()),
+            Some("https://example.com")
+        );
+        assert!(docs.style.underline);
+
+        let anchor = measure(
+            "See <a href=\"https://example.org\">org</a>",
+            font(),
+            Family::Sans,
+            None,
+        );
+        assert_eq!(text_of(&anchor), ["See org"]);
+        let org = anchor.lines[0]
+            .runs
+            .iter()
+            .find(|r| r.text == "org")
+            .unwrap();
+        assert_eq!(
+            org.link.as_ref().map(|l| l.url.as_str()),
+            Some("https://example.org")
+        );
+
+        let img = measure(
+            "`Logo ![alt](https://example.com/a.png)`",
+            font(),
+            Family::Sans,
+            None,
+        );
+        let joined = text_of(&img).join(" ");
+        assert!(joined.contains("alt") && !joined.contains("]("), "{joined}");
+
+        // End-to-end flowchart SVG rendering checks links and zero raw `](`.
+        let src = "flowchart LR\n  A[\"`See [docs](https://example.com) now`\"] --> B[\"See <a href='https://example.org'>org</a>\"]\n  B --> C[\"`Logo ![alt](https://example.com/a.png)`\"]\n";
+        let svg = crate::mermaid::render(src).unwrap();
+        assert!(svg.contains(r#"<a href="https://example.com">"#), "{svg}");
+        assert!(svg.contains(r#"<a href="https://example.org">"#), "{svg}");
+        // Strip embedded source metadata before checking visible SVG text.
+        let visible = svg.split("</metadata>").nth(1).unwrap_or(&svg);
+        assert!(!visible.contains("]("), "raw markdown leaked: {visible}");
     }
 }

@@ -756,9 +756,9 @@ impl Builder {
             self.rows[index].kind,
             RowKind::Robust | RowKind::Analog | RowKind::Clock
         ) {
-            return Err(fail(
+            return Err(Declined::refused(
                 no,
-                "a note on a robust, analog or clock row is not supported yet",
+                "PlantUML does not draw a note on a robust, analog or clock row",
             ));
         }
         let (text, line, next) = if let Some(body) = rest.strip_prefix(':') {

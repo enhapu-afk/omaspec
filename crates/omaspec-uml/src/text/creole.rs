@@ -259,17 +259,20 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
     let mut open: [Option<bool>; 5] = [None; 5];
     // A wavy underline open with `~~`: the style before it.
     let mut waved: Option<bool> = None;
+    // Active `<a href="...">` link in Mermaid labels (REQ-198).
+    let mut active_link: Option<(Style, Link)> = None;
     let mut i = 0;
-    let flush = |out: &mut Vec<Piece>, text: &mut String, style: Style| {
-        if !text.is_empty() {
-            out.push(Piece {
-                text: std::mem::take(text),
-                style,
-                link: None,
-                icon: None,
-            });
-        }
-    };
+    let flush =
+        |out: &mut Vec<Piece>, text: &mut String, style: Style, link: &Option<(Style, Link)>| {
+            if !text.is_empty() {
+                out.push(Piece {
+                    text: std::mem::take(text),
+                    style,
+                    link: link.as_ref().map(|(_, l)| l.clone()),
+                    icon: None,
+                });
+            }
+        };
 
     while i < line.len() {
         let rest = &line[i..];
@@ -280,7 +283,7 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             if mermaid {
                 return Err("wavy underlines are not supported yet".into());
             }
-            flush(&mut out, &mut text, style);
+            flush(&mut out, &mut text, style, &active_link);
             match waved.take() {
                 Some(before) => style.wave = before,
                 None => {
@@ -319,7 +322,7 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             && let Some(end) = rest[2..].find("]]")
         {
             let (link, label) = creole_link(&rest[2..2 + end])?;
-            flush(&mut out, &mut text, style);
+            flush(&mut out, &mut text, style, &active_link);
             let mut linked = style;
             linked.underline = true;
             out.push(Piece {
@@ -330,6 +333,108 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             });
             i += end + 4;
             continue;
+        }
+        // Mermaid inline Markdown links `[text](url)` and images `![alt](url)` (REQ-198).
+        if mermaid && let Some((consumed, is_image, label, url, tooltip)) = mermaid_md_link(rest) {
+            flush(&mut out, &mut text, style, &active_link);
+            if is_image {
+                let mut alt_style = style;
+                alt_style.italic = true;
+                let shown = if label.trim().is_empty() {
+                    "[image]".to_owned()
+                } else {
+                    format!("[image: {}]", label.trim())
+                };
+                out.push(Piece {
+                    text: shown,
+                    style: alt_style,
+                    link: None,
+                    icon: None,
+                });
+            } else {
+                let mut linked = style;
+                linked.underline = true;
+                let shown = if label.is_empty() { url } else { label };
+                out.push(Piece {
+                    text: shown.to_owned(),
+                    style: linked,
+                    link: Some(Link {
+                        url: url.to_owned(),
+                        tooltip: tooltip.map(str::to_owned),
+                    }),
+                    icon: None,
+                });
+            }
+            i += consumed;
+            continue;
+        }
+        // Mermaid HTML `<a href="...">...</a>` and `<img ...>` (REQ-198).
+        if mermaid
+            && c == '<'
+            && let Some(close) = rest.find('>')
+        {
+            let inner = rest[1..close].trim();
+            let lower = inner.to_ascii_lowercase();
+            if lower == "/a" {
+                flush(&mut out, &mut text, style, &active_link);
+                if let Some((before, _)) = active_link.take() {
+                    style = before;
+                }
+                i += close + 1;
+                continue;
+            }
+            if (lower == "a" || lower.starts_with("a ") || lower.starts_with("a\t"))
+                && let Some(attrs) = inner.get(1..)
+            {
+                let mut href = None;
+                let mut title = None;
+                for (k, v) in attributes(attrs.trim()) {
+                    if k.eq_ignore_ascii_case("href") && !v.trim().is_empty() {
+                        href = Some(v.trim().to_owned());
+                    } else if k.eq_ignore_ascii_case("title") && !v.trim().is_empty() {
+                        title = Some(v.trim().to_owned());
+                    }
+                }
+                if let Some(url) = href {
+                    flush(&mut out, &mut text, style, &active_link);
+                    active_link = Some((
+                        style,
+                        Link {
+                            url,
+                            tooltip: title,
+                        },
+                    ));
+                    style.underline = true;
+                    i += close + 1;
+                    continue;
+                }
+            }
+            if lower.starts_with("img ") || lower.starts_with("img\t") || lower == "img" {
+                let mut alt = String::new();
+                if let Some(attrs) = inner.get(3..) {
+                    for (k, v) in attributes(attrs.trim().trim_end_matches('/')) {
+                        if k.eq_ignore_ascii_case("alt") {
+                            alt = v.trim().to_owned();
+                        }
+                    }
+                }
+                flush(&mut out, &mut text, style, &active_link);
+                let mut alt_style = style;
+                alt_style.italic = true;
+                let shown = if alt.is_empty() {
+                    "[image]".to_owned()
+                } else {
+                    format!("[image: {alt}]")
+                };
+                out.push(Piece {
+                    text: shown,
+                    style: alt_style,
+                    link: None,
+                    icon: None,
+                });
+                i += close + 1;
+                continue;
+            }
         }
         // A character by its code (`<U+221E>`) or hex emoji (`<:1f600:>`).
         if c == '<'
@@ -359,7 +464,7 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             && !mermaid
             && let Some((kind, expr, consumed)) = formula_tag(rest)
         {
-            flush(&mut out, &mut text, style);
+            flush(&mut out, &mut text, style, &active_link);
             let diagram = crate::embedded::picture_or_why(kind, &[expr])?;
             out.push(Piece {
                 text: String::new(),
@@ -380,7 +485,7 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             && !mermaid
             && let Some((is_code, body, consumed)) = verbatim_tag(rest)
         {
-            flush(&mut out, &mut text, style);
+            flush(&mut out, &mut text, style, &active_link);
             let mut inner = style;
             if is_code {
                 inner.mono = true;
@@ -403,7 +508,7 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             if mermaid {
                 return Err(format!("`{}` is not supported yet", &rest[..=close]));
             }
-            flush(&mut out, &mut text, style);
+            flush(&mut out, &mut text, style, &active_link);
             match crate::icons::raster::find(path) {
                 Ok(raster) => out.push(Piece {
                     text: String::new(),
@@ -439,7 +544,7 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             && let Some(close) = rest.find('>')
             && let Some(icon) = crate::icons::tag(&rest[1..close], style.size)
         {
-            flush(&mut out, &mut text, style);
+            flush(&mut out, &mut text, style, &active_link);
             // A name Open Iconic does not have is drawn as nothing.
             if let Some(icon) = icon? {
                 out.push(Piece {
@@ -456,7 +561,7 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             && let Some(close) = rest.find('>')
             && let Some(change) = tag_change(&rest[1..close], style)?
         {
-            flush(&mut out, &mut text, style);
+            flush(&mut out, &mut text, style, &active_link);
             match change {
                 Tag::Open(name, new) => {
                     tags.push((name, style));
@@ -478,7 +583,7 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             let (marker, toggle) = TOGGLES[k];
             let url = toggle == Toggle::Italic && line[..i].ends_with(':');
             if let Some(before) = open[k] {
-                flush(&mut out, &mut text, style);
+                flush(&mut out, &mut text, style, &active_link);
                 toggle.set(&mut style, before);
                 open[k] = None;
                 i += 2;
@@ -486,7 +591,7 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
             }
             // A pair with nothing between (`----`) marks nothing.
             if !url && rest[2..].contains(marker) && !rest[2..].starts_with(marker) {
-                flush(&mut out, &mut text, style);
+                flush(&mut out, &mut text, style, &active_link);
                 open[k] = Some(toggle.get(&style));
                 toggle.set(&mut style, true);
                 i += 2;
@@ -496,8 +601,80 @@ pub(super) fn inline(line: &str, base: Style) -> Result<Vec<Piece>, String> {
         text.push(c);
         i += c.len_utf8();
     }
-    flush(&mut out, &mut text, style);
+    flush(&mut out, &mut text, style, &active_link);
     Ok(out)
+}
+
+/// Parses Mermaid inline Markdown links `[text](url)` and images `![alt](url)`
+/// (with optional quoted `"title"`, REQ-198).
+fn mermaid_md_link(rest: &str) -> Option<(usize, bool, &str, &str, Option<&str>)> {
+    let (is_image, after_bang, prefix) = if let Some(after) = rest.strip_prefix("![") {
+        (true, after, 2)
+    } else {
+        let after = rest.strip_prefix('[')?;
+        if after.starts_with('[') {
+            return None;
+        }
+        (false, after, 1)
+    };
+    let close_bracket = after_bang.find(']')?;
+    let label = &after_bang[..close_bracket];
+    if label.contains(['[', '\n']) {
+        return None;
+    }
+    let after_open_paren = after_bang[close_bracket + 1..].strip_prefix('(')?;
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut close_paren = None;
+    for (idx, c) in after_open_paren.char_indices() {
+        if c == '\n' {
+            return None;
+        }
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' => depth += 1,
+            ')' => {
+                if depth == 0 {
+                    close_paren = Some(idx);
+                    break;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    let close_paren = close_paren?;
+    let inner = after_open_paren[..close_paren].trim();
+    if inner.is_empty() {
+        return None;
+    }
+    let (url, title) = match inner.find(char::is_whitespace) {
+        Some(ws) => {
+            let url = &inner[..ws];
+            let tail = inner[ws..].trim();
+            let title = tail
+                .strip_prefix('"')
+                .and_then(|t| t.strip_suffix('"'))
+                .or_else(|| tail.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')))?;
+            (url, Some(title))
+        }
+        None => (inner, None),
+    };
+    let url = url
+        .strip_prefix('<')
+        .and_then(|u| u.strip_suffix('>'))
+        .unwrap_or(url);
+    if url.is_empty() {
+        return None;
+    }
+    let consumed = prefix + close_bracket + 2 + close_paren + 1;
+    Some((consumed, is_image, label, url, title))
 }
 
 /// What is between `[[` and `]]`: an address, quoted if it holds spaces,

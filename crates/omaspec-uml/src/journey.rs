@@ -24,12 +24,12 @@ const GAP: f32 = 50.0;
 const FACE_R: f32 = 15.0;
 const DOT_R: f32 = 7.0;
 const SCORE_STEP: f32 = 30.0;
-/// Section fills, then the actor dots. These are the journey palettes,
-/// not the flowchart theme.
-const SECTION_FILLS: [u32; 7] = [
-    0x191970, 0x8B008B, 0x4B0082, 0x2F4F4F, 0x800000, 0x8B4513, 0x00008B,
+/// Section fills, then the actor dots. Ordered so adjacent colors remain
+/// at least ΔE2000 ≥ 10 apart under Deuteranopia and Protanopia (REQ-200).
+pub const SECTION_FILLS: [u32; 7] = [
+    0x191970, 0xB45309, 0x0F766E, 0x9D174D, 0x4D7C0F, 0x6D28D9, 0x991B1B,
 ];
-const ACTOR_FILLS: [u32; 6] = [0x8FBC8F, 0x7CFC00, 0x00FFFF, 0x20B2AA, 0xB0E0E6, 0xFFFFE0];
+pub const ACTOR_FILLS: [u32; 6] = [0x8FBC8F, 0x7CFC00, 0x00FFFF, 0x20B2AA, 0xB0E0E6, 0xFFFFE0];
 const FACE: Color = Color::hex(0xFFF8DC);
 const FACE_STROKE: Color = Color::hex(0x999999);
 const MOUTH: Color = Color::hex(0x666666);
@@ -792,13 +792,13 @@ mod tests {
                 && svg.contains("Open terminal")
                 && svg.contains("User")
                 && svg.contains("#191970")
-                && svg.contains("#8B008B")
+                && svg.contains("#B45309")
                 && svg.contains("#8FBC8F")
                 && svg.contains("#FFF8DC"),
             "{svg}"
         );
         let install = svg.split("fill=\"#191970\"").nth(1).unwrap();
-        let use_band = svg.split("fill=\"#8B008B\"").nth(1).unwrap();
+        let use_band = svg.split("fill=\"#B45309\"").nth(1).unwrap();
         assert_eq!(attr(install, "y"), attr(use_band, "y"), "{svg}");
     }
 

@@ -83,15 +83,21 @@ pub fn check(dir: &Path, json: bool, strict: bool, github: bool) -> Result<ExitC
     for held in crate::render_command::hold_files(&[dir.to_path_buf()])? {
         if held.same.is_none() {
             if let Some(message) = held.message {
-                items.push(Item {
-                    file: within(dir, &held.file),
-                    // A diagram that could not be drawn.
-                    code: "not-drawn",
-                    line: held.line,
-                    severity: Severity::Error,
-                    message,
-                    external_only: false,
-                });
+                let file = within(dir, &held.file);
+                if !items
+                    .iter()
+                    .any(|item| item.file == file && item.severity == Severity::Error)
+                {
+                    items.push(Item {
+                        file,
+                        // A diagram that could not be drawn.
+                        code: "not-drawn",
+                        line: held.line,
+                        severity: Severity::Error,
+                        message,
+                        external_only: false,
+                    });
+                }
             }
             continue;
         }

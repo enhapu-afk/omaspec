@@ -553,22 +553,31 @@ pub(super) fn uncovered(picture: &Picture, script: &Script, at: f32) -> String {
     let to = reached(current);
     let from = reached(current.and_then(|line| line.checked_sub(1)));
     let grown = current.map_or(1.0, |line| ease(script.grown(line, at)));
+    let limit = if picture.across { w } else { h };
     let edge = if script
         .line(at)
         .is_some_and(|line| line + 1 >= script.starts.len())
         && at >= script.end
     {
-        h + 40.0
+        limit + 40.0
     } else {
         from + (to - from) * grown
     };
     let soft = 10.0;
     let body = sized(picture, inner(&picture.svg));
-    format!(
-        r#"<defs><linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="{a}" x2="0" y2="{b}"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{w}" height="{b}" fill="url(#build-fade)"/></mask></defs><g mask="url(#build-reveal)">{body}</g>"#,
-        a = edge - soft,
-        b = edge,
-    )
+    if picture.across {
+        format!(
+            r#"<defs><linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="{a}" y1="0" x2="{b}" y2="0"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{b}" height="{h}" fill="url(#build-fade)"/></mask></defs><g mask="url(#build-reveal)">{body}</g>"#,
+            a = edge - soft,
+            b = edge,
+        )
+    } else {
+        format!(
+            r#"<defs><linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="{a}" x2="0" y2="{b}"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{w}" height="{b}" fill="url(#build-fade)"/></mask></defs><g mask="url(#build-reveal)">{body}</g>"#,
+            a = edge - soft,
+            b = edge,
+        )
+    }
 }
 
 /// `body`, the children of the picture's root, in the units of its size:

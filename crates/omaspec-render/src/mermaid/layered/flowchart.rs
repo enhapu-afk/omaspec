@@ -25,6 +25,8 @@ pub(super) struct Fix {
     pub bare: HashSet<String>,
     pub forms: HashMap<String, Form>,
     pub collapsed: Vec<String>,
+    /// Explicit grid cell `(row, column)` from `@{ row, column }` (REQ-199).
+    pub grid_cells: HashMap<String, (Option<i32>, Option<i32>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -358,6 +360,11 @@ fn apply_spec(
         return Ok(());
     }
     let shape = node_shape(spec, fix)?;
+    if let Some(at) = &spec.at
+        && (at.row.is_some() || at.column.is_some())
+    {
+        fix.grid_cells.insert(spec.id.clone(), (at.row, at.column));
+    }
     let had_node = graph.nodes.contains_key(&spec.id);
     if let Some(from) = &spec.from {
         rename_node(graph, from, &spec.id);
@@ -619,6 +626,9 @@ struct AtMeta {
     image: bool,
     /// `view: collapsed` or `view: expanded` on a subgraph (REQ-154).
     view: Option<View>,
+    /// Grid coordinates `@{ row, column }` (REQ-199).
+    row: Option<i32>,
+    column: Option<i32>,
 }
 
 struct Piece {
@@ -776,6 +786,8 @@ fn properties(body: &str) -> Result<AtMeta, Decline> {
                     _ => None,
                 };
             }
+            "row" => meta.row = value.trim().parse::<i32>().ok(),
+            "column" | "col" => meta.column = value.trim().parse::<i32>().ok(),
             _ => {}
         }
     }

@@ -757,16 +757,37 @@ pub(crate) fn picture_block(
 /// Lines of styled pieces, measured as they are: no markup is read. An
 /// empty line is as tall as `font`.
 pub fn styled(lines: Vec<Vec<(String, Style)>>, font: Font, family: Family) -> Block {
+    styled_linked(
+        lines
+            .into_iter()
+            .map(|pieces| {
+                pieces
+                    .into_iter()
+                    .map(|(text, style)| (text, style, None))
+                    .collect()
+            })
+            .collect(),
+        font,
+        family,
+    )
+}
+
+/// Like [`styled`], with an optional inline [`Link`] on each piece.
+pub fn styled_linked(
+    lines: Vec<Vec<(String, Style, Option<Link>)>>,
+    font: Font,
+    family: Family,
+) -> Block {
     stack(
         lines
             .into_iter()
             .map(|pieces| {
                 let pieces = pieces
                     .into_iter()
-                    .map(|(text, style)| Piece {
+                    .map(|(text, style, link)| Piece {
                         text,
                         style,
-                        link: None,
+                        link,
                         icon: None,
                     })
                     .collect();

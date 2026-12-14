@@ -28,6 +28,7 @@ use shape::{Kind, Shape};
 mod flowchart;
 mod fold;
 mod forms;
+mod grid;
 mod label;
 mod lanes;
 mod look;
@@ -105,6 +106,8 @@ pub struct Asked {
     /// `layout: onion` asked explicitly in the diagram's configuration
     /// (REQ-147, docs/adr/0039).
     pub onion: bool,
+    /// `layout: grid` asked explicitly in the diagram's configuration (REQ-199).
+    pub grid: bool,
     /// Maximum line width for wrapping flowchart labels
     /// (`flowchart.wrappingWidth`, REQ-183).
     pub wrap: Option<f32>,
@@ -121,6 +124,7 @@ impl Asked {
             margin: None,
             spacing: omaspec_uml::graph::Spacing::default(),
             onion: false,
+            grid: false,
             wrap: None,
         }
     }
@@ -220,6 +224,10 @@ fn draw(
             .unwrap_or_else(|| decline(None, "Omaspec does not draw this flowchart; mmdr does"))
     };
     let mut scene = if swimlanes.is_none()
+        && let Some(scene) = grid::try_layout(&tree, &palette, family, asked.grid)
+    {
+        scene
+    } else if swimlanes.is_none()
         && let Some(scene) = onion::try_layout(&tree, &palette, family, asked.onion)
     {
         scene
@@ -728,6 +736,8 @@ struct Tree<'a> {
     ranks: Vec<u8>,
     /// Label side chosen by hand for each edge of `graph` (`Some(true)` left/above).
     labels: Vec<Option<bool>>,
+    /// Explicit `@{ row, column }` grid coordinates per node id (REQ-199).
+    grid_cells: HashMap<String, (Option<i32>, Option<i32>)>,
 }
 
 /// Where a transition is laid out: the container that holds both ends,
@@ -872,6 +882,7 @@ fn prepare<'a>(
         written,
         ranks,
         labels: vec![None; graph.edges.len()],
+        grid_cells: fix.grid_cells.clone(),
     };
     tree.walk(Spot::Root, &mut Vec::new());
     let mut meets = Vec::with_capacity(graph.edges.len());

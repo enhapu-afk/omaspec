@@ -186,7 +186,13 @@ fn page(
         .unwrap_or(omaspec_uml::Color::WHITE);
     // The script lays its mask and its boxes' middles in the picture's own
     // units, which a `scale` sets apart from its size.
-    let own_y = |y: f32| picture.own((0.0, y)).1;
+    let own_edge = |v: f32| {
+        if picture.across {
+            picture.own((v, 0.0)).0
+        } else {
+            picture.own((0.0, v)).1
+        }
+    };
     let building = page::Building {
         svg: picture.shown.clone(),
         size: picture.own(picture.size),
@@ -231,9 +237,10 @@ fn page(
         reach: picture
             .reach
             .iter()
-            .map(|&(line, y)| (line, own_y(y)))
+            .map(|&(line, v)| (line, own_edge(v)))
             .collect(),
-        first_reach: own_y(picture.first_reach()),
+        first_reach: own_edge(picture.first_reach()),
+        across: picture.across,
         // Only a picture built by its parts draws its lines anew: one
         // uncovered from the top keeps them as drawn (a chart's).
         lines_matrix: picture
@@ -818,6 +825,7 @@ mod tests {
             first_top: 20.0,
             untied: false,
             glides: false,
+            across: false,
             lines_group: None,
             root: export::usvg::Transform::identity(),
         };
@@ -1061,5 +1069,28 @@ mindmap
             .find(|p| p.name == omaspec_uml::TITLE_PART)
             .map(|p| p.line);
         assert_eq!(title_line, Some(1), "title must come at frontmatter line 1");
+    }
+
+    /// REQ-204: line charts (`@startchart` with a `line` series) sweep
+    /// horizontally left-to-right instead of revealing top-to-bottom.
+    #[test]
+    fn line_chart_build_sweeps_left_to_right() {
+        let source = "@startchart\nh-axis 1955 --> 2025 spacing 10\nv-axis 0 --> 50\nline \"Snow\" [(1955, 10), (1990, 40), (2025, 15)]\n@endchart\n";
+        let pic = picture(source, Language::PlantUml);
+        assert!(!pic.by_parts());
+        assert!(pic.across, "line chart should reveal horizontally");
+        let palette = omaspec_theme::Palette::fallback();
+        let code = Code::of(
+            source,
+            Language::PlantUml,
+            &palette,
+            &std::collections::HashMap::new(),
+        );
+        let script = Script::of(&pic, code.lines.len(), &code.comments, true);
+        let frame = frame::uncovered(&pic, &script, script.starts[3] + GROW * 0.5);
+        assert!(
+            frame.contains(r#"y1="0""#) && frame.contains(r#"y2="0""#),
+            "expected horizontal left-to-right build-fade gradient: {frame}"
+        );
     }
 }

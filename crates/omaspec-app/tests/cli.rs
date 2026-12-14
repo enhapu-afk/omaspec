@@ -477,7 +477,11 @@ fn lint_fails_on_errors_and_with_strict_on_warnings() {
     let broken = dir.join("broken.puml");
     fs::write(&broken, "@startuml\nA -> B\n").unwrap();
     let warned = dir.join("warned.mmd");
-    fs::write(&warned, "sequenceDiagram\nloop forever\nA->>B: x\n").unwrap();
+    fs::write(
+        &warned,
+        "sequenceDiagram\nparticipant A\nparticipant A\nA->>B: x\n",
+    )
+    .unwrap();
 
     let out = omaspec(&["lint", broken.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(1));
@@ -485,7 +489,7 @@ fn lint_fails_on_errors_and_with_strict_on_warnings() {
 
     let out = omaspec(&["lint", warned.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(0));
-    assert!(stdout(&out).contains("warned.mmd:2: warning: Unclosed loop"));
+    assert!(stdout(&out).contains("warned.mmd:3: warning: A is declared twice"));
     let out = omaspec(&["lint", "--strict", warned.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(1));
     // A diagram only the Java PlantUML draws is a hint, and with --strict
@@ -3965,4 +3969,97 @@ fn lint_reports_mmdr_fallback_with_line_and_reason_and_strict_fails() {
     }
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// REQ-197 (+ addendum): `lint`, `lint --strict`, `check` and `inspect` report
+/// every reason `render` rejects a diagram as an Error on the failing line and
+/// exit 1 — including broken Mermaid (`A -->`) and PlantUML timing notes on
+/// robust rows.
+#[test]
+fn lint_and_inspect_report_every_render_rejection_as_error() {
+    let dir = scratch("req-197");
+
+    let broken = dir.join("broken2.mmd");
+    fs::write(&broken, "flowchart LR\nA -->\n").unwrap();
+
+    let lint = omaspec(&["lint", broken.to_str().unwrap()]);
+    assert!(!lint.status.success(), "lint must exit 1 on broken2.mmd");
+    let lint_out = String::from_utf8_lossy(&lint.stdout);
+    assert!(
+        lint_out.contains("broken2.mmd:2: error:"),
+        "expected error on line 2: {lint_out}"
+    );
+
+    let strict = omaspec(&["lint", "--strict", broken.to_str().unwrap()]);
+    assert!(!strict.status.success(), "lint --strict must exit 1");
+
+    let inspect = omaspec(&["inspect", broken.to_str().unwrap()]);
+    assert!(inspect.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&inspect.stdout).unwrap();
+    let findings = json["findings"].as_array().unwrap();
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["severity"] == "error" && f["line"] == 2),
+        "expected error finding on line 2 in inspect: {json}"
+    );
+
+    let robust_note = dir.join("robust_note.puml");
+    fs::write(
+        &robust_note,
+        "@startuml\nrobust \"Web\" as W\n@0\nW is Idle\nnote top of W : hello\n@enduml\n",
+    )
+    .unwrap();
+    let note_lint = omaspec(&["lint", robust_note.to_str().unwrap()]);
+    assert!(
+        !note_lint.status.success(),
+        "robust timing note must fail lint with exit 1"
+    );
+    let note_out = String::from_utf8_lossy(&note_lint.stdout);
+    assert!(
+        note_out.contains("robust_note.puml:5: error:") && !note_out.contains("Java"),
+        "expected refused error without false Java claim: {note_out}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// REQ-200: sequential palettes in `omaspec-uml` keep adjacent colors at least
+/// ΔE2000 ≥ 10 apart under Deuteranopia and Protanopia.
+#[test]
+fn sequential_palettes_are_colorblind_distinguishable() {
+    use omaspec_theme::Rgb;
+    use omaspec_theme::cvd::{MIN_ADJACENT_DELTA_E, Vision, min_adjacent_delta_e};
+
+    let from_u32 = |slice: &[u32]| -> Vec<Rgb> {
+        slice
+            .iter()
+            .map(|&hex| Rgb {
+                r: ((hex >> 16) & 0xff) as u8,
+                g: ((hex >> 8) & 0xff) as u8,
+                b: (hex & 0xff) as u8,
+            })
+            .collect()
+    };
+
+    for (name, colors) in [
+        ("chart::PALETTE", from_u32(&omaspec_uml::chart::PALETTE)),
+        ("gitgraph::LANES", from_u32(&omaspec_uml::gitgraph::LANES)),
+        (
+            "journey::SECTION_FILLS",
+            from_u32(&omaspec_uml::journey::SECTION_FILLS),
+        ),
+        (
+            "journey::ACTOR_FILLS",
+            from_u32(&omaspec_uml::journey::ACTOR_FILLS),
+        ),
+    ] {
+        for vision in [Vision::Normal, Vision::Deuteranopia, Vision::Protanopia] {
+            let min_de = min_adjacent_delta_e(&colors, vision);
+            assert!(
+                min_de >= MIN_ADJACENT_DELTA_E,
+                "{name} under {vision:?}: min ΔE2000 = {min_de:.2} < {MIN_ADJACENT_DELTA_E}"
+            );
+        }
+    }
 }

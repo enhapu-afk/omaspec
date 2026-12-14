@@ -81,7 +81,7 @@ pub use svg::{
 };
 pub use text::{
     Block, Family, Font, Link, Style, Written, block as measure_text, creole_link, emoji,
-    measure as measure_run, styled as measure_styled,
+    measure as measure_run, styled as measure_styled, styled_linked as measure_styled_linked,
 };
 
 /// Why the engine did not draw a diagram.

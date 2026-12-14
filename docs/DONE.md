@@ -7147,3 +7147,26 @@ was open.
       `omaspec.com` console companion (`src/bin/omaspec_cli.rs`), user-level
       `install-windows.ps1` / `uninstall-windows.ps1` scripts (Start Menu, PATH,
       file associations), and native `windows-latest` CI tests (`ci.yml`).
+- [x] Tester findings REQ-197 through REQ-204 & REQ-165 addendum:
+      `lint`, `check` and `inspect` report every Mermaid render rejection as a
+      `not-drawn` error on its line with exit 1 (`mermaid::diagnose`,
+      `document.rs`, `check_command.rs`), and PlantUML timing notes on
+      `robust`/`analog`/`clock` rows are refused as errors instead of falsely
+      claiming Java draws them (`timing/parse.rs`, REQ-197); Mermaid labels
+      render `[text](url)` and `<a href>` as clickable links and `![alt](url)`
+      as alt-text notices without leaking raw `](` (`layered/label.rs`,
+      `text/creole.rs`, REQ-198); Mermaid `layout: grid` with `@{ row, column }`
+      places nodes in an aligned grid without an unheeded-setting warning
+      (`layered/grid.rs`, `settings.rs`, REQ-199); sequential palettes
+      (`chart::PALETTE`, `gitgraph::LANES`, `journey::SECTION_FILLS`,
+      `Palette::series`) are ordered for Deuteranopia and Protanopia
+      distinguishability (ΔE2000 ≥ 10, `omaspec-theme/src/cvd.rs`, REQ-200);
+      timing state comments stay clear of vertical transition lines
+      (`timing/draw.rs`, REQ-201) and dense scaled axes (`scale 1 as 8 pixels`)
+      stagger across up to 4 rows with priority for highlight/event ticks so no
+      boundary is dropped (`timing/draw.rs`, REQ-165); `@startchart`
+      `annotation … <<arrow>>` places labels above by default with the arrow
+      pointing toward the data point and clears x-axis labels (`plot/draw.rs`,
+      REQ-202, REQ-203); line-chart `--build` animations sweep horizontally
+      left-to-right in both raster films and HTML pages (`building/picture.rs`,
+      `building/frame.rs`, `export/building.js`, REQ-204).

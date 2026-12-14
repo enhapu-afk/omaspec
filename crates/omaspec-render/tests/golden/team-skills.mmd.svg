@@ -36,7 +36,7 @@
 <path d="M223.42 140.95L320.41 140.95L344.66 266.95L223.42 252.95L126.42 252.95L199.17 182.95Z" fill="#D9731A" fill-opacity="0.25"/>
 </g>
 <g class="curve-grace" id="curve-grace">
-<path d="M223.42 112.95L271.92 168.95L320.41 252.95L223.42 336.95L102.17 266.95L126.42 140.95Z" fill="#3A9A4A" fill-opacity="0.25"/>
+<path d="M223.42 112.95L271.92 168.95L320.41 252.95L223.42 336.95L102.17 266.95L126.42 140.95Z" fill="#8E5BB5" fill-opacity="0.25"/>
 </g>
 <g class="curve-ada">
 <rect x="458.84" y="45.1" width="12" height="12" rx="2" ry="2" fill="#3E7CB1" stroke="#3E7CB1" stroke-width="1"/>
@@ -45,7 +45,7 @@
 <rect x="458.84" y="65.4" width="12" height="12" rx="2" ry="2" fill="#D9731A" stroke="#D9731A" stroke-width="1"/>
 </g>
 <g class="curve-grace">
-<rect x="458.84" y="85.69" width="12" height="12" rx="2" ry="2" fill="#3A9A4A" stroke="#3A9A4A" stroke-width="1"/>
+<rect x="458.84" y="85.69" width="12" height="12" rx="2" ry="2" fill="#8E5BB5" stroke="#8E5BB5" stroke-width="1"/>
 </g>
 </g>
 <g id="lines">
@@ -56,7 +56,7 @@
 <polygon points="223.42,140.95 320.41,140.95 344.66,266.95 223.42,252.95 126.42,252.95 199.17,182.95" fill="none" stroke="#D9731A" stroke-width="2"/>
 </g>
 <g class="curve-grace">
-<polygon points="223.42,112.95 271.92,168.95 320.41,252.95 223.42,336.95 102.17,266.95 126.42,140.95" fill="none" stroke="#3A9A4A" stroke-width="2"/>
+<polygon points="223.42,112.95 271.92,168.95 320.41,252.95 223.42,336.95 102.17,266.95 126.42,140.95" fill="none" stroke="#8E5BB5" stroke-width="2"/>
 </g>
 </g>
 <g>

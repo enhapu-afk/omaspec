@@ -34,9 +34,11 @@ const RADIUS: f32 = 9.0;
 const TURN: f32 = 14.0;
 /// Between a branch's label and its first turn.
 const LEAD: f32 = 28.0;
-/// The default lanes: Mermaid's `git0` to `git7`. A theme replaces them.
-const LANES: [u32; 8] = [
-    0x6E6ECC, 0xC9C95A, 0x8FB85A, 0xA06ECC, 0xCC6ECC, 0xCC6E9D, 0xCC6E6E, 0xCC9D6E,
+/// The default lanes: Mermaid's `git0` to `git7`, ordered so adjacent
+/// lanes stay at least ΔE2000 ≥ 10 apart under Deuteranopia and Protanopia
+/// (REQ-200). A theme replaces them.
+pub const LANES: [u32; 8] = [
+    0x6E6ECC, 0xC9C95A, 0xCC6E9D, 0x8FB85A, 0xCC6ECC, 0xCC9D6E, 0xA06ECC, 0xCC6E6E,
 ];
 
 /// A git graph.

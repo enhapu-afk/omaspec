@@ -170,11 +170,25 @@ pub(crate) fn findings_of(code: &str, language: Language, specs: &Specs) -> Vec<
     {
         found.push(said);
     }
-    if language == Language::Mermaid
-        && !found.iter().any(|f| f.severity == Severity::Error)
-        && let Some((line, reason)) = omaspec_render::mermaid_fallback(code)
-    {
-        found.push(Finding::mmdr(line, reason));
+    if language == Language::Mermaid && !found.iter().any(|f| f.severity == Severity::Error) {
+        match omaspec_render::mermaid_diagnose(code) {
+            Ok(Some((line, reason))) => found.push(Finding::mmdr(line, reason)),
+            Ok(None) => {}
+            Err(err) => {
+                let (line, message) = match err {
+                    omaspec_render::RenderError::Diagram { line, message, .. } => {
+                        (line.unwrap_or(0), message)
+                    }
+                    omaspec_render::RenderError::Unavailable { line, reason } => {
+                        (line.unwrap_or(0), reason)
+                    }
+                    omaspec_render::RenderError::Engine { engine, message } => {
+                        (0, format!("{}: {message}", engine.name()))
+                    }
+                };
+                found.push(Finding::new("not-drawn", line, Severity::Error, message));
+            }
+        }
     }
     found.extend(
         omaspec_render::by_hand_misses(code, language)

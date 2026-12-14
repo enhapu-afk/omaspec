@@ -283,6 +283,12 @@ pub(super) fn fold(
             .map(|(n, form)| (n.clone(), *form))
             .collect(),
         collapsed: Vec::new(),
+        grid_cells: fix
+            .grid_cells
+            .iter()
+            .filter(|(n, _)| !hidden.contains(*n))
+            .map(|(n, cell)| (n.clone(), *cell))
+            .collect(),
     };
     Some(Folded {
         graph: out,

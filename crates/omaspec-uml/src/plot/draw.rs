@@ -540,27 +540,75 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
             canvas.rect(Layer::Front, room, 3.0, Some(ground), None);
             canvas.text(Layer::Front, &block, (x, y), Align::Center);
         };
-        if note.arrow {
-            let below = point.1 + ARROW;
-            canvas.line(
-                Layer::Front,
-                (point.0, below),
-                (point.0, point.1 + 7.0),
-                Stroke::new(look.note_line, 1.0),
-            );
-            canvas.polygon(
-                Layer::Front,
-                &[
-                    point,
-                    (point.0 - 4.0, point.1 + 8.0),
-                    (point.0 + 4.0, point.1 + 8.0),
-                ],
-                Some(look.note_line),
-                None,
-            );
-            backed(&mut canvas, (point.0, below + 2.0));
+        let pad_x = block.width / 2.0 + 4.0;
+        let label_x = if width > pad_x * 2.0 {
+            point.0.clamp(x0 + pad_x, x1 - pad_x)
         } else {
-            backed(&mut canvas, (point.0, point.1 - block.height - 4.0));
+            point.0
+        };
+        if note.arrow {
+            // Place above the data point with the arrow pointing down toward it
+            // by default (matching PlantUML and keeping bottom annotations off
+            // the x-axis labels, REQ-202 / REQ-203); flip below only when there
+            // is not enough room above inside the plot.
+            let above_room = point.1 - y0;
+            let below_room = y1 - point.1;
+            let needed = ARROW + block.height + 4.0;
+            let place_above = above_room >= needed || above_room >= below_room;
+            if place_above {
+                let reach = ARROW.min((above_room - block.height - 4.0).max(14.0));
+                let tip_y = point.1 - 3.0;
+                let tail_y = (point.1 - reach).min(tip_y - 9.0);
+                canvas.line(
+                    Layer::Front,
+                    (point.0, tail_y),
+                    (point.0, tip_y - 7.0),
+                    Stroke::new(look.note_line, 1.0),
+                );
+                canvas.polygon(
+                    Layer::Front,
+                    &[
+                        (point.0, tip_y),
+                        (point.0 - 4.0, tip_y - 8.0),
+                        (point.0 + 4.0, tip_y - 8.0),
+                    ],
+                    Some(look.note_line),
+                    None,
+                );
+                let text_y = (tail_y - block.height - 2.0).max(y0 + 1.0);
+                backed(&mut canvas, (label_x, text_y));
+            } else {
+                let reach = ARROW.min((below_room - block.height - 4.0).max(14.0));
+                let tip_y = point.1 + 3.0;
+                let tail_y = (point.1 + reach).max(tip_y + 9.0);
+                canvas.line(
+                    Layer::Front,
+                    (point.0, tail_y),
+                    (point.0, tip_y + 7.0),
+                    Stroke::new(look.note_line, 1.0),
+                );
+                canvas.polygon(
+                    Layer::Front,
+                    &[
+                        (point.0, tip_y),
+                        (point.0 - 4.0, tip_y + 8.0),
+                        (point.0 + 4.0, tip_y + 8.0),
+                    ],
+                    Some(look.note_line),
+                    None,
+                );
+                let max_y = (y1 - block.height - 2.0).max(tail_y + 2.0);
+                let text_y = (tail_y + 2.0).min(max_y);
+                backed(&mut canvas, (label_x, text_y));
+            }
+        } else {
+            let above_y = point.1 - block.height - 4.0;
+            let text_y = if above_y >= y0 + 1.0 {
+                above_y
+            } else {
+                (point.1 + 4.0).min((y1 - block.height - 2.0).max(y0 + 1.0))
+            };
+            backed(&mut canvas, (label_x, text_y));
         }
     }
 
@@ -913,5 +961,60 @@ mod tests {
         assert!(crate::render(&source).is_ok());
         let class = "@startuml\n<style>\nclassDiagram {\n  class {\n    MarkerSize 4\n  }\n}\n</style>\nclass A\n@enduml\n";
         assert!(crate::render(class).is_ok());
+    }
+
+    /// REQ-202 & REQ-203: `annotation ... <<arrow>>` points toward its data
+    /// point and stays above bottom-edge points so it never overlaps x-axis
+    /// year labels.
+    #[test]
+    fn arrow_annotation_points_toward_point_and_clears_x_axis() {
+        let out = svg("h-axis \"Year\" 1955 --> 2025 spacing 10\n\
+             v-axis \"Snow\" 0 --> 50 spacing 10\n\
+             line \"Depth\" [(1955, 10), (1970, 49), (2010, 2), (2025, 15)]\n\
+             annotation \"No snow\" at (2010, 2) <<arrow>>\n\
+             annotation \"Peak\" at (1970, 49) <<arrow>>");
+        let tspan_y = |text: &str| -> f32 {
+            let needle = format!(">{text}</tspan>");
+            let end = out.find(&needle).unwrap();
+            let open = out[..end].rfind("<tspan ").unwrap();
+            let tag = &out[open..end];
+            let s = tag.find("y=\"").unwrap() + 3;
+            let e = tag[s..].find('"').unwrap() + s;
+            tag[s..e].parse().unwrap()
+        };
+        let year_y = tspan_y("2005");
+        let low_y = tspan_y("No snow");
+        assert!(
+            low_y < year_y - 20.0,
+            "bottom annotation (y={low_y}) must sit well above x-axis year labels (y={year_y})"
+        );
+        // Extract the two arrowhead polygons and verify directions:
+        // first ("No snow") points DOWN (tip y > base y);
+        // second ("Peak", near top) flips below and points UP (tip y < base y).
+        let mut polys = Vec::new();
+        let mut rest = out.as_str();
+        while let Some(pos) = rest.find("<polygon points=\"") {
+            rest = &rest[pos + 17..];
+            let end = rest.find('"').unwrap();
+            let pts: Vec<(f32, f32)> = rest[..end]
+                .split_whitespace()
+                .map(|p| {
+                    let (x, y) = p.split_once(',').unwrap();
+                    (x.parse().unwrap(), y.parse().unwrap())
+                })
+                .collect();
+            polys.push(pts);
+        }
+        assert_eq!(polys.len(), 2, "expected two arrow heads");
+        assert!(
+            polys[0][0].1 > polys[0][1].1,
+            "above-point arrow must point DOWN toward data point: {:?}",
+            polys[0]
+        );
+        assert!(
+            polys[1][0].1 < polys[1][1].1,
+            "below-point arrow must point UP toward data point: {:?}",
+            polys[1]
+        );
     }
 }

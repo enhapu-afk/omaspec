@@ -209,15 +209,24 @@ pub fn collapsed(source: &str) -> Vec<String> {
 /// to mmdr: the zero-based line and reason, or `None` when drawn natively
 /// or when the diagram does not draw at all (REQ-027).
 pub fn fallback(source: &str) -> Option<(usize, String)> {
-    let drawn = draw_with_mode(source, Over::Nothing, false).ok()?;
-    let declined = drawn.declined?;
+    diagnose(source).ok().flatten()
+}
+
+/// Checks how `source` draws without running mmdr's SVG renderer:
+/// `Ok(None)` when drawn natively, `Ok(Some((line, reason)))` when mmdr
+/// draws it instead, or `Err(err)` when `render` would reject it (REQ-197).
+pub fn diagnose(source: &str) -> Result<Option<(usize, String)>, RenderError> {
+    let drawn = draw_with_mode(source, Over::Nothing, false)?;
+    let Some(declined) = drawn.declined else {
+        return Ok(None);
+    };
     let line = declined.line.unwrap_or_else(|| {
         let (fenced, offset) = mermaid_body(source);
         head::header_at(fenced)
             .map(|(at, _)| written_from(source, at + offset))
             .unwrap_or(0)
     });
-    Some((line, declined.reason))
+    Ok(Some((line, declined.reason)))
 }
 
 fn draw_with(source: &str, over: Over) -> Result<Drawn, RenderError> {
@@ -1085,6 +1094,9 @@ fn flowchart_asked(init: Option<&serde_json::Value>) -> layered::Asked {
         onion: init
             .and_then(|init| init.get("layout")?.as_str())
             .is_some_and(|name| name.trim().eq_ignore_ascii_case("onion")),
+        grid: init
+            .and_then(|init| init.get("layout")?.as_str())
+            .is_some_and(|name| name.trim().eq_ignore_ascii_case("grid")),
         wrap: number("wrappingWidth")
             .filter(|w| *w >= 1.0)
             .map(|w| w.clamp(1.0, 10_000.0)),

@@ -531,7 +531,11 @@ fn carried(setting: &Setting, git_drawn: bool) -> bool {
         // A layout Mermaid knows; Omaspec's own stands for it.
         [layout] if layout == "layout" => setting.value.as_str().is_some_and(|name| {
             let name = name.trim().to_ascii_lowercase();
-            name == "dagre" || name == "elk" || name.starts_with("elk.") || name == "onion"
+            name == "dagre"
+                || name == "elk"
+                || name.starts_with("elk.")
+                || name == "onion"
+                || name == "grid"
         }),
         // A marble diagram's numbers within what a picture takes, its
         // switch a switch.

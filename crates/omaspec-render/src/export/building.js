@@ -107,16 +107,20 @@
     return { ...wire, path, heads };
   });
 
-  // Without parts, the picture is uncovered from the top down.
+  // Without parts, the picture is uncovered top-down (or left-to-right for line charts).
   let edge = null;
   if (parts.length === 0) {
     const [w, h] = data.size;
     const defs = document.createElementNS(NS, "defs");
-    defs.innerHTML =
-      `<linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1">` +
-      `<stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>` +
-      `<mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}">` +
-      `<rect width="${w}" height="0" fill="url(#build-fade)"/></mask>`;
+    defs.innerHTML = data.across
+      ? `<linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0">` +
+        `<stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>` +
+        `<mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}">` +
+        `<rect width="0" height="${h}" fill="url(#build-fade)"/></mask>`
+      : `<linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1">` +
+        `<stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>` +
+        `<mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}">` +
+        `<rect width="${w}" height="0" fill="url(#build-fade)"/></mask>`;
     const holder = document.createElementNS(NS, "g");
     holder.setAttribute("mask", "url(#build-reveal)");
     while (svg.firstChild) holder.appendChild(svg.firstChild);
@@ -146,10 +150,17 @@
     if (edge) {
       const to = reached(line);
       const from = reached(line - 1);
-      const y = t >= data.end ? data.size[1] + 40 : from + (to - from) * (line >= 0 ? ease(grown(line, t)) : 1);
-      edge.gradient.setAttribute("y1", y - 10);
-      edge.gradient.setAttribute("y2", y);
-      edge.rect.setAttribute("height", Math.max(0, y));
+      const limit = data.across ? data.size[0] : data.size[1];
+      const pos = t >= data.end ? limit + 40 : from + (to - from) * (line >= 0 ? ease(grown(line, t)) : 1);
+      if (data.across) {
+        edge.gradient.setAttribute("x1", pos - 10);
+        edge.gradient.setAttribute("x2", pos);
+        edge.rect.setAttribute("width", Math.max(0, pos));
+      } else {
+        edge.gradient.setAttribute("y1", pos - 10);
+        edge.gradient.setAttribute("y2", pos);
+        edge.rect.setAttribute("height", Math.max(0, pos));
+      }
       return;
     }
     parts.forEach((part) => {

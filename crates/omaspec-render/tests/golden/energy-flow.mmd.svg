@@ -6,10 +6,10 @@
 <path d="M12 34.95C110.67 34.95 110.67 34.95 209.33 34.95L209.33 197.41C110.67 197.41 110.67 197.41 12 197.41Z" fill="#3E7CB1" fill-opacity="0.4"/>
 </g>
 <g class="link-Wind-Grid" id="link-Wind-Grid">
-<path d="M12 211.41C110.67 211.41 110.67 197.41 209.33 197.41L209.33 305.72C110.67 305.72 110.67 319.72 12 319.72Z" fill="#3A9A4A" fill-opacity="0.4"/>
+<path d="M12 211.41C110.67 211.41 110.67 197.41 209.33 197.41L209.33 305.72C110.67 305.72 110.67 319.72 12 319.72Z" fill="#8E5BB5" fill-opacity="0.4"/>
 </g>
 <g class="link-Gas-Grid" id="link-Gas-Grid">
-<path d="M12 333.72C110.67 333.72 110.67 305.72 209.33 305.72L209.33 386.95C110.67 386.95 110.67 414.95 12 414.95Z" fill="#D64550" fill-opacity="0.4"/>
+<path d="M12 333.72C110.67 333.72 110.67 305.72 209.33 305.72L209.33 386.95C110.67 386.95 110.67 414.95 12 414.95Z" fill="#3A9A4A" fill-opacity="0.4"/>
 </g>
 <g class="link-Grid-Homes" id="link-Grid-Homes">
 <path d="M221.33 34.95C320 34.95 320 34.95 418.67 34.95L418.67 183.88C320 183.88 320 183.88 221.33 183.88Z" fill="#D9731A" fill-opacity="0.4"/>
@@ -21,10 +21,10 @@
 <path d="M221.33 319.26C320 319.26 320 347.26 418.67 347.26L418.67 414.95C320 414.95 320 386.95 221.33 386.95Z" fill="#D9731A" fill-opacity="0.4"/>
 </g>
 <g class="link-Industry-Products" id="link-Industry-Products">
-<path d="M430.67 197.88C529.33 197.88 529.33 34.95 628 34.95L628 137.84C529.33 137.84 529.33 300.77 430.67 300.77Z" fill="#2A9A93" fill-opacity="0.4"/>
+<path d="M430.67 197.88C529.33 197.88 529.33 34.95 628 34.95L628 137.84C529.33 137.84 529.33 300.77 430.67 300.77Z" fill="#B8860B" fill-opacity="0.4"/>
 </g>
 <g class="link-Industry-Heat" id="link-Industry-Heat">
-<path d="M430.67 300.77C529.33 300.77 529.33 151.84 628 151.84L628 184.34C529.33 184.34 529.33 333.26 430.67 333.26Z" fill="#2A9A93" fill-opacity="0.4"/>
+<path d="M430.67 300.77C529.33 300.77 529.33 151.84 628 151.84L628 184.34C529.33 184.34 529.33 333.26 430.67 333.26Z" fill="#B8860B" fill-opacity="0.4"/>
 </g>
 </g>
 <g>
@@ -35,25 +35,25 @@
 <rect x="209.33" y="34.95" width="12" height="352" fill="#D9731A"/>
 </g>
 <g class="node-Wind" id="node-Wind">
-<rect x="0" y="211.41" width="12" height="108.31" fill="#3A9A4A"/>
+<rect x="0" y="211.41" width="12" height="108.31" fill="#8E5BB5"/>
 </g>
 <g class="node-Gas" id="node-Gas">
-<rect x="0" y="333.72" width="12" height="81.23" fill="#D64550"/>
+<rect x="0" y="333.72" width="12" height="81.23" fill="#3A9A4A"/>
 </g>
 <g class="node-Homes" id="node-Homes">
-<rect x="418.67" y="34.95" width="12" height="148.92" fill="#8E5BB5"/>
+<rect x="418.67" y="34.95" width="12" height="148.92" fill="#C9508A"/>
 </g>
 <g class="node-Industry" id="node-Industry">
-<rect x="418.67" y="197.88" width="12" height="135.38" fill="#2A9A93"/>
+<rect x="418.67" y="197.88" width="12" height="135.38" fill="#B8860B"/>
 </g>
 <g class="node-Losses" id="node-Losses">
-<rect x="418.67" y="347.26" width="12" height="67.69" fill="#B8860B"/>
+<rect x="418.67" y="347.26" width="12" height="67.69" fill="#2A9A93"/>
 </g>
 <g class="node-Products" id="node-Products">
-<rect x="628" y="34.95" width="12" height="102.89" fill="#C9508A"/>
+<rect x="628" y="34.95" width="12" height="102.89" fill="#D64550"/>
 </g>
 <g class="node-Heat" id="node-Heat">
-<rect x="628" y="151.84" width="12" height="32.49" fill="#9C6B3F"/>
+<rect x="628" y="151.84" width="12" height="32.49" fill="#7F7F7F"/>
 </g>
 </g>
 <g>

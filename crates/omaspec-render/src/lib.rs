@@ -247,6 +247,13 @@ pub fn mermaid_fallback(source: &str) -> Option<(usize, String)> {
     mermaid::fallback(source)
 }
 
+/// Checks how a Mermaid diagram draws: `Ok(None)` natively,
+/// `Ok(Some((line, reason)))` via mmdr, or `Err` when `render` would
+/// reject it (REQ-197).
+pub fn mermaid_diagnose(source: &str) -> Result<Option<(usize, String)>, RenderError> {
+    mermaid::diagnose(source)
+}
+
 /// The state machine `source`, drawn by Omaspec's own engines with
 /// `marks` over it: what a trace took and what it never took. Only a state
 /// diagram Omaspec draws itself takes marks; the Java PlantUML and mmdr

@@ -19,10 +19,11 @@ use crate::text::{self, Block, Family, Font, Style};
 /// The colors of a chart's series, in turn: middle tones, each with a
 /// luminance near 0.2, so a line of any of them reads on a light page and
 /// on a dark one, and the words on a fill of them are moved to black or
-/// white where they would not.
+/// white where they would not. Ordered so adjacent colors remain at least
+/// ΔE2000 ≥ 10 apart under Deuteranopia and Protanopia (REQ-200).
 pub const PALETTE: [u32; 10] = [
-    0x3E7CB1, 0xD9731A, 0x3A9A4A, 0xD64550, 0x8E5BB5, 0x2A9A93, 0xB8860B, 0xC9508A, 0x9C6B3F,
-    0x7F7F7F,
+    0x3E7CB1, 0xD9731A, 0x8E5BB5, 0x3A9A4A, 0xC9508A, 0xB8860B, 0x2A9A93, 0xD64550, 0x7F7F7F,
+    0x9C6B3F,
 ];
 
 /// How a chart looks: the Mermaid theme's colors.

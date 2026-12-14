@@ -34,6 +34,9 @@ pub(super) struct Picture {
     pub(super) untied: bool,
     /// It builds part by part ([`omaspec_uml::glides_by_parts`]).
     pub(super) glides: bool,
+    /// Uncovers horizontally from left to right instead of top to bottom
+    /// (line charts, REQ-204).
+    pub(super) across: bool,
     /// The transform the lines' group draws in, to draw the lines anew in
     /// its place.
     pub(super) lines_group: Option<usvg::Transform>,
@@ -71,11 +74,20 @@ impl Picture {
         let tree = export::parse(svg).map_err(|err| anyhow::anyhow!("{err}"))?;
         let size = (tree.size().width(), tree.size().height());
         let mut found: Vec<(String, String, usvg::Transform, usvg::Rect)> = Vec::new();
+        let mut line_series: Vec<usvg::Rect> = Vec::new();
         let mut lines_group = None;
         visit(tree.root(), &mut |group| {
             let id = group.id();
             if id == omaspec_uml::LINES {
                 lines_group = Some(group.abs_transform());
+            }
+            // Chart line series (`@startchart` / `xychart-beta`) sit inside
+            // `<g id="lines">` with `id="line"` or `id="line-..."` (REQ-204).
+            if id == "line" || id.starts_with("line-") {
+                let bounds = group.abs_layer_bounding_box().to_rect();
+                if bounds.width() > 0.0 {
+                    line_series.push(bounds);
+                }
             }
             if let Some(name) = omaspec_uml::part_of_id(id) {
                 let bounds = group.abs_layer_bounding_box().to_rect();
@@ -200,10 +212,60 @@ impl Picture {
         // (REQ-142). One built by its parts has its boxes to set down; a
         // sequence's elements are named but not built so (docs/adr/0037).
         let glides = omaspec_uml::glides_by_parts(shown);
-        let untied = reach.is_empty() && !glides;
-        if untied {
-            reach.push((closing_line(text), size.1));
-        }
+        // Line charts (`@startchart` / `xychart-beta` with a `line` series)
+        // reveal left to right so the plotted line grows along the horizontal
+        // axis instead of uncovering top to bottom (REQ-204).
+        let across = !glides && !line_series.is_empty();
+        let (reach, first_top, untied) = if across {
+            let plot_left = line_series.iter().map(|r| r.x()).fold(size.0, f32::min);
+            let plot_right = line_series
+                .iter()
+                .map(|r| r.x() + r.width())
+                .fold(plot_left, f32::max);
+            let mut line_rows: Vec<usize> = source
+                .iter()
+                .enumerate()
+                .filter_map(|(i, raw)| {
+                    let trimmed = raw.trim_start();
+                    let lower = trimmed.to_ascii_lowercase();
+                    (lower.starts_with("line ")
+                        || lower.starts_with("line\t")
+                        || lower.starts_with("line["))
+                    .then_some(i)
+                })
+                .collect();
+            if line_rows.is_empty() {
+                line_rows.push(closing_line(text));
+            }
+            let first_line = line_rows[0];
+            let mut h_reach: HashMap<usize, f32> = HashMap::new();
+            for (idx, &row) in line_rows.iter().enumerate() {
+                let right = line_series
+                    .get(idx)
+                    .map_or(plot_right, |r| r.x() + r.width());
+                let entry = h_reach.entry(row).or_insert(right);
+                *entry = entry.max(right);
+            }
+            for tied in &map.tied {
+                if tied.line >= first_line {
+                    let right = tied.rect.x + tied.rect.w;
+                    let entry = h_reach.entry(tied.line).or_insert(right);
+                    *entry = entry.max(right);
+                }
+            }
+            let end_line = closing_line(text);
+            let entry = h_reach.entry(end_line).or_insert(size.0);
+            *entry = entry.max(size.0);
+            let mut h_reach: Vec<(usize, f32)> = h_reach.into_iter().collect();
+            h_reach.sort_by_key(|&(line, _)| line);
+            (h_reach, plot_left, false)
+        } else {
+            let untied = reach.is_empty() && !glides;
+            if untied {
+                reach.push((closing_line(text), size.1));
+            }
+            (reach, first_top, untied)
+        };
         Ok(Picture {
             svg: svg.to_owned(),
             shown: shown.to_owned(),
@@ -215,6 +277,7 @@ impl Picture {
             first_top,
             untied,
             glides,
+            across,
             lines_group,
             root,
         })

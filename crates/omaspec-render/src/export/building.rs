@@ -42,10 +42,12 @@ pub struct Building {
     pub boxes: Vec<bool>,
     pub parts: Vec<PartAt>,
     pub wires: Vec<WireAt>,
-    /// Without parts: how far down each line wrote, by line, and how far
-    /// down the picture shows before any line.
+    /// Without parts: how far down (or across when `across` is set) each line
+    /// wrote, by line, and where the picture shows before any line.
     pub reach: Vec<(usize, f32)>,
     pub first_reach: f32,
+    /// Uncover horizontally left-to-right instead of top-to-bottom (REQ-204).
+    pub across: bool,
     /// The transform the picture's lines' group draws in, as SVG's
     /// `matrix(a b c d e f)` takes it, inverted: the lines are drawn anew
     /// in the picture's own units.
@@ -207,6 +209,7 @@ fn data(b: &Building) -> Value {
         })).collect::<Vec<_>>(),
         "reach": b.reach.iter().map(|&(line, y)| json!([line, round(y)])).collect::<Vec<_>>(),
         "firstReach": round(b.first_reach),
+        "across": b.across,
         "linesMatrix": b.lines_matrix.map(|m| m.iter().map(|&v| round(v)).collect::<Vec<_>>()),
     })
 }
@@ -259,6 +262,7 @@ mod tests {
             wires: Vec::new(),
             reach: Vec::new(),
             first_reach: 0.0,
+            across: false,
             lines_matrix: Some([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
             colors: Colors {
                 paper: Color::WHITE,
