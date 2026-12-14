@@ -179,6 +179,8 @@ pub enum Event {
     /// The fontconfig changed: `monospace` may be another font now.
     FontChanged,
     FileChanged(PathBuf),
+    /// A second Omaspec launch placed open requests into the session inbox.
+    InboxChanged,
     /// A diagram, a Markdown document, a project file or a folder in a
     /// project's folders came, changed or went ([`watch_projects`]).
     ProjectChanged,
@@ -316,12 +318,13 @@ enum Input {
 }
 
 /// What the service watches besides rendering: Omarchy's `current/`
-/// state directory (theme switches) and the fontconfig directory (font
-/// changes).
+/// state directory (theme switches), the fontconfig directory (font
+/// changes), and the primary instance's single-instance `inbox/` directory.
 #[derive(Debug, Clone, Default, Hash)]
 pub struct Watched {
     pub theme_dir: Option<PathBuf>,
     pub font_dir: Option<PathBuf>,
+    pub inbox_dir: Option<PathBuf>,
 }
 
 /// Rendering, the timer, theme switches and font changes.
@@ -330,7 +333,11 @@ pub fn service(watched: Watched) -> Subscription<Event> {
 }
 
 fn service_stream(watched: &Watched) -> impl Stream<Item = Event> + use<> {
-    let (theme_dir, font_dir) = (watched.theme_dir.clone(), watched.font_dir.clone());
+    let (theme_dir, font_dir, inbox_dir) = (
+        watched.theme_dir.clone(),
+        watched.font_dir.clone(),
+        watched.inbox_dir.clone(),
+    );
     iced::stream::channel(64, async move |mut output| {
         let (input, mut inputs) = mpsc::unbounded::<Input>();
         let worker = Worker {
@@ -356,6 +363,13 @@ fn service_stream(watched: &Watched) -> impl Stream<Item = Event> + use<> {
             .as_ref()
             .filter(|dir| dir.is_dir())
             .map(|dir| watch_dir_changes(dir, false, Event::FontChanged, input.clone()));
+        let _inbox_watch = inbox_dir
+            .as_ref()
+            .filter(|dir| dir.is_dir())
+            .map(|dir| watch_dir_changes(dir, false, Event::InboxChanged, input.clone()));
+        if inbox_dir.as_ref().is_some_and(|dir| dir.is_dir()) {
+            let _ = input.unbounded_send(Input::Forward(Event::InboxChanged));
+        }
 
         // Render generation → (ticket, source, language).
         let mut requests: HashMap<Generation, (Ticket, Arc<str>, Language)> = HashMap::new();
@@ -1001,6 +1015,7 @@ mod tests {
         let events = Events::start(service_stream(&Watched {
             theme_dir: None,
             font_dir: Some(fonts.clone()),
+            inbox_dir: None,
         }));
         let _ = events.worker();
         // What omarchy-font-set does.
@@ -1022,6 +1037,7 @@ mod tests {
         let events = Events::start(service_stream(&Watched {
             theme_dir: Some(current.clone()),
             font_dir: None,
+            inbox_dir: None,
         }));
         let _ = events.worker();
 

@@ -681,7 +681,16 @@ impl Paper {
                 }
                 let held = self.settle();
                 let then = if self.view.fit {
-                    self.refit()
+                    if self.overview.shown.is_some() && self.diagram.is_some() {
+                        // Already showing a diagram (window resize or DPI drag):
+                        // update the logical fit immediately and debounce the
+                        // background rasterization so rapid drag events coalesce.
+                        self.view = View::fitted(self.diagram_size(), size);
+                        self.note_view();
+                        self.rasterize(RASTER_DELAY)
+                    } else {
+                        self.refit()
+                    }
                 } else {
                     self.note_view();
                     self.rasterize(RASTER_DELAY)

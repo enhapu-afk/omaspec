@@ -117,7 +117,7 @@ use picker::Kind;
 use picker::Picker;
 use prompt::{Asking, ExportLook, Prompt};
 use reveal::Reveal;
-use session::Store;
+use session::{Store, WindowBounds};
 use theme::icons_for;
 
 /// Lint this long after the last keystroke.
@@ -173,10 +173,20 @@ impl Start {
 pub fn run(start: Start) -> iced::Result {
     let (store, notice) = match Store::open() {
         Ok(Some(store)) => (Some(store), None),
-        Ok(None) => (
-            None,
-            Some("another Omaspec window keeps the session; this one keeps none".to_owned()),
-        ),
+        Ok(None) => {
+            // When another Omaspec window owns the session and the user opened
+            // a file or folder (e.g. double-clicking a `.puml` file on Windows),
+            // hand it off to the running window instead of spawning a second one.
+            if (!start.files.is_empty() || start.folder.is_some())
+                && session::send_to_running(&start.files, start.folder.as_deref())
+            {
+                return Ok(());
+            }
+            (
+                None,
+                Some("another Omaspec window keeps the session; this one keeps none".to_owned()),
+            )
+        }
         Err(err) => (None, Some(format!("no session: {err:#}"))),
     };
     // The boot function may be called more than once; only the first gets
@@ -322,6 +332,11 @@ struct App {
     main_size: Size,
     stacked: bool,
     detached_size: Size,
+    /// Persisted non-maximized bounds + maximized flag for main and detached windows.
+    main_bounds: Option<WindowBounds>,
+    detached_bounds: Option<WindowBounds>,
+    /// Single-instance handoff directory watched while this window holds `store`.
+    inbox_dir: Option<PathBuf>,
     /// The menu open in one of the windows (docs/adr/0025).
     menu: Option<menu::Open>,
     /// The tab whose pane shows the skin the menu points at, before it is
@@ -342,6 +357,9 @@ struct App {
     /// The window that last lost focus and when, so switching between the main
     /// and detached windows does not trigger redundant filesystem rescans.
     last_unfocused: Option<(window::Id, Instant)>,
+    /// When a window last changed DPI scale factor, so transient logical-size
+    /// jumps during Windows `WM_DPICHANGED` do not flip the pane layout.
+    rescaled_at: Option<Instant>,
     /// An example opened to be played: its tab plays once it is drawn.
     play_when_drawn: Option<u64>,
     /// The trace each tab follows as it is written, by its key: watched,
@@ -399,6 +417,7 @@ impl App {
 
     /// The window in the colors of `omarchy`.
     fn themed(start: Start, store: Option<Store>, omarchy: Omarchy) -> (Self, Task<Message>) {
+        let inbox_dir = store.as_ref().and_then(Store::ensure_inbox);
         let session = store.as_ref().and_then(Store::load).unwrap_or_default();
         let chosen_theme = session.theme.clone();
         let omarchy = match (&chosen_theme, &omarchy.source) {
@@ -413,7 +432,17 @@ impl App {
         let font = ui::mono_font();
         let look = Look::new(&palette, &omarchy.tweaks, font);
         let icons = icons_for(&palette, 1.0);
+        let main_bounds = session.main_window.and_then(WindowBounds::sanitized);
+        let detached_bounds = session.detached_window.and_then(WindowBounds::sanitized);
+        let default_size = window::Settings::default().size;
+        let (main_size, main_position, main_maximized) = match main_bounds {
+            Some(b) => (b.size(), b.position(), b.maximized),
+            None => (default_size, window::Position::Default, false),
+        };
         let (main, open) = window::open(window::Settings {
+            size: main_size,
+            position: main_position,
+            maximized: main_maximized,
             icon: crate::logo::icon(),
             platform_specific: ui::app_id("omaspec"),
             exit_on_close_request: false,
@@ -478,8 +507,11 @@ impl App {
             gallery: None,
             settings_open: false,
             thumbs: gallery::Thumbs::default(),
-            main_size: window::Settings::default().size,
-            detached_size: window::Settings::default().size,
+            main_size,
+            detached_size: detached_bounds.map_or(default_size, WindowBounds::size),
+            main_bounds,
+            detached_bounds,
+            inbox_dir,
             menu: None,
             previewing: None,
             recent_files: session.recent.clone(),
@@ -488,6 +520,7 @@ impl App {
             toolbar: session.toolbar,
             alt_armed: false,
             last_unfocused: None,
+            rescaled_at: None,
             play_when_drawn: None,
             traces: HashMap::new(),
             follow_theme: session.follow_theme,
@@ -713,6 +746,7 @@ impl App {
             worker::service(worker::Watched {
                 theme_dir,
                 font_dir: ui::fontconfig_dir(),
+                inbox_dir: self.inbox_dir.clone(),
             })
             .map(Message::Worker),
             worker::watch(files).map(Message::Worker),
@@ -731,6 +765,7 @@ impl App {
             window::events().filter_map(|(id, event)| match event {
                 window::Event::Rescaled(factor) => Some(Message::ScaleFactor(id, factor)),
                 window::Event::Resized(size) => Some(Message::WindowSized(id, size)),
+                window::Event::Moved(pos) => Some(Message::WindowMoved(id, pos)),
                 window::Event::CloseRequested => Some(Message::CloseRequested(id)),
                 window::Event::Focused => Some(Message::Focused(id)),
                 window::Event::Unfocused => Some(Message::Unfocused(id)),

@@ -58,6 +58,22 @@ jobs:
       - run: plantuml -version
       - run: cargo test --locked -p omaspec-model --test oracle
 
+  windows:
+    runs-on: windows-latest
+    env:
+      RUST_MIN_STACK: 8388608
+    steps:
+      - name: Use LF line endings for checkout
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Engine and Windows app tests
+        run: |
+          cargo test --locked -p omaspec-core -p omaspec-theme -p omaspec-uml -p omaspec-model
+          cargo test --locked -p omaspec-app --bin omaspec-cli
+          cargo test --locked -p omaspec-app --bin omaspec -- editor::session::tests file_dialog::tests files::tests
+
   deny:
     runs-on: ubuntu-latest
     steps:

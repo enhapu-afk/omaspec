@@ -19,8 +19,11 @@ use crate::worker::Alarm;
 
 const FILE: &str = "session.json";
 const LOCK: &str = "session.lock";
+const INBOX: &str = "inbox";
 /// A session file larger than this is not read.
 const MAX_SIZE: u64 = 64 << 20;
+/// A single-instance handoff file is small: a few paths at most.
+const MAX_HANDOFF: u64 = 1 << 20;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Session {
@@ -80,6 +83,12 @@ pub struct Session {
     /// each diagram file's own folder.
     #[serde(default)]
     pub export_dir: Option<PathBuf>,
+    /// Saved logical size, position and maximized state of the main window.
+    #[serde(default)]
+    pub main_window: Option<WindowBounds>,
+    /// Saved logical size, position and maximized state of the detached diagram window.
+    #[serde(default)]
+    pub detached_window: Option<WindowBounds>,
     #[serde(default)]
     pub docs: Vec<SavedDoc>,
     /// The files opened last, the newest first.
@@ -106,6 +115,8 @@ impl Default for Session {
             theme: None,
             open_dirs: Vec::new(),
             export_dir: None,
+            main_window: None,
+            detached_window: None,
             docs: Vec::new(),
             recent: Vec::new(),
         }
@@ -114,6 +125,62 @@ impl Default for Session {
 
 fn shown() -> bool {
     true
+}
+
+/// Logical geometry of a window persisted across restarts.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WindowBounds {
+    pub width: f32,
+    pub height: f32,
+    #[serde(default)]
+    pub x: Option<f32>,
+    #[serde(default)]
+    pub y: Option<f32>,
+    #[serde(default)]
+    pub maximized: bool,
+}
+
+impl WindowBounds {
+    pub const MIN_WIDTH: f32 = 400.0;
+    pub const MIN_HEIGHT: f32 = 280.0;
+    const MAX_EXTENT: f32 = 16_000.0;
+
+    /// Returns `None` if the size is invalid or implausible, and strips
+    /// out-of-range coordinates (such as Windows' minimized `-32000` sentinel).
+    pub fn sanitized(self) -> Option<Self> {
+        if !self.width.is_finite()
+            || !self.height.is_finite()
+            || self.width < Self::MIN_WIDTH
+            || self.height < Self::MIN_HEIGHT
+            || self.width > Self::MAX_EXTENT
+            || self.height > Self::MAX_EXTENT
+        {
+            return None;
+        }
+        let pos_ok = |v: f32| v.is_finite() && v.abs() < Self::MAX_EXTENT;
+        let (x, y) = match (self.x, self.y) {
+            (Some(x), Some(y)) if pos_ok(x) && pos_ok(y) => (Some(x), Some(y)),
+            _ => (None, None),
+        };
+        Some(Self {
+            width: self.width,
+            height: self.height,
+            x,
+            y,
+            maximized: self.maximized,
+        })
+    }
+
+    pub fn size(self) -> iced::Size {
+        iced::Size::new(self.width, self.height)
+    }
+
+    pub fn position(self) -> iced::window::Position {
+        match (self.x, self.y) {
+            (Some(x), Some(y)) => iced::window::Position::Specific(iced::Point::new(x, y)),
+            _ => iced::window::Position::Default,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -184,6 +251,111 @@ impl Store {
         crate::files::write_atomic(&path, json.as_bytes())?;
         crate::files::only_owner(&path, 0o600).with_context(|| path.display().to_string())
     }
+
+    /// Creates and returns the single-instance handoff directory (`inbox/`),
+    /// removing any stale files left behind from earlier crashed launches.
+    pub fn ensure_inbox(&self) -> Option<PathBuf> {
+        let dir = self.dir.join(INBOX);
+        fs::create_dir_all(&dir).ok()?;
+        let _ = crate::files::only_owner(&dir, 0o700);
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
+        Some(dir)
+    }
+
+    /// Drains all pending single-instance open requests from `inbox/`.
+    pub fn take_inbox(&self) -> Vec<Handoff> {
+        let dir = self.dir.join(INBOX);
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("json"))
+            .collect();
+        paths.sort();
+        let mut out = Vec::new();
+        for path in paths {
+            let ok_size = fs::metadata(&path)
+                .map(|m| m.len() <= MAX_HANDOFF)
+                .unwrap_or(false);
+            let parsed = if ok_size {
+                fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|s| serde_json::from_str::<Handoff>(&s).ok())
+            } else {
+                None
+            };
+            let _ = fs::remove_file(&path);
+            if let Some(handoff) = parsed {
+                out.push(handoff);
+            }
+        }
+        out
+    }
+}
+
+/// Files or a folder forwarded from a second `omaspec` launch to the running
+/// primary window via the private state directory's `inbox/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handoff {
+    #[serde(default)]
+    pub files: Vec<PathBuf>,
+    #[serde(default)]
+    pub folder: Option<PathBuf>,
+}
+
+/// Forwards `files` and `folder` to an already-running primary Omaspec window.
+/// Returns `true` once the primary window has consumed the request.
+pub fn send_to_running(files: &[PathBuf], folder: Option<&Path>) -> bool {
+    let Some(dir) = state_dir() else {
+        return false;
+    };
+    send_in(&dir, files, folder, std::time::Duration::from_millis(600))
+}
+
+pub(crate) fn send_in(
+    state_dir: &Path,
+    files: &[PathBuf],
+    folder: Option<&Path>,
+    timeout: std::time::Duration,
+) -> bool {
+    let inbox = state_dir.join(INBOX);
+    if !inbox.is_dir() {
+        return false;
+    }
+    let abs = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_owned());
+    let handoff = Handoff {
+        files: files.iter().map(|p| abs(p)).collect(),
+        folder: folder.map(abs),
+    };
+    let Ok(json) = serde_json::to_vec(&handoff) else {
+        return false;
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let path = inbox.join(format!("open-{}-{stamp}.json", std::process::id()));
+    if crate::files::write_atomic(&path, &json).is_err() {
+        return false;
+    }
+    let _ = crate::files::only_owner(&path, 0o600);
+    let deadline = std::time::Instant::now() + timeout;
+    while std::time::Instant::now() < deadline {
+        if !path.exists() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let _ = fs::remove_file(&path);
+    false
 }
 
 /// `$XDG_STATE_HOME/omaspec` (`%LOCALAPPDATA%\omaspec` on Windows), by default `~/.local/state/omaspec`.
@@ -281,6 +453,8 @@ impl App {
                 dirs
             },
             export_dir: self.export_dir.clone(),
+            main_window: self.main_bounds.and_then(WindowBounds::sanitized),
+            detached_window: self.detached_bounds.and_then(WindowBounds::sanitized),
             recent: self.recent_files.clone(),
             docs: self
                 .docs
@@ -363,6 +537,20 @@ mod tests {
             theme: Some("catppuccin-mocha".into()),
             open_dirs: vec!["sub".into()],
             export_dir: Some("/exports".into()),
+            main_window: Some(WindowBounds {
+                width: 1280.0,
+                height: 820.0,
+                x: Some(100.0),
+                y: Some(80.0),
+                maximized: false,
+            }),
+            detached_window: Some(WindowBounds {
+                width: 960.0,
+                height: 700.0,
+                x: Some(1920.0),
+                y: Some(40.0),
+                maximized: true,
+            }),
             docs: vec![SavedDoc {
                 path: None,
                 text: Some("@startuml\n@enduml\n".into()),
@@ -393,6 +581,95 @@ mod tests {
         assert!(store.load().unwrap().follow_theme);
         fs::write(dir.join(FILE), r#"{"theme_colors": false}"#).unwrap();
         assert!(!store.load().unwrap().follow_theme);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn window_bounds_rejects_minimized_or_tiny_geometry() {
+        let ok = WindowBounds {
+            width: 1200.0,
+            height: 800.0,
+            x: Some(120.0),
+            y: Some(60.0),
+            maximized: false,
+        };
+        assert_eq!(ok.sanitized(), Some(ok));
+
+        // Windows minimized sentinel (-32000, -32000) keeps size but drops bogus position.
+        let minimized = WindowBounds {
+            width: 1200.0,
+            height: 800.0,
+            x: Some(-32000.0),
+            y: Some(-32000.0),
+            maximized: false,
+        };
+        assert_eq!(
+            minimized.sanitized(),
+            Some(WindowBounds {
+                width: 1200.0,
+                height: 800.0,
+                x: None,
+                y: None,
+                maximized: false,
+            })
+        );
+
+        // Implausibly small or NaN sizes are dropped.
+        assert!(
+            WindowBounds {
+                width: 100.0,
+                height: 80.0,
+                x: None,
+                y: None,
+                maximized: false,
+            }
+            .sanitized()
+            .is_none()
+        );
+        assert!(
+            WindowBounds {
+                width: f32::NAN,
+                height: 800.0,
+                x: None,
+                y: None,
+                maximized: false,
+            }
+            .sanitized()
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn single_instance_inbox_hands_off_files_and_folders() {
+        let dir = temp_dir("inbox");
+        let store = Store::at(&dir).unwrap().expect("primary holds lock");
+        let inbox = store.ensure_inbox().expect("inbox created");
+        assert!(inbox.is_dir());
+
+        let dir_clone = dir.clone();
+        let file = dir.join("diagram.puml");
+        let file_clone = file.clone();
+        let sender = std::thread::spawn(move || {
+            send_in(
+                &dir_clone,
+                &[file_clone],
+                None,
+                std::time::Duration::from_secs(2),
+            )
+        });
+
+        let mut got = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while got.is_empty() && std::time::Instant::now() < deadline {
+            got = store.take_inbox();
+            if got.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        assert!(sender.join().unwrap(), "sender should observe consumption");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].files, vec![file]);
+        assert_eq!(got[0].folder, None);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -340,12 +340,28 @@ impl graphics::Compositor for Compositor {
         width: u32,
         height: u32,
     ) {
+        // Omaspec: on Windows under DWM, prefer Mailbox when supported so
+        // presenting two windows (main + detached across monitors with
+        // different refresh rates) does not stall one on the other's VBlank,
+        // while staying tear-free. `ICED_PRESENT_MODE` still overrides this.
+        let present_mode = if cfg!(target_os = "windows")
+            && self.settings.present_mode == wgpu::PresentMode::AutoVsync
+            && settings::present_mode_from_env().is_none()
+            && surface
+                .get_capabilities(&self.adapter)
+                .present_modes
+                .contains(&wgpu::PresentMode::Mailbox)
+        {
+            wgpu::PresentMode::Mailbox
+        } else {
+            self.settings.present_mode
+        };
         surface.configure(
             &self.engine.device,
             &wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format: self.format,
-                present_mode: self.settings.present_mode,
+                present_mode,
                 width,
                 height,
                 alpha_mode: self.alpha_mode,

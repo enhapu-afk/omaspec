@@ -219,6 +219,12 @@ changed as below; each change says "Omaspec" in a comment.
   still overrides the default, and `iced` falls back to `tiny-skia` when no
   DirectX 12 adapter is available.
 
+- `src/window/compositor.rs`: on Windows under DWM, prefer
+  `wgpu::PresentMode::Mailbox` over `AutoVsync` (`Fifo`) when supported by the
+  surface so two open windows (main + detached on monitors with different
+  refresh rates) never stall one another on sequential VBlank waits while
+  remaining tear-free; `ICED_PRESENT_MODE` still overrides this.
+
 ```bash
 diff -ru ~/.cargo/registry/src/*/iced_wgpu-0.14.0/src vendor/iced_wgpu/src
 ```

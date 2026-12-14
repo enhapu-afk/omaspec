@@ -23,6 +23,7 @@ impl App {
         if (prev - factor).abs() < 1e-4 {
             return Task::none();
         }
+        self.rescaled_at = Some(crate::clock::now());
         let thumbs = if on_detached {
             self.detached_scale = factor;
             Task::none()
@@ -68,7 +69,22 @@ impl App {
     /// [`Self::detach`], the window full screen where `fullscreen`: a
     /// presentation's.
     pub(super) fn detach_with(&mut self, fullscreen: bool) -> Task<Message> {
+        let saved = (!fullscreen)
+            .then_some(self.detached_bounds)
+            .flatten()
+            .and_then(super::session::WindowBounds::sanitized);
+        let (size, position, maximized) = match saved {
+            Some(b) => (b.size(), b.position(), b.maximized),
+            None => (
+                window::Settings::default().size,
+                window::Position::Default,
+                false,
+            ),
+        };
         let (id, open) = window::open(window::Settings {
+            size,
+            position,
+            maximized,
             icon: crate::logo::icon(),
             platform_specific: crate::ui::app_id("omaspec-preview"),
             exit_on_close_request: false,

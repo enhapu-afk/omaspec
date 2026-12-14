@@ -8340,4 +8340,53 @@ fn detached_window_inherits_scale_and_animates_pill_without_focus_rescan() {
     assert!(app.detached == Some(detached));
 }
 
+#[test]
+fn window_geometry_persists_and_dpi_rescale_suppresses_transient_restack() {
+    let mut app = open(&[]);
+    let main = app.main;
+
+    // Resize + move main window; normal bounds are recorded in the session.
+    let _ = app.update(Message::WindowSized(main, Size::new(1360.0, 820.0)));
+    let _ = app.update(Message::WindowMoved(main, iced::Point::new(140.0, 90.0)));
+    // Minimized sentinel (-32000, -32000) must not overwrite valid position.
+    let _ = app.update(Message::WindowMoved(
+        main,
+        iced::Point::new(-32000.0, -32000.0),
+    ));
+    let _ = app.update(Message::WindowMaximized(main, true));
+    // Resizing while maximized must keep the restored normal size.
+    let _ = app.update(Message::WindowSized(main, Size::new(1920.0, 1080.0)));
+
+    let saved = app.session().main_window.expect("main window bounds saved");
+    assert_eq!(saved.width, 1360.0);
+    assert_eq!(saved.height, 820.0);
+    assert_eq!(saved.x, Some(140.0));
+    assert_eq!(saved.y, Some(90.0));
+    assert!(saved.maximized);
+
+    // Detached window bounds persist too.
+    press(&mut app, Command::Detach);
+    let detached = app.detached.expect("detached window");
+    let _ = app.update(Message::WindowSized(detached, Size::new(980.0, 740.0)));
+    let _ = app.update(Message::WindowMoved(
+        detached,
+        iced::Point::new(1960.0, 60.0),
+    ));
+    let det_saved = app
+        .session()
+        .detached_window
+        .expect("detached window bounds saved");
+    assert_eq!(det_saved.width, 980.0);
+    assert_eq!(det_saved.height, 740.0);
+    assert_eq!(det_saved.x, Some(1960.0));
+    assert_eq!(det_saved.y, Some(60.0));
+
+    // Transient narrow logical size right after a DPI scale change must not
+    // flip `stacked` mid-drag.
+    assert!(!app.stacked);
+    let _ = app.update(Message::ScaleFactor(main, 1.5));
+    let _ = app.update(Message::WindowSized(main, Size::new(500.0, 900.0)));
+    assert!(!app.stacked, "transient DPI resize should not flip layout");
+}
+
 mod film;

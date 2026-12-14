@@ -7137,3 +7137,13 @@ was open.
       (including `start`, `stop`, `endif`, `end fork`, and stacked notes), and
       state diagrams support colored floating notes (`note "…" as N #color`,
       `note as N #color`) and `note left/right/top/bottom on link [#color]`.
+- [x] First-class Windows desktop polish: persisted main and detached window
+      geometry (size, position, maximized state, rejecting minimized `-32000`
+      sentinels in `editor/session.rs`), single-instance file/folder handoff via
+      the private state `inbox/` watched by `worker.rs` (opening a second file
+      adds a tab in the running window and focuses it), DPI-drag `restack` and
+      `Viewport` refit debouncing (`editor/panes.rs`, `paper/mod.rs`), tear-free
+      DX12 `Mailbox` present mode on Windows (`vendor/iced_wgpu`), lightweight
+      `omaspec.com` console companion (`src/bin/omaspec_cli.rs`), user-level
+      `install-windows.ps1` / `uninstall-windows.ps1` scripts (Start Menu, PATH,
+      file associations), and native `windows-latest` CI tests (`ci.yml`).

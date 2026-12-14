@@ -122,6 +122,10 @@ pub enum Message {
     ScrollTabs(f32),
     /// The window has this size now.
     WindowSized(window::Id, Size),
+    /// The window moved to this outer logical position.
+    WindowMoved(window::Id, iced::Point),
+    /// Whether the window is currently maximized.
+    WindowMaximized(window::Id, bool),
     /// The right mouse button at this point of the main window, over the
     /// editor: its context menu opens there (docs/adr/0025).
     ContextAt(table::Spot, iced::Point),

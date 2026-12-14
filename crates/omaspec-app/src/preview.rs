@@ -170,6 +170,7 @@ impl Preview {
             worker::service(worker::Watched {
                 theme_dir,
                 font_dir: ui::fontconfig_dir(),
+                inbox_dir: None,
             })
             .map(Message::Worker),
             worker::watch(
@@ -302,6 +303,7 @@ impl Preview {
                 self.theme = ui::iced_theme(&self.theme_name, &palette);
                 self.palette = palette;
             }
+            worker::Event::InboxChanged => {}
             worker::Event::Due(_) => {}
             worker::Event::WatchFailed(err) => {
                 self.notice = Some(format!("not following the file: {err}"));

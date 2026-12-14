@@ -126,11 +126,118 @@ impl App {
             Message::WindowSized(window, size) => {
                 if Some(window) == self.detached {
                     self.detached_size = size;
+                    if size.width >= super::session::WindowBounds::MIN_WIDTH
+                        && size.height >= super::session::WindowBounds::MIN_HEIGHT
+                    {
+                        let entry =
+                            self.detached_bounds
+                                .get_or_insert(super::session::WindowBounds {
+                                    width: size.width,
+                                    height: size.height,
+                                    x: None,
+                                    y: None,
+                                    maximized: false,
+                                });
+                        if !entry.maximized {
+                            entry.width = size.width;
+                            entry.height = size.height;
+                        }
+                        self.keep_session();
+                    }
                 }
                 if window == self.main {
                     self.main_size = size;
+                    if size.width >= super::session::WindowBounds::MIN_WIDTH
+                        && size.height >= super::session::WindowBounds::MIN_HEIGHT
+                    {
+                        let entry = self
+                            .main_bounds
+                            .get_or_insert(super::session::WindowBounds {
+                                width: size.width,
+                                height: size.height,
+                                x: None,
+                                y: None,
+                                maximized: false,
+                            });
+                        if !entry.maximized {
+                            entry.width = size.width;
+                            entry.height = size.height;
+                        }
+                        self.keep_session();
+                    }
                     self.gallery_resized();
-                    self.restack();
+                    let settling_dpi = self.rescaled_at.is_some_and(|at| {
+                        crate::clock::now().saturating_duration_since(at)
+                            < Duration::from_millis(200)
+                    });
+                    if !settling_dpi {
+                        self.restack();
+                    }
+                }
+                if cfg!(test) {
+                    Task::none()
+                } else {
+                    iced::window::is_maximized(window)
+                        .map(move |m| Message::WindowMaximized(window, m))
+                }
+            }
+            Message::WindowMoved(window, pos) => {
+                // Ignore minimized sentinel positions (e.g. Windows `-32000`).
+                if pos.x.is_finite()
+                    && pos.y.is_finite()
+                    && pos.x.abs() < 16_000.0
+                    && pos.y.abs() < 16_000.0
+                {
+                    let slot = if Some(window) == self.detached {
+                        let size = self.detached_size;
+                        Some(
+                            self.detached_bounds
+                                .get_or_insert(super::session::WindowBounds {
+                                    width: size.width,
+                                    height: size.height,
+                                    x: None,
+                                    y: None,
+                                    maximized: false,
+                                }),
+                        )
+                    } else if window == self.main {
+                        let size = self.main_size;
+                        Some(
+                            self.main_bounds
+                                .get_or_insert(super::session::WindowBounds {
+                                    width: size.width,
+                                    height: size.height,
+                                    x: None,
+                                    y: None,
+                                    maximized: false,
+                                }),
+                        )
+                    } else {
+                        None
+                    };
+                    if let Some(bounds) = slot
+                        && !bounds.maximized
+                    {
+                        bounds.x = Some(pos.x);
+                        bounds.y = Some(pos.y);
+                        self.keep_session();
+                    }
+                }
+                Task::none()
+            }
+            Message::WindowMaximized(window, maximized) => {
+                let slot = if Some(window) == self.detached {
+                    self.detached_bounds.as_mut()
+                } else if window == self.main {
+                    self.main_bounds.as_mut()
+                } else {
+                    None
+                };
+                if let Some(bounds) = slot
+                    && bounds.maximized != maximized
+                {
+                    bounds.maximized = maximized;
+                    self.keep_session();
                 }
                 Task::none()
             }
@@ -523,6 +630,29 @@ impl App {
             worker::Event::Due(Alarm::Dive) => return self.dive_anyway(),
             worker::Event::Due(Alarm::Thumbs) => return self.draw_thumbs(),
             // What a trace followed says since moves its play.
+            worker::Event::InboxChanged => {
+                let Some(items) = self.store.as_ref().map(super::session::Store::take_inbox) else {
+                    return Task::none();
+                };
+                if items.is_empty() {
+                    return Task::none();
+                }
+                let mut tasks = Vec::new();
+                for handoff in items {
+                    if let Some(folder) = handoff.folder {
+                        tasks.push(self.open_path(folder));
+                    }
+                    for file in handoff.files {
+                        if file.is_dir() {
+                            tasks.push(self.open_path(file));
+                        } else {
+                            tasks.push(self.open(&file));
+                        }
+                    }
+                }
+                tasks.push(iced::window::gain_focus(self.main));
+                return Task::batch(tasks);
+            }
             worker::Event::FileChanged(path) if self.follow_changed(&path) => {}
             worker::Event::FileChanged(path) => {
                 if !self.changed.contains(&path) {
