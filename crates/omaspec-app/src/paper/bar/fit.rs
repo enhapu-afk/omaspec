@@ -200,26 +200,35 @@ pub(super) fn layout_of(every: &Arc<Vec<Offered>>, pane: f32, tools: bool) -> La
     };
     let narrow = inside_of(pane);
     let wide = pane - 2.0 * (MARGIN + PADDING);
-    let (labels, rows) = needs(narrow, false);
-    let beside = if labels || wide <= narrow {
-        Layout {
-            inside: narrow,
-            rows,
-            stacked: false,
-            tools,
-        }
-    } else {
-        Layout {
+    let (_, rows) = needs(narrow, false);
+    let narrow_beside = Layout {
+        inside: narrow,
+        rows,
+        stacked: false,
+        tools,
+    };
+    let shown_narrow = shown_by(every, narrow_beside);
+    let (beside, shown) = if wide > narrow && (shown_narrow.0 < Shown::Whole || shown_narrow.2) {
+        let wide_beside = Layout {
             inside: wide,
             rows: needs(wide, false).1,
             stacked: false,
             tools,
+        };
+        let shown_wide = shown_by(every, wide_beside);
+        if (shown_wide.0, !shown_wide.2, shown_wide.1)
+            > (shown_narrow.0, !shown_narrow.2, shown_narrow.1)
+        {
+            (wide_beside, shown_wide)
+        } else {
+            (narrow_beside, shown_narrow)
         }
+    } else {
+        (narrow_beside, shown_narrow)
     };
-    // The labels cut, or the head: a row of its own may show more. Where
-    // only where an option leads is cut, the bar stays one block.
-    let shown = shown_by(every, beside);
-    let layout = if shown.0 < Shown::Targets || shown.2 {
+    // Any option's label or target cut/omitted, or the head cut: a row of
+    // its own for the head may show more (REQ-045, REQ-206).
+    let layout = if shown.0 < Shown::Whole || shown.2 {
         let above = Layout {
             inside: beside.inside,
             rows: needs(beside.inside, true).1,
@@ -227,7 +236,7 @@ pub(super) fn layout_of(every: &Arc<Vec<Offered>>, pane: f32, tools: bool) -> La
             tools,
         };
         let more = shown_by(every, above);
-        if (more.0, more.1) > (shown.0, shown.1) {
+        if (more.0, !more.2, more.1) > (shown.0, !shown.2, shown.1) {
             above
         } else {
             beside
@@ -274,20 +283,20 @@ pub(super) fn shown_by(every: &[Offered], layout: Layout) -> (Shown, usize, bool
 /// How many plays and widths [`layout_of`] keeps.
 pub(super) const KEPT_PLAYS: usize = 4;
 
-/// The fewest rows, up to [`MOST_ROWS`], in which `options` keep their
-/// labels, if cut, and whether they do; where not even the most do, the
-/// fewest in which their numbers stand, none clipped; one where even
-/// those do not, as in a narrow pane, where more rows would cover the
-/// diagram and show hardly more (the keys 1 to 9 take them all).
+/// The fewest rows, up to [`MOST_ROWS`], that reach the best [`Shown`] level
+/// possible in `room` (plus `signs`), and whether that keeps at least the
+/// options' labels (`> Shown::Numbers`).
+///
+/// When one row cannot show both labels and targets whole (`Shown::Whole`),
+/// more rows are taken so target names stay complete instead of being
+/// shortened or dropped (REQ-206).
 pub(super) fn rows_needed(options: &[(String, String)], room: f32, signs: f32) -> (bool, usize) {
     let shown: Vec<Shown> = (1..=MOST_ROWS)
         .map(|rows| fitted(options, room, signs, rows).shown)
         .collect();
-    let fewest = |enough: fn(Shown) -> bool| shown.iter().position(|&s| enough(s)).map(|at| at + 1);
-    match fewest(|s| s > Shown::Numbers) {
-        Some(rows) => (true, rows),
-        None => (false, fewest(|s| s == Shown::Numbers).unwrap_or(1)),
-    }
+    let best = shown.iter().copied().max().unwrap_or(Shown::Clipped);
+    let rows = shown.iter().position(|&s| s == best).map_or(1, |at| at + 1);
+    (best > Shown::Numbers, rows)
 }
 
 /// The options in at most `rows` rows: in as many as show the most of
@@ -405,24 +414,36 @@ pub(super) enum Shown {
     Clipped,
     /// Their numbers alone.
     Numbers,
-    /// Their labels, some cut, without where they lead.
+    /// Their labels (some cut), without where they lead.
     Labels,
-    /// Their labels whole; where they lead cut or left out.
+    /// Their labels whole, without where they lead.
+    FullLabels,
+    /// Their labels (some cut), with where they lead shown whole.
     Targets,
+    /// Both labels and where they lead, whole.
     Whole,
 }
 
 /// The options in `rows` rows of `room` pixels, whole where they fit. Else
-/// what is clicked stays whole longest: the tools show only their signs
-/// (which gives `signs` pixels more), the targets are cut, longest first,
-/// then left out, and only then are the labels cut, longest first; where
-/// even the shortest do not fit, the chips show their numbers alone (the
-/// keys 1 to 9 take them). What still does not fit is clipped at the bar's
-/// end ([`Shown::Clipped`]).
+/// the tools show only their signs (which gives `signs` pixels more), and
+/// target names stay whole rather than being cut with `…` (REQ-206): long
+/// labels are shortened first while targets remain complete, then targets
+/// are left out only when even the shortest labels with full targets do not
+/// fit in `rows`; where even the shortest labels do not fit, the chips show
+/// their numbers alone (the keys 1 to 9 take them). What still does not fit
+/// is clipped at the bar's end ([`Shown::Clipped`]).
 pub(super) fn fitted(options: &[(String, String)], room: f32, signs: f32, rows: usize) -> Fit {
+    if options.is_empty() {
+        return Fit {
+            options: Vec::new(),
+            signs: false,
+            per_row: 1,
+            shown: Shown::Whole,
+        };
+    }
     let per_row = options.len().div_ceil(rows.max(1)).max(1);
     let count = |s: &str| s.chars().count();
-    let width = |label_most: usize, to_most: Option<usize>| -> f32 {
+    let width = |label_most: usize, with_targets: bool| -> f32 {
         options
             .chunks(per_row)
             .enumerate()
@@ -430,60 +451,60 @@ pub(super) fn fitted(options: &[(String, String)], room: f32, signs: f32, rows: 
                 chips_width(
                     row * per_row,
                     line.iter().map(|(label, to)| {
-                        let to = to_most.map_or(0, |most| count(to).min(most));
+                        let to = if with_targets { count(to) } else { 0 };
                         (count(label).min(label_most), to)
                     }),
                 )
             })
             .fold(0.0, f32::max)
     };
-    let shown = |label_most: usize, to_most: Option<usize>, signs: bool, shown: Shown| Fit {
+    let shown = |label_most: usize, with_targets: bool, signs: bool, shown: Shown| Fit {
         options: options
             .iter()
-            .map(|(label, to)| (cut(label, label_most), to_most.map(|most| cut(to, most))))
+            .map(|(label, to)| {
+                let target = (with_targets && !to.is_empty()).then(|| to.clone());
+                (cut(label, label_most), target)
+            })
             .collect(),
         signs,
         per_row,
         shown,
     };
-    let longest = |of: fn(&(String, String)) -> &String| {
-        options
-            .iter()
-            .map(|o| count(of(o)))
-            .max()
-            .unwrap_or(0)
-            .max(SHORTEST)
-    };
-    let (labels, targets) = (longest(|o| &o.0), longest(|o| &o.1));
-    if width(labels, Some(targets)) <= room {
-        return shown(labels, Some(targets), false, Shown::Whole);
+    let labels = options
+        .iter()
+        .map(|o| count(&o.0))
+        .max()
+        .unwrap_or(0)
+        .max(SHORTEST);
+    if width(labels, true) <= room {
+        return shown(labels, true, false, Shown::Whole);
     }
     let room = room + signs;
-    for most in (SHORTEST..=targets).rev() {
-        if width(labels, Some(most)) <= room {
-            let whole = if most == targets {
-                Shown::Whole
-            } else {
-                Shown::Targets
-            };
-            return shown(labels, Some(most), true, whole);
+    if width(labels, true) <= room {
+        return shown(labels, true, true, Shown::Whole);
+    }
+    // Keep target names complete, trimming long event labels longest-first
+    // rather than cutting target names with `…` (REQ-206).
+    for most in (SHORTEST..labels).rev() {
+        if width(most, true) <= room {
+            return shown(most, true, true, Shown::Targets);
         }
     }
     for most in (SHORTEST..=labels).rev() {
-        if width(most, None) <= room {
-            let whole = if most == labels {
-                Shown::Targets
+        if width(most, false) <= room {
+            let level = if most == labels {
+                Shown::FullLabels
             } else {
                 Shown::Labels
             };
-            return shown(most, None, true, whole);
+            return shown(most, false, true, level);
         }
     }
     Fit {
         options: options.iter().map(|_| (String::new(), None)).collect(),
         signs: true,
         per_row,
-        shown: if width(0, None) <= room {
+        shown: if width(0, false) <= room {
             Shown::Numbers
         } else {
             Shown::Clipped
@@ -531,42 +552,57 @@ mod tests {
         );
     }
 
-    /// Where the options do not fit, the tools show their signs and the
-    /// targets are cut before a label is.
+    /// REQ-206: where options do not fit whole in one row, targets stay
+    /// complete rather than being cut with `…`; `rows_needed` wraps to a
+    /// second row so both labels and targets stay whole, and when forced
+    /// into one row long labels shorten before targets are dropped.
     #[test]
-    fn the_targets_give_way_before_the_labels() {
+    fn targets_stay_whole_and_wrap_instead_of_truncating() {
         let of = options(&[
             ("servers unexpectedly unavailable", "Degraded"),
             ("send failed", "Retry"),
         ]);
         let whole = width(&fitted(&of, 2000.0, 0.0, 1).options);
-        // A little short: the longer target is cut.
-        let fit = fitted(&of, whole - 10.0, 0.0, 1);
-        assert!(fit.signs);
+        // Slightly tight for 1 row: `rows_needed` wraps to 2 rows so both
+        // labels and targets stay whole.
+        assert_eq!(rows_needed(&of, whole - 10.0, 0.0), (true, 2));
+        let wrapped = arranged(&of, whole - 10.0, 0.0, 2);
+        assert_eq!(wrapped.shown, Shown::Whole);
         assert_eq!(
-            fit.options,
+            wrapped.options,
             [
                 (
                     "servers unexpectedly unavailable".to_owned(),
-                    Some("Degra…".to_owned())
+                    Some("Degraded".to_owned())
                 ),
                 ("send failed".to_owned(), Some("Retry".to_owned())),
             ]
         );
-        // Shorter: the targets are left out, the labels still whole.
-        let fit = fitted(&of, whole - 30.0, 0.0, 1);
-        assert_eq!(
-            fit.options,
-            [
-                ("servers unexpectedly unavailable".to_owned(), None),
-                ("send failed".to_owned(), None),
-            ]
-        );
-        // Shorter still: the longest label is cut, the short one whole.
-        let fit = fitted(&of, whole - 200.0, 0.0, 1);
+        // Forced into 1 row: target names are still never cut with `…`;
+        // the long label trims while both targets remain complete.
+        let fit = fitted(&of, whole - 10.0, 0.0, 1);
+        assert!(fit.signs);
+        assert_eq!(fit.shown, Shown::Targets);
         assert!(fit.options[0].0.ends_with('…'), "{fit:?}");
-        assert_eq!(fit.options[1], ("send failed".to_owned(), None));
+        assert_eq!(fit.options[0].1.as_deref(), Some("Degraded"));
+        assert_eq!(
+            fit.options[1],
+            ("send failed".to_owned(), Some("Retry".to_owned()))
+        );
+        // Even tighter in 1 row: both targets stay whole as long as
+        // `SHORTEST` labels + full targets fit.
+        let fit = fitted(&of, whole - 200.0, 0.0, 1);
+        assert_eq!(fit.shown, Shown::Targets);
+        assert_eq!(fit.options[0].1.as_deref(), Some("Degraded"));
+        assert_eq!(fit.options[1].1.as_deref(), Some("Retry"));
         assert!(width(&fit.options) <= whole - 200.0, "{fit:?}");
+        // Only when even `SHORTEST` labels + full targets cannot fit in 1
+        // row do targets give way.
+        let too_tight_for_targets =
+            chips_width(0, [(SHORTEST, 8), (SHORTEST, 5)].into_iter()) - 1.0;
+        let fit = fitted(&of, too_tight_for_targets, 0.0, 1);
+        assert!(fit.options.iter().all(|(_, to)| to.is_none()), "{fit:?}");
+        assert!(width(&fit.options) <= too_tight_for_targets, "{fit:?}");
     }
 
     /// Grok's three options in a pane 800 pixels wide, beside the state and
@@ -661,11 +697,25 @@ mod tests {
         assert_eq!(rows_height(2), 2.0 * ROW + ROW_GAP);
     }
 
-    /// A film's bar has no tools: nothing in it is pressed. The six options
-    /// of `Unstable` that beside back, again and the close took a second
-    /// row keep their labels in one, the head beside them as before.
+    /// A film's bar has no tools: nothing in it is pressed, so the tools'
+    /// room goes to the options (fitting whole in fewer rows where tools
+    /// would force a wrap) while still wrapping to keep targets whole.
     #[test]
     fn a_film_s_bar_gives_its_tools_room_to_the_options() {
+        let three = options(&[
+            ("try 1", "Attempt 1"),
+            ("try 2", "Attempt 2"),
+            ("Rust 1.100", "Stable"),
+        ]);
+        let every_three = Arc::new(vec![("Unstable".to_owned(), three)]);
+        let shown_three = layout_of(&every_three, 720.0, true);
+        let filmed_three = layout_of(&every_three, 720.0, false);
+        assert_eq!((shown_three.rows, filmed_three.rows), (2, 1));
+        assert!(
+            !filmed_three.tools && !filmed_three.stacked,
+            "{filmed_three:?}"
+        );
+
         let unstable = options(&[
             ("try 1", "Attempt 1"),
             ("try 2", "Attempt 2"),
@@ -677,7 +727,9 @@ mod tests {
         let every = Arc::new(vec![("Unstable".to_owned(), unstable.clone())]);
         let shown = layout_of(&every, 800.0, true);
         let filmed = layout_of(&every, 800.0, false);
-        assert_eq!((shown.rows, filmed.rows), (2, 1));
+        // Six options with targets keep all target names whole in 2 rows
+        // in both editor and film (REQ-206).
+        assert_eq!((shown.rows, filmed.rows), (2, 2));
         assert!(!filmed.tools && !filmed.stacked, "{filmed:?}");
         let head = head_of("Unstable", filmed);
         assert_eq!(head, head_of("Unstable", shown));
@@ -686,6 +738,10 @@ mod tests {
         assert_eq!(room, room_for(&head, shown, true, true).0 + tools);
         assert_eq!(signs, 0.0);
         assert!(fitted(&unstable, room, signs, 1).shown > Shown::Numbers);
+        assert_eq!(
+            arranged(&unstable, room, signs, filmed.rows).shown,
+            Shown::Whole
+        );
         // A head in a row of its own, in a narrow bar, has the whole row
         // but its mark.
         let above = Layout {
@@ -828,5 +884,55 @@ mod tests {
         let third = wrapped(&format!("{note} {note}"), 30, 2);
         assert_eq!(third.lines().count(), 2);
         assert!(third.ends_with('…'));
+    }
+
+    /// REQ-206: in darts-501's `Checkout` state, both target names stay
+    /// complete across every width from 320 to 2400 px (with or without
+    /// tools), never cut with `…` and never dropped on small width changes.
+    #[test]
+    fn checkout_keeps_both_targets_whole_at_every_width() {
+        let checkout = options(&[("bust or miss", "Scoring"), ("double out", "GAME SHOT")]);
+        let every = Arc::new(vec![
+            (
+                "Scoring".to_owned(),
+                options(&[("score <= 170", "Checkout")]),
+            ),
+            ("Checkout".to_owned(), checkout.clone()),
+            ("GAME SHOT".to_owned(), options(&[("go on", "ended")])),
+        ]);
+        for tools in [false, true] {
+            for pane in (320..=2400).step_by(20) {
+                let m = machine_fit(
+                    &every,
+                    pane as f32,
+                    tools,
+                    Some("Checkout"),
+                    (true, true),
+                    &checkout,
+                );
+                let fit = arranged(&checkout, m.room, m.signs, m.rows);
+                assert_eq!(
+                    fit.options[0].1.as_deref(),
+                    Some("Scoring"),
+                    "pane={pane} tools={tools}: {fit:?}"
+                );
+                assert_eq!(
+                    fit.options[1].1.as_deref(),
+                    Some("GAME SHOT"),
+                    "pane={pane} tools={tools}: {fit:?}"
+                );
+                assert!(
+                    fit.options
+                        .iter()
+                        .all(|(_, to)| !to.as_deref().unwrap_or("").contains('…')),
+                    "pane={pane} tools={tools}: target truncated in {fit:?}"
+                );
+                assert_eq!(
+                    fit.shown,
+                    Shown::Whole,
+                    "pane={pane} tools={tools}: expected Whole, got {fit:?}"
+                );
+            }
+        }
     }
 }

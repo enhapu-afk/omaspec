@@ -437,6 +437,17 @@ impl Machine<'_> {
                 Ok(())
             }
             // The layout engine PlantUML takes (Graphviz, Smetana, ELK):
+            [name, value]
+                if name.eq_ignore_ascii_case("layout")
+                    && (value.eq_ignore_ascii_case("elk.radial")
+                        || value.eq_ignore_ascii_case("radial")) =>
+            {
+                let line = Line {
+                    blank_before: 0,
+                    ..line
+                };
+                out.write(line, frame.call, line.text)
+            }
             // Omaspec lays every diagram out itself.
             [name, _] if name.eq_ignore_ascii_case("layout") => Ok(()),
             // How an activity diagram stacks its `elseif`s, and whether

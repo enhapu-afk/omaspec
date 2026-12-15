@@ -10,6 +10,7 @@
 
 use crate::Declined;
 use crate::common::Skinparam;
+use crate::graph::Rect;
 use crate::svg::n;
 
 type Point = (f32, f32);
@@ -17,11 +18,36 @@ type Point = (f32, f32);
 /// How far a corner's curve reaches along each run, at most.
 pub const RADIUS: f32 = 48.0;
 
-/// The corner radius `skinparam linetype` asks for: PlantUML's `ortho` and
-/// `polyline` keep the corners; without the skinparam the lines curve.
-pub(crate) fn linetype(p: &Skinparam) -> Result<f32, Declined> {
+/// How PlantUML's `skinparam linetype` draws edges (REQ-212, REQ-213).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineType {
+    /// Default smooth curves (`curved`, `spline`, or unset).
+    #[default]
+    Curved,
+    /// Orthogonal horizontal and vertical runs with right-angle corners (`ortho`).
+    Ortho,
+    /// Straight polygonal segments that may run diagonally without curves or
+    /// right-angle corners (`polyline`, REQ-213).
+    Polyline,
+}
+
+impl LineType {
+    pub const fn radius(self) -> f32 {
+        match self {
+            LineType::Curved => RADIUS,
+            LineType::Ortho | LineType::Polyline => 0.0,
+        }
+    }
+}
+
+/// Parses `skinparam linetype`: `curved` and `spline` draw like the default
+/// (REQ-212), `ortho` keeps orthogonal corners, and `polyline` draws straight
+/// diagonal segments (REQ-213).
+pub(crate) fn linetype_kind(p: &Skinparam) -> Result<LineType, Declined> {
     match p.value.trim().to_ascii_lowercase().as_str() {
-        "ortho" | "polyline" => Ok(0.0),
+        "curved" | "spline" => Ok(LineType::Curved),
+        "ortho" => Ok(LineType::Ortho),
+        "polyline" => Ok(LineType::Polyline),
         _ => Err(p.unsupported()),
     }
 }
@@ -191,6 +217,190 @@ fn dist(a: Point, b: Point) -> f32 {
 fn unit(a: Point, b: Point) -> Point {
     let len = dist(a, b).max(f32::EPSILON);
     ((b.0 - a.0) / len, (b.1 - a.1) / len)
+}
+
+/// Converts an orthogonal route `points` into straight polygonal segments that
+/// run diagonally where clear of `obstacles` and chamfer any remaining
+/// right-angle corners so `skinparam linetype polyline` has neither curves nor
+/// 90° orthogonal bends (REQ-213).
+///
+/// When `keep_track` is true (e.g. parallel edges between the same pair of
+/// boxes), shortcutting preserves the intermediate track midpoint so parallel
+/// lines never collapse onto one another.
+pub fn to_polyline(points: &[Point], obstacles: &[Rect], keep_track: bool) -> Vec<Point> {
+    if points.len() < 3 {
+        return points.to_vec();
+    }
+    let start = points[0];
+    let end = points[points.len() - 1];
+    let clear = |a: Point, b: Point| segment_clear(a, b, start, end, obstacles);
+
+    // Direct diagonal sightline when unobstructed and not a parallel/loop track.
+    if !keep_track && dist(start, end) >= 2.0 && clear(start, end) {
+        return vec![start, end];
+    }
+
+    // Build candidate waypoints including segment midpoints so orthogonal
+    // Z-jogs and U-turns shortcut into diagonal segments through the gap.
+    let mut candidates = Vec::with_capacity(points.len() * 2);
+    for (i, &p) in points.iter().enumerate() {
+        candidates.push(p);
+        if let Some(&next) = points.get(i + 1)
+            && dist(p, next) >= 2.0
+        {
+            candidates.push(((p.0 + next.0) * 0.5, (p.1 + next.1) * 0.5));
+        }
+    }
+
+    // For parallel tracks, pin the middle waypoint so parallel edges stay apart.
+    let pinned = keep_track.then_some(candidates.len() / 2);
+
+    let mut simplified = vec![candidates[0]];
+    let mut i = 0;
+    let last_idx = candidates.len() - 1;
+    while i < last_idx {
+        let limit = match pinned {
+            Some(pin) if i < pin => pin,
+            _ => last_idx,
+        };
+        let mut best = i + 1;
+        for j in ((i + 2)..=limit).rev() {
+            // Avoid collapsing everything to `[start, end]` when `keep_track`
+            // or when `start` and `end` coincide (self-loop).
+            if i == 0 && j == last_idx && (keep_track || dist(start, end) < 2.0) {
+                continue;
+            }
+            if dist(candidates[i], candidates[j]) >= 1.0 && clear(candidates[i], candidates[j]) {
+                best = j;
+                break;
+            }
+        }
+        simplified.push(candidates[best]);
+        i = best;
+    }
+
+    // Chamfer any remaining near-90° corners into oblique 45° straight turns.
+    chamfer_right_angles(&simplified)
+}
+
+fn chamfer_right_angles(points: &[Point]) -> Vec<Point> {
+    if points.len() < 3 {
+        return points.to_vec();
+    }
+    let mut out = Vec::with_capacity(points.len() + 4);
+    out.push(points[0]);
+    let last = points.len() - 1;
+    for i in 1..last {
+        let (a, p, b) = (points[i - 1], points[i], points[i + 1]);
+        let (d1, d2) = (dist(a, p), dist(p, b));
+        if d1 < 1.0 || d2 < 1.0 {
+            out.push(p);
+            continue;
+        }
+        let (u, v) = (unit(a, p), unit(p, b));
+        let dot = u.0 * v.0 + u.1 * v.1;
+        if dot.abs() < 0.2 {
+            let r1 = if i == 1 { d1 * 0.5 } else { d1 * 0.4 };
+            let r2 = if i + 1 == last { d2 * 0.5 } else { d2 * 0.4 };
+            let r = r1.min(r2);
+            if r >= 1.0 {
+                let p_in = (p.0 - u.0 * r, p.1 - u.1 * r);
+                let p_out = (p.0 + v.0 * r, p.1 + v.1 * r);
+                if dist(*out.last().unwrap(), p_in) >= 0.5 {
+                    out.push(p_in);
+                }
+                out.push(p_out);
+                continue;
+            }
+        }
+        out.push(p);
+    }
+    if dist(*out.last().unwrap(), points[last]) >= 0.5 {
+        out.push(points[last]);
+    } else {
+        *out.last_mut().unwrap() = points[last];
+    }
+    out
+}
+
+fn segment_clear(
+    a: Point,
+    b: Point,
+    route_start: Point,
+    route_end: Point,
+    obstacles: &[Rect],
+) -> bool {
+    for &rect in obstacles {
+        if rect.w <= 0.0 || rect.h <= 0.0 {
+            continue;
+        }
+        let on_endpoint =
+            point_near_rect(route_start, rect, 1.5) || point_near_rect(route_end, rect, 1.5);
+        let box_test = if on_endpoint {
+            // Shrink slightly so the border point where the edge leaves or
+            // arrives does not trigger, while any cut into the interior does.
+            if rect.w <= 2.0 || rect.h <= 2.0 {
+                continue;
+            }
+            Rect {
+                x: rect.x + 0.8,
+                y: rect.y + 0.8,
+                w: rect.w - 1.6,
+                h: rect.h - 1.6,
+            }
+        } else {
+            Rect {
+                x: rect.x - 2.0,
+                y: rect.y - 2.0,
+                w: rect.w + 4.0,
+                h: rect.h + 4.0,
+            }
+        };
+        if segment_hits_rect(a, b, box_test) {
+            return false;
+        }
+    }
+    true
+}
+
+fn point_near_rect(p: Point, r: Rect, pad: f32) -> bool {
+    p.0 >= r.x - pad && p.0 <= r.x + r.w + pad && p.1 >= r.y - pad && p.1 <= r.y + r.h + pad
+}
+
+fn segment_hits_rect(a: Point, b: Point, r: Rect) -> bool {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let mut t0 = 0.0f32;
+    let mut t1 = 1.0f32;
+    for (p, q) in [
+        (-dx, a.0 - r.x),
+        (dx, r.x + r.w - a.0),
+        (-dy, a.1 - r.y),
+        (dy, r.y + r.h - a.1),
+    ] {
+        if p.abs() < 1e-6 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                if t > t1 {
+                    return false;
+                }
+                if t > t0 {
+                    t0 = t;
+                }
+            } else {
+                if t < t0 {
+                    return false;
+                }
+                if t < t1 {
+                    t1 = t;
+                }
+            }
+        }
+    }
+    t0 < t1
 }
 
 #[cfg(test)]

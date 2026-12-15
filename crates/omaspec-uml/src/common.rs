@@ -205,6 +205,9 @@ pub struct Frame {
     /// stands in one package `a.b`, not in `b` inside `a`; only the class
     /// diagrams take notice of it, as PlantUML does.
     pub flat_packages: bool,
+    /// `!pragma layout elk.radial`: radial ring layout for structure diagrams
+    /// (REQ-210).
+    pub radial: bool,
     /// A structure diagram's: skinparams for a stereotype of its boxes
     /// (`classBackgroundColor<<Foo>>`) are read, the other diagrams'
     /// readers declining them.
@@ -407,6 +410,13 @@ impl Frame {
                     "off" | "false" => false,
                     _ => return Err(Declined::at(no, "`useVerticalIf` is on or off")),
                 };
+                return Ok(Some(at + 1));
+            }
+            if let [name, value] = words[..]
+                && name.eq_ignore_ascii_case("layout")
+            {
+                self.radial =
+                    matches!(value.to_ascii_lowercase().as_str(), "elk.radial" | "radial");
                 return Ok(Some(at + 1));
             }
         }

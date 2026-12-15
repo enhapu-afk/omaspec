@@ -19,12 +19,14 @@ use omaspec_uml::hand::{self, Key};
 use omaspec_uml::map::Map;
 use omaspec_uml::{Block, Canvas, Family, Font, Link, Paint, Stroke};
 
+pub(in crate::mermaid) use dsm::dsm_graph;
 pub(super) use flowchart::Decline;
 pub(in crate::mermaid) use flowchart::collapsed_ids;
 use look::{Palette, edge_look, look_for, palette, styled_node};
 pub(super) use reading::{read, readable, restore, unmasked};
 use shape::{Kind, Shape};
 
+mod dsm;
 mod flowchart;
 mod fold;
 mod forms;
@@ -36,6 +38,7 @@ mod nest;
 mod onion;
 mod open;
 mod paint;
+mod radial;
 mod reading;
 mod shape;
 mod written;
@@ -108,6 +111,8 @@ pub struct Asked {
     pub onion: bool,
     /// `layout: grid` asked explicitly in the diagram's configuration (REQ-199).
     pub grid: bool,
+    /// `layout: elk.radial` asked explicitly in the diagram's configuration (REQ-210).
+    pub radial: bool,
     /// Maximum line width for wrapping flowchart labels
     /// (`flowchart.wrappingWidth`, REQ-183).
     pub wrap: Option<f32>,
@@ -125,6 +130,7 @@ impl Asked {
             spacing: omaspec_uml::graph::Spacing::default(),
             onion: false,
             grid: false,
+            radial: false,
             wrap: None,
         }
     }
@@ -229,6 +235,10 @@ fn draw(
         scene
     } else if swimlanes.is_none()
         && let Some(scene) = onion::try_layout(&tree, &palette, family, asked.onion)
+    {
+        scene
+    } else if swimlanes.is_none()
+        && let Some(scene) = radial::try_layout(&tree, &palette, family, asked.radial)
     {
         scene
     } else {

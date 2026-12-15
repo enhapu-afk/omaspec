@@ -153,6 +153,7 @@ impl Matrix {
                     .ancestors(state)
                     .filter(|&up| !m.states[up].name.is_empty())
                     .count(),
+                group: false,
                 cells: self.cells[row]
                     .iter()
                     .map(|cell| {
@@ -185,6 +186,7 @@ impl Matrix {
             corner: "state".into(),
             columns: self.events.clone(),
             rows,
+            compact: false,
         }
     }
 

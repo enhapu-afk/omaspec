@@ -166,15 +166,20 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "matrix",
-            "title": "Tabulate a state machine",
-            "description": "A state machine as a table: its states (rows), its events (columns), and every cell with what the event does in the state: `transition` (the transitions it fires, with their guards, actions and one-based lines), `inherited` (none of its own; those of the state around it, named in `from`), `conflict` (two ways with no guard to choose), or `empty`. An empty cell is no finding: most are. Also the table as Markdown, for a document or a review. With `output`, writes the table as Markdown (.md) or as a picture in the look of the machine (.svg, .png or .pdf).",
+            "title": "Tabulate a state machine or dependency matrix",
+            "description": "A state machine as a state-event table (rows: states, columns: events) or a flowchart, component or structure diagram as a square N×N dependency matrix (DSM / N², rows: sources, columns: targets, with edge labels or counts, subgraphs/packages as group headers, cycle blocks and feedback edges). Also gives the table as Markdown (`markdown`), and with `output` writes `.md`, `.svg`, `.png` or `.pdf`.",
             "inputSchema": schema(&[
                 ("path", path.clone()),
                 ("code", json!({
                     "type": "string",
-                    "description": "The state machine's text, instead of `path`.",
+                    "description": "The diagram's text, instead of `path`.",
                 })),
                 ("lang", lang.clone()),
+                ("order", json!({
+                    "type": "string",
+                    "enum": ["source", "group", "flow"],
+                    "description": "Ordering for dependency matrices: `source` (default), `group` (by subgraph/package), or `flow` (cycle blocks in topological flow order).",
+                })),
                 ("output", json!({
                     "type": "string",
                     "description": "Where to write the table: .md, .svg, .png or .pdf.",
@@ -979,17 +984,44 @@ fn coverage(args: &Args) -> Result<Answer> {
 fn matrix(args: &Args) -> Result<Answer> {
     let input = diagram(args)?;
     let lang = language(&input, args.lang()?);
-    let m = omaspec_model::Machine::read(&input.text, lang)
-        .context("this is no state machine Omaspec reads, so it has no table")?;
-    let table = omaspec_model::matrix(&m);
-    let mut data = crate::matrix_command::report(&m, &table);
-    data["markdown"] = json!(table.markdown(&m));
+    let order = match args.text("order")? {
+        None => omaspec_model::DsmOrder::Source,
+        Some(raw) => omaspec_model::DsmOrder::parse(raw)
+            .with_context(|| format!("`order` must be `source`, `group` or `flow`, not `{raw}`"))?,
+    };
+    if let Some(m) = omaspec_model::Machine::read(&input.text, lang) {
+        let table = omaspec_model::matrix(&m);
+        let mut data = crate::matrix_command::report(&m, &table);
+        data["markdown"] = json!(table.markdown(&m));
+        if let Some(output) = args.path("output")? {
+            crate::matrix_command::write(
+                &m,
+                &table,
+                (&input.text, lang),
+                input.path.as_deref(),
+                &output,
+            )?;
+            data["output"] = json!(output.display().to_string());
+        }
+        return Ok(Answer::data(data));
+    }
+
+    let place = input
+        .path
+        .as_deref()
+        .and_then(|p| omaspec_render::Place::of(p, None));
+    let graph = omaspec_render::read_dsm(&input.text, lang, place.as_ref())
+        .map_err(|err| anyhow::anyhow!("{err}"))?
+        .context("this is no state machine, flowchart or structure diagram Omaspec reads, so it has no matrix")?;
+    let dsm = omaspec_model::Dsm::of(&graph, order);
+    let mut data = dsm.report();
+    data["markdown"] = json!(dsm.markdown());
     if let Some(output) = args.path("output")? {
-        crate::matrix_command::write(
-            &m,
-            &table,
+        crate::matrix_command::write_dsm(
+            &dsm,
             (&input.text, lang),
             input.path.as_deref(),
+            place.as_ref(),
             &output,
         )?;
         data["output"] = json!(output.display().to_string());

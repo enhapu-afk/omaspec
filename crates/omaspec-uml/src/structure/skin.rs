@@ -135,8 +135,12 @@ pub struct Skin {
     /// the arrows in the diagram's arrow color; one with a color of its
     /// own keeps it in its head, as in PlantUML.
     pub arrow_head: Option<Color>,
-    /// How far a line's corners curve; none with `linetype ortho`.
+    /// How far a line's corners curve; none with `linetype ortho` or `polyline`.
     pub curve: f32,
+    /// `skinparam linetype polyline`: straight diagonal segments (REQ-213).
+    pub polyline: bool,
+    /// `skinparam layout elk.radial`: radial ring layout (REQ-210).
+    pub radial: bool,
     pub arrow_font: Font,
     pub title_font: Font,
     pub header_font: Font,
@@ -480,6 +484,8 @@ impl Default for Skin {
             arrow: Stroke::new(dark, 1.0),
             arrow_head: None,
             curve: crate::curve::RADIUS,
+            polyline: false,
+            radial: false,
             arrow_font: Font::new(13.0, black),
             title_font: Font::new(14.0, black).bold(),
             header_font: Font::new(10.0, gray),
@@ -923,7 +929,19 @@ impl Skin {
                 "backgroundcolor" => (skin.background, skin.page_gradient) = p.fill()?,
                 "arrowcolor" => skin.arrow.color = p.solid()?,
                 "arrowheadcolor" => skin.arrow_head = Some(p.solid()?),
-                "linetype" => skin.curve = crate::curve::linetype(p)?,
+                "linetype" => {
+                    let lt = crate::curve::linetype_kind(p)?;
+                    skin.curve = lt.radius();
+                    skin.polyline = lt == crate::curve::LineType::Polyline;
+                }
+                "layout" => {
+                    skin.radial = match value.to_ascii_lowercase().as_str() {
+                        "elk.radial" | "radial" => true,
+                        "elk" | "elk.layered" | "layered" | "dagre" | "smetana" | "graphviz"
+                        | "dot" => false,
+                        _ => return Err(p.unsupported()),
+                    };
+                }
                 "nodesep" => skin.spacing.cross = p.number(0.0, 400.0)?,
                 "ranksep" => skin.spacing.along = p.number(0.0, 400.0)?,
                 "arrowthickness" => skin.arrow.width = p.number(0.1, 20.0)?,

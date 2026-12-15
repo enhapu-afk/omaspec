@@ -434,9 +434,15 @@ pub fn render_table(
         Diagram::State(d) => {
             embedded::within(embedded::skin_of(&d.frame), || state::draw_table(&d, table))
         }
+        Diagram::Structure(d) => embedded::within(embedded::skin_of(&d.frame), || {
+            structure::draw_table(&d, table)
+        }),
+        Diagram::Flow(d) => {
+            embedded::within(embedded::skin_of(&d.frame), || flow::draw_table(&d, table))
+        }
         _ => Err(Declined {
             line: None,
-            reason: "only a state diagram has a table of states and events".to_owned(),
+            reason: "only a state machine or structure diagram has a matrix table".to_owned(),
             refused: false,
         }),
     })

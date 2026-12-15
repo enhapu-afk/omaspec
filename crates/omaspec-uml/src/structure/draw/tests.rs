@@ -1899,3 +1899,164 @@ fn interface_circle_labels_do_not_overlap() {
         );
     }
 }
+
+/// REQ-212 & REQ-213: `skinparam linetype curved` and `spline` match the
+/// default curved output without declining to Java; `linetype polyline` draws
+/// straight diagonal segments without curves or right-angle bends and differs
+/// from both `ortho` and the default; `ortho` stays strictly orthogonal.
+#[test]
+fn linetype_curved_spline_polyline_and_ortho() {
+    let body = "[Root] --> [Left]\n[Root] --> [Right]\n[Left] --> [Join]\n[Right] --> [Join]\n";
+    let plain = crate::render(&format!("@startuml\n{body}@enduml\n")).unwrap();
+    let curved = crate::render(&format!(
+        "@startuml\nskinparam linetype curved\n{body}@enduml\n"
+    ))
+    .unwrap();
+    let spline = crate::render(&format!(
+        "@startuml\nskinparam linetype spline\n{body}@enduml\n"
+    ))
+    .unwrap();
+    assert_eq!(curved, plain, "linetype curved must match default");
+    assert_eq!(spline, plain, "linetype spline must match default");
+
+    let ortho = crate::render(&format!(
+        "@startuml\nskinparam linetype ortho\n{body}@enduml\n"
+    ))
+    .unwrap();
+    let poly = crate::render(&format!(
+        "@startuml\nskinparam linetype polyline\n{body}@enduml\n"
+    ))
+    .unwrap();
+    assert_ne!(poly, ortho, "polyline must differ from ortho");
+    assert_ne!(poly, plain, "polyline must differ from default curved");
+
+    // No Bezier curves in `polyline` or `ortho`.
+    let has_bezier = |svg: &str| {
+        svg.split(r#"<path d=""#)
+            .skip(1)
+            .any(|rest| rest.split('"').next().is_some_and(|d| d.contains(" C")))
+    };
+    assert!(
+        !has_bezier(&poly),
+        "polyline must have no Bezier curves: {poly}"
+    );
+    assert!(
+        !has_bezier(&ortho),
+        "ortho must have no Bezier curves: {ortho}"
+    );
+
+    // Extract `<polyline points="..."/>` segments from `<g id="lines">`.
+    let line_polylines = |svg: &str| -> Vec<Vec<(f32, f32)>> {
+        let lines_group = svg
+            .split(r#"<g id="lines">"#)
+            .nth(1)
+            .unwrap()
+            .split("</g></svg>")
+            .next()
+            .unwrap();
+        let mut out = Vec::new();
+        let mut rest = lines_group;
+        while let Some(pos) = rest.find(r#"<polyline points=""#) {
+            rest = &rest[pos + 18..];
+            let end = rest.find('"').unwrap();
+            let pts: Vec<(f32, f32)> = rest[..end]
+                .split_whitespace()
+                .map(|p| {
+                    let (x, y) = p.split_once(',').unwrap();
+                    (x.parse().unwrap(), y.parse().unwrap())
+                })
+                .collect();
+            out.push(pts);
+        }
+        out
+    };
+    let ortho_lines = line_polylines(&ortho);
+    let poly_lines = line_polylines(&poly);
+    assert!(!ortho_lines.is_empty() && !poly_lines.is_empty());
+
+    // Every segment in `ortho` is strictly horizontal or vertical.
+    for pts in &ortho_lines {
+        for w in pts.windows(2) {
+            let (dx, dy) = ((w[1].0 - w[0].0).abs(), (w[1].1 - w[0].1).abs());
+            assert!(
+                dx < 0.05 || dy < 0.05,
+                "ortho segment must be axis-aligned: {w:?}"
+            );
+        }
+    }
+    // `polyline` uses diagonal straight segments and has no 90° bends.
+    let mut has_diagonal = false;
+    for pts in &poly_lines {
+        for w in pts.windows(2) {
+            let (dx, dy) = ((w[1].0 - w[0].0).abs(), (w[1].1 - w[0].1).abs());
+            if dx > 2.0 && dy > 2.0 {
+                has_diagonal = true;
+            }
+        }
+        for w in pts.windows(3) {
+            let (v1x, v1y) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+            let (v2x, v2y) = (w[2].0 - w[1].0, w[2].1 - w[1].1);
+            let l1 = (v1x * v1x + v1y * v1y).sqrt();
+            let l2 = (v2x * v2x + v2y * v2y).sqrt();
+            if l1 > 1.0 && l2 > 1.0 {
+                let cos = (v1x * v2x + v1y * v2y) / (l1 * l2);
+                assert!(
+                    cos.abs() >= 0.15,
+                    "polyline must have no right-angle bend (cos={cos}): {pts:?}"
+                );
+            }
+        }
+    }
+    assert!(
+        has_diagonal,
+        "polyline must draw diagonal straight edges: {poly_lines:?}"
+    );
+}
+
+/// REQ-214: conflicting directional hints `A -right-> B`, `B -right-> C` plus
+/// `A --> C` (including `[hidden]` variants) put `A` at the top and `B`, `C`
+/// side by side below `A`, matching Java PlantUML, while non-conflicting
+/// `A -right-> B`, `B -right-> C` keeps all three in one row.
+#[test]
+fn conflicting_right_and_down_hints_put_source_above_pair() {
+    for src in [
+        "@startuml\n[A] -right-> [B]\n[B] -right-> [C]\n[A] --> [C]\n@enduml\n",
+        "@startuml\n[A] -right-> [B]\n[B] -right-> [C]\n[A] -[hidden]-> [C]\n@enduml\n",
+        "@startuml\n[A] -[hidden]right-> [B]\n[B] -[hidden]right-> [C]\n[A] --> [C]\n@enduml\n",
+    ] {
+        let scene = scene_of(src);
+        let find = |name: &str| {
+            scene
+                .nodes
+                .iter()
+                .find(|n| n.item.name == name)
+                .unwrap_or_else(|| panic!("missing {name} in {src}"))
+                .rect
+        };
+        let (a, b, c) = (find("A"), find("B"), find("C"));
+        assert!(
+            a.bottom() < b.y && a.bottom() < c.y,
+            "A must stand above B and C for:\n{src}\na={a:?} b={b:?} c={c:?}"
+        );
+        assert!(
+            (b.y - c.y).abs() < 1.0 && b.right() < c.x,
+            "B and C must stand side by side (B left of C) for:\n{src}\nb={b:?} c={c:?}"
+        );
+    }
+
+    // Without conflicting `A --> C`, all three stay in one horizontal row.
+    let row_scene = scene_of("@startuml\n[A] -right-> [B]\n[B] -right-> [C]\n@enduml\n");
+    let find_row = |name: &str| {
+        row_scene
+            .nodes
+            .iter()
+            .find(|n| n.item.name == name)
+            .unwrap()
+            .rect
+    };
+    let (a, b, c) = (find_row("A"), find_row("B"), find_row("C"));
+    assert!(
+        (a.y - b.y).abs() < 1.0 && (b.y - c.y).abs() < 1.0 && a.right() < b.x && b.right() < c.x,
+        "non-conflicting row must stay unchanged: a={a:?} b={b:?} c={c:?}"
+    );
+}

@@ -138,20 +138,27 @@ pub(crate) fn at(names: &[String], at: usize) -> &str {
 /// A chart's title and its lines, each with its zero-based line.
 pub(crate) type Body<'a> = (Option<String>, Vec<(usize, &'a str)>);
 
-/// The lines of a Mermaid chart after its header, without comments and
-/// blank lines, each with its zero-based line in `source`; `title` and
-/// the accessibility lines are taken out and the title given back.
-pub(crate) fn body<'a>(source: &'a str, header: &str) -> Option<Body<'a>> {
-    let mut lines = source
-        .lines()
-        .enumerate()
-        .map(|(no, line)| (no, line.trim()))
-        .filter(|(_, line)| !line.is_empty() && !line.starts_with("%%"));
-    // Front matter before the header is the theme's, not the chart's.
+/// Lines of `source` with their zero-based line numbers, skipping blank lines,
+/// `%%` comments, multi-line `%%{ … }%%` directives, and `---` front matter,
+/// returning the optional front-matter title and the header line first.
+fn significant_lines(source: &str) -> (Option<String>, Vec<(usize, &str)>) {
     let mut title = None;
     let mut in_front = false;
-    loop {
-        let (_, line) = lines.next()?;
+    let mut in_init = false;
+    let mut out = Vec::new();
+    for (no, raw) in source.lines().enumerate() {
+        let line = raw.trim_start_matches('\u{feff}').trim();
+        if in_init {
+            in_init = !line.contains("}%%");
+            continue;
+        }
+        if line.starts_with("%%{") {
+            in_init = !line.contains("}%%");
+            continue;
+        }
+        if line.is_empty() || line.starts_with("%%") {
+            continue;
+        }
         if line == "---" {
             in_front = !in_front;
             continue;
@@ -162,9 +169,33 @@ pub(crate) fn body<'a>(source: &'a str, header: &str) -> Option<Body<'a>> {
             }
             continue;
         }
-        if line.split_whitespace().next()?.eq_ignore_ascii_case(header) {
-            break;
-        }
+        out.push((no, line));
+    }
+    (title, out)
+}
+
+/// The first significant (header) line of a Mermaid chart, past front matter,
+/// directives, comments and blank lines.
+pub(crate) fn header(source: &str) -> Option<&str> {
+    significant_lines(source)
+        .1
+        .into_iter()
+        .next()
+        .map(|(_, line)| line)
+}
+
+/// The lines of a Mermaid chart after its header, without comments and
+/// blank lines, each with its zero-based line in `source`; `title` and
+/// the accessibility lines are taken out and the title given back.
+pub(crate) fn body<'a>(source: &'a str, header: &str) -> Option<Body<'a>> {
+    let (mut title, lines) = significant_lines(source);
+    let mut lines = lines.into_iter();
+    let (_, first) = lines.next()?;
+    if !first
+        .split_whitespace()
+        .next()?
+        .eq_ignore_ascii_case(header)
+    {
         return None;
     }
     let mut out = Vec::new();

@@ -1265,3 +1265,52 @@ fn timing_play_events_select_named_timestamps_and_reject_unknown() {
     );
     let _ = std::fs::remove_dir_all(&work);
 }
+
+/// REQ-206: across every GIF width from 600 to 2400 px (through `staged`
+/// scaling for both tall and wide diagrams), the play bar in darts-501's
+/// `Checkout` state shows both target names in full, never truncated with
+/// `…` and never dropped on small width changes.
+#[test]
+fn darts_checkout_keeps_both_targets_across_staged_widths() {
+    let source = "@startuml\n\
+        state \"GAME SHOT\" as GameShot\n\
+        [*] --> Scoring\n\
+        Scoring --> Scoring : throw [score > 170]\n\
+        Scoring --> Checkout : reach <= 170\n\
+        Checkout --> Scoring : bust or miss\n\
+        Checkout --> GameShot : double out\n\
+        GameShot --> [*]\n\
+        @enduml\n";
+    let bar = |pane: f32| BAR + paper::play_bar_extra(source, Language::PlantUml, pane);
+    for drawn in [
+        Size::new(300.0, 520.0),
+        Size::new(500.0, 450.0),
+        Size::new(720.0, 260.0),
+    ] {
+        for width in (600..=2400).step_by(50) {
+            let w = width as f32;
+            let (_scale, pane) = staged(w, drawn, bar, w * MOST_HEIGHT);
+            let chips = paper::filmed_chips(source, Language::PlantUml, pane.width, "Checkout");
+            assert_eq!(chips.len(), 2, "width={width} drawn={drawn:?}: {chips:?}");
+            assert_eq!(
+                chips[0].1.as_deref(),
+                Some("Scoring"),
+                "width={width} pane={} drawn={drawn:?}: {chips:?}",
+                pane.width
+            );
+            assert_eq!(
+                chips[1].1.as_deref(),
+                Some("GAME SHOT"),
+                "width={width} pane={} drawn={drawn:?}: {chips:?}",
+                pane.width
+            );
+            assert!(
+                chips
+                    .iter()
+                    .all(|(_, to)| !to.as_deref().unwrap_or("").contains('…')),
+                "width={width} pane={} drawn={drawn:?}: {chips:?}",
+                pane.width
+            );
+        }
+    }
+}

@@ -5,12 +5,11 @@
 //! It keeps its height and its width for the whole play, so the diagram
 //! above it never moves: one row (a trace has a second line for what its
 //! line says), as wide as the pane allows up to [`WIDEST`]. A machine's
-//! options take a second or third row where one would leave only their
-//! numbers, wherever in the play that is: the bar has those rows from the
-//! start. Where not even three rows keep their labels, the bar is as wide
-//! as the pane; where that does not either, the numbers take the rows
-//! they need, and one where even three would clip them. Else what does
-//! not fit is cut short with `…`.
+//! options wrap to a second or third row where one cannot keep both labels
+//! and target names whole, wherever in the play that is: the bar has those
+//! rows from the start. Where not even three rows keep them whole, the bar
+//! widens up to the pane and stacks the head above the options when that
+//! shows more. Target names are never shortened with `…` (REQ-206).
 //!
 //! A film's bar has no tools: nothing there is pressed, and what it
 //! offers has their room.
@@ -423,6 +422,22 @@ pub fn extra_height(source: &str, language: omaspec_core::Language, pane: f32) -
         return 0.0;
     };
     extra_height_of(layout_of(&Arc::new(every), pane, false))
+}
+
+#[cfg(test)]
+pub(crate) fn filmed_chips(
+    source: &str,
+    language: omaspec_core::Language,
+    pane: f32,
+    state: &str,
+) -> Vec<(String, Option<String>)> {
+    let every = Arc::new(super::play::every_offer_of(source, language).unwrap());
+    let (_, options) = every
+        .iter()
+        .find(|(at, _)| at == state)
+        .unwrap_or_else(|| panic!("state {state} not in {every:?}"));
+    let m = machine_fit(&every, pane, false, Some(state), (true, true), options);
+    arranged(options, m.room, m.signs, m.rows).options
 }
 
 /// An option of a playing machine: its number, its event, where it leads.

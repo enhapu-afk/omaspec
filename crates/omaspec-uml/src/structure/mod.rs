@@ -23,12 +23,14 @@ pub(crate) fn line_circle(el: &Element) -> bool {
 pub mod requirement;
 mod skin;
 mod spot;
+mod table;
 
 pub use crate::common::{Frame, Skinparam, Text};
 pub(crate) use draw::{ACTOR_FIGURE, paint_outline, words_area};
 pub use draw::{draw, draw_mapped, label_by_hand};
 pub use mermaid::{from_mermaid, mermaid_refusal};
 pub use parse::{is_structure, parse};
+pub use table::draw_table;
 
 /// Whether the diagram of `source` is a description diagram (components,
 /// use cases, deployment) and no class diagram, as PlantUML tells the two

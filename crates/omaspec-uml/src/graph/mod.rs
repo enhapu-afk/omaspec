@@ -55,6 +55,7 @@ pub mod open;
 mod order;
 mod place;
 mod ports;
+pub mod radial;
 pub mod route;
 mod span;
 mod straight;

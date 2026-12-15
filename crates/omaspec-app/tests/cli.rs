@@ -4063,3 +4063,333 @@ fn sequential_palettes_are_colorblind_distinguishable() {
         }
     }
 }
+
+/// REQ-205: an outlier outside a Mermaid `xychart` `y-axis` range is clipped
+/// to the plot area so dimensions match the in-range diagram, and `lint`
+/// reports the offending data line.
+#[test]
+fn xychart_outlier_clips_and_lints() {
+    let dir = scratch("req205_xychart");
+    let ok = dir.join("ok.mmd");
+    let outlier = dir.join("outlier.mmd");
+    fs::write(
+        &ok,
+        "xychart-beta\n    title \"Response\"\n    x-axis [Jan, Feb, Mar, Apr, May]\n    y-axis \"ms\" 0 --> 100\n    line [20, 32, 45, 38, 25]\n",
+    )
+    .unwrap();
+    fs::write(
+        &outlier,
+        "xychart-beta\n    title \"Response\"\n    x-axis [Jan, Feb, Mar, Apr, May]\n    y-axis \"ms\" 0 --> 100\n    line [20, 320, 45, 38, 25]\n",
+    )
+    .unwrap();
+
+    let render_svg = |path: &Path| -> String {
+        let out = omaspec(&["render", path.to_str().unwrap(), "-o", "-"]);
+        assert!(
+            out.status.success(),
+            "render failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let full = stdout(&out);
+        full.split_once("</metadata>")
+            .map_or(full.clone(), |(_, body)| body.to_owned())
+    };
+    let ok_svg = render_svg(&ok);
+    let outlier_svg = render_svg(&outlier);
+
+    let dim = |svg: &str, attr: &str| -> f32 {
+        let needle = format!(r#"{attr}=""#);
+        let s = svg.find(&needle).unwrap() + needle.len();
+        let e = svg[s..].find('"').unwrap() + s;
+        svg[s..e].parse().unwrap()
+    };
+    assert_eq!(dim(&outlier_svg, "width"), dim(&ok_svg, "width"));
+    assert_eq!(dim(&outlier_svg, "height"), dim(&ok_svg, "height"));
+    assert!(
+        dim(&outlier_svg, "height") < 450.0,
+        "outlier height must stay compact, got {}",
+        dim(&outlier_svg, "height")
+    );
+
+    // `lint` reports the data line (1-based line 5) with code `out-of-range`.
+    let lint_out = omaspec(&["lint", outlier.to_str().unwrap()]);
+    let lint_text = stdout(&lint_out);
+    assert!(
+        lint_text.contains("outlier.mmd:5:") && lint_text.contains("320"),
+        "expected out-of-range message on line 5: {lint_text}"
+    );
+    let json_out = omaspec(&["lint", "--json", outlier.to_str().unwrap()]);
+    let items: serde_json::Value = serde_json::from_str(&stdout(&json_out)).unwrap();
+    let arr = items.as_array().unwrap();
+    assert!(
+        arr.iter()
+            .any(|f| f["code"] == "out-of-range" && f["line"] == 5),
+        "expected out-of-range on line 5 in {items}"
+    );
+
+    // `--strict` fails on the outlier warning and passes on the in-range chart.
+    assert!(
+        !omaspec(&["lint", "--strict", outlier.to_str().unwrap()])
+            .status
+            .success()
+    );
+    assert!(
+        omaspec(&["lint", "--strict", ok.to_str().unwrap()])
+            .status
+            .success()
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn dsm_matrix_matches_between_mermaid_and_plantuml_with_orders_and_30_nodes() {
+    let dir = scratch("req207_208_dsm");
+    let mmd = dir.join("loop.mmd");
+    let puml = dir.join("loop.puml");
+
+    fs::write(
+        &mmd,
+        "\
+flowchart LR
+  subgraph Loop[Control Loop]
+    Sensor -->|measurement| Controller
+    Controller -->|cmd| Actuator
+    Actuator -->|drive| Plant
+    Plant -->|physical| Sensor
+  end
+  Sensor --> Logger
+  Controller --> Logger
+",
+    )
+    .unwrap();
+    fs::write(
+        &puml,
+        "\
+@startuml
+package \"Control Loop\" as Loop {
+  [Sensor] --> [Controller] : measurement
+  [Controller] --> [Actuator] : cmd
+  [Actuator] --> [Plant] : drive
+  [Plant] --> [Sensor] : physical
+}
+[Sensor] --> [Logger]
+[Controller] --> [Logger]
+@enduml
+",
+    )
+    .unwrap();
+
+    let md_mmd = stdout(&omaspec(&["matrix", mmd.to_str().unwrap()]));
+    let md_puml = stdout(&omaspec(&["matrix", puml.to_str().unwrap()]));
+    assert_eq!(
+        md_mmd, md_puml,
+        "Mermaid and PlantUML must yield identical DSM"
+    );
+    assert!(md_mmd.contains("**Control Loop**"), "{md_mmd}");
+
+    let flow_out = omaspec(&["matrix", "--order", "flow", "--json", mmd.to_str().unwrap()]);
+    assert!(flow_out.status.success());
+    let flow_json: serde_json::Value = serde_json::from_str(&stdout(&flow_out)).unwrap();
+    assert_eq!(flow_json["size"], 5);
+    assert_eq!(flow_json["occupied"], 6);
+    assert_eq!(
+        flow_json["nodes"],
+        serde_json::json!(["Sensor", "Controller", "Actuator", "Plant", "Logger"])
+    );
+    // Sensor (0) -> Controller (1) occupied, Controller (1) -> Sensor (0) empty.
+    assert_eq!(flow_json["matrix"][0][1], "measurement");
+    assert_eq!(flow_json["matrix"][1][0], "");
+    // Cycle block + Logger after it + at least 1 feedback edge.
+    assert_eq!(
+        flow_json["blocks"],
+        serde_json::json!([["Sensor", "Controller", "Actuator", "Plant"]])
+    );
+    let fb = flow_json["feedback"].as_array().unwrap();
+    assert!(!fb.is_empty(), "expected feedback edge in {flow_json}");
+    assert_eq!(fb[0]["from"], "Plant");
+    assert_eq!(fb[0]["to"], "Sensor");
+
+    // Determinism across runs and parity with PlantUML JSON.
+    let flow_puml: serde_json::Value = serde_json::from_str(&stdout(&omaspec(&[
+        "matrix",
+        "--order",
+        "flow",
+        "--json",
+        puml.to_str().unwrap(),
+    ])))
+    .unwrap();
+    assert_eq!(flow_json["nodes"], flow_puml["nodes"]);
+    assert_eq!(flow_json["matrix"], flow_puml["matrix"]);
+    assert_eq!(flow_json["blocks"], flow_puml["blocks"]);
+
+    // Picture output (.svg and .png) works for both Mermaid and PlantUML.
+    let svg_path = dir.join("loop-matrix.svg");
+    let png_path = dir.join("loop-matrix.png");
+    assert!(
+        omaspec(&[
+            "matrix",
+            "--order",
+            "flow",
+            mmd.to_str().unwrap(),
+            "-o",
+            svg_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    assert!(
+        omaspec(&[
+            "matrix",
+            "--order",
+            "group",
+            puml.to_str().unwrap(),
+            "-o",
+            png_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    let rendered_svg = fs::read_to_string(&svg_path).unwrap();
+    assert!(
+        rendered_svg.contains("Control Loop") && rendered_svg.contains("#E8590C"),
+        "SVG must show group banner and feedback highlight"
+    );
+    assert!(fs::metadata(&png_path).unwrap().len() > 500);
+
+    // Linear chain A -> B -> C has 0 feedback; two edges A -> B yield "2".
+    let chain = dir.join("chain.mmd");
+    fs::write(&chain, "flowchart LR\n  A --> B\n  A --> B\n  B --> C\n").unwrap();
+    let chain_json: serde_json::Value = serde_json::from_str(&stdout(&omaspec(&[
+        "matrix",
+        "--order",
+        "flow",
+        "--json",
+        chain.to_str().unwrap(),
+    ])))
+    .unwrap();
+    assert_eq!(chain_json["matrix"][0][1], "2");
+    assert_eq!(chain_json["feedback"], serde_json::json!([]));
+    assert_eq!(chain_json["blocks"], serde_json::json!([]));
+
+    // 30-node matrix stays compact and legible.
+    let big = dir.join("thirty.mmd");
+    let mut big_src = String::from("flowchart TD\n");
+    for i in 1..30 {
+        big_src.push_str(&format!(
+            "  N{i:02}[Module {i:02}] --> N{:02}[Module {:02}]\n",
+            i + 1,
+            i + 1
+        ));
+    }
+    fs::write(&big, big_src).unwrap();
+    let big_svg_path = dir.join("thirty.svg");
+    assert!(
+        omaspec(&[
+            "matrix",
+            big.to_str().unwrap(),
+            "-o",
+            big_svg_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    let big_svg = fs::read_to_string(&big_svg_path).unwrap();
+    let dim = |svg: &str, attr: &str| -> f32 {
+        let needle = format!(r#"{attr}=""#);
+        let s = svg.find(&needle).unwrap() + needle.len();
+        let e = svg[s..].find('"').unwrap() + s;
+        svg[s..e].parse().unwrap()
+    };
+    assert!(
+        dim(&big_svg, "width") < 1600.0 && dim(&big_svg, "height") < 1400.0,
+        "30x30 matrix must stay compact and readable: {}x{}",
+        dim(&big_svg, "width"),
+        dim(&big_svg, "height")
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn uncarried_layouts_warn_and_curved_spline_polyline_linetypes_render_natively() {
+    let dir = scratch("req209_212_213");
+
+    for bad in ["elk.stress", "elk.mrtree", "elk.force"] {
+        let f = dir.join(format!("{bad}.mmd"));
+        fs::write(
+            &f,
+            format!("---\nconfig:\n  layout: {bad}\n---\nflowchart TD\n  A --> B\n"),
+        )
+        .unwrap();
+        let out = omaspec(&["lint", "--strict", f.to_str().unwrap()]);
+        assert!(!out.status.success(), "{bad} must fail lint --strict");
+        assert!(
+            stdout(&out).contains("`layout` is not carried out"),
+            "{bad}: {}",
+            stdout(&out)
+        );
+    }
+
+    for good in ["elk", "dagre", "layered", "grid", "elk.radial"] {
+        let f = dir.join(format!("ok_{good}.mmd"));
+        fs::write(
+            &f,
+            format!("---\nconfig:\n  layout: {good}\n---\nflowchart TD\n  A --> B\n"),
+        )
+        .unwrap();
+        let out = omaspec(&["lint", "--strict", f.to_str().unwrap()]);
+        assert!(
+            out.status.success(),
+            "{good} must pass lint --strict: {}",
+            stdout(&out)
+        );
+    }
+
+    // REQ-212 & REQ-213: curved, spline and polyline render without Java and pass lint --strict.
+    let render_linetype = |lt: &str| -> String {
+        let p = dir.join(format!("lt_{lt}.puml"));
+        let body = if lt.is_empty() {
+            String::new()
+        } else {
+            format!("skinparam linetype {lt}\n")
+        };
+        fs::write(
+            &p,
+            format!(
+                "@startuml\n{body}[A] --> [B]\n[A] --> [C]\n[B] --> [D]\n[C] --> [D]\n@enduml\n"
+            ),
+        )
+        .unwrap();
+        assert!(
+            omaspec(&["lint", "--strict", p.to_str().unwrap()])
+                .status
+                .success(),
+            "lint --strict failed for linetype `{lt}`"
+        );
+        let out = Command::new(env!("CARGO_BIN_EXE_omaspec"))
+            .env("OMASPEC_PLANTUML", "none")
+            .args(["render", p.to_str().unwrap(), "-o", "-"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "render failed for `{lt}`: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let full = stdout(&out);
+        full.split_once("</metadata>")
+            .map_or(full.clone(), |(_, body)| body.to_owned())
+    };
+    let plain = render_linetype("");
+    let curved = render_linetype("curved");
+    let spline = render_linetype("spline");
+    let ortho = render_linetype("ortho");
+    let polyline = render_linetype("polyline");
+    assert_eq!(plain, curved);
+    assert_eq!(plain, spline);
+    assert_ne!(polyline, ortho);
+    assert_ne!(polyline, plain);
+
+    let _ = fs::remove_dir_all(&dir);
+}

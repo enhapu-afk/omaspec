@@ -186,6 +186,16 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
                     said,
                 ));
             }
+            // Values in a Mermaid XY chart outside its explicit y-axis range
+            // are clipped to the plot area (REQ-205).
+            for (line, said) in omaspec_uml::chart::xy::out_of_range(body) {
+                findings.push(Finding::new(
+                    "out-of-range",
+                    line + offset,
+                    Severity::Warning,
+                    said,
+                ));
+            }
             let rows = mermaid_rows(&lines);
             if portable::is_flowchart(&code) {
                 portable::findings(&lines, &rows, &mut findings);
@@ -1651,5 +1661,34 @@ mod tests {
                 .iter()
                 .any(|f| f.code == "namesake-state")
         );
+    }
+
+    #[test]
+    fn xychart_out_of_range_reports_data_line() {
+        let ok = "xychart-beta\n    y-axis 0 --> 100\n    line [0, 32, 100]\n";
+        assert!(
+            lint(ok, Language::Mermaid)
+                .iter()
+                .all(|f| f.code != "out-of-range")
+        );
+
+        let outlier = "xychart-beta\n    title \"Metrics\"\n    x-axis [a, b, c]\n    y-axis \"ms\" 0 --> 100\n    bar [10, 20, 30]\n    line [20, 320, 45]\n";
+        let found: Vec<_> = lint(outlier, Language::Mermaid)
+            .into_iter()
+            .filter(|f| f.code == "out-of-range")
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].line, 5);
+        assert_eq!(found[0].severity, Severity::Warning);
+        assert!(found[0].message.contains("320"), "{}", found[0].message);
+
+        // Inside a markdown fence, the reported line includes the fence offset.
+        let fenced = format!("```mermaid\n{outlier}```\n");
+        let fenced_found: Vec<_> = lint(&fenced, Language::Mermaid)
+            .into_iter()
+            .filter(|f| f.code == "out-of-range")
+            .collect();
+        assert_eq!(fenced_found.len(), 1, "{fenced_found:?}");
+        assert_eq!(fenced_found[0].line, 6);
     }
 }

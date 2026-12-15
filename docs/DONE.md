@@ -7170,3 +7170,44 @@ was open.
       REQ-202, REQ-203); line-chart `--build` animations sweep horizontally
       left-to-right in both raster films and HTML pages (`building/picture.rs`,
       `building/frame.rs`, `export/building.js`, REQ-204).
+- [x] Mermaid `xychart` outlier clipping and `out-of-range` lint rule (REQ-205):
+      bar and line values outside an explicit `y-axis` range are clipped to the
+      plot area (preserving true line slopes without stretching the canvas or
+      shifting the title), unquoted single-word `y-axis` titles with a range
+      parse natively, and `lint` / `check` emit an `out-of-range` warning on
+      every offending data line (`omaspec-uml/src/chart/xy.rs`,
+      `omaspec-core/src/lint.rs`, `omaspec-core/src/lint/rules.rs`).
+- [x] Play bar target preservation and wrapping (REQ-206): transition target
+      names in the play bar are never truncated with `…` or dropped across small
+      width changes; `rows_needed`, `layout_of` and `fitted` wrap options onto
+      additional rows, widen the bar or stack the state header so every target
+      name stays complete across all widths (`omaspec-app/src/paper/bar/fit.rs`,
+      `omaspec-app/src/paper/bar/mod.rs`).
+- [x] Dependency Structure Matrix (DSM / Adjacency / N²) and ordering for
+      flowcharts and structure diagrams (REQ-207, REQ-208): `omaspec matrix`
+      (and MCP `matrix`) derives square `N × N` dependency matrices (rows =
+      sources, columns = targets, edge labels or counts in cells, subgraphs and
+      packages as group headers, compact numbered `1..N` columns above 10 nodes)
+      as Markdown, JSON and themed `.svg`/`.png`/`.pdf` pictures across
+      `--order source`, `--order group` and `--order flow` (Tarjan SCC cycle
+      blocks in topological flow order with feedback cells highlighted and
+      reported in JSON `blocks` and `feedback`, `omaspec-model/src/dsm.rs`,
+      `omaspec-render/src/mermaid/layered/dsm.rs`, `omaspec-uml/src/table.rs`,
+      `omaspec-app/src/matrix_command.rs`).
+- [x] Radial layout, uncarried layout lint, and PlantUML `linetype` & hint fixes
+      (REQ-209 through REQ-214): `lint` emits `unheeded-setting` warnings on
+      unimplemented ELK layouts (`elk.stress`, `elk.mrtree`, `elk.force`,
+      `circular`, and `elk.radial` on non-flowcharts, `settings.rs`, REQ-209);
+      `layout: elk.radial` lays out Mermaid flowcharts and PlantUML component /
+      structure diagrams (`!pragma layout elk.radial`, `skinparam layout
+      elk.radial`) in crossing-free concentric rings around the root with
+      disconnected components packed apart (`omaspec-uml/src/graph/radial.rs`,
+      `layered/radial.rs`, `structure/draw/radial.rs`, REQ-210); forward chain
+      reading order under long feedback edges is pinned by regression test
+      (`layered/tests/flowchart.rs`, REQ-211); PlantUML `skinparam linetype
+      curved` and `spline` draw natively as curved lines while `polyline` draws
+      straight diagonal segments distinct from `ortho` (`curve.rs`,
+      `graph/open.rs`, REQ-212, REQ-213); conflicting `-right->` chains with a
+      direct downward edge (`A -right-> B`, `B -right-> C`, `A --> C` /
+      `-[hidden]->`) place `A` above `[B, C]` like Java PlantUML
+      (`graph/hold.rs`, REQ-214).

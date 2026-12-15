@@ -156,24 +156,29 @@ enum Command {
         #[arg(long, conflicts_with = "json")]
         github: bool,
     },
-    /// A state machine as a table: a row for each state, a column for
-    /// each event.
+    /// A state machine's state-event table or a structure/flowchart diagram's
+    /// dependency matrix (DSM / N²).
     ///
-    /// Each cell says what the event does in the state: the transitions it
-    /// fires, several with their guards (`→ Open [allowed]`); where the state
-    /// has none, those of the state around it (`↑ → Off (from On)`); `⚠`
-    /// where two ways have no guard to choose. An empty cell is no finding.
-    /// Markdown on standard output, or into the .md file -o names.
+    /// For a state machine: states down, events across, with transitions,
+    /// guards, inherited ways (`↑`) and conflicts (`⚠`). For a flowchart,
+    /// component or block diagram: a square N×N matrix with sources down,
+    /// targets across, edge labels or counts in cells, subgraphs/packages as
+    /// group headers, and feedback cells highlighted. Markdown on standard
+    /// output, or into the .md / picture file -o names.
     Matrix {
-        /// The state machine, PlantUML or Mermaid.
+        /// The diagram file, PlantUML or Mermaid.
         file: PathBuf,
         /// A .md file to write the table to, or a picture of it in the
-        /// look of the machine: .svg, .png or .pdf.
+        /// look of the diagram: .svg, .png or .pdf.
         #[arg(short, long)]
         output: Option<PathBuf>,
-        /// Print the states, the events and every cell as JSON.
+        /// Print the matrix report as JSON.
         #[arg(long)]
         json: bool,
+        /// Row and column ordering for dependency matrices: `source`, `group`
+        /// or `flow` (cycle blocks in topological flow order).
+        #[arg(long, value_enum, default_value_t = MatrixOrder::Source)]
+        order: MatrixOrder,
     },
     /// A state machine's life cycle on a ring: its states round a circle
     /// in the order a run reaches them, a way on along the ring, a way
@@ -898,6 +903,23 @@ impl FormatChoice {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum MatrixOrder {
+    Source,
+    Group,
+    Flow,
+}
+
+impl From<MatrixOrder> for omaspec_model::DsmOrder {
+    fn from(order: MatrixOrder) -> Self {
+        match order {
+            MatrixOrder::Source => Self::Source,
+            MatrixOrder::Group => Self::Group,
+            MatrixOrder::Flow => Self::Flow,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum LangChoice {
     Plantuml,
     Mermaid,
@@ -963,9 +985,12 @@ fn main() -> ExitCode {
             github,
         }) => check_command::check(&dir, json, strict, github),
         Some(Command::Orbit { file, output }) => orbit_command::run(&file, output.as_deref()),
-        Some(Command::Matrix { file, output, json }) => {
-            matrix_command::run(&file, output.as_deref(), json)
-        }
+        Some(Command::Matrix {
+            file,
+            output,
+            json,
+            order,
+        }) => matrix_command::run(&file, output.as_deref(), json, order.into()),
         Some(Command::Coverage {
             file,
             traces,

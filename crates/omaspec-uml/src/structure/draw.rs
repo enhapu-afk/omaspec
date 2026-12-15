@@ -31,6 +31,7 @@ mod open;
 mod paint;
 mod ports;
 mod qualifier;
+mod radial;
 mod rows;
 mod shapes;
 mod spot;
@@ -158,7 +159,12 @@ fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declin
         .chain(&diagram.more_pages)
         .enumerate()
     {
-        let mut scene = layout_group(page, &skin, family, true)?;
+        let is_radial = diagram.frame.radial || skin.radial;
+        let mut scene = if is_radial {
+            radial::layout_group(page, &skin, family)?
+        } else {
+            layout_group(page, &skin, family, true)?
+        };
         circles_beside(page, &scene)?;
         link_crossings(page, &mut scene, &skin, family)?;
         member_line::link(page, &mut scene);
@@ -175,6 +181,9 @@ fn drawn(diagram: &super::Diagram, mapped: bool) -> Result<(String, Map), Declin
             by_hand::lay(&placements(&scene.nodes), &arrows, &mut scene, hands)
         };
         qualifier::fit(&mut scene);
+        if skin.polyline && !is_radial && hands.is_empty() {
+            scene.apply_polyline();
+        }
         if page_idx > 0 {
             cursor_y += PAGE_GAP;
         }

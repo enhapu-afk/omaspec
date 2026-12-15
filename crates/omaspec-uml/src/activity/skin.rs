@@ -69,9 +69,11 @@ pub struct Skin {
     pub heads: bool,
     /// `!pragma useVerticalIf on` ([`crate::common::Frame::vertical_if`]).
     pub vertical_if: bool,
-    /// How far a line's corners curve; none with `linetype ortho`. Less
+    /// How far a line's corners curve; none with `linetype ortho` or `polyline`. Less
     /// than a state's, as an activity's runs are short.
     pub curve: f32,
+    /// `skinparam linetype polyline`: straight diagonal segments (REQ-213).
+    pub polyline: bool,
     pub arrow_font: Font,
     pub start: Color,
     /// `stop` and `end`.
@@ -130,6 +132,7 @@ impl Default for Skin {
             arrow: Stroke::new(dark, 1.0),
             arrow_head: None,
             curve: CURVE,
+            polyline: false,
             arrow_font: Font::new(11.0, black),
             start: Color::hex(0x222222),
             end: Color::hex(0x222222),
@@ -270,7 +273,14 @@ impl Skin {
             }
             match key.as_str() {
                 "monochrome" => skin.monochrome = p.flag()?,
-                "linetype" => skin.curve = crate::curve::linetype(p)?,
+                "linetype" => {
+                    let lt = crate::curve::linetype_kind(p)?;
+                    skin.curve = match lt {
+                        crate::curve::LineType::Curved => CURVE,
+                        crate::curve::LineType::Ortho | crate::curve::LineType::Polyline => 0.0,
+                    };
+                    skin.polyline = lt == crate::curve::LineType::Polyline;
+                }
                 "handwritten" => skin.sketch = p.flag()?,
                 "shadowing" | "activityshadowing" => skin.shadow = p.flag()?,
                 "style" => {

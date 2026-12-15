@@ -533,6 +533,102 @@ impl<N, E> Scene<N, E> {
         out
     }
 
+    /// Converts orthogonal edge routes into straight polygonal segments that
+    /// run diagonally where clear of boxes and notes (`skinparam linetype
+    /// polyline`, REQ-213). Any indices in `by_hand_edges` at the root are
+    /// left untouched.
+    pub fn apply_polyline(&mut self) {
+        let mut boxes = self.boxes();
+        for note in self.all_notes() {
+            boxes.push(Rect {
+                x: note.x,
+                y: note.y,
+                w: note.w,
+                h: note.h,
+            });
+        }
+        let box_of = |p: Point, rects: &[Rect]| -> Option<usize> {
+            rects.iter().position(|r| {
+                p.0 >= r.x - 2.0
+                    && p.0 <= r.x + r.w + 2.0
+                    && p.1 >= r.y - 2.0
+                    && p.1 <= r.y + r.h + 2.0
+            })
+        };
+        let endpoints: Vec<Option<(Option<usize>, Option<usize>)>> = self
+            .edges
+            .iter()
+            .map(|e| {
+                (e.points.len() >= 2).then(|| {
+                    (
+                        box_of(e.points[0], &boxes),
+                        box_of(e.points[e.points.len() - 1], &boxes),
+                    )
+                })
+            })
+            .collect();
+        let label_rects: Vec<Option<Rect>> = self
+            .edges
+            .iter()
+            .map(|e| {
+                (!e.label.is_empty()).then_some(Rect {
+                    x: e.label_at.0,
+                    y: e.label_at.1,
+                    w: e.label.width,
+                    h: e.label.height,
+                })
+            })
+            .collect();
+
+        for i in 0..self.edges.len() {
+            if self.edges[i].points.len() < 3 {
+                continue;
+            }
+            let keep_track = match endpoints[i] {
+                Some((Some(a), Some(b))) => endpoints.iter().enumerate().any(|(j, other)| {
+                    j != i
+                        && matches!(
+                            *other,
+                            Some((Some(oa), Some(ob))) if (oa == a && ob == b) || (oa == b && ob == a)
+                        )
+                }),
+                _ => false,
+            };
+            let mut obstacles = boxes.clone();
+            for (j, lr) in label_rects.iter().enumerate() {
+                if j != i
+                    && let Some(r) = lr
+                {
+                    obstacles.push(*r);
+                }
+            }
+            let new_pts = crate::curve::to_polyline(&self.edges[i].points, &obstacles, keep_track);
+            self.edges[i].points = new_pts;
+            // Keep the edge's own label clear of the new diagonal segment.
+            let edge = &mut self.edges[i];
+            if !edge.label.is_empty() && edge.points.len() >= 2 {
+                let mid = edge.points.len() / 2;
+                let (a, b) = (edge.points[mid - 1], edge.points[mid]);
+                let mx = (a.0 + b.0) * 0.5;
+                let my = (a.1 + b.1) * 0.5;
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                let len = (dx * dx + dy * dy).sqrt().max(1.0);
+                // Unit normal pointing right/up of the segment.
+                let (mut nx, mut ny) = (-dy / len, dx / len);
+                if edge.label_before == Some(false) || (edge.label_before.is_none() && ny > 0.0) {
+                    nx = -nx;
+                    ny = -ny;
+                }
+                let cx = mx + nx * (edge.label.width * 0.5 + 6.0);
+                let cy = my + ny * (edge.label.height * 0.5 + 4.0);
+                edge.label_at = (cx - edge.label.width * 0.5, cy - edge.label.height * 0.5);
+            }
+        }
+        for node in &mut self.nodes {
+            node.children.apply_polyline();
+        }
+    }
+
     /// Every line drawn in it, through every box in it, laid out with it
     /// or on its own: what a note's tail keeps off, wherever the note is.
     pub fn every_wire(&self) -> Vec<&Wire<E>> {
@@ -1304,6 +1400,16 @@ pub fn onto_outline(rect: Rect, ellipse: bool, points: &mut [Point], at_start: b
         if t < 1.0 {
             let dx = a * reach(t);
             points[at].0 = if p.0 < cx { cx - dx } else { cx + dx };
+        }
+    } else {
+        let (dx, dy) = (q.0 - cx, q.1 - cy);
+        let denom = if ellipse {
+            (dx / a).hypot(dy / b)
+        } else {
+            (dx.abs() / a) + (dy.abs() / b)
+        };
+        if denom > 1e-4 {
+            points[at] = (cx + dx / denom, cy + dy / denom);
         }
     }
 }

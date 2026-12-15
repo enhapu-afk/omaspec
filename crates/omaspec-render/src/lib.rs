@@ -344,6 +344,68 @@ pub fn render_table(
     })
 }
 
+/// Reads a structure or flowchart diagram into a [`omaspec_model::DsmGraph`]
+/// for dependency-matrix (`omaspec matrix`, REQ-207, REQ-208) derivation.
+pub fn read_dsm(
+    source: &str,
+    language: Language,
+    place: Option<&Place>,
+) -> Result<Option<omaspec_model::DsmGraph>, RenderError> {
+    match language {
+        Language::Mermaid => mermaid::dsm_graph(source),
+        Language::PlantUml => {
+            let folder = place.map(include::Folder::new);
+            let includes = folder.as_ref().map(|f| f as &dyn omaspec_uml::Includes);
+            let diagram = omaspec_uml::parse_with(source, includes).map_err(|declined| {
+                RenderError::Unavailable {
+                    line: declined.line,
+                    reason: declined.reason,
+                }
+            })?;
+            Ok(omaspec_model::DsmGraph::from_plantuml_diagram(&diagram))
+        }
+    }
+}
+
+/// Renders a prebuilt [`omaspec_uml::table::Table`] (such as a dependency
+/// matrix, REQ-207) in the look and theme of `source`.
+pub fn render_dsm_table(
+    source: &str,
+    language: Language,
+    place: Option<&Place>,
+    table: &omaspec_uml::table::Table,
+) -> Result<Rendered, RenderError> {
+    let start = Instant::now();
+    let (svg, engine, map) = match language {
+        Language::Mermaid => {
+            let (svg, map) = mermaid::render_dsm_table(source, table)?;
+            (svg, Engine::NativeMermaid, map)
+        }
+        Language::PlantUml => {
+            let folder = place.map(include::Folder::new);
+            let includes = folder.as_ref().map(|f| f as &dyn omaspec_uml::Includes);
+            let (svg, map) =
+                omaspec_uml::render_table(source, includes, table).map_err(|declined| {
+                    RenderError::Unavailable {
+                        line: declined.line,
+                        reason: declined.reason,
+                    }
+                })?;
+            (svg, Engine::NativePlantUml, map)
+        }
+    };
+    let svg = legible_in(&svg, source, engine)?;
+    Ok(Rendered {
+        svg,
+        engine,
+        elapsed: start.elapsed(),
+        map,
+        links: Vec::new(),
+        cards: None,
+        fence: None,
+    })
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     /// The `plantuml` command for the Java fallback; searched in `PATH` if

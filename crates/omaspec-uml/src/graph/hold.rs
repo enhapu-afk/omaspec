@@ -207,7 +207,7 @@ pub(super) fn check(
     holds: &[Same],
 ) -> (Vec<Same>, Vec<(usize, Unheld)>) {
     let mut sets = Sets::new(n);
-    let mut kept = Vec::new();
+    let mut kept_indexed: Vec<(usize, Same)> = Vec::new();
     let mut unheld = Vec::new();
     let frame = |x: usize| within.get(x).copied().flatten();
     let joined_sets = |sets: &mut Sets, a: usize, b: usize| {
@@ -220,7 +220,72 @@ pub(super) fn check(
             (u == ga && v == gb) || (u == gb && v == ga)
         })
     };
-    for (index, hold) in holds.iter().enumerate() {
+
+    // When a chain of same-frame horizontal holds connects the source `u` and
+    // target `v` of a downward edge `u -> v` (e.g. `A -right-> B`,
+    // `B -right-> C`, `A --> C`, REQ-214), defer the hold leaving `u` along
+    // the chain to `v` so `{B, C}` stay side by side below `A`, matching Java
+    // PlantUML; non-conflicting holds keep their exact source order.
+    let same_adj = {
+        let mut adj = vec![Vec::new(); n];
+        for h in holds {
+            if h.node < n && h.beside < n && h.node != h.beside && frame(h.node) == frame(h.beside)
+            {
+                adj[h.node].push(h.beside);
+                adj[h.beside].push(h.node);
+            }
+        }
+        adj
+    };
+    let reaches_without = |start: usize, goal: usize, blocked: usize| -> bool {
+        if start == blocked {
+            return false;
+        }
+        if start == goal {
+            return true;
+        }
+        let mut seen = vec![false; n];
+        seen[blocked] = true;
+        seen[start] = true;
+        let mut stack = vec![start];
+        while let Some(curr) = stack.pop() {
+            for &next in &same_adj[curr] {
+                if next == goal {
+                    return true;
+                }
+                if !seen[next] {
+                    seen[next] = true;
+                    stack.push(next);
+                }
+            }
+        }
+        false
+    };
+    let mut deferred = vec![false; holds.len()];
+    for (idx, h) in holds.iter().enumerate() {
+        let (a, b) = (h.node, h.beside);
+        if a >= n || b >= n || a == b || frame(a) != frame(b) {
+            continue;
+        }
+        for edge in edges {
+            let (u, v) = (edge.from, edge.to);
+            if u >= n || v >= n || u == v || frame(u) != frame(v) || frame(u) != frame(a) {
+                continue;
+            }
+            if (a == u && reaches_without(b, v, u)) || (b == u && reaches_without(a, v, u)) {
+                deferred[idx] = true;
+                break;
+            }
+        }
+    }
+    let order: Vec<usize> = (0..holds.len())
+        .filter(|&i| !deferred[i])
+        .chain((0..holds.len()).filter(|&i| deferred[i]))
+        .collect();
+
+    for index in order {
+        let hold = &holds[index];
+        let kept_now: Vec<Same> = kept_indexed.iter().map(|&(_, h)| h).collect();
         let (a, b) = (hold.node, hold.beside);
         let across = a < n && b < n && frame(a) != frame(b);
         let why = if a >= n || b >= n {
@@ -233,8 +298,8 @@ pub(super) fn check(
             if joined_sets(&mut sets, a, b) {
                 Some(Unheld::Joined)
             } else if hold.after.is_none()
-                || goes_round(&kept, hold)
-                || cross_goes_round(&kept, hold, tree)
+                || goes_round(&kept_now, hold)
+                || cross_goes_round(&kept_now, hold, tree)
             {
                 Some(Unheld::Round)
             } else {
@@ -243,7 +308,7 @@ pub(super) fn check(
         } else if sets.find(a) == sets.find(b) {
             // Already one rank: an order within it all the same (`A -> B`,
             // `C -> B`, `C -> A` stand as `C A B`), unless it goes round.
-            (hold.after.is_none() || goes_round(&kept, hold)).then_some(Unheld::Round)
+            (hold.after.is_none() || goes_round(&kept_now, hold)).then_some(Unheld::Round)
         } else {
             joined_sets(&mut sets, a, b).then_some(Unheld::Joined)
         };
@@ -253,10 +318,13 @@ pub(super) fn check(
                 if !across {
                     sets.join(a, b);
                 }
-                kept.push(*hold);
+                kept_indexed.push((index, *hold));
             }
         }
     }
+    kept_indexed.sort_by_key(|&(idx, _)| idx);
+    unheld.sort_by_key(|&(idx, _)| idx);
+    let kept = kept_indexed.into_iter().map(|(_, h)| h).collect();
     (kept, unheld)
 }
 

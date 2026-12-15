@@ -112,6 +112,9 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, Map), Declined> {
     let misses = lay_by_hand(&arrows, &mut scene, &diagram.frame.by_hand);
     link_notes(&diagram.root, &mut scene, &skin, family)?;
     choices::reach(&diagram.root, &mut scene);
+    if skin.polyline && diagram.frame.by_hand.is_empty() {
+        scene.apply_polyline();
+    }
     // The names of points, then room above for any that stand out over
     // the top, and for notes over the top state, so none reaches the
     // title.

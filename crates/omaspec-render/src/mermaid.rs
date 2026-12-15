@@ -119,6 +119,156 @@ fn fenced_marks(marks: &omaspec_uml::state::Marks, offset: usize) -> omaspec_uml
     }
 }
 
+/// Extracts a dependency matrix graph ([`omaspec_model::DsmGraph`]) from a
+/// Mermaid structure or flowchart diagram (REQ-207).
+pub fn dsm_graph(source: &str) -> Result<Option<omaspec_model::DsmGraph>, RenderError> {
+    if let Some(graph) = omaspec_model::DsmGraph::from_mermaid_uml(source) {
+        return Ok(Some(graph));
+    }
+    let (fenced, offset) = mermaid_body(source);
+    let joined = one_line_init(fenced);
+    let folded = fold_multiline_notes(&joined);
+    let body = folded.as_ref();
+    let is_flow = head::header(body).is_some_and(|header| {
+        head::names(&header, "flowchart")
+            || head::names(&header, "graph")
+            || head::names(&header, "swimlane")
+    });
+    if !is_flow {
+        return Ok(None);
+    }
+    let rewritten = head::header(body)
+        .filter(|header| head::names(header, "swimlane"))
+        .and_then(|_| swimlane::as_flowchart(body));
+    let body = rewritten.as_deref().unwrap_or(body);
+    let result = crate::caught::caught(|| -> Result<Option<omaspec_model::DsmGraph>, Refused> {
+        head::init(body)?;
+        let flowchart_text = layered::readable(body);
+        let mut parsed = parse_mermaid_strict(&flowchart_text)?;
+        layered::restore(&mut parsed.graph);
+        Ok(layered::dsm_graph(&parsed.graph, body, offset))
+    });
+    match result {
+        Ok(Ok(graph)) => Ok(graph),
+        Ok(Err(Refused::Parse(err))) => {
+            let (line, message) = failure::said(&err, body);
+            Err(RenderError::Diagram {
+                engine: Engine::Mermaid,
+                line: line.map(|l| written_from(source, l + offset)),
+                message: layered::unmasked(&message),
+            })
+        }
+        Ok(Err(Refused::Placed(at, message))) => Err(RenderError::Diagram {
+            engine: Engine::Mermaid,
+            line: Some(written_from(source, at + offset)),
+            message,
+        }),
+        Ok(Err(Refused::Said(message))) => Err(RenderError::Diagram {
+            engine: Engine::Mermaid,
+            line: None,
+            message,
+        }),
+        Err(_) => Err(RenderError::Engine {
+            engine: Engine::Mermaid,
+            message: "mmdr crashed on this diagram".into(),
+        }),
+    }
+}
+
+/// Draws an arbitrary [`omaspec_uml::table::Table`] (such as a flowchart's
+/// dependency matrix, REQ-207) in the Mermaid diagram's configured theme.
+pub fn render_dsm_table(
+    source: &str,
+    table: &omaspec_uml::table::Table,
+) -> Result<(String, Map), RenderError> {
+    let (fenced, offset) = mermaid_body(source);
+    let joined = one_line_init(fenced);
+    let body = joined.as_ref();
+    head::init(body).map_err(|e| {
+        let (line, message) = failure::said(&e, body);
+        RenderError::Diagram {
+            engine: Engine::Mermaid,
+            line: line.map(|l| written_from(source, l + offset)),
+            message,
+        }
+    })?;
+    let init = omaspec_core::settings::merged(body);
+    let mut options = RenderOptions::default();
+    if let Some(init) = &init {
+        apply_init(&mut options, init);
+    }
+    let theme = &options.theme;
+    let face = font_name(&theme.font_family).unwrap_or_else(|| crate::fonts::FACE.to_owned());
+    let page = omaspec_uml::parse_color(&theme.background)
+        .ok()
+        .flatten()
+        .unwrap_or(omaspec_uml::Color::WHITE);
+    let head_fill = omaspec_uml::parse_color(&theme.primary_color)
+        .ok()
+        .flatten();
+    let grid = omaspec_uml::parse_color(&theme.primary_border_color)
+        .ok()
+        .flatten()
+        .unwrap_or(omaspec_uml::Color::hex(0x7B88A8));
+    let ink = omaspec_uml::parse_color(&theme.primary_text_color)
+        .ok()
+        .flatten()
+        .unwrap_or(omaspec_uml::Color::hex(0x333333));
+
+    let mut shifted = table.clone();
+    for cell in shifted.rows.iter_mut().flat_map(|row| &mut row.cells) {
+        for (_, line) in &mut cell.lines {
+            *line = line.and_then(|line| line.checked_sub(offset));
+        }
+    }
+
+    let (svg, map) = omaspec_uml::as_mermaid(|| {
+        let mut canvas = omaspec_uml::Canvas::new(&face, false);
+        canvas.sketch(head::hand_drawn(fenced));
+        let family = canvas.family();
+        let mut top = 0.0f32;
+        let title_block = omaspec_uml::front_title(source).map(|(_, title)| {
+            let tfont = omaspec_uml::Font::new(title_size(theme), ink).bold();
+            let block = omaspec_uml::measure_styled(
+                vec![vec![(title.to_owned(), tfont.into())]],
+                tfont,
+                family,
+            );
+            top = block.height + 10.0;
+            block
+        });
+        let look = omaspec_uml::table::Look {
+            font: omaspec_uml::Font::new(theme.font_size, ink),
+            head: head_fill,
+            page: Some(page),
+            grid,
+            round: 4.0,
+            warn: omaspec_uml::Color::hex(0xE8590C),
+        };
+        let cells = omaspec_uml::table::draw(&mut canvas, &shifted, &look, family, top);
+        if let Some(block) = title_block {
+            let (left, right) = canvas.width_span();
+            canvas.part(omaspec_uml::TITLE_PART, |canvas| {
+                canvas.text(
+                    omaspec_uml::Layer::Front,
+                    &block,
+                    ((left + right) * 0.5, 0.0),
+                    omaspec_uml::Align::Center,
+                );
+            });
+        }
+        let map = canvas.place(
+            Map {
+                cells,
+                ..Map::default()
+            },
+            10.0,
+        );
+        (canvas.finish(10.0, Some(page)), map)
+    });
+    Ok((svg, map.shifted(offset)))
+}
+
 /// The state machine `source` as `table`, its state-event matrix, whose
 /// lines are those of the source, drawn in the look of its states.
 pub fn render_table(
@@ -1097,6 +1247,12 @@ fn flowchart_asked(init: Option<&serde_json::Value>) -> layered::Asked {
         grid: init
             .and_then(|init| init.get("layout")?.as_str())
             .is_some_and(|name| name.trim().eq_ignore_ascii_case("grid")),
+        radial: init
+            .and_then(|init| init.get("layout")?.as_str())
+            .is_some_and(|name| {
+                let name = name.trim();
+                name.eq_ignore_ascii_case("elk.radial") || name.eq_ignore_ascii_case("radial")
+            }),
         wrap: number("wrappingWidth")
             .filter(|w| *w >= 1.0)
             .map(|w| w.clamp(1.0, 10_000.0)),

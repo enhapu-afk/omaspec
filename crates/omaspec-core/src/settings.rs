@@ -526,16 +526,19 @@ fn heeded(path: &[String]) -> bool {
 /// drawer, `git_drawn`, and with a value of the kind it takes (a name
 /// that is text, an order that is a number). Any other is as [`heeded`]
 /// says.
-fn carried(setting: &Setting, git_drawn: bool) -> bool {
+fn carried(setting: &Setting, git_drawn: bool, is_flowchart: bool) -> bool {
     match setting.path.as_slice() {
-        // A layout Mermaid knows; Omaspec's own stands for it.
+        // A layout Mermaid knows and Omaspec carries out: layered/dagre/elk
+        // everywhere, grid/onion and elk.radial on flowcharts (REQ-199,
+        // REQ-209, REQ-210). Unimplemented ELK layouts (`elk.stress`,
+        // `elk.mrtree`, `elk.force`, `circular`, …) warn via
+        // `unheeded-setting`.
         [layout] if layout == "layout" => setting.value.as_str().is_some_and(|name| {
             let name = name.trim().to_ascii_lowercase();
-            name == "dagre"
-                || name == "elk"
-                || name.starts_with("elk.")
-                || name == "onion"
-                || name == "grid"
+            matches!(
+                name.as_str(),
+                "dagre" | "elk" | "elk.layered" | "layered" | "onion" | "grid"
+            ) || (is_flowchart && matches!(name.as_str(), "elk.radial" | "radial"))
         }),
         // A marble diagram's numbers within what a picture takes, its
         // switch a switch.
@@ -590,6 +593,13 @@ pub fn unheeded(code: &str) -> Vec<Finding> {
     // setting of the front matter), they are not.
     let (body, _) = crate::lang::mermaid_body(code);
     let git_drawn = omaspec_uml::gitgraph::mermaid_refusal(body, &git_graph(body)).is_none();
+    let body_lines: Vec<&str> = body.lines().collect();
+    let is_flowchart = crate::mermaid_head::head_line(&body_lines).is_some_and(|at| {
+        matches!(
+            crate::mermaid_head::kind_of(body_lines[at]),
+            Some("flowchart" | "graph")
+        ) || crate::mermaid_head::head_in(&body_lines, at) == crate::mermaid_head::Head::Flowchart
+    });
     for setting in front(code).into_iter().chain(init(code)) {
         let name = setting.path.join(".");
         let of_pack = packed
@@ -599,7 +609,7 @@ pub fn unheeded(code: &str) -> Vec<Finding> {
             );
         let message = if of_pack {
             continue;
-        } else if heeded(&setting.path) && carried(&setting, git_drawn) {
+        } else if heeded(&setting.path) && carried(&setting, git_drawn, is_flowchart) {
             match (name.as_str(), setting.value.as_str()) {
                 ("theme", Some(theme))
                     if !THEMES.contains(&theme.trim().to_ascii_lowercase().as_str()) =>
@@ -817,6 +827,48 @@ mod tests {
         let unknown = unheeded("---\nconfig:\n  layout: tidy\n---\nflowchart TD\n  A --> B\n");
         assert_eq!(unknown.len(), 1, "{unknown:?}");
         assert!(unknown[0].message.starts_with("`layout`") && unknown[0].line == 2);
+        // REQ-209: unimplemented ELK layouts warn on the `layout:` line, while
+        // `elk`, `dagre`, `layered`, `grid`, and flowchart `elk.radial` (REQ-210)
+        // stay warning-free.
+        for uncarried in ["elk.stress", "elk.mrtree", "elk.force", "circular"] {
+            let src =
+                format!("---\nconfig:\n  layout: {uncarried}\n---\nflowchart TD\n  A --> B\n");
+            let findings = unheeded(&src);
+            assert_eq!(findings.len(), 1, "{uncarried}: {findings:?}");
+            assert_eq!(findings[0].line, 2, "{uncarried}");
+            assert!(
+                findings[0].message.contains("`layout` is not carried out"),
+                "{uncarried}: {:?}",
+                findings[0]
+            );
+        }
+        // `elk.radial` on a non-flowchart diagram (e.g. stateDiagram-v2) is not
+        // carried out and warns on the `layout:` line.
+        let non_flow_radial =
+            unheeded("---\nconfig:\n  layout: elk.radial\n---\nstateDiagram-v2\n  [*] --> Idle\n");
+        assert_eq!(non_flow_radial.len(), 1, "{non_flow_radial:?}");
+        assert_eq!(non_flow_radial[0].line, 2);
+        assert!(
+            non_flow_radial[0]
+                .message
+                .contains("`layout` is not carried out")
+        );
+        for carried_name in [
+            "elk",
+            "elk.layered",
+            "dagre",
+            "layered",
+            "grid",
+            "elk.radial",
+        ] {
+            let src =
+                format!("---\nconfig:\n  layout: {carried_name}\n---\nflowchart TD\n  A --> B\n");
+            assert!(
+                unheeded(&src).is_empty(),
+                "{carried_name} should not warn: {:?}",
+                unheeded(&src)
+            );
+        }
         // A flowchart's spacing and its curve are carried out (REQ-110).
         let spaced = "%%{init: {\"flowchart\": {\"nodeSpacing\": 150, \"rankSpacing\": 150, \"curve\": \"basis\"}}}%%\nflowchart TD\n  A --> B\n";
         assert!(unheeded(spaced).is_empty(), "{:?}", unheeded(spaced));

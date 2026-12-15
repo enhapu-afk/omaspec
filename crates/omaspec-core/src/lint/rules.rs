@@ -146,6 +146,10 @@ pub const RULES: &[Rule] = &[
         Never("the shape is the writer's, kept for when Mermaid draws it"),
     ),
     rule(
+        "out-of-range",
+        Never("whether to widen the axis range or change the value is the writer's choice"),
+    ),
+    rule(
         "embedded-diagram",
         Never("the engine lacks the diagram inside, not the text"),
     ),

@@ -13,6 +13,42 @@ pub(crate) mod skin;
 pub use draw::draw;
 pub use parse::parse;
 
+/// Draws `table` (a signal-flow dependency matrix, REQ-207) in the look of `diagram`.
+pub fn draw_table(
+    diagram: &Diagram,
+    table: &crate::table::Table,
+) -> Result<(String, crate::map::Map), crate::Declined> {
+    let skin = skin::Skin::from_params(&diagram.frame.skinparams)?;
+    let mut canvas = crate::svg::Canvas::new(&skin.font_name, skin.monochrome);
+    canvas.sketch(skin.sketch);
+    canvas.shadows(skin.shadow);
+    let family = canvas.family();
+    let annotations = crate::annotations::Annotations::new(
+        &diagram.frame,
+        [skin.title, skin.header, skin.footer, skin.caption],
+        family,
+    )?;
+    let page = skin.background.unwrap_or(crate::color::Color::WHITE);
+    let look = crate::table::Look {
+        font: skin.label,
+        head: Some(skin.fill),
+        page: Some(page),
+        grid: skin.border,
+        round: skin.round,
+        warn: crate::color::Color::hex(0xE8590C),
+    };
+    let cells = crate::table::draw(&mut canvas, table, &look, family, annotations.top());
+    annotations.draw(&mut canvas);
+    let map = canvas.place(
+        crate::map::Map {
+            cells,
+            ..crate::map::Map::default()
+        },
+        10.0,
+    );
+    Ok((canvas.finish(10.0, skin.background), map))
+}
+
 use crate::common::Frame;
 
 /// A parsed signal flow.

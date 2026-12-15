@@ -975,3 +975,47 @@ flowchart TD
         "framed: expected proven < assumed < wrong, got proven={proven:?} assumed={assumed:?} wrong={wrong:?}"
     );
 }
+
+/// REQ-211: long feedback edges do not flip the reading direction of a forward
+/// chain (`Plan → Plan check → Execute → Measure → Report` with two back-edges)
+/// in either `TD` or `LR` (Mermaid #8036).
+#[test]
+fn long_back_edges_keep_forward_chain_reading_order() {
+    let body = "\
+  Plan --> Check[Plan check]
+  Check --> Execute
+  Execute --> Measure
+  Measure --> Report
+  Check -->|revise| Plan
+  Report -->|iterate| Plan
+";
+    let td = laid(&format!("flowchart TD\n{body}"));
+    let ys: Vec<f32> = ["Plan", "check", "Execute", "Measure", "Report"]
+        .into_iter()
+        .map(|word| find(&td, word).rect.y)
+        .collect();
+    for pair in ys.windows(2) {
+        assert!(
+            pair[0] < pair[1],
+            "TD forward order must strictly increase downward: {ys:?}"
+        );
+    }
+
+    let lr = laid(&format!("flowchart LR\n{body}"));
+    let xs: Vec<f32> = ["Plan", "check", "Execute", "Measure", "Report"]
+        .into_iter()
+        .map(|word| find(&lr, word).rect.x)
+        .collect();
+    for pair in xs.windows(2) {
+        assert!(
+            pair[0] < pair[1],
+            "LR forward order must strictly increase left-to-right: {xs:?}"
+        );
+    }
+    assert!(
+        crate::mermaid::render(&format!(
+            "---\nconfig:\n  layout: elk\n---\nflowchart TD\n{body}"
+        ))
+        .is_ok()
+    );
+}

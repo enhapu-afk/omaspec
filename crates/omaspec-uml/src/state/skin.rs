@@ -46,8 +46,10 @@ pub struct Skin {
     /// the arrows in the diagram's arrow color; one with a color of its
     /// own keeps it in its head, as in PlantUML.
     pub arrow_head: Option<Color>,
-    /// How far a transition's corners curve; none with `linetype ortho`.
+    /// How far a transition's corners curve; none with `linetype ortho` or `polyline`.
     pub curve: f32,
+    /// `skinparam linetype polyline`: straight diagonal segments (REQ-213).
+    pub polyline: bool,
     pub arrow_font: Font,
     pub note: Look,
     pub title_font: Font,
@@ -111,6 +113,7 @@ impl Default for Skin {
             arrow: Stroke::new(dark, 1.0),
             arrow_head: None,
             curve: crate::curve::RADIUS,
+            polyline: false,
             arrow_font: Font::new(12.0, black),
             note: Look {
                 fill: Some(Color::hex(0xFEFFDD)),
@@ -351,7 +354,11 @@ impl Skin {
                 "backgroundcolor" => (skin.background, skin.page_gradient) = p.fill()?,
                 "arrowcolor" => skin.arrow.color = p.solid()?,
                 "arrowheadcolor" => skin.arrow_head = Some(p.solid()?),
-                "linetype" => skin.curve = crate::curve::linetype(p)?,
+                "linetype" => {
+                    let lt = crate::curve::linetype_kind(p)?;
+                    skin.curve = lt.radius();
+                    skin.polyline = lt == crate::curve::LineType::Polyline;
+                }
                 "arrowthickness" => skin.arrow.width = p.number(0.1, 20.0)?,
                 "arrowstyle" => {
                     skin.arrow.dash = match value.to_ascii_lowercase().as_str() {

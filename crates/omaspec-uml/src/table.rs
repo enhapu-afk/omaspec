@@ -31,6 +31,8 @@ pub struct Table {
     pub corner: String,
     pub columns: Vec<String>,
     pub rows: Vec<Row>,
+    /// Tighter cell padding for large (e.g. 30×30) dependency matrices.
+    pub compact: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -38,7 +40,9 @@ pub struct Row {
     pub head: String,
     /// How deep it sits among the rows: its head steps in so far.
     pub depth: usize,
-    /// One for each column.
+    /// Subgraph or package group banner spanning across all columns (REQ-207).
+    pub group: bool,
+    /// One for each column (empty for a `group` header row).
     pub cells: Vec<Cell>,
 }
 
@@ -58,8 +62,10 @@ pub enum Tone {
     Plain,
     /// Its lines are another row's, in italics.
     Borrowed,
-    /// Its lines contradict each other: framed in `warn`.
+    /// Its lines contradict each other or form a feedback edge: framed in `warn`.
     Warned,
+    /// Diagonal cell (`row == col`) of an adjacency / N² matrix.
+    Diagonal,
 }
 
 /// The colors and the font a table is drawn in.
@@ -84,6 +90,11 @@ pub fn draw(
     family: Family,
     top: f32,
 ) -> Vec<map::Cell> {
+    let (pad_x, pad_y) = if table.compact {
+        (6.0, 4.0)
+    } else {
+        (PAD_X, PAD_Y)
+    };
     let ink = look.font.color;
     let page = look.page.unwrap_or(Color::WHITE);
     let bold = look.font.bold();
@@ -126,8 +137,14 @@ pub fn draw(
     // The widths of the columns, the head column first.
     let mut widths = vec![corner.width];
     widths.extend(columns.iter().map(|b| b.width));
+    let mut max_group_w = 0.0f32;
     for (r, row) in table.rows.iter().enumerate() {
-        widths[0] = widths[0].max(heads[r].width + row.depth as f32 * INDENT);
+        let head_w = heads[r].width + row.depth as f32 * INDENT;
+        if row.group {
+            max_group_w = max_group_w.max(head_w);
+            continue;
+        }
+        widths[0] = widths[0].max(head_w);
         for (c, (lines, from)) in cells[r].iter().enumerate() {
             let wide = lines
                 .iter()
@@ -139,20 +156,24 @@ pub fn draw(
             }
         }
     }
-    let widths: Vec<f32> = widths.iter().map(|w| w + 2.0 * PAD_X).collect();
+    let mut widths: Vec<f32> = widths.iter().map(|w| w + 2.0 * pad_x).collect();
+    let total_before: f32 = widths.iter().sum();
+    if max_group_w + 2.0 * pad_x > total_before {
+        widths[0] += (max_group_w + 2.0 * pad_x) - total_before;
+    }
     let head_h = columns
         .iter()
         .chain([&corner])
         .map(|b| b.height)
         .fold(0.0f32, f32::max)
-        + 2.0 * PAD_Y;
+        + 2.0 * pad_y;
     let heights: Vec<f32> = (0..table.rows.len())
         .map(|r| {
             let tall = cells[r]
                 .iter()
                 .map(|(lines, from)| lines.iter().chain(from).map(|b| b.height).sum::<f32>())
                 .fold(heads[r].height, f32::max);
-            tall + 2.0 * PAD_Y
+            tall + 2.0 * pad_y
         })
         .collect();
     let width: f32 = widths.iter().sum();
@@ -166,6 +187,31 @@ pub fn draw(
         })
         .collect();
     let stroke = Stroke::new(look.grid, 1.0);
+    let group_fill = look.head.unwrap_or_else(|| page.mix(look.grid, 0.14));
+    let diag_fill = page.mix(look.grid, 0.12);
+    let warn_fill = page.mix(look.warn, 0.15);
+
+    // Vertical spans `[y_start, y_end]` across contiguous non-group rows so
+    // vertical column grid lines don't cut through spanning group headers.
+    let mut non_group_spans: Vec<(f32, f32)> = Vec::new();
+    {
+        let mut span_start = Some(top);
+        let mut ry = top + head_h;
+        for (r, row) in table.rows.iter().enumerate() {
+            let rh = heights[r];
+            if row.group {
+                if let Some(s) = span_start.take() {
+                    non_group_spans.push((s, ry));
+                }
+            } else if span_start.is_none() {
+                span_start = Some(ry);
+            }
+            ry += rh;
+        }
+        if let Some(s) = span_start {
+            non_group_spans.push((s, ry));
+        }
+    }
 
     // The heads filled, the cells on the page: the whole table in the
     // heads' fill with its round corners, the cells' part over it, round
@@ -201,6 +247,58 @@ pub fn draw(
                 None,
             );
         }
+        // Group header banners, diagonal cell tints, and feedback cell tints.
+        let mut ry = top + head_h;
+        for (r, row) in table.rows.iter().enumerate() {
+            let rh = heights[r];
+            if row.group {
+                canvas.rect(
+                    Layer::Background,
+                    (1.0, ry, (width - 2.0).max(0.0), rh),
+                    0.0,
+                    Some(group_fill),
+                    None,
+                );
+            } else {
+                for (c, cell) in row.cells.iter().enumerate() {
+                    let Some((&left, &cw)) = lefts.get(c + 1).zip(widths.get(c + 1)) else {
+                        continue;
+                    };
+                    match cell.tone {
+                        Tone::Diagonal => {
+                            canvas.rect(
+                                Layer::Background,
+                                (
+                                    left + 0.5,
+                                    ry + 0.5,
+                                    (cw - 1.0).max(0.0),
+                                    (rh - 1.0).max(0.0),
+                                ),
+                                0.0,
+                                Some(diag_fill),
+                                None,
+                            );
+                        }
+                        Tone::Warned => {
+                            canvas.rect(
+                                Layer::Background,
+                                (
+                                    left + 1.5,
+                                    ry + 1.5,
+                                    (cw - 3.0).max(0.0),
+                                    (rh - 3.0).max(0.0),
+                                ),
+                                3.0,
+                                Some(warn_fill),
+                                None,
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ry += rh;
+        }
         // The grid, each line once.
         let mut y = top + head_h;
         for h in &heights[..heights.len().saturating_sub(1)] {
@@ -208,7 +306,9 @@ pub fn draw(
             canvas.line(Layer::Frames, (0.0, y), (width, y), stroke);
         }
         for left in lefts.iter().skip(2) {
-            canvas.line(Layer::Frames, (*left, top), (*left, top + height), stroke);
+            for &(sy, ey) in &non_group_spans {
+                canvas.line(Layer::Frames, (*left, sy), (*left, ey), stroke);
+            }
         }
     });
     let strong = Stroke::new(look.grid, 1.5);
@@ -219,12 +319,9 @@ pub fn draw(
         strong,
     );
     if widths.len() > 1 {
-        canvas.line(
-            Layer::Frames,
-            (widths[0], top),
-            (widths[0], top + height),
-            strong,
-        );
+        for &(sy, ey) in &non_group_spans {
+            canvas.line(Layer::Frames, (widths[0], sy), (widths[0], ey), strong);
+        }
     }
     canvas.rect(
         Layer::Frames,
@@ -239,7 +336,7 @@ pub fn draw(
     canvas.text(
         Layer::Front,
         &corner,
-        (PAD_X, top + (head_h - corner.height) / 2.0),
+        (pad_x, top + (head_h - corner.height) / 2.0),
         Align::Left,
     );
     for (c, block) in columns.iter().enumerate() {
@@ -259,11 +356,15 @@ pub fn draw(
             Layer::Front,
             head,
             (
-                PAD_X + row.depth as f32 * INDENT,
+                pad_x + row.depth as f32 * INDENT,
                 y + (h - head.height) / 2.0,
             ),
             Align::Left,
         );
+        if row.group {
+            y += h;
+            continue;
+        }
         for (c, cell) in row.cells.iter().enumerate() {
             let Some((lines, from)) = cells[r].get(c) else {
                 continue;
@@ -278,9 +379,9 @@ pub fn draw(
                     Some(Stroke::new(look.warn, 2.0)),
                 );
             }
-            let mut ly = y + PAD_Y;
+            let mut ly = y + pad_y;
             for (block, (_, line)) in lines.iter().zip(&cell.lines) {
-                canvas.text(Layer::Front, block, (left + PAD_X, ly), Align::Left);
+                canvas.text(Layer::Front, block, (left + pad_x, ly), Align::Left);
                 if let Some(line) = line {
                     out.push(map::Cell {
                         rect: Rect {
@@ -295,7 +396,7 @@ pub fn draw(
                 ly += block.height;
             }
             if let Some(from) = from {
-                canvas.text(Layer::Front, from, (left + PAD_X, ly), Align::Left);
+                canvas.text(Layer::Front, from, (left + pad_x, ly), Align::Left);
             }
         }
         y += h;

@@ -399,9 +399,12 @@ impl Painter<'_> {
     /// rounded), and those of its head; none for a hidden arrow, which is
     /// neither drawn nor a line of the map.
     fn laid(&self, edge: &Edge) -> Option<Laid> {
-        let points = self.route(edge);
+        let mut points = self.route(edge);
         if points.len() < 2 || edge.stroke.width <= 0.0 {
             return None;
+        }
+        if self.skin.polyline && points.len() >= 3 {
+            points = crate::curve::to_polyline(&points, &[], true);
         }
         let headed = self.headed(edge);
         let arrive = if headed { HEAD_LENGTH } else { 0.0 };
