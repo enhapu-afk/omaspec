@@ -1916,6 +1916,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlink_out_of_the_folder_is_refused() {
         let root = scratch("symlink");

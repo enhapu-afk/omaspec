@@ -829,7 +829,7 @@ impl Dsm {
         out.push('\n');
 
         let mut prev_group: Option<usize> = None;
-        for r in 0..n {
+        for (r, row) in self.cells.iter().enumerate() {
             if self.node_groups[r] != prev_group {
                 if let Some(gid) = self.node_groups[r] {
                     out.push_str(&format!("| **{}** |", escape(&self.group_title(gid))));
@@ -841,8 +841,7 @@ impl Dsm {
                 prev_group = self.node_groups[r];
             }
             out.push_str(&format!("| {} |", escape(&self.nodes[r])));
-            for c in 0..n {
-                let cell = &self.cells[r][c];
+            for cell in row {
                 out.push_str(&format!(" {} |", escape(&cell.value)));
             }
             out.push('\n');
@@ -867,7 +866,7 @@ impl Dsm {
 
         let mut rows = Vec::new();
         let mut prev_group: Option<usize> = None;
-        for r in 0..n {
+        for (r, row) in self.cells.iter().enumerate() {
             if self.node_groups[r] != prev_group {
                 if let Some(gid) = self.node_groups[r] {
                     rows.push(Row {
@@ -885,9 +884,10 @@ impl Dsm {
                 self.nodes[r].clone()
             };
             let depth = usize::from(self.node_groups[r].is_some());
-            let drawn_cells = (0..n)
-                .map(|c| {
-                    let cell = &self.cells[r][c];
+            let drawn_cells = row
+                .iter()
+                .enumerate()
+                .map(|(c, cell)| {
                     let tone = if cell.feedback {
                         Tone::Warned
                     } else if r == c {
@@ -934,9 +934,8 @@ impl Dsm {
             .collect();
 
         let mut occupied_cells = Vec::new();
-        for r in 0..n {
-            for c in 0..n {
-                let cell = &self.cells[r][c];
+        for (r, row) in self.cells.iter().enumerate() {
+            for (c, cell) in row.iter().enumerate() {
                 if cell.count == 0 {
                     continue;
                 }

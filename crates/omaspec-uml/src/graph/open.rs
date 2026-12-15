@@ -580,8 +580,8 @@ impl<N, E> Scene<N, E> {
             })
             .collect();
 
-        for i in 0..self.edges.len() {
-            if self.edges[i].points.len() < 3 {
+        for (i, edge) in self.edges.iter_mut().enumerate() {
+            if edge.points.len() < 3 {
                 continue;
             }
             let keep_track = match endpoints[i] {
@@ -602,10 +602,8 @@ impl<N, E> Scene<N, E> {
                     obstacles.push(*r);
                 }
             }
-            let new_pts = crate::curve::to_polyline(&self.edges[i].points, &obstacles, keep_track);
-            self.edges[i].points = new_pts;
+            edge.points = crate::curve::to_polyline(&edge.points, &obstacles, keep_track);
             // Keep the edge's own label clear of the new diagonal segment.
-            let edge = &mut self.edges[i];
             if !edge.label.is_empty() && edge.points.len() >= 2 {
                 let mid = edge.points.len() / 2;
                 let (a, b) = (edge.points[mid - 1], edge.points[mid]);

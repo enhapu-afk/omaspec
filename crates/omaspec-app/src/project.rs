@@ -327,7 +327,6 @@ mod tests {
 
     #[test]
     fn git_starts_a_repository_unless_one_is_around_it() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = temp("git");
         let made = create(&dir.join("shop"), Language::PlantUml, true).unwrap();
         match made.git {
@@ -342,10 +341,14 @@ mod tests {
         let hook = dir.join("shop/.git/hooks/pre-commit");
         let text = std::fs::read_to_string(&hook).unwrap();
         assert!(text.contains("exec omaspec check .\n"), "{text}");
-        assert_eq!(
-            std::fs::metadata(&hook).unwrap().permissions().mode() & 0o111,
-            0o111
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&hook).unwrap().permissions().mode() & 0o111,
+                0o111
+            );
+        }
         // A hook that is there already stays, including one of our own
         // written over.
         std::fs::write(&hook, "keep\n").unwrap();

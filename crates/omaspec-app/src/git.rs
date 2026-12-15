@@ -588,8 +588,11 @@ mod tests {
             format!("#!/bin/sh\necho \"$0 $*\" >> {}\n", marker.display()),
         )
         .unwrap();
-        std::fs::set_permissions(&trap, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&trap, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let trap = trap.display().to_string();
         for (key, value) in [
             ("log.showSignature", "true"),
@@ -744,6 +747,7 @@ mod tests {
         write("specs/notes.txt", "not a diagram");
         write("outside.puml", "@startuml\nA -> B\n@enduml\n");
         assert!(git(&["add", "."]) && git(&["commit", "-qm", "one"]));
+        #[cfg(unix)]
         std::os::unix::fs::symlink("door.puml", dir.join("specs/link.puml")).unwrap();
         write("specs/door.puml", "@startuml\n[*] --> Open\n@enduml\n");
         assert!(git(&["add", "."]) && git(&["commit", "-qm", "two"]));
