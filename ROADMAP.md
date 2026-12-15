@@ -391,7 +391,18 @@ colorblind-safe sequential palettes verified to ΔE2000 ≥ 10 under Deuteranopi
 and Protanopia (REQ-200), collision-free timing state comments and 4-row dense
 scaled axis ticks (REQ-201, REQ-165), `@startchart` arrow annotations pointing
 toward data points clear of the x-axis (REQ-202, REQ-203), and left-to-right
-line-chart `--build` animations (REQ-204).
+line-chart `--build` animations (REQ-204). 1.7.7 followed on 2026-12-15 with
+square `N × N` dependency matrices (DSM / Adjacency / N²) in `omaspec matrix`
+and MCP `matrix` across `--order source`, `--order group`, and `--order flow`
+with Tarjan SCC cycle blocks and feedback highlighting (REQ-207, REQ-208),
+crossing-free radial layout (`layout: elk.radial`) for Mermaid flowcharts and
+PlantUML structure diagrams alongside `unheeded-setting` lint warnings for
+uncarried ELK layouts (REQ-209, REQ-210), Mermaid `xychart` outlier clipping and
+`out-of-range` lint warnings (REQ-205), full wrapped target names in the play
+bar across all widths (REQ-206), forward-chain feedback regression tests
+(REQ-211), native PlantUML `skinparam linetype curved`, `spline`, and diagonal
+`polyline` routing (REQ-212, REQ-213), and Java-compatible resolution of
+conflicting `-right->` and `-->` directional hints (REQ-214).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and

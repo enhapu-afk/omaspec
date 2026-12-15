@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7.6: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7.7: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,36 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7.7
+
+- **Dependency Structure Matrix / DSM / N² (REQ-207, REQ-208).** `omaspec matrix`
+  (and MCP `matrix`) now derives square `N × N` dependency matrices from Mermaid
+  flowcharts, blocks, architectures, and class diagrams as well as PlantUML
+  component, structure, and `@startflow` diagrams — without changing the source.
+  Rows are sources, columns are targets, cells show edge labels or edge counts,
+  subgraphs and packages render as spanning group headers, and matrices past 10
+  nodes switch to compact numbered `1..N` columns so 30-node charts stay crisp.
+  `--order source`, `--order group`, and `--order flow` (Tarjan SCC cycle blocks
+  in topological flow order) highlight feedback cells and list `blocks` and
+  `feedback` in JSON.
+- **Radial layout & honest layout lint (REQ-209, REQ-210, REQ-211).**
+  `layout: elk.radial` lays out Mermaid flowcharts and PlantUML component /
+  structure diagrams (`!pragma layout elk.radial` / `skinparam layout
+  elk.radial`) in concentric rings around the root with crossing-free angular
+  sectors and separated disconnected subgraphs. Uncarried ELK layout values
+  (`elk.stress`, `elk.mrtree`, `elk.force`, `circular`, and `elk.radial` on
+  non-flowcharts) emit `unheeded-setting` warnings on the `layout:` line.
+- **Mermaid `xychart` outlier clipping & `out-of-range` lint (REQ-205).** Values
+  outside an explicit `y-axis low --> high` range clip cleanly at the plot area
+  border instead of stretching the canvas, while `lint` emits an `out-of-range`
+  warning on offending data lines.
+- **Play bar wrapping & PlantUML `linetype` / hint parity (REQ-206, REQ-212–214).**
+  Transition target names in the play bar never truncate with `…` or vanish
+  across width changes; PlantUML `skinparam linetype curved` and `spline` draw
+  natively, `polyline` draws straight diagonal segments distinct from `ortho`,
+  and conflicting `A -right-> B`, `B -right-> C`, `A --> C` directional hints
+  place `A` above `[B, C]` like Java PlantUML.
 
 ## New in 1.7.6
 
