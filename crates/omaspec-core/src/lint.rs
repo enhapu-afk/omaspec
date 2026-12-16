@@ -196,6 +196,8 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
                     said,
                 ));
             }
+            // Unknown `after` or `until` task ids in a Mermaid Gantt chart (REQ-219).
+            gantt_unknown_tasks(body, offset, &lines, &mut findings);
             let rows = mermaid_rows(&lines);
             if portable::is_flowchart(&code) {
                 portable::findings(&lines, &rows, &mut findings);
@@ -487,6 +489,65 @@ fn capitalized(text: &str) -> String {
         .next()
         .map(|c| c.to_uppercase().chain(chars).collect())
         .unwrap_or_default()
+}
+
+/// Reports unknown `after` and `until` task ids in a Mermaid Gantt chart,
+/// offering a fix when one declared task id is an edit or two away (REQ-219).
+fn gantt_unknown_tasks(body: &str, offset: usize, lines: &[&str], findings: &mut Vec<Finding>) {
+    for miss in omaspec_uml::gantt::mermaid_unknown_tasks(body) {
+        let row = miss.line + offset;
+        let wanted: Vec<char> = miss.id.chars().collect();
+        let max = if wanted.len() < 5 { 1 } else { 2 };
+        let mut close: Vec<(usize, &str)> = miss
+            .declared
+            .iter()
+            .filter_map(|decl| {
+                let d = distance(&wanted, &decl.chars().collect::<Vec<_>>(), max);
+                (d > 0 && d <= max).then_some((d, decl.as_str()))
+            })
+            .collect();
+        close.sort_by_key(|&(d, name)| (d, name));
+        let unique = match close.as_slice() {
+            [(_, meant)] => Some(*meant),
+            [(d0, meant), (d1, _), ..] if d0 < d1 => Some(*meant),
+            _ => None,
+        };
+        let message = match unique {
+            Some(meant) => format!(
+                "`{} {}` names an unknown task `{}` (did you mean `{meant}`?)",
+                miss.kind, miss.id, miss.id
+            ),
+            None => format!(
+                "`{} {}` names an unknown task `{}`",
+                miss.kind, miss.id, miss.id
+            ),
+        };
+        let fix = unique.and_then(|meant| {
+            lines
+                .get(row)
+                .and_then(|raw| replace_gantt_task_id(raw, &miss.id, meant))
+                .map(|with| Fix::replace(format!("Write {meant}"), row, with))
+        });
+        findings.push(Finding::new("unknown-task", row, Severity::Warning, message).with(fix));
+    }
+}
+
+fn replace_gantt_task_id(raw_line: &str, old_id: &str, new_id: &str) -> Option<String> {
+    let colon = raw_line.find(':')?;
+    let meta = &raw_line[colon + 1..];
+    let id_char = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
+    let mut matches = meta.match_indices(old_id).filter(|&(i, _)| {
+        !id_char(meta[..i].chars().next_back()) && !id_char(meta[i + old_id.len()..].chars().next())
+    });
+    let (first, _) = matches.next()?;
+    matches.next().is_none().then(|| {
+        let abs = colon + 1 + first;
+        format!(
+            "{}{new_id}{}",
+            &raw_line[..abs],
+            &raw_line[abs + old_id.len()..]
+        )
+    })
 }
 
 /// A line without string contents and without a `'` comment, trimmed.
@@ -1690,5 +1751,19 @@ mod tests {
             .collect();
         assert_eq!(fenced_found.len(), 1, "{fenced_found:?}");
         assert_eq!(fenced_found[0].line, 6);
+    }
+
+    #[test]
+    fn gantt_unknown_until_and_after_ids_emit_warning() {
+        let src = "gantt\n  dateFormat HH:mm\n  Prep :prep, 08:00, until shipp\n  Ship :ship, 10:00, 1h\n";
+        let found: Vec<_> = lint(src, Language::Mermaid)
+            .into_iter()
+            .filter(|f| f.code == "unknown-task")
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].line, 2);
+        assert_eq!(found[0].severity, Severity::Warning);
+        assert!(found[0].message.contains("shipp") && found[0].message.contains("ship"));
+        assert!(found[0].fix.is_some());
     }
 }

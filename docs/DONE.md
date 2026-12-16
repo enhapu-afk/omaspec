@@ -7211,3 +7211,39 @@ was open.
       direct downward edge (`A -right-> B`, `B -right-> C`, `A --> C` /
       `-[hidden]->`) place `A` above `[B, C]` like Java PlantUML
       (`graph/hold.rs`, REQ-214).
+- [x] Cycle hold resolution, radial subgraph crossings, CVD-safe pie wedges,
+      peak chart arrows, and curve-only line-chart build sweeps (REQ-215 through
+      REQ-217, REQ-200, REQ-202, REQ-204): competing same-frame horizontal holds
+      resolve via Graphviz/Smetana `minlen=0`/`minlen=1` DAG rank prediction so
+      `A -right-> B`, `B -down-> C`, `C -left-> A` keeps `[A, B]` on the top row
+      with `C` below (`graph/hold.rs`, REQ-215); Mermaid `layout: elk.radial`
+      places subgraphs on their radial rings and routes cross-border edges to
+      inner nodes (`layered/radial.rs`, REQ-216, REQ-210); Mermaid `pie` uses a
+      12-slice lightness-staggered CVD-safe palette keeping every adjacent and
+      wrap-around wedge pair at ΔE2000 ≥ 10 under Deuteranopia and Protanopia
+      (`mermaid/pie.rs`, REQ-200); `@startchart` `annotation … <<arrow>>`
+      reserves headroom above `y0` near peak values so arrows always point
+      downward toward their data point (`plot/draw.rs`, REQ-202); `omaspec play
+      --build` on line charts keeps the title, axes, ticks, and grid static from
+      frame 0 while sweeping only the data series horizontally left-to-right
+      (`building/frame.rs`, `export/building.js`, REQ-217, REQ-204).
+- [x] Mermaid class visibility markers, intraday `HH:mm` Gantt charts with
+      `unknown-task` lint, subnormal and many-slice pie charts, and flowchart
+      `white-space:nowrap` styles (REQ-218 through REQ-221, REQ-027): Mermaid
+      `classDiagram` preserves leading `+`, `-`, `#`, `~` visibility markers
+      (with or without trailing spaces and alongside `~T~` generics) as literal
+      text without Creole list or tilde-escape corruption (`structure/mermaid`,
+      `structure/draw/measure.rs`, REQ-218); Mermaid `gantt` supports intraday
+      `dateFormat HH:mm` (`H:mm`, `HH:mm:ss`) with clock ticks, minute/hour
+      durations and `tickInterval`, keeps unknown `until` task ids compact, and
+      reports unknown `after`/`until` task ids via `unknown-task` with typo
+      autofixes (`gantt/axis.rs`, `gantt/draw.rs`, `gantt/mermaid.rs`, `lint`,
+      REQ-219); Mermaid `pie` normalizes decimal mantissa and base-10 exponent
+      so equal tiny values below `f32`/`f64` subnormals still draw proportional
+      wedges (`pie.rs`, REQ-220), expands to a 24-color high-contrast CVD-safe
+      palette (contrast ≥ 1.7 on white, ΔE2000 ≥ 10 across `k = 2..=24`) while
+      growing the pie radius beside tall single-column legends (`mermaid/pie.rs`,
+      `pie.rs`, REQ-221); Mermaid flowcharts honor `white-space:nowrap` (and
+      `pre`/`normal`) in `style` and `classDef` and emit `unheeded-setting`
+      warnings on unsupported CSS properties (`mermaid/layered`, `settings.rs`,
+      REQ-027).

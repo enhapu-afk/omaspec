@@ -24,8 +24,138 @@ use super::{Bar, Diagram, Marks, Row};
 use crate::common::{Frame, keyword, text_at};
 use crate::source::starts_with_ci;
 
-/// The widest chart the PlantUML drawer will paint, in days.
+/// The widest chart the PlantUML drawer will paint, in days (or minutes on
+/// an intraday `HH:mm` axis, REQ-219).
 const MAX_DAYS: i64 = 3660;
+const MAX_MINUTES: i64 = 43_200;
+
+/// An `after` or `until` reference in a Mermaid `gantt` chart that names a
+/// task id declared nowhere in the chart (REQ-219).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownTask {
+    pub line: usize,
+    pub kind: &'static str,
+    pub id: String,
+    pub declared: Vec<String>,
+}
+
+fn is_intraday_format(text: &str) -> bool {
+    matches!(text.trim(), "HH:mm" | "H:mm" | "HH:mm:ss" | "H:mm:ss")
+}
+
+/// Every `after` or `until` task id in a Mermaid `gantt` chart that does not
+/// match any declared (or auto-numbered `taskN`) task in the chart (REQ-219).
+pub fn mermaid_unknown_tasks(source: &str) -> Vec<UnknownTask> {
+    let src = scan(source);
+    let Some((header, rest)) = src.lines.split_first() else {
+        return Vec::new();
+    };
+    if !header.1.eq_ignore_ascii_case("gantt") {
+        return Vec::new();
+    }
+    let mut all_keys = std::collections::HashSet::new();
+    let mut written_keys = Vec::new();
+    let mut refs: Vec<(usize, &'static str, String)> = Vec::new();
+    let mut in_descr = false;
+    let mut auto: u32 = 0;
+    for (line, text) in rest {
+        if in_descr {
+            if text.contains('}') {
+                in_descr = false;
+            }
+            continue;
+        }
+        if starts_with_ci(text, "accDescr") && text.contains('{') && !text.contains('}') {
+            in_descr = true;
+            continue;
+        }
+        if crate::click::click(text).is_some()
+            || starts_with_ci(text, "accTitle")
+            || starts_with_ci(text, "accDescr")
+            || keyword(text, "click").is_some()
+            || keyword(text, "todayMarker").is_some()
+            || text.eq_ignore_ascii_case("topAxis")
+            || keyword(text, "title").is_some()
+            || keyword(text, "dateFormat").is_some()
+            || keyword(text, "excludes").is_some()
+            || keyword(text, "includes").is_some()
+            || keyword(text, "inclusiveEndDates").is_some()
+            || keyword(text, "axisFormat").is_some()
+            || keyword(text, "tickInterval").is_some()
+            || keyword(text, "weekday").is_some()
+            || keyword(text, "weekend").is_some()
+            || keyword(text, "section").is_some()
+        {
+            continue;
+        }
+        let Some((label, meta)) = text.split_once(':') else {
+            continue;
+        };
+        if label.trim().is_empty() {
+            continue;
+        }
+        let mut parts: Vec<&str> = meta.split(',').map(str::trim).collect();
+        while let Some(part) = parts.first().copied() {
+            if part.is_empty() {
+                break;
+            }
+            if matches!(
+                part.to_ascii_lowercase().as_str(),
+                "done" | "active" | "crit" | "milestone" | "vert"
+            ) {
+                parts.remove(0);
+            } else {
+                break;
+            }
+        }
+        let (key_opt, start_opt, end_opt) = match parts.as_slice() {
+            [end] => (None, None, Some(*end)),
+            [start, end] => (None, Some(*start), Some(*end)),
+            [key, start, end] => {
+                if key.is_empty() {
+                    continue;
+                }
+                (Some(*key), Some(*start), Some(*end))
+            }
+            _ => continue,
+        };
+        match key_opt {
+            Some(k) => {
+                all_keys.insert(k.to_owned());
+                if !written_keys.iter().any(|w| w == k) {
+                    written_keys.push(k.to_owned());
+                }
+            }
+            None => {
+                auto += 1;
+                all_keys.insert(format!("task{auto}"));
+            }
+        }
+        if let Some(start) = start_opt
+            && let Some(after) = keyword(start, "after")
+        {
+            for id in after.split_whitespace() {
+                refs.push((*line, "after", id.to_owned()));
+            }
+        }
+        if let Some(end) = end_opt
+            && let Some(until) = keyword(end, "until")
+        {
+            for id in until.split_whitespace() {
+                refs.push((*line, "until", id.to_owned()));
+            }
+        }
+    }
+    refs.into_iter()
+        .filter(|(_, _, id)| !all_keys.contains(id))
+        .map(|(line, kind, id)| UnknownTask {
+            line,
+            kind,
+            id,
+            declared: written_keys.clone(),
+        })
+        .collect()
+}
 
 /// The Gantt chart `source` describes, or `None` when it is not a `gantt`
 /// or it uses a construct this reader refuses.
@@ -63,7 +193,10 @@ fn read(source: &str) -> Result<Diagram, Stop> {
     if let Some(reason) = src.front {
         return Err(Stop::At(reason));
     }
-    let mut chart = Chart::new(src.title);
+    let intraday = rest
+        .iter()
+        .any(|(_, text)| keyword(text, "dateFormat").is_some_and(is_intraday_format));
+    let mut chart = Chart::new(src.title, intraday);
     for (line, text) in rest {
         chart.line(*line, text).map_err(Stop::At)?;
     }
@@ -157,6 +290,7 @@ fn unquote(text: &str) -> String {
 struct Chart {
     title: Option<crate::common::Text>,
     dated: bool,
+    intraday: bool,
     inclusive: bool,
     days: Days,
     in_descr: bool,
@@ -285,10 +419,11 @@ enum Item {
 }
 
 impl Chart {
-    fn new(title: Option<crate::common::Text>) -> Self {
+    fn new(title: Option<crate::common::Text>, intraday: bool) -> Self {
         Self {
             title,
             dated: false,
+            intraday,
             inclusive: false,
             days: Days::new(),
             in_descr: false,
@@ -298,6 +433,7 @@ impl Chart {
             clicks: Vec::new(),
             axis: super::Axis {
                 week_start: 7,
+                minutes: intraday,
                 ..super::Axis::default()
             },
         }
@@ -339,7 +475,8 @@ impl Chart {
             return Ok(());
         }
         if let Some(rest) = keyword(text, "dateFormat") {
-            if rest != "YYYY-MM-DD" {
+            let intraday = is_intraday_format(rest);
+            if rest != "YYYY-MM-DD" && !intraday {
                 return Err(Reason {
                     line,
                     what: "a date format",
@@ -352,12 +489,26 @@ impl Chart {
                 });
             }
             self.dated = true;
+            self.intraday = intraday;
+            self.axis.minutes = intraday;
             return Ok(());
         }
         if let Some(rest) = keyword(text, "excludes") {
+            if self.intraday {
+                return Err(Reason {
+                    line,
+                    what: "an excluded day",
+                });
+            }
             return self.exclude(rest, line);
         }
         if let Some(rest) = keyword(text, "includes") {
+            if self.intraday {
+                return Err(Reason {
+                    line,
+                    what: "an included day",
+                });
+            }
             return self.include(rest, line);
         }
         if let Some(rest) = keyword(text, "inclusiveEndDates") {
@@ -380,9 +531,13 @@ impl Chart {
             self.axis.format = Some(rest.to_owned());
             return Ok(());
         }
-        // A tick finer than a day has no column of its own.
         if let Some(rest) = keyword(text, "tickInterval") {
-            self.axis.every = Some(super::axis::every(rest).map_err(|()| Reason {
+            let every = if self.intraday {
+                super::axis::every_intraday(rest)
+            } else {
+                super::axis::every(rest)
+            };
+            self.axis.every = Some(every.map_err(|()| Reason {
                 line,
                 what: "a tick interval",
             })?);
@@ -505,12 +660,16 @@ impl Chart {
             parts.remove(0);
         }
         let (key, start, end) = match parts.as_slice() {
-            [end] => (None, Start::Previous, end_of(end, line)?),
-            [start, end] => (None, start_of(start, line)?, end_of(end, line)?),
+            [end] => (None, Start::Previous, end_of(end, line, self.intraday)?),
+            [start, end] => (
+                None,
+                start_of(start, line, self.intraday)?,
+                end_of(end, line, self.intraday)?,
+            ),
             [key, start, end] => (
                 Some((*key).to_owned()),
-                start_of(start, line)?,
-                end_of(end, line)?,
+                start_of(start, line, self.intraday)?,
+                end_of(end, line, self.intraday)?,
             ),
             _ => {
                 return Err(Reason {
@@ -563,11 +722,12 @@ impl Chart {
 
     fn finish(mut self) -> Result<Diagram, Reason> {
         self.days.prepare();
-        let places = resolve(&self.tasks, &self.days, self.inclusive)?;
+        let places = resolve(&self.tasks, &self.days, self.inclusive, self.intraday)?;
         let origin = places.iter().map(|place| place.start).min();
+        let max_span = if self.intraday { MAX_MINUTES } else { MAX_DAYS };
         if let Some(low) = origin {
             let high = places.iter().map(|place| place.end).max().unwrap_or(low);
-            if high.saturating_sub(low) > MAX_DAYS {
+            if high.saturating_sub(low) > max_span {
                 let index = (0..places.len())
                     .max_by_key(|&index| {
                         let place = &places[index];
@@ -678,21 +838,29 @@ fn closed_days(days: &Days, places: &[Place]) -> Vec<i64> {
     closed
 }
 
-fn start_of(text: &str, line: usize) -> Result<Start, Reason> {
+fn start_of(text: &str, line: usize, intraday: bool) -> Result<Start, Reason> {
     if let Some(rest) = keyword(text, "after") {
         return Ok(Start::After(ids(rest, line)?));
     }
-    Ok(Start::Date(date_of(text, line)?))
+    if intraday {
+        Ok(Start::Date(time_of(text, line)?))
+    } else {
+        Ok(Start::Date(date_of(text, line)?))
+    }
 }
 
-fn end_of(text: &str, line: usize) -> Result<End, Reason> {
+fn end_of(text: &str, line: usize, intraday: bool) -> Result<End, Reason> {
     if let Some(rest) = keyword(text, "until") {
         return Ok(End::Until(ids(rest, line)?));
     }
-    if let Some(days) = duration(text, line)? {
-        return Ok(End::Days(days));
+    if let Some(span) = duration(text, line, intraday)? {
+        return Ok(End::Days(span));
     }
-    Ok(End::Date(date_of(text, line)?))
+    if intraday {
+        Ok(End::Date(time_of(text, line)?))
+    } else {
+        Ok(End::Date(date_of(text, line)?))
+    }
 }
 
 fn ids(text: &str, line: usize) -> Result<Vec<String>, Reason> {
@@ -706,9 +874,12 @@ fn ids(text: &str, line: usize) -> Result<Vec<String>, Reason> {
     Ok(ids)
 }
 
-/// Whole days, or `None` when `text` is not a duration.
-/// A unit this day scale cannot place is an error.
-fn duration(text: &str, line: usize) -> Result<Option<i64>, Reason> {
+/// Whole days (or minutes when `intraday`), or `None` when `text` is not a
+/// duration. A unit the active scale cannot place is an error.
+fn duration(text: &str, line: usize, intraday: bool) -> Result<Option<i64>, Reason> {
+    if intraday {
+        return intraday_duration(text, line);
+    }
     let Some((number, unit)) = split_unit(text) else {
         return Ok(None);
     };
@@ -739,6 +910,60 @@ fn duration(text: &str, line: usize) -> Result<Option<i64>, Reason> {
         line,
         what: "a chart past 3660 days",
     })
+}
+
+fn intraday_duration(text: &str, line: usize) -> Result<Option<i64>, Reason> {
+    let text = text.trim();
+    let unit_start = text
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(text.len());
+    if unit_start == 0 || unit_start == text.len() {
+        return Ok(None);
+    }
+    let (number, unit) = (&text[..unit_start], text[unit_start..].trim());
+    if !is_number(number) || !unit.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Ok(None);
+    }
+    let refuse = |what| Err(Reason { line, what });
+    let factor: f64 = match unit {
+        "m" | "min" | "mins" | "minute" | "minutes" => 1.0,
+        "h" | "H" | "hr" | "hrs" | "hour" | "hours" => 60.0,
+        "d" | "D" | "day" | "days" => 1440.0,
+        "w" | "W" | "week" | "weeks" => 7.0 * 1440.0,
+        "s" | "S" | "sec" | "secs" | "second" | "seconds" => {
+            let Ok(f) = number.parse::<f64>() else {
+                return refuse("a duration");
+            };
+            if !f.is_finite() || f < 0.0 {
+                return refuse("a duration");
+            }
+            let mins = if f == 0.0 {
+                0
+            } else {
+                ((f / 60.0).ceil() as i64).max(1)
+            };
+            return Ok(Some(mins));
+        }
+        "M" => return refuse("a month"),
+        "y" | "Y" => return refuse("a year"),
+        "ms" | "MS" | "Ms" | "mS" => return refuse("a duration in milliseconds"),
+        _ => return Ok(None),
+    };
+    let Ok(f) = number.parse::<f64>() else {
+        return refuse("a duration");
+    };
+    if !f.is_finite() || f < 0.0 {
+        return refuse("a duration");
+    }
+    let scaled = f * factor;
+    if (scaled - scaled.round()).abs() > 1e-4 {
+        return refuse("a fraction");
+    }
+    let mins = scaled.round() as i64;
+    if mins > MAX_MINUTES {
+        return refuse("a chart past 3660 days");
+    }
+    Ok(Some(mins))
 }
 
 fn split_unit(text: &str) -> Option<(&str, &str)> {
@@ -776,6 +1001,37 @@ fn is_number(text: &str) -> bool {
         }
     }
     digit
+}
+
+fn time_of(text: &str, line: usize) -> Result<i64, Reason> {
+    clock_minutes(text).ok_or(Reason {
+        line,
+        what: "a time",
+    })
+}
+
+fn clock_minutes(text: &str) -> Option<i64> {
+    let mut parts = text.trim().split(':');
+    let h_str = parts.next()?;
+    let m_str = parts.next()?;
+    let s_str = parts.next();
+    if parts.next().is_some()
+        || !(1..=2).contains(&h_str.len())
+        || m_str.len() != 2
+        || s_str.is_some_and(|s| s.len() != 2)
+    {
+        return None;
+    }
+    let h: i64 = h_str.parse().ok()?;
+    let m: i64 = m_str.parse().ok()?;
+    let s: i64 = match s_str {
+        Some(s) => s.parse().ok()?,
+        None => 0,
+    };
+    if !(0..=99).contains(&h) || !(0..=59).contains(&m) || !(0..=59).contains(&s) {
+        return None;
+    }
+    Some(h * 60 + m + i64::from(s >= 30))
 }
 
 fn date_of(text: &str, line: usize) -> Result<i64, Reason> {
@@ -820,7 +1076,12 @@ struct Place {
     shown: i64,
 }
 
-fn resolve(tasks: &[Raw], days: &Days, inclusive: bool) -> Result<Vec<Place>, Reason> {
+fn resolve(
+    tasks: &[Raw],
+    days: &Days,
+    inclusive: bool,
+    intraday: bool,
+) -> Result<Vec<Place>, Reason> {
     let mut places = vec![None; tasks.len()];
     for _ in 0..=tasks.len() {
         let mut progress = false;
@@ -828,7 +1089,15 @@ fn resolve(tasks: &[Raw], days: &Days, inclusive: bool) -> Result<Vec<Place>, Re
             if places[index].is_some() {
                 continue;
             }
-            if let Some(place) = place_one(&tasks[index], tasks, &places, index, days, inclusive)? {
+            if let Some(place) = place_one(
+                &tasks[index],
+                tasks,
+                &places,
+                index,
+                days,
+                inclusive,
+                intraday,
+            )? {
                 places[index] = Some(place);
                 progress = true;
             }
@@ -858,6 +1127,7 @@ fn place_one(
     index: usize,
     days: &Days,
     inclusive: bool,
+    intraday: bool,
 ) -> Result<Option<Place>, Reason> {
     let start = match &task.start {
         Start::Date(day) => Some(*day),
@@ -870,7 +1140,7 @@ fn place_one(
             }
             places[index - 1].map(|place| place.end)
         }
-        Start::After(ids) => edge(ids, tasks, places, task.line, false)?,
+        Start::After(ids) => edge(ids, tasks, places, task.line)?,
     };
     let Some(start) = start else {
         return Ok(None);
@@ -881,7 +1151,16 @@ fn place_one(
             line: task.line,
             what: "a chart past 3660 days",
         })?),
-        End::Until(ids) => edge(ids, tasks, places, task.line, true)?,
+        End::Until(ids) => {
+            let fallback = if task.milestone || task.vert {
+                start
+            } else if intraday {
+                start.saturating_add(60)
+            } else {
+                start.saturating_add(1)
+            };
+            until_edge(ids, tasks, places, fallback)
+        }
     };
     let Some(mut end) = end else {
         return Ok(None);
@@ -909,14 +1188,13 @@ fn place_one(
     Ok(Some(Place { start, end, shown }))
 }
 
-/// The latest end (`start` of an `after`) or the earliest start (`until`).
-/// `None` while a named task is not placed yet.
+/// The latest end (`start` of an `after`). `None` while a named task is not
+/// placed yet.
 fn edge(
     ids: &[String],
     tasks: &[Raw],
     places: &[Option<Place>],
     line: usize,
-    until: bool,
 ) -> Result<Option<i64>, Reason> {
     let mut found: Option<i64> = None;
     for id in ids {
@@ -929,14 +1207,39 @@ fn edge(
         let Some(place) = places[index] else {
             return Ok(None);
         };
-        let time = if until { place.start } else { place.end };
         found = Some(match found {
-            None => time,
-            Some(got) if until => got.min(time),
-            Some(got) => got.max(time),
+            None => place.end,
+            Some(got) => got.max(place.end),
         });
     }
     Ok(found)
+}
+
+/// The earliest start (`until`). Unknown task ids are reported by `lint`
+/// (`unknown-task`) and fall back to a single unit (`fallback`) instead of
+/// blowing up the chart width or handing the diagram to mmdr (REQ-219).
+fn until_edge(
+    ids: &[String],
+    tasks: &[Raw],
+    places: &[Option<Place>],
+    fallback: i64,
+) -> Option<i64> {
+    let known: Vec<usize> = ids
+        .iter()
+        .filter_map(|id| tasks.iter().position(|task| task.key == *id))
+        .collect();
+    if known.is_empty() {
+        return Some(fallback);
+    }
+    let mut found: Option<i64> = None;
+    for index in known {
+        let place = places[index]?;
+        found = Some(match found {
+            None => place.start,
+            Some(got) => got.min(place.start),
+        });
+    }
+    found
 }
 
 #[cfg(test)]
@@ -1357,5 +1660,54 @@ mod tests {
         assert!(from_mermaid("sequenceDiagram\nA->>B: hi\n").is_none());
         assert_eq!(mermaid_refusal("sequenceDiagram\nA->>B: hi\n"), None);
         assert!(from_mermaid("gantt\n").is_some());
+    }
+
+    /// REQ-219: `dateFormat HH:mm` draws clock times on the axis instead of
+    /// falling back to mmdr's raw numbers, and an unknown `until` id stays
+    /// compact and reports `mermaid_unknown_tasks` without stretching width.
+    #[test]
+    fn intraday_hh_mm_gantt_draws_clock_times_and_keeps_unknown_until_compact() {
+        let source = "\
+gantt
+  title Morning Shift
+  dateFormat HH:mm
+  axisFormat %H:%M
+  section Ops
+  Prep :prep, 08:00, until typo_target
+  Deploy :dep, 09:30, 90m
+  Verify :after dep, 1.5h
+  Done :milestone, m, 12:30, 0m
+";
+        let diagram = chart(source);
+        assert!(diagram.axis.minutes);
+        let svg = draw(&diagram).unwrap();
+        assert!(
+            svg.contains(">08:00<") || svg.contains(">09:00<"),
+            "expected HH:mm clock times on axis: {svg}"
+        );
+        assert!(
+            svg.contains(">10:00<") && svg.contains(">12:00<"),
+            "expected hourly clock times on axis: {svg}"
+        );
+        assert!(
+            !svg.contains(">376<") && !svg.contains(">752<"),
+            "must not show mmdr raw minute offsets: {svg}"
+        );
+        let width: f32 = svg
+            .split("width=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .and_then(|w| w.parse().ok())
+            .expect("svg width");
+        assert!(
+            width < 900.0,
+            "unknown until id must not stretch chart width (got {width}px)"
+        );
+        let misses = super::mermaid_unknown_tasks(source);
+        assert_eq!(misses.len(), 1, "{misses:?}");
+        assert_eq!(
+            (misses[0].line, misses[0].kind, misses[0].id.as_str()),
+            (5, "until", "typo_target")
+        );
     }
 }

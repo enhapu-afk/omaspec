@@ -132,6 +132,10 @@ pub const RULES: &[Rule] = &[
     ),
     rule("unknown-icon", Where("the set has one name near it")),
     rule(
+        "unknown-task",
+        Where("one task's id is near it, written once on its line"),
+    ),
+    rule(
         "faint-color",
         Where(
             "the color to change is a text's on its own fill, or a line's on the page: black or white, whichever reads",

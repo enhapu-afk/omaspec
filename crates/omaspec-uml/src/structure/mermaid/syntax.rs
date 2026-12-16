@@ -148,8 +148,17 @@ pub(super) fn member_of(text: &str, line: usize) -> Result<Member, Reason> {
     } else {
         Slot::Attribute
     };
+    // Keep a leading visibility marker (`+`, `-`, `#`, `~`) separate from
+    // Mermaid `~T~` generic conversion so `~List~int~ items` converts `~int~`
+    // to `<int>` while keeping its leading `~` (REQ-218).
+    let formatted = match crate::structure::sign_of(&rest) {
+        Some(sign) if !rest[1..].trim_start().is_empty() => {
+            format!("{sign}{}", angled(&rest[1..]))
+        }
+        _ => angled(&rest),
+    };
     Ok(Member::Text {
-        text: text_at(&angled(&rest), line),
+        text: text_at(&formatted, line),
         italic,
         underline,
         slot,

@@ -221,67 +221,56 @@ pub(super) fn check(
         })
     };
 
-    // When a chain of same-frame horizontal holds connects the source `u` and
-    // target `v` of a downward edge `u -> v` (e.g. `A -right-> B`,
-    // `B -right-> C`, `A --> C`, REQ-214), defer the hold leaving `u` along
-    // the chain to `v` so `{B, C}` stay side by side below `A`, matching Java
-    // PlantUML; non-conflicting holds keep their exact source order.
-    let same_adj = {
-        let mut adj = vec![Vec::new(); n];
+    // When same-frame horizontal holds compete over downward edges so not all
+    // of them can share a rank (e.g. REQ-214 `A -right-> B`, `B -right-> C`,
+    // `A --> C` vs REQ-215 `A -right-> B`, `B -down-> C`, `C -left-> A`),
+    // predict each box's rank using Graphviz/Smetana's `minlen=0` (left ->
+    // right) and `minlen=1` (downward) DAG constraints and keep holds whose
+    // endpoints share a predicted rank ahead of those stretched across ranks.
+    // Diagrams without indirect hold conflicts keep strict written order.
+    let directly_joined = |a: usize, b: usize| {
+        edges
+            .iter()
+            .any(|e| (e.from == a && e.to == b) || (e.from == b && e.to == a))
+    };
+    let has_indirect_conflict = {
+        let mut trial = Sets::new(n);
+        let mut conflict = false;
         for h in holds {
-            if h.node < n && h.beside < n && h.node != h.beside && frame(h.node) == frame(h.beside)
-            {
-                adj[h.node].push(h.beside);
-                adj[h.beside].push(h.node);
-            }
-        }
-        adj
-    };
-    let reaches_without = |start: usize, goal: usize, blocked: usize| -> bool {
-        if start == blocked {
-            return false;
-        }
-        if start == goal {
-            return true;
-        }
-        let mut seen = vec![false; n];
-        seen[blocked] = true;
-        seen[start] = true;
-        let mut stack = vec![start];
-        while let Some(curr) = stack.pop() {
-            for &next in &same_adj[curr] {
-                if next == goal {
-                    return true;
-                }
-                if !seen[next] {
-                    seen[next] = true;
-                    stack.push(next);
-                }
-            }
-        }
-        false
-    };
-    let mut deferred = vec![false; holds.len()];
-    for (idx, h) in holds.iter().enumerate() {
-        let (a, b) = (h.node, h.beside);
-        if a >= n || b >= n || a == b || frame(a) != frame(b) {
-            continue;
-        }
-        for edge in edges {
-            let (u, v) = (edge.from, edge.to);
-            if u >= n || v >= n || u == v || frame(u) != frame(v) || frame(u) != frame(a) {
+            let (a, b) = (h.node, h.beside);
+            if a >= n || b >= n || a == b || frame(a) != frame(b) {
                 continue;
             }
-            if (a == u && reaches_without(b, v, u)) || (b == u && reaches_without(a, v, u)) {
-                deferred[idx] = true;
-                break;
+            if trial.find(a) != trial.find(b) {
+                if joined_sets(&mut trial, a, b) {
+                    if !directly_joined(a, b) {
+                        conflict = true;
+                        break;
+                    }
+                } else {
+                    trial.join(a, b);
+                }
             }
         }
-    }
-    let order: Vec<usize> = (0..holds.len())
-        .filter(|&i| !deferred[i])
-        .chain((0..holds.len()).filter(|&i| deferred[i]))
-        .collect();
+        conflict
+    };
+    let order: Vec<usize> = if has_indirect_conflict {
+        let ranks = predicted_ranks(n, within, edges, holds);
+        let is_deferred = |idx: usize| {
+            let h = &holds[idx];
+            h.node < n
+                && h.beside < n
+                && h.node != h.beside
+                && frame(h.node) == frame(h.beside)
+                && ranks[h.node] != ranks[h.beside]
+        };
+        (0..holds.len())
+            .filter(|&i| !is_deferred(i))
+            .chain((0..holds.len()).filter(|&i| is_deferred(i)))
+            .collect()
+    } else {
+        (0..holds.len()).collect()
+    };
 
     for index in order {
         let hold = &holds[index];
@@ -326,6 +315,103 @@ pub(super) fn check(
     unheld.sort_by_key(|&(idx, _)| idx);
     let kept = kept_indexed.into_iter().map(|(_, h)| h).collect();
     (kept, unheld)
+}
+
+/// Predicts each box's rank under Graphviz/Smetana's `minlen=1` (downward) and
+/// `minlen=0` (left-to-right horizontal) DAG constraints so competing
+/// same-frame holds resolve identically to Java PlantUML (REQ-214, REQ-215).
+fn predicted_ranks(
+    n: usize,
+    within: &[Option<usize>],
+    edges: &[Edge],
+    holds: &[Same],
+) -> Vec<usize> {
+    let frame = |x: usize| within.get(x).copied().flatten();
+    let mut raw: Vec<(usize, usize, usize)> = Vec::new();
+    for edge in edges {
+        let (u, v) = (edge.from, edge.to);
+        if u < n && v < n && u != v && frame(u) == frame(v) {
+            raw.push((u, v, 1));
+        }
+    }
+    for h in holds {
+        let (a, b) = (h.node, h.beside);
+        if a < n && b < n && a != b && frame(a) == frame(b) {
+            let (left, right) = match h.after {
+                Some(true) => (b, a),
+                Some(false) => (a, b),
+                None => (b.min(a), b.max(a)),
+            };
+            raw.push((left, right, 0));
+        }
+    }
+    let mut adj = vec![Vec::new(); n];
+    for (ei, &(u, v, _)) in raw.iter().enumerate() {
+        adj[u].push((v, ei));
+    }
+    let mut state = vec![0u8; n];
+    let mut rev = vec![false; raw.len()];
+    let mut post = Vec::with_capacity(n);
+    fn dfs(
+        u: usize,
+        adj: &[Vec<(usize, usize)>],
+        state: &mut [u8],
+        rev: &mut [bool],
+        post: &mut Vec<usize>,
+    ) {
+        state[u] = 1;
+        for &(v, ei) in &adj[u] {
+            if state[v] == 1 {
+                rev[ei] = true;
+            } else if state[v] == 0 {
+                dfs(v, adj, state, rev, post);
+            }
+        }
+        state[u] = 2;
+        post.push(u);
+    }
+    for i in 0..n {
+        if state[i] == 0 {
+            dfs(i, &adj, &mut state, &mut rev, &mut post);
+        }
+    }
+    post.reverse();
+    let mut dag_out = vec![Vec::new(); n];
+    let mut in_deg = vec![0usize; n];
+    for (&(u, v, w), &reversed) in raw.iter().zip(&rev) {
+        let (s, t) = if reversed { (v, u) } else { (u, v) };
+        dag_out[s].push((t, w));
+        in_deg[t] += 1;
+    }
+    let mut r_min = vec![0usize; n];
+    for &u in &post {
+        let base = r_min[u];
+        for &(v, w) in &dag_out[u] {
+            r_min[v] = r_min[v].max(base + w);
+        }
+    }
+    const INF: usize = usize::MAX / 2;
+    let mut r_max: Vec<usize> = r_min
+        .iter()
+        .zip(&dag_out)
+        .map(|(&rm, out)| if out.is_empty() { rm } else { INF })
+        .collect();
+    for &u in post.iter().rev() {
+        for &(v, w) in &dag_out[u] {
+            r_max[u] = r_max[u].min(r_max[v].saturating_sub(w));
+        }
+    }
+    r_min
+        .iter()
+        .enumerate()
+        .map(|(i, &rm)| {
+            if in_deg[i] >= dag_out[i].len() && in_deg[i] > 0 && r_max[i] < INF / 2 {
+                r_max[i]
+            } else {
+                rm
+            }
+        })
+        .collect()
 }
 
 /// Whether `hold` orders two sibling frames (or a frame and a box) at their

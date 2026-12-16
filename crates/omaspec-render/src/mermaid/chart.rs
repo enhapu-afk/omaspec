@@ -30,7 +30,7 @@ fn look(theme: &Theme, source: &str) -> Option<Look> {
         })
         .unwrap_or(false);
     let palette = if custom {
-        pie::palette(theme, &stock)?
+        pie::palette(theme, &stock, source)?
     } else {
         chart::PALETTE
             .into_iter()

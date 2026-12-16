@@ -2060,3 +2060,54 @@ fn conflicting_right_and_down_hints_put_source_above_pair() {
         "non-conflicting row must stay unchanged: a={a:?} b={b:?} c={c:?}"
     );
 }
+
+/// REQ-215: a cycle of `A -right-> B`, `B -down-> C`, `C -left-> A` keeps `A`
+/// and `B` side by side on the top row and places `C` below `B`, matching
+/// Java PlantUML (no regression from REQ-214).
+#[test]
+fn right_down_left_cycle_places_third_box_below_top_row() {
+    for src in [
+        "@startuml\n[A] -right-> [B]\n[B] -down-> [C]\n[C] -left-> [A]\n@enduml\n",
+        "@startuml\n[A] -right-> [B]\n[C] -left-> [A]\n[B] -down-> [C]\n@enduml\n",
+        "@startuml\nclass A\nclass B\nclass C\nA -right-> B\nB -down-> C\nC -left-> A\n@enduml\n",
+    ] {
+        let scene = scene_of(src);
+        let find = |name: &str| {
+            scene
+                .nodes
+                .iter()
+                .find(|n| n.item.name == name)
+                .unwrap_or_else(|| panic!("missing {name} in {src}"))
+                .rect
+        };
+        let (a, b, c) = (find("A"), find("B"), find("C"));
+        assert!(
+            (a.y - b.y).abs() < 1.0 && a.right() < b.x,
+            "A and B must stand side by side on the top row for:\n{src}\na={a:?} b={b:?} c={c:?}"
+        );
+        assert!(
+            c.y > a.bottom() && c.y > b.bottom(),
+            "C must stand below A and B (not top-right) for:\n{src}\na={a:?} b={b:?} c={c:?}"
+        );
+    }
+
+    // State machine variant of the same cycle (`meta-down` style).
+    let (_, state_map) = crate::render_mapped(
+        "@startuml\nstate A\nstate B\nstate C\nA -right-> B\nB -down-> C\nC -left-> A\n@enduml\n",
+        None,
+    )
+    .unwrap();
+    let place = |name: &str| {
+        state_map
+            .places
+            .iter()
+            .find(|p| p.name == name)
+            .unwrap()
+            .rect
+    };
+    let (sa, sb, sc) = (place("A"), place("B"), place("C"));
+    assert!(
+        (sa.y - sb.y).abs() < 1.0 && sa.right() < sb.x && sc.y > sb.bottom(),
+        "state cycle must keep A and B on top row with C below: a={sa:?} b={sb:?} c={sc:?}"
+    );
+}

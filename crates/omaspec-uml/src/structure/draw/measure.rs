@@ -177,7 +177,7 @@ pub(super) fn measure_element(
             (skin.monochrome, family),
         )?
     } else {
-        rows_of(el, &look, family, left, marks)?
+        rows_of(el, &look, family, left, marks, skin.upright)?
     };
     // A figure's band between its stereotypes and its name, as PlantUML
     // 1.2026 draws an actor's and a boundary's.
@@ -639,6 +639,7 @@ pub(super) fn rows_of(
     family: Family,
     left: bool,
     marks: Option<(&[Color], f32)>,
+    mermaid: bool,
 ) -> Result<(Vec<Row>, usize), Declined> {
     let head = |block| {
         if left {
@@ -732,7 +733,26 @@ pub(super) fn rows_of(
             } => {
                 let split = signed.and_then(|_| mark::split(text));
                 let written = split.as_ref().map_or(text, |(_, rest)| rest);
-                let block = written.measure_written(look.member, family)?;
+                let block = if mermaid && !breaks(member) {
+                    // Mermaid class members are literal text, not PlantUML
+                    // Creole: keep `# double price`, `~ pkg`, and `- name`
+                    // verbatim instead of Creole lists or tilde escapes (REQ-218).
+                    let style = Style::from(look.member);
+                    let lines = written
+                        .value
+                        .split('\n')
+                        .map(|line| vec![(line.to_owned(), style)])
+                        .collect();
+                    text::styled(lines, look.member, family).written_on(written.line)
+                } else if signed.is_none() && !breaks(member) && mark::split(text).is_some() {
+                    let escaped = crate::common::Text {
+                        value: format!("~{}", text.value),
+                        ..text.clone()
+                    };
+                    escaped.measure_written(look.member, family)?
+                } else {
+                    written.measure_written(look.member, family)?
+                };
                 let block = restyle(block, look.member, family, *italic, *underline);
                 let block = ruled(block, look.border);
                 if block.is_empty() {

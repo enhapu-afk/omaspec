@@ -20,7 +20,7 @@ pub use crate::common::Skinparam;
 pub use axis::{Axis, Every};
 pub use draw::{draw, draw_mapped};
 pub use locale::Language;
-pub use mermaid::{from_mermaid, mermaid_refusal};
+pub use mermaid::{UnknownTask, from_mermaid, mermaid_refusal, mermaid_unknown_tasks};
 pub use parse::parse;
 
 use crate::color::Color;

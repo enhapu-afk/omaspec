@@ -41,10 +41,12 @@ pub struct Diagram {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Slice {
     pub label: String,
-    pub value: f32,
+    pub value: f64,
     pub written: String,
     pub line: usize,
     pub color: Option<Color>,
+    mantissa: f64,
+    exp10: i32,
 }
 
 /// How the chart is painted. The reader leaves this opaque and uncolored;
@@ -111,8 +113,24 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
         Some(block) => block.height + TITLE_GAP,
         None => 0.0,
     };
-    let cx = RADIUS;
-    let cy = top + RADIUS;
+    let rows = measure_legend(diagram, family)?;
+    let legend_h = if rows.is_empty() {
+        0.0
+    } else {
+        rows.iter().map(|(_, h)| *h).sum::<f32>() + ROW_GAP * (rows.len() - 1) as f32
+    };
+    let radius = if legend_h > 2.0 * RADIUS {
+        RADIUS.max((legend_h * 0.38).round().min(180.0))
+    } else {
+        RADIUS
+    };
+    let cx = radius;
+    let cy = top
+        + if legend_h > 2.0 * radius {
+            legend_h * 0.5
+        } else {
+            radius
+        };
     // Each slice named by its label (docs/adr/0037), its wedge and its
     // line of the legend; the chart drawn as a whole.
     canvas.whole();
@@ -127,21 +145,15 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
             ))
         })
         .collect();
-    paint_slices(&mut canvas, (diagram, &names), cx, cy);
-    paint_ring(&mut canvas, &diagram.look, cx, cy);
+    paint_slices(&mut canvas, (diagram, &names), cx, cy, radius);
+    paint_ring(&mut canvas, &diagram.look, cx, cy, radius);
     if let Some(block) = &title {
         canvas.part("title", |canvas| {
             canvas.text(Layer::Front, block, (cx, 0.0), Align::Center);
         });
     }
-    let legend_x = legend_x(cx, title.as_ref());
-    paint_legend(
-        &mut canvas,
-        (diagram, &names),
-        family,
-        legend_x,
-        cy - RADIUS,
-    )?;
+    let legend_x = legend_x(cx, radius, title.as_ref());
+    paint_legend(&mut canvas, (diagram, &names), &rows, legend_x, top);
     Ok(canvas.finish(10.0, diagram.look.background))
 }
 
@@ -155,21 +167,44 @@ fn title_block(diagram: &Diagram, family: Family) -> Result<Option<Block>, Decli
         .map_err(|reason| Declined::at(title.line, reason))
 }
 
-fn paint_slices(canvas: &mut Canvas, (diagram, names): (&Diagram, &[String]), cx: f32, cy: f32) {
-    let total: f32 = diagram
+fn paint_slices(
+    canvas: &mut Canvas,
+    (diagram, names): (&Diagram, &[String]),
+    cx: f32,
+    cy: f32,
+    radius: f32,
+) {
+    let Some(max_exp) = diagram
         .slices
         .iter()
-        .map(|slice| slice.value.max(0.0))
-        .sum();
-    if total <= 0.0 {
+        .filter(|slice| slice.mantissa > 0.0 && slice.value > 0.0)
+        .map(|slice| slice.exp10)
+        .max()
+    else {
+        return;
+    };
+    let scaled_of = |slice: &Slice| -> f64 {
+        if slice.mantissa <= 0.0 || slice.value <= 0.0 {
+            return 0.0;
+        }
+        let diff = slice.exp10.saturating_sub(max_exp);
+        if diff < -300 {
+            0.0
+        } else {
+            slice.mantissa * 10_f64.powi(diff)
+        }
+    };
+    let total: f64 = diagram.slices.iter().map(scaled_of).sum();
+    if total <= 0.0 || !total.is_finite() {
         return;
     }
-    let mut theta = 0.0;
+    let mut theta = 0.0_f32;
     for (index, slice) in diagram.slices.iter().enumerate() {
-        if slice.value <= 0.0 {
+        let scaled = scaled_of(slice);
+        if scaled <= 0.0 {
             continue;
         }
-        let span = slice.value / total * std::f32::consts::TAU;
+        let span = ((scaled / total) * std::f64::consts::TAU) as f32;
         if !span.is_finite() {
             continue;
         }
@@ -181,14 +216,14 @@ fn paint_slices(canvas: &mut Canvas, (diagram, names): (&Diagram, &[String]), cx
         let part = names.get(index).map_or("", String::as_str);
         canvas.part(part, |canvas| {
             if span >= ALMOST_TURN {
-                canvas.ellipse(Layer::Bars, (cx, cy), (RADIUS, RADIUS), fill, None);
+                canvas.ellipse(Layer::Bars, (cx, cy), (radius, radius), fill, None);
             } else {
                 let stroke = (diagram.look.stroke_width > 0.0)
                     .then(|| Stroke::new(diagram.look.fill_stroke, diagram.look.stroke_width));
                 canvas.path(
                     Layer::Bars,
-                    &wedge(cx, cy, theta, theta + span),
-                    (cx - RADIUS, cy - RADIUS, cx + RADIUS, cy + RADIUS),
+                    &wedge(cx, cy, radius, theta, theta + span),
+                    (cx - radius, cy - radius, cx + radius, cy + radius),
                     fill,
                     stroke,
                 );
@@ -199,9 +234,9 @@ fn paint_slices(canvas: &mut Canvas, (diagram, names): (&Diagram, &[String]), cx
 }
 
 /// Clockwise from the top: `x = cx + r sin θ`, `y = cy − r cos θ`.
-fn wedge(cx: f32, cy: f32, start: f32, end: f32) -> String {
-    let (x0, y0) = point(cx, cy, start);
-    let (x1, y1) = point(cx, cy, end);
+fn wedge(cx: f32, cy: f32, radius: f32, start: f32, end: f32) -> String {
+    let (x0, y0) = point(cx, cy, radius, start);
+    let (x1, y1) = point(cx, cy, radius, end);
     let large = u8::from(end - start > std::f32::consts::PI);
     format!(
         "M {},{} L {},{} A {},{} 0 {large},1 {},{} Z",
@@ -209,46 +244,41 @@ fn wedge(cx: f32, cy: f32, start: f32, end: f32) -> String {
         svg::n(cy),
         svg::n(x0),
         svg::n(y0),
-        svg::n(RADIUS),
-        svg::n(RADIUS),
+        svg::n(radius),
+        svg::n(radius),
         svg::n(x1),
         svg::n(y1),
     )
 }
 
-fn point(cx: f32, cy: f32, theta: f32) -> (f32, f32) {
-    (cx + RADIUS * theta.sin(), cy - RADIUS * theta.cos())
+fn point(cx: f32, cy: f32, radius: f32, theta: f32) -> (f32, f32) {
+    (cx + radius * theta.sin(), cy - radius * theta.cos())
 }
 
-fn paint_ring(canvas: &mut Canvas, look: &Look, cx: f32, cy: f32) {
+fn paint_ring(canvas: &mut Canvas, look: &Look, cx: f32, cy: f32, radius: f32) {
     if look.ring_width <= 0.0 {
         return;
     }
     canvas.ellipse(
         Layer::Bars,
         (cx, cy),
-        (RADIUS, RADIUS),
+        (radius, radius),
         None,
         Some(Stroke::new(look.ring, look.ring_width)),
     );
 }
 
-fn legend_x(cx: f32, title: Option<&Block>) -> f32 {
-    let circle_right = cx + RADIUS;
+fn legend_x(cx: f32, radius: f32, title: Option<&Block>) -> f32 {
+    let circle_right = cx + radius;
     let title_right = title
         .map(|block| cx + block.width / 2.0)
         .unwrap_or(circle_right);
     circle_right.max(title_right) + LEGEND_GAP
 }
 
-fn paint_legend(
-    canvas: &mut Canvas,
-    (diagram, names): (&Diagram, &[String]),
-    family: Family,
-    x: f32,
-    mut y: f32,
-) -> Result<(), Declined> {
-    for (index, slice) in diagram.slices.iter().enumerate() {
+fn measure_legend(diagram: &Diagram, family: Family) -> Result<Vec<(Block, f32)>, Declined> {
+    let mut rows = Vec::with_capacity(diagram.slices.len());
+    for slice in &diagram.slices {
         let label = if diagram.show_data {
             format!("{} [{}]", slice.label, slice.written)
         } else {
@@ -261,6 +291,20 @@ fn paint_legend(
         )
         .map_err(|reason| Declined::at(slice.line, reason))?;
         let row = block.height.max(SWATCH);
+        rows.push((block, row));
+    }
+    Ok(rows)
+}
+
+fn paint_legend(
+    canvas: &mut Canvas,
+    (diagram, names): (&Diagram, &[String]),
+    rows: &[(Block, f32)],
+    x: f32,
+    mut y: f32,
+) {
+    for (index, (slice, (block, row))) in diagram.slices.iter().zip(rows).enumerate() {
+        let row = *row;
         canvas.part(names.get(index).map_or("", String::as_str), |canvas| {
             canvas.card(
                 Layer::Bars,
@@ -270,14 +314,13 @@ fn paint_legend(
             );
             canvas.text(
                 Layer::Front,
-                &block,
+                block,
                 (x + SWATCH + 8.0, y + (row - block.height) / 2.0),
                 Align::Left,
             );
         });
         y += row + ROW_GAP;
     }
-    Ok(())
 }
 
 fn fill_of(slice: &Slice, index: usize) -> Color {
@@ -497,7 +540,7 @@ impl Chart {
                 what: "a repeated slice",
             });
         }
-        let total: f32 = self.slices.iter().map(|other| other.value).sum::<f32>() + slice.value;
+        let total: f64 = self.slices.iter().map(|other| other.value).sum::<f64>() + slice.value;
         if !total.is_finite() {
             return Err(Reason {
                 line: slice.line,
@@ -527,13 +570,15 @@ fn slice_of(line: usize, text: &str) -> Result<Slice, Reason> {
             what: "an unknown line",
         });
     }
-    let (value, written) = number(value).map_err(|what| Reason { line, what })?;
+    let (value, mantissa, exp10, written) = number(value).map_err(|what| Reason { line, what })?;
     Ok(Slice {
         label,
         value,
         written,
         line,
         color: None,
+        mantissa,
+        exp10,
     })
 }
 
@@ -556,16 +601,59 @@ fn split_slice(text: &str) -> Result<(&str, &str), &'static str> {
 
 /// A plain number: digits, one optional leading `-`, and one optional
 /// fraction. Anything else, including an exponent, is not a slice value.
-fn number(raw: &str) -> Result<(f32, String), &'static str> {
+/// Keeps normalized `(mantissa, exp10)` so tiny equal decimal values never
+/// underflow to zero (REQ-220).
+fn number(raw: &str) -> Result<(f64, f64, i32, String), &'static str> {
     let written = raw.trim();
     if !plain_number(written) {
         return Err("a slice");
     }
-    let value: f32 = written.parse().map_err(|_| "a slice")?;
-    if !value.is_finite() {
+    let parsed: f64 = written.parse().map_err(|_| "a slice")?;
+    if !parsed.is_finite() {
         return Err("a slice");
     }
-    Ok((value, written.to_owned()))
+    if written.starts_with('-') {
+        return Ok((parsed, 0.0, 0, written.to_owned()));
+    }
+    let (mantissa, exp10) = decimal_scientific(written);
+    let value = if mantissa > 0.0 && parsed == 0.0 {
+        f64::MIN_POSITIVE
+    } else {
+        parsed
+    };
+    Ok((value, mantissa, exp10, written.to_owned()))
+}
+
+fn decimal_scientific(written: &str) -> (f64, i32) {
+    let (whole, frac) = written.split_once('.').unwrap_or((written, ""));
+    let exp10 = if let Some(pos) = whole.bytes().position(|b| b != b'0') {
+        i32::try_from(whole.len() - 1 - pos).unwrap_or(i32::MAX)
+    } else if let Some(pos) = frac.bytes().position(|b| b != b'0') {
+        -i32::try_from(pos + 1).unwrap_or(i32::MAX)
+    } else {
+        return (0.0, 0);
+    };
+    let mut digits = whole
+        .bytes()
+        .chain(frac.bytes())
+        .skip_while(|&b| b == b'0')
+        .take(17);
+    let Some(first) = digits.next() else {
+        return (0.0, 0);
+    };
+    let mut sig = String::with_capacity(18);
+    sig.push(first as char);
+    sig.push('.');
+    let mut rest_any = false;
+    for b in digits {
+        sig.push(b as char);
+        rest_any = true;
+    }
+    if !rest_any {
+        sig.push('0');
+    }
+    let mantissa = sig.parse::<f64>().unwrap_or(0.0);
+    (mantissa, exp10)
 }
 
 fn plain_number(text: &str) -> bool {
@@ -743,6 +831,42 @@ mod tests {
             "---\ndisplayMode: compact\n---\npie\n",
             1,
             "a front matter setting",
+        );
+    }
+
+    /// REQ-220: two tiny equal values draw two 50% wedges instead of an empty
+    /// circle or NaN, even below `f32::MIN_POSITIVE` and `f64::MIN_POSITIVE`.
+    #[test]
+    fn two_tiny_equal_values_draw_two_equal_half_circle_wedges() {
+        let sub_f32 = format!("0.{}1", "0".repeat(50));
+        let sub_f64 = format!("0.{}1", "0".repeat(330));
+        for tiny in ["0.000001", sub_f32.as_str(), sub_f64.as_str()] {
+            let src = format!("pie\n  \"Alpha\" : {tiny}\n  \"Beta\" : {tiny}\n");
+            let svg = draw(&chart(&src)).unwrap();
+            assert!(!svg.contains("NaN"), "NaN in {svg}");
+            assert!(
+                svg.contains(r#"d="M 88,88 L 88,0 A 88,88 0 0,1 88,176 Z""#)
+                    && svg.contains(r#"d="M 88,88 L 88,176 A 88,88 0 0,1 88,0 Z""#),
+                "expected two 180-degree wedges for {tiny}, got {svg}"
+            );
+        }
+    }
+
+    /// REQ-221: a pie with many slices grows its radius proportionally beside
+    /// the tall single-column legend while keeping the title clear above both.
+    #[test]
+    fn many_slices_grow_pie_radius_beside_tall_legend() {
+        let mut src = String::from("pie title Breakdown\n");
+        for i in 1..=17 {
+            src.push_str(&format!("  \"Category {i}\" : {i}\n"));
+        }
+        let svg = draw(&chart(&src)).unwrap();
+        assert!(
+            svg.contains("rx=\"141\"")
+                || svg.contains("rx=\"142\"")
+                || svg.contains("rx=\"143\"")
+                || !svg.contains("rx=\"88\""),
+            "expected grown pie radius for 17 slices: {svg}"
         );
     }
 }

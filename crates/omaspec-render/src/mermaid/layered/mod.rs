@@ -748,6 +748,9 @@ struct Tree<'a> {
     labels: Vec<Option<bool>>,
     /// Explicit `@{ row, column }` grid coordinates per node id (REQ-199).
     grid_cells: HashMap<String, (Option<i32>, Option<i32>)>,
+    /// Node ids with `white-space: nowrap` (or `pre`) from `classDef` / `style`
+    /// (REQ-027 addendum).
+    nowrap: HashSet<String>,
 }
 
 /// Where a transition is laid out: the container that holds both ends,
@@ -893,6 +896,7 @@ fn prepare<'a>(
         ranks,
         labels: vec![None; graph.edges.len()],
         grid_cells: fix.grid_cells.clone(),
+        nowrap: nowrap_nodes(graph, source),
     };
     tree.walk(Spot::Root, &mut Vec::new());
     let mut meets = Vec::with_capacity(graph.edges.len());
@@ -1386,8 +1390,9 @@ fn measure_leaf(tree: &Tree, id: &str, palette: &Palette, family: Family) -> Opt
     let (title, description, width, height) = match kind {
         Kind::Node(shape) => {
             let font = Font::new(palette.size, look.text);
+            let wrap_w = (!tree.nowrap.contains(id)).then(|| wrap(palette));
             let title = tied(
-                label::measure(&node.label, font, family, Some(wrap(palette))),
+                label::measure(&node.label, font, family, wrap_w),
                 tree.written.nodes.get(id).copied(),
             );
             let (width, height) = shape.size(title.width, title.height, palette.padding);
@@ -1483,4 +1488,179 @@ fn stack_height(title: &Block, description: &[Block]) -> f32 {
     description
         .iter()
         .fold(title.height, |height, block| height + block.height)
+}
+
+/// Resolves `white-space: nowrap` / `pre` / `normal` across `classDef` and
+/// `style` statements in `source` using Mermaid's cascade (`classDef default`,
+/// node classes, then direct `style`, REQ-027 addendum).
+fn nowrap_nodes(graph: &Graph, source: &str) -> HashSet<String> {
+    let mut class_ws: HashMap<String, bool> = HashMap::new();
+    let mut node_ws: HashMap<String, bool> = HashMap::new();
+    let mut lines = source.lines().peekable();
+    if lines.peek().is_some_and(|l| l.trim() == "---") {
+        lines.next();
+        for l in lines.by_ref() {
+            if l.trim() == "---" {
+                break;
+            }
+        }
+    }
+    for raw in lines {
+        let stripped = strip_mermaid_comment(raw);
+        for stmt in split_outside_quotes(stripped, ';') {
+            let stmt = stmt.trim();
+            let (is_class_def, rest) = if let Some(r) = strip_keyword(stmt, "classDef") {
+                (true, r)
+            } else if let Some(r) = strip_keyword(stmt, "style") {
+                (false, r)
+            } else {
+                continue;
+            };
+            let Some((targets, props)) = split_style_targets(rest) else {
+                continue;
+            };
+            let mut ws: Option<bool> = None;
+            for prop in split_css_props(props) {
+                let Some((k, v)) = prop.split_once(':') else {
+                    continue;
+                };
+                if k.trim().eq_ignore_ascii_case("white-space") {
+                    let val = v.trim().trim_end_matches(';').trim();
+                    if val.eq_ignore_ascii_case("nowrap") || val.eq_ignore_ascii_case("pre") {
+                        ws = Some(true);
+                    } else if val.eq_ignore_ascii_case("normal") {
+                        ws = Some(false);
+                    }
+                }
+            }
+            if let Some(flag) = ws {
+                let map = if is_class_def {
+                    &mut class_ws
+                } else {
+                    &mut node_ws
+                };
+                for target in targets {
+                    map.insert(target, flag);
+                }
+            }
+        }
+    }
+    if class_ws.is_empty() && node_ws.is_empty() {
+        return HashSet::new();
+    }
+    let default_ws = class_ws.get("default").copied().unwrap_or(false);
+    let mut out = HashSet::new();
+    for id in graph.nodes.keys() {
+        let mut nw = default_ws;
+        if let Some(classes) = graph.node_classes.get(id) {
+            for cls in classes {
+                if let Some(&flag) = class_ws.get(cls) {
+                    nw = flag;
+                }
+            }
+        }
+        if let Some(&flag) = node_ws.get(id) {
+            nw = flag;
+        }
+        if nw {
+            out.insert(id.clone());
+        }
+    }
+    out
+}
+
+fn strip_keyword<'a>(stmt: &'a str, kw: &str) -> Option<&'a str> {
+    let rest = stmt.strip_prefix(kw)?;
+    rest.starts_with(char::is_whitespace)
+        .then(|| rest.trim_start())
+}
+
+fn strip_mermaid_comment(raw: &str) -> &str {
+    let mut quote = None;
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'%' && bytes.get(i + 1) == Some(&b'%') => return &raw[..i],
+            None => {}
+        }
+        i += 1;
+    }
+    raw
+}
+
+fn split_outside_quotes(text: &str, sep: char) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut quote = None;
+    let mut start = 0;
+    for (i, ch) in text.char_indices() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch == sep => {
+                out.push(&text[start..i]);
+                start = i + ch.len_utf8();
+            }
+            None => {}
+        }
+    }
+    out.push(&text[start..]);
+    out
+}
+
+fn split_style_targets(mut rest: &str) -> Option<(Vec<String>, &str)> {
+    let mut targets = Vec::new();
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            return None;
+        }
+        let token = rest.split_whitespace().next()?;
+        if token.contains(':') {
+            break;
+        }
+        if !token
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ',' | '.'))
+        {
+            return None;
+        }
+        for part in token.split(',') {
+            let part = part.trim();
+            if !part.is_empty() {
+                targets.push(part.to_owned());
+            }
+        }
+        rest = &rest[token.len()..];
+    }
+    (!targets.is_empty()).then_some((targets, rest))
+}
+
+fn split_css_props(props: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in split_outside_quotes(props, ',') {
+        let part = raw.trim().trim_end_matches(';').trim();
+        if part.is_empty() {
+            continue;
+        }
+        let continues_dash = !part.contains(':')
+            && out.last().is_some_and(|prev| {
+                prev.split_once(':')
+                    .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("stroke-dasharray"))
+            });
+        if continues_dash {
+            if let Some(last) = out.last_mut() {
+                last.push(' ');
+                last.push_str(part);
+            }
+        } else {
+            out.push(part.to_owned());
+        }
+    }
+    out
 }

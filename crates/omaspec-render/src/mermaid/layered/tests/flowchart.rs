@@ -837,6 +837,38 @@ fn classdef_fill_none_stroke_none_draws_natively() {
     assert!(!rect.contains("stroke="), "no stroke: {rect}");
 }
 
+/// REQ-027 addendum: `white-space:nowrap` in `style` or `classDef` disables
+/// automatic word wrapping on the styled node while leaving unstyled nodes
+/// wrapped at the default width.
+#[test]
+fn style_and_classdef_white_space_nowrap_prevent_label_wrapping() {
+    let long = "This is a long flowchart label that normally wraps across multiple lines at two hundred pixels";
+    let wrapped_src = format!("flowchart TD\n  A[\"{long}\"] --> B[Done]\n");
+    let nowrap_src = format!(
+        "flowchart TD\n  A[\"{long}\"] --> B[Done]\n  style A fill:#eef,white-space:nowrap\n"
+    );
+    let wrapped_scene = laid(&wrapped_src);
+    let nowrap_scene = laid(&nowrap_src);
+    let w_a = find(&wrapped_scene, "flowchart");
+    let nw_a = find(&nowrap_scene, "flowchart");
+    assert!(
+        w_a.item.title.lines.len() >= 2,
+        "expected wrapped label to span >=2 lines, got {}",
+        w_a.item.title.lines.len()
+    );
+    assert_eq!(
+        nw_a.item.title.lines.len(),
+        1,
+        "expected white-space:nowrap label to stay on 1 line"
+    );
+    assert!(
+        nw_a.rect.w > w_a.rect.w + 150.0,
+        "expected nowrap box ({}) to be wider than wrapped box ({})",
+        nw_a.rect.w,
+        w_a.rect.w
+    );
+}
+
 /// REQ-181: outer double quotes in `-->|"..."|` are stripped when rendering
 /// the edge label, while inner quoted phrases stay intact.
 #[test]

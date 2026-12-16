@@ -564,14 +564,48 @@ pub(super) fn uncovered(picture: &Picture, script: &Script, at: f32) -> String {
         from + (to - from) * grown
     };
     let soft = 10.0;
-    let body = sized(picture, inner(&picture.svg));
     if picture.across {
+        // REQ-217: keep chart title, axes, ticks, labels, and grid static and
+        // whole from frame 0; apply the horizontal left-to-right reveal mask
+        // only to `<g id="lines">` and non-frame data series groups.
+        let map_local = |(x, y): (f32, f32)| -> (f32, f32) {
+            let mut pt = usvg::tiny_skia_path::Point::from_xy(x, y);
+            if let Some(inv) = picture.lines_group.and_then(|t| t.invert()) {
+                inv.map_point(&mut pt);
+            }
+            (pt.x, pt.y)
+        };
+        let (x0, y0) = map_local((0.0, 0.0));
+        let (x1, y1) = map_local((w, h));
+        let local_a = map_local((edge - soft, 0.0)).0;
+        let local_b = map_local((edge, 0.0)).0;
+        let full_w = (x1 - x0).max(1.0);
+        let full_h = (y1 - y0).max(1.0);
+        let rect_w = (local_b - x0).max(0.0);
+
+        let mut raw = picture.svg.clone();
+        let lines_open = format!(r#"<g id="{}">"#, omaspec_uml::LINES);
+        if let Some(pos) = raw.find(&lines_open) {
+            let insert_at = pos + lines_open.len() - 1;
+            raw.insert_str(insert_at, r#" mask="url(#build-reveal)""#);
+        }
+        for part in &picture.parts {
+            if omaspec_uml::FRAME_PARTS.contains(&part.name.as_str()) {
+                continue;
+            }
+            for (gid, _) in &part.groups {
+                let needle = format!(r#" id="{gid}""#);
+                if let Some(pos) = raw.find(&needle) {
+                    raw.insert_str(pos + needle.len(), r#" mask="url(#build-reveal)""#);
+                }
+            }
+        }
+        let body = sized(picture, inner(&raw));
         format!(
-            r#"<defs><linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="{a}" y1="0" x2="{b}" y2="0"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{b}" height="{h}" fill="url(#build-fade)"/></mask></defs><g mask="url(#build-reveal)">{body}</g>"#,
-            a = edge - soft,
-            b = edge,
+            r#"<defs><linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="{local_a}" y1="0" x2="{local_b}" y2="0"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="build-reveal" maskUnits="userSpaceOnUse" x="{x0}" y="{y0}" width="{full_w}" height="{full_h}"><rect x="{x0}" y="{y0}" width="{rect_w}" height="{full_h}" fill="url(#build-fade)"/></mask></defs>{body}"#,
         )
     } else {
+        let body = sized(picture, inner(&picture.svg));
         format!(
             r#"<defs><linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="{a}" x2="0" y2="{b}"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{w}" height="{b}" fill="url(#build-fade)"/></mask></defs><g mask="url(#build-reveal)">{body}</g>"#,
             a = edge - soft,

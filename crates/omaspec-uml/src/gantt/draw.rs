@@ -115,7 +115,12 @@ fn paint(
         (Some(first), Some(last)) => (first.start, last.end),
         _ => (t0, t1),
     };
-    let day_w = diagram.scale.day_width() * diagram.zoom;
+    let day_w = if diagram.axis.minutes {
+        let span = (t1 - t0).max(1) as f32;
+        (480.0 / span).clamp(0.25, 16.0) * diagram.zoom
+    } else {
+        diagram.scale.day_width() * diagram.zoom
+    };
     let span_w = (t1 - t0) as f32 * day_w;
     let (axis_x, label_x) = match diagram.label_column {
         LabelColumn::First => (name_w + GAP, 0.0),
@@ -137,7 +142,9 @@ fn paint(
     let row_h = ROW.max(label_h.max(section_h) + 4.0);
     let groups = groups(diagram.scale, diagram.origin, diagram.language, &columns);
     let header_lines = if columns.is_empty() {
-        if diagram.calendar && diagram.origin.is_some() {
+        if diagram.axis.minutes {
+            1
+        } else if diagram.calendar && diagram.origin.is_some() {
             3
         } else if diagram.origin.is_some() {
             2
@@ -211,9 +218,24 @@ fn paint(
     let grid = Stroke::new(skin.grid, 1.0);
     canvas.begin_group(Layer::Background, crate::GRID);
     if columns.is_empty() {
-        for day in geom.t0..=geom.t1 {
-            let x = x_of(&geom, day);
-            canvas.line(Layer::Background, (x, rows_top), (x, bottom), grid);
+        if diagram.axis.minutes {
+            let origin = diagram.origin.unwrap_or(0);
+            let mut ticks = named_ticks(diagram, skin, family, &geom, origin)?;
+            for end in [origin + geom.t0, origin + geom.t1] {
+                if !ticks.contains(&end) {
+                    ticks.push(end);
+                }
+            }
+            ticks.sort_unstable();
+            for tick in ticks {
+                let x = x_of(&geom, tick - origin);
+                canvas.line(Layer::Background, (x, rows_top), (x, bottom), grid);
+            }
+        } else {
+            for day in geom.t0..=geom.t1 {
+                let x = x_of(&geom, day);
+                canvas.line(Layer::Background, (x, rows_top), (x, bottom), grid);
+            }
         }
     } else {
         for day in columns.iter().map(|c| c.start).chain([geom.t1]) {
@@ -753,6 +775,10 @@ fn paint_axis(
     top: f32,
     line: f32,
 ) -> Result<(), Declined> {
+    if diagram.axis.minutes {
+        let origin = diagram.origin.unwrap_or(0);
+        return paint_named_ticks(canvas, diagram, skin, family, geom, origin, top);
+    }
     if let Some(origin) = diagram.origin {
         let label = block(&date::format(origin), skin.header, family, 0)?;
         canvas.text(Layer::Front, &label, (geom.axis_x, top), Align::Left);
@@ -788,6 +814,30 @@ fn paint_axis(
     Ok(())
 }
 
+fn named_ticks(
+    diagram: &Diagram,
+    skin: &Skin,
+    family: Family,
+    geom: &Geom,
+    origin: i64,
+) -> Result<Vec<i64>, Declined> {
+    let (t0, t1) = (origin + geom.t0, origin + geom.t1);
+    let stride = ((t1 - t0) / 400).max(1);
+    let mut widest: f32 = 0.0;
+    let mut day = t0;
+    while day <= t1 {
+        widest =
+            widest.max(block(&axis::name_at(&diagram.axis, day), skin.header, family, 0)?.width);
+        day += stride;
+    }
+    let room = if geom.day > 0.0 {
+        (widest + 6.0) / geom.day
+    } else {
+        1.0
+    };
+    Ok(axis::ticks(&diagram.axis, t0, t1, room))
+}
+
 /// The ticks of a Mermaid axis, each named in its `axisFormat`, as far
 /// apart as its `tickInterval` says or its names need.
 fn paint_named_ticks(
@@ -799,23 +849,8 @@ fn paint_named_ticks(
     origin: i64,
     y: f32,
 ) -> Result<(), Declined> {
-    let format = diagram.axis.format();
-    let (t0, t1) = (origin + geom.t0, origin + geom.t1);
-    // The widest name of a day of the chart, a few hundred looked at.
-    let stride = ((t1 - t0) / 400).max(1);
-    let mut widest: f32 = 0.0;
-    let mut day = t0;
-    while day <= t1 {
-        widest = widest.max(block(&axis::name(format, day), skin.header, family, 0)?.width);
-        day += stride;
-    }
-    let room = if geom.day > 0.0 {
-        (widest + 6.0) / geom.day
-    } else {
-        1.0
-    };
-    for day in axis::ticks(&diagram.axis, t0, t1, room) {
-        let label = block(&axis::name(format, day), skin.header, family, 0)?;
+    for day in named_ticks(diagram, skin, family, geom, origin)? {
+        let label = block(&axis::name_at(&diagram.axis, day), skin.header, family, 0)?;
         canvas.text(
             Layer::Front,
             &label,

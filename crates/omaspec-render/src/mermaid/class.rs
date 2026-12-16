@@ -202,4 +202,36 @@ mod tests {
             "{svg}"
         );
     }
+
+    /// REQ-218: Mermaid class visibility markers (`+`, `-`, `#`, `~`, with or
+    /// without a space after the marker) render verbatim without `# ` turning
+    /// into `"1. "` or `~` disappearing.
+    #[test]
+    fn visibility_markers_with_spaces_stay_intact_in_mermaid_classes() {
+        let theme = Theme::mermaid_default();
+        let source = "\
+classDiagram
+  class Item {
+    + int id
+    - String name
+    # double price
+    ~ String pkg
+    ~List~int~ tags
+  }
+";
+        let (svg, _) = try_draw(&theme, source).unwrap();
+        for expected in [
+            ">+ int id</tspan>",
+            ">- String name</tspan>",
+            "># double price</tspan>",
+            ">~ String pkg</tspan>",
+            ">~List&lt;int&gt; tags</tspan>",
+        ] {
+            assert!(svg.contains(expected), "missing {expected} in {svg}");
+        }
+        assert!(
+            !svg.contains("1. double price") && !svg.contains("• String name"),
+            "Creole list formatting must not corrupt Mermaid visibility markers: {svg}"
+        );
+    }
 }

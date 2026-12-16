@@ -637,6 +637,196 @@ pub fn unheeded(code: &str) -> Vec<Finding> {
             ));
         }
     }
+    if is_flowchart {
+        flowchart_styles(code, &mut out);
+    }
+    out
+}
+
+/// Checks `style`, `classDef` and `linkStyle` lines in a Mermaid flowchart for
+/// CSS properties that Omaspec's flowchart drawer does not carry out
+/// (REQ-027 addendum).
+fn flowchart_styles(code: &str, out: &mut Vec<Finding>) {
+    let (body, offset) = crate::lang::mermaid_body(code);
+    let mut lines = body.split('\n').enumerate().peekable();
+    let mut in_directive = false;
+    while let Some(&(_, raw)) = lines.peek() {
+        let t = raw.trim_start_matches('\u{feff}').trim();
+        if in_directive {
+            lines.next();
+            if t.contains("}%%") {
+                in_directive = false;
+            }
+            continue;
+        }
+        if t.starts_with("%%{") {
+            lines.next();
+            if !t.contains("}%%") {
+                in_directive = true;
+            }
+            continue;
+        }
+        if t.is_empty() || t.starts_with("%%") {
+            lines.next();
+            continue;
+        }
+        break;
+    }
+    if lines.peek().is_some_and(|&(_, l)| l.trim() == "---") {
+        lines.next();
+        for (_, l) in lines.by_ref() {
+            if l.trim() == "---" {
+                break;
+            }
+        }
+    }
+    let mut in_init = false;
+    for (no, raw) in lines {
+        let trimmed = raw.trim();
+        if in_init {
+            if trimmed.contains("}%%") {
+                in_init = false;
+            }
+            continue;
+        }
+        if trimmed.starts_with("%%{") {
+            if !trimmed.contains("}%%") {
+                in_init = true;
+            }
+            continue;
+        }
+        let bare = strip_line_comment(raw);
+        for stmt in outside_quotes(bare, ";") {
+            let stmt = stmt.trim();
+            let (kind, rest) = if let Some(r) = after_kw(stmt, "classDef") {
+                ("classDef", r)
+            } else if let Some(r) = after_kw(stmt, "style") {
+                ("style", r)
+            } else if let Some(r) = after_kw(stmt, "linkStyle") {
+                ("linkStyle", r)
+            } else {
+                continue;
+            };
+            let Some(props) = skip_style_targets(rest) else {
+                continue;
+            };
+            for prop in split_style_props(props) {
+                let Some((k, v)) = prop.split_once(':') else {
+                    continue;
+                };
+                let key_raw = k.trim();
+                let key = key_raw.to_ascii_lowercase();
+                let val_raw = v.trim().trim_end_matches(';').trim();
+                let val = val_raw.to_ascii_lowercase();
+                let ok = match kind {
+                    "style" | "classDef" => match key.as_str() {
+                        "fill" | "stroke" | "stroke-width" | "stroke-dasharray" | "color"
+                        | "line-color" => true,
+                        "white-space" => matches!(val.as_str(), "nowrap" | "pre" | "normal"),
+                        _ => false,
+                    },
+                    "linkStyle" => match key.as_str() {
+                        "stroke" | "stroke-width" | "stroke-dasharray" | "color" => true,
+                        "fill" => matches!(val.as_str(), "none" | "transparent"),
+                        _ => false,
+                    },
+                    _ => true,
+                };
+                if !ok {
+                    let line = no + offset;
+                    let message = if key == "white-space" {
+                        format!(
+                            "`white-space: {val_raw}` in `{kind}` is not carried out: Omaspec draws `nowrap`, `pre` and `normal`"
+                        )
+                    } else {
+                        format!(
+                            "`{key_raw}` in `{kind}` is not carried out: Omaspec draws the diagram without this style property"
+                        )
+                    };
+                    if !out.iter().any(|f| f.line == line && f.message == message) {
+                        out.push(Finding::new(
+                            "unheeded-setting",
+                            line,
+                            Severity::Warning,
+                            message,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn after_kw<'a>(stmt: &'a str, kw: &str) -> Option<&'a str> {
+    let rest = stmt.strip_prefix(kw)?;
+    rest.starts_with(char::is_whitespace)
+        .then(|| rest.trim_start())
+}
+
+fn strip_line_comment(raw: &str) -> &str {
+    let mut quote = None;
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'%' && bytes.get(i + 1) == Some(&b'%') => return &raw[..i],
+            None => {}
+        }
+        i += 1;
+    }
+    raw
+}
+
+fn skip_style_targets(mut rest: &str) -> Option<&str> {
+    let mut any = false;
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            return None;
+        }
+        let token = rest.split_whitespace().next()?;
+        if token.contains(':') {
+            break;
+        }
+        if !token
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ',' | '.'))
+        {
+            return None;
+        }
+        if token.split(',').any(|p| !p.trim().is_empty()) {
+            any = true;
+        }
+        rest = &rest[token.len()..];
+    }
+    any.then_some(rest)
+}
+
+fn split_style_props(props: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in outside_quotes(props, ",") {
+        let part = raw.trim().trim_end_matches(';').trim();
+        if part.is_empty() {
+            continue;
+        }
+        let continues_dash = !part.contains(':')
+            && out.last().is_some_and(|prev| {
+                prev.split_once(':')
+                    .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("stroke-dasharray"))
+            });
+        if continues_dash {
+            if let Some(last) = out.last_mut() {
+                last.push(' ');
+                last.push_str(part);
+            }
+        } else {
+            out.push(part.to_owned());
+        }
+    }
     out
 }
 
@@ -893,5 +1083,20 @@ mod tests {
             "]".repeat(5000)
         );
         assert!(init(&deep).is_empty());
+
+        // REQ-027 addendum: `white-space: nowrap` / `pre` / `normal` in flowchart
+        // `style` and `classDef` are carried out without warning, while unsupported
+        // CSS properties warn via `unheeded-setting`.
+        let nowrap_ok = "flowchart TD\n  A[Long text] --> B\n  style A fill:#eef,white-space:nowrap\n  classDef plain white-space:normal\n";
+        assert!(unheeded(nowrap_ok).is_empty(), "{:?}", unheeded(nowrap_ok));
+        let style_bad =
+            "flowchart TD\n  A[Long text] --> B\n  style A opacity:0.5,white-space:break-spaces\n";
+        let style_warnings = unheeded(style_bad);
+        assert_eq!(style_warnings.len(), 2, "{style_warnings:?}");
+        assert!(
+            style_warnings
+                .iter()
+                .all(|f| f.line == 2 && f.code == "unheeded-setting")
+        );
     }
 }

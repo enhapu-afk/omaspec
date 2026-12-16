@@ -215,16 +215,22 @@ pub(super) fn try_layout(
     let total_h = (y - row_gap).max(0.0);
 
     let mut nodes = Vec::with_capacity(measured.len());
-    for (m, (r, c)) in measured.into_iter().zip(cells) {
+    for (mut m, (r, c)) in measured.into_iter().zip(cells) {
         let nx = col_x[c] + (col_w[c] - m.width) / 2.0;
         let ny = row_y[r] + (row_h[r] - m.height) / 2.0;
+        let rect = Rect {
+            x: nx,
+            y: ny,
+            w: m.width,
+            h: m.height,
+        };
+        if m.item.nested {
+            let ox = rect.x + (rect.w - m.item.aside - m.children.width) * 0.5;
+            let oy = rect.y + super::COMP_PAD + m.item.header_h + m.item.gap;
+            m.children.offset(ox, oy);
+        }
         nodes.push(Placed {
-            rect: Rect {
-                x: nx,
-                y: ny,
-                w: m.width,
-                h: m.height,
-            },
+            rect,
             item: m.item,
             children: m.children,
             opened: false,
@@ -252,16 +258,26 @@ fn route_grid_edges(
     let mut links = Vec::new();
     let mut pending = Vec::new();
     for (index, (edge, meet)) in tree.graph.edges.iter().zip(&tree.meets).enumerate() {
-        if meet.hidden || meet.inward || meet.crossing {
+        if meet.hidden || meet.inward || meet.spot != Spot::Root {
             continue;
         }
-        // Only root-level edges; edges inside subgraphs are already routed.
-        if meet.spot != Spot::Root {
+        let (stroke, color) = edge_look(tree.graph, index, palette)?;
+        if meet.crossing {
+            scene.edges.push(PlacedEdge {
+                points: Vec::new(),
+                label: omaspec_uml::Block::empty(),
+                label_at: (0.0, 0.0),
+                label_before: tree.labels.get(index).copied().flatten(),
+                look: Look {
+                    edge: index,
+                    stroke,
+                    caps: caps(edge),
+                },
+            });
             continue;
         }
         let from = tree.paths.get(&edge.from)?;
         let to = tree.paths.get(&edge.to)?;
-        let (stroke, color) = edge_look(tree.graph, index, palette)?;
         let label = measure_edge(tree, index, Font::new(palette.size, color), family, palette);
         links.push(Link {
             from: from.clone(),
@@ -304,6 +320,7 @@ fn route_grid_edges(
             },
         });
     }
+    scene.edges.sort_by_key(|e| e.look.edge);
     Some(())
 }
 

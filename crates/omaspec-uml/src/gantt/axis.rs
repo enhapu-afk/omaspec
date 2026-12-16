@@ -6,40 +6,46 @@
 
 use super::date;
 
-/// How the days of the axis are named, and how far apart they stand.
+/// How the days or minutes of the axis are named, and how far apart they stand.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Axis {
-    /// A d3 time format; `%Y-%m-%d` where only the ticks are set.
+    /// A d3 time format; `%Y-%m-%d` (or `%H:%M` on an intraday axis) where
+    /// only the ticks are set.
     pub format: Option<String>,
-    /// A tick every so many days, weeks or months; else as far apart as
-    /// the names need.
+    /// A tick every so many minutes, days, weeks or months; else as far apart
+    /// as the names need.
     pub every: Option<Every>,
     /// The ISO weekday a week starts on, 1 Monday to 7 Sunday: where a
     /// weekly tick stands. Mermaid's weeks start on Sunday.
     pub week_start: u8,
+    /// True when the chart's units are minutes since midnight (`dateFormat HH:mm`, REQ-219).
+    pub minutes: bool,
 }
 
 impl Axis {
-    /// Whether the chart names its days its own way.
+    /// Whether the chart names its ticks its own way.
     pub fn set(&self) -> bool {
-        self.format.is_some() || self.every.is_some()
+        self.minutes || self.format.is_some() || self.every.is_some()
     }
 
-    /// The format the days are named in.
+    /// The format the ticks are named in.
     pub fn format(&self) -> &str {
-        self.format.as_deref().unwrap_or("%Y-%m-%d")
+        self.format
+            .as_deref()
+            .unwrap_or(if self.minutes { "%H:%M" } else { "%Y-%m-%d" })
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Every {
+    Minutes(u32),
     Days(u32),
     Weeks(u32),
     Months(u32),
 }
 
-/// `tickInterval`'s value: a whole number and a unit. A unit finer than a
-/// day is `Err`, as is anything else.
+/// `tickInterval`'s value on a day axis: a whole number and a unit. A unit
+/// finer than a day is `Err`, as is anything else.
 pub fn every(text: &str) -> Result<Every, ()> {
     let text = text.trim();
     let digits = text.chars().take_while(char::is_ascii_digit).count();
@@ -51,6 +57,22 @@ pub fn every(text: &str) -> Result<Every, ()> {
         "day" => Ok(Every::Days(n)),
         "week" => Ok(Every::Weeks(n)),
         "month" => Ok(Every::Months(n)),
+        _ => Err(()),
+    }
+}
+
+/// `tickInterval`'s value on an intraday minute axis (`dateFormat HH:mm`, REQ-219).
+pub fn every_intraday(text: &str) -> Result<Every, ()> {
+    let text = text.trim();
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    let n: u32 = text[..digits].parse().map_err(|_| ())?;
+    if n == 0 || n > 10_000 {
+        return Err(());
+    }
+    match text[digits..].trim() {
+        "minute" | "minutes" | "min" => Ok(Every::Minutes(n)),
+        "hour" | "hours" => n.checked_mul(60).map(Every::Minutes).ok_or(()),
+        "day" | "days" => n.checked_mul(1440).map(Every::Minutes).ok_or(()),
         _ => Err(()),
     }
 }
@@ -97,12 +119,39 @@ const MONTHS: [&str; 12] = [
     "December",
 ];
 
+/// `value` named in `axis`'s format: minutes since midnight when
+/// `axis.minutes` is set, days since 1970-01-01 otherwise.
+pub fn name_at(axis: &Axis, value: i64) -> String {
+    if axis.minutes {
+        name_minute(axis.format(), value)
+    } else {
+        name(axis.format(), value)
+    }
+}
+
+/// `minute` (minutes since 00:00 on 1970-01-01) named in d3's `format`.
+pub fn name_minute(format: &str, minute: i64) -> String {
+    let day = minute.div_euclid(1440);
+    let in_day = minute.rem_euclid(1440);
+    let hour24 = in_day / 60;
+    let min_of_hour = in_day % 60;
+    format_time(format, day, hour24, min_of_hour)
+}
+
 /// `day` (days since 1970-01-01) named in d3's `format`, at midnight.
 pub fn name(format: &str, day: i64) -> String {
+    format_time(format, day, 0, 0)
+}
+
+fn format_time(format: &str, day: i64, hour24: i64, min_of_hour: i64) -> String {
     let (y, m, d) = date::civil_from_days(day);
     // 0 is Sunday, as d3's `%w`.
     let weekday = usize::from(date::iso_weekday(day)) % 7;
     let yday = day - date::days_from_civil(y, 1, 1);
+    let hour12 = match hour24 % 12 {
+        0 => 12,
+        h => h,
+    };
     let mut out = String::new();
     let mut chars = format.chars();
     while let Some(c) = chars.next() {
@@ -148,10 +197,12 @@ pub fn name(format: &str, day: i64) -> String {
                 out.push_str(&number((yday + 7 - monday) / 7, 2, '0'));
             }
             Some('V') => out.push_str(&number(date::iso_week(day), 2, '0')),
-            Some('H' | 'M' | 'S') => out.push_str(&number(0, 2, '0')),
-            Some('I') => out.push_str(&number(12, 2, '0')),
+            Some('H') => out.push_str(&number(hour24, 2, '0')),
+            Some('I') => out.push_str(&number(hour12, 2, '0')),
+            Some('M') => out.push_str(&number(min_of_hour, 2, '0')),
+            Some('S') => out.push_str(&number(0, 2, '0')),
             Some('L') => out.push_str(&number(0, 3, '0')),
-            Some('p') => out.push_str("AM"),
+            Some('p') => out.push_str(if hour24 < 12 { "AM" } else { "PM" }),
             Some('%') => out.push('%'),
             Some(other) => {
                 out.push('%');
@@ -193,6 +244,43 @@ fn finest(format: &str) -> u32 {
 /// need, a day, two, a week, two weeks or months, and never closer than
 /// the format names the days.
 pub fn ticks(axis: &Axis, t0: i64, t1: i64, room: f32) -> Vec<i64> {
+    if axis.minutes {
+        const CLOCK_STEPS: &[u32] = &[1, 2, 5, 10, 15, 30, 60, 120, 180, 240, 360, 720, 1440];
+        let need = room.ceil().max(1.0) as u32;
+        let step = match axis.every {
+            Some(Every::Minutes(n)) => i64::from(n.max(1)),
+            Some(Every::Days(n)) => i64::from(n.max(1)) * 1440,
+            Some(Every::Weeks(n)) => i64::from(n.max(1)) * 7 * 1440,
+            Some(Every::Months(n)) => i64::from(n.max(1)) * 30 * 1440,
+            None => {
+                let chosen = CLOCK_STEPS
+                    .iter()
+                    .copied()
+                    .find(|&s| s >= need)
+                    .unwrap_or_else(|| 1440 * need.div_ceil(1440));
+                i64::from(chosen)
+            }
+        };
+        let mut out = Vec::new();
+        let mut minute = if axis.every.is_some() {
+            t0
+        } else {
+            let aligned = t0.div_euclid(step) * step;
+            if aligned < t0 {
+                aligned + step
+            } else {
+                aligned
+            }
+        };
+        while minute <= t1 {
+            out.push(minute);
+            minute += step;
+        }
+        if out.is_empty() && axis.every.is_none() {
+            out.push(t0);
+        }
+        return out;
+    }
     let every = axis.every.unwrap_or_else(|| {
         let need = (room.ceil().max(1.0) as u32).max(finest(axis.format()));
         match need {
@@ -207,6 +295,14 @@ pub fn ticks(axis: &Axis, t0: i64, t1: i64, room: f32) -> Vec<i64> {
     });
     let mut out = Vec::new();
     match every {
+        Every::Minutes(n) => {
+            let step = i64::from(n.div_ceil(1440).max(1));
+            let mut day = t0;
+            while day <= t1 {
+                out.push(day);
+                day += step;
+            }
+        }
         Every::Days(n) => {
             let mut day = t0;
             while day <= t1 {

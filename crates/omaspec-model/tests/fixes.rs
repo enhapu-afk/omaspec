@@ -101,6 +101,11 @@ const EXAMPLES: &[(&str, Language, &str)] = &[
         "@startuml\nA -> B : <&camera> a picture\n@enduml\n",
     ),
     (
+        "unknown-task",
+        Mermaid,
+        "gantt\n  dateFormat HH:mm\n  Prep :prep, 08:00, until shipp\n  Ship :ship, 10:00, 1h\n",
+    ),
+    (
         "faint-color",
         PlantUml,
         "@startuml\nskinparam stateBackgroundColor #EEEEEE\nskinparam stateFontColor #DDDDDD\n[*] --> Idle\nIdle --> [*]\n@enduml\n",

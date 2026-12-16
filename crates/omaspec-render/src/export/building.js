@@ -107,26 +107,51 @@
     return { ...wire, path, heads };
   });
 
-  // Without parts, the picture is uncovered top-down (or left-to-right for line charts).
+  // Without parts, the picture is uncovered top-down; for line charts
+  // (`data.across`, REQ-204 / REQ-217), title and axes stay whole while only
+  // `<g id="lines">` and data-series groups carry the horizontal reveal mask.
   let edge = null;
   if (parts.length === 0) {
     const [w, h] = data.size;
     const defs = document.createElementNS(NS, "defs");
-    defs.innerHTML = data.across
-      ? `<linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0">` +
+    if (data.across) {
+      defs.innerHTML =
+        `<linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0">` +
         `<stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>` +
-        `<mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}">` +
-        `<rect width="0" height="${h}" fill="url(#build-fade)"/></mask>`
-      : `<linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1">` +
+        `<mask id="build-reveal" maskUnits="userSpaceOnUse" x="${-w}" y="${-h}" width="${w * 3}" height="${h * 3}">` +
+        `<rect x="${-w}" y="${-h}" width="0" height="${h * 3}" fill="url(#build-fade)"/></mask>`;
+      svg.appendChild(defs);
+      const frameNames = new Set(["title", "header", "footer", "caption", "legend"]);
+      const targets = [];
+      if (linesGroup) targets.push(linesGroup);
+      svg.querySelectorAll("g[class]").forEach((g) => {
+        if (g.closest('[id="lines"]')) return;
+        const cls = (g.getAttribute("class") || "").trim().split(/\s+/);
+        const name = cls[0] === "part" ? cls[1] : cls[0];
+        if (name && !name.startsWith("omaspec-") && !frameNames.has(name)) {
+          targets.push(g);
+        }
+      });
+      targets.forEach((g) => g.setAttribute("mask", "url(#build-reveal)"));
+      edge = {
+        gradient: defs.querySelector("linearGradient"),
+        rect: defs.querySelector("rect"),
+        ref: targets[0] || svg,
+        x0: -w,
+      };
+    } else {
+      defs.innerHTML =
+        `<linearGradient id="build-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1">` +
         `<stop offset="0" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>` +
         `<mask id="build-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}">` +
         `<rect width="${w}" height="0" fill="url(#build-fade)"/></mask>`;
-    const holder = document.createElementNS(NS, "g");
-    holder.setAttribute("mask", "url(#build-reveal)");
-    while (svg.firstChild) holder.appendChild(svg.firstChild);
-    svg.appendChild(defs);
-    svg.appendChild(holder);
-    edge = { gradient: defs.querySelector("linearGradient"), rect: defs.querySelector("rect") };
+      const holder = document.createElementNS(NS, "g");
+      holder.setAttribute("mask", "url(#build-reveal)");
+      while (svg.firstChild) holder.appendChild(svg.firstChild);
+      svg.appendChild(defs);
+      svg.appendChild(holder);
+      edge = { gradient: defs.querySelector("linearGradient"), rect: defs.querySelector("rect") };
+    }
   }
   const reached = (line) =>
     line < 0
@@ -153,9 +178,11 @@
       const limit = data.across ? data.size[0] : data.size[1];
       const pos = t >= data.end ? limit + 40 : from + (to - from) * (line >= 0 ? ease(grown(line, t)) : 1);
       if (data.across) {
-        edge.gradient.setAttribute("x1", pos - 10);
-        edge.gradient.setAttribute("x2", pos);
-        edge.rect.setAttribute("width", Math.max(0, pos));
+        const localPos = edge.ref ? at(edge.ref, [pos, 0])[0] : pos;
+        const localStart = edge.ref ? at(edge.ref, [pos - 10, 0])[0] : pos - 10;
+        edge.gradient.setAttribute("x1", localStart);
+        edge.gradient.setAttribute("x2", localPos);
+        edge.rect.setAttribute("width", Math.max(0, localPos - edge.x0));
       } else {
         edge.gradient.setAttribute("y1", pos - 10);
         edge.gradient.setAttribute("y2", pos);

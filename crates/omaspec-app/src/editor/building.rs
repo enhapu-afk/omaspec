@@ -1071,11 +1071,12 @@ mindmap
         assert_eq!(title_line, Some(1), "title must come at frontmatter line 1");
     }
 
-    /// REQ-204: line charts (`@startchart` with a `line` series) sweep
-    /// horizontally left-to-right instead of revealing top-to-bottom.
+    /// REQ-204 & REQ-217: line charts (`@startchart` / `xychart-beta` with a
+    /// `line` series) sweep the data curve horizontally left-to-right while
+    /// keeping the chart title and axes static and unmasked from frame 0.
     #[test]
     fn line_chart_build_sweeps_left_to_right() {
-        let source = "@startchart\nh-axis 1955 --> 2025 spacing 10\nv-axis 0 --> 50\nline \"Snow\" [(1955, 10), (1990, 40), (2025, 15)]\n@endchart\n";
+        let source = "@startchart\ntitle Snowfall\nh-axis 1955 --> 2025 spacing 10\nv-axis 0 --> 50\nline \"Snow\" [(1955, 10), (1990, 40), (2025, 15)]\n@endchart\n";
         let pic = picture(source, Language::PlantUml);
         assert!(!pic.by_parts());
         assert!(pic.across, "line chart should reveal horizontally");
@@ -1086,11 +1087,24 @@ mindmap
             &palette,
             &std::collections::HashMap::new(),
         );
-        let script = Script::of(&pic, code.lines.len(), &code.comments, true);
-        let frame = frame::uncovered(&pic, &script, script.starts[3] + GROW * 0.5);
+        let script = Script::of(&pic, code.lines.len(), &code.comments, false);
+        let frame0 = frame::uncovered(&pic, &script, 0.0);
+        let mid_frame = frame::uncovered(&pic, &script, script.starts[4] + GROW * 0.5);
         assert!(
-            frame.contains(r#"y1="0""#) && frame.contains(r#"y2="0""#),
-            "expected horizontal left-to-right build-fade gradient: {frame}"
+            mid_frame.contains(r#"y1="0""#) && mid_frame.contains(r#"y2="0""#),
+            "expected horizontal left-to-right build-fade gradient: {mid_frame}"
+        );
+        assert!(
+            frame0.contains(r#"<g id="lines" mask="url(#build-reveal)">"#),
+            "the line series group must carry the horizontal reveal mask: {frame0}"
+        );
+        assert!(
+            !frame0.contains(r#"<g mask="url(#build-reveal)">"#),
+            "the whole SVG (title and axes) must not be wrapped in the reveal mask: {frame0}"
+        );
+        assert!(
+            frame0.contains(">Snowfall</tspan>") && frame0.contains(">1955</tspan>"),
+            "title and axis labels must be present unmasked on frame 0: {frame0}"
         );
     }
 }
