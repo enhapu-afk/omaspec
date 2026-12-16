@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7.8: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7.9: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,26 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7.9
+
+- **Escaped quotes and backslashes in Mermaid titles & labels (REQ-222).**
+  Mermaid frontmatter `title:` lines and quoted node, subgraph, edge, state,
+  class, sequence, pie, and chart labels now unescape `\"` and `\\` cleanly
+  (including trailing backslashes like `A["dir\\"]` and escaped quotes around
+  brackets) instead of drawing literal escape characters.
+- **`omaspec matrix --scale` & `--look`, header wrapping, cycle frames & empty
+  subgraphs (REQ-223, REQ-224, REQ-208).** `omaspec matrix` now accepts
+  `--scale` and `--look` for SVG, PNG, and PDF exports; matrix headers and cells
+  honor explicit `<br/>`/`<br />`/`<br>`/`\n` breaks and wrap long text
+  automatically so wide tables stay compact; dependency matrices visually frame
+  coupled cycle blocks (`dsm-block-*`) and show empty subgraphs as group banners
+  (or as nodes when referenced by edges).
+- **Nodes named `Note` & `play` stepping docs (REQ-050, REQ-057).** Naming a
+  node, state, or component `Note` no longer triggers false `"Unclosed note"`
+  warnings or native parser declines in Mermaid or PlantUML, and `omaspec play
+  --help` plus the guide document that automatic stepping prefers unvisited
+  transitions over already-taken ones.
 
 ## New in 1.7.8
 

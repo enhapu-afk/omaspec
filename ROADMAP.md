@@ -416,7 +416,15 @@ REQ-221, REQ-200), downward-pointing `@startchart` `<<arrow>>` annotations near
 peak values (REQ-202), curve-only horizontal `--build` sweeps on line charts
 keeping title and axes static from frame 0 (REQ-217, REQ-204), and native
 `white-space:nowrap` support in Mermaid flowchart `style` and `classDef` rules
-with `unheeded-setting` warnings for unsupported CSS properties (REQ-027).
+with `unheeded-setting` warnings for unsupported CSS properties (REQ-027). 1.7.9
+followed on 2026-12-16 with consistent `\"` and `\\` unescaping across Mermaid
+frontmatter titles and quoted labels (REQ-222), `--scale` and `--look` options
+on `omaspec matrix` (REQ-223), explicit `<br/>`/`\n` breaks and automatic
+wrapping on matrix headers and cells (REQ-224), framed coupled cycle blocks and
+empty subgraph visibility in dependency matrices (REQ-208), elimination of false
+`"Unclosed note"` lint findings and native drawing for nodes, states, and
+components named `Note` (REQ-050), and documentation of `omaspec play` automatic
+stepping preference for unvisited transitions (REQ-057).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and
