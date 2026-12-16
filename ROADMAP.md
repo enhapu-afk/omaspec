@@ -402,7 +402,21 @@ uncarried ELK layouts (REQ-209, REQ-210), Mermaid `xychart` outlier clipping and
 bar across all widths (REQ-206), forward-chain feedback regression tests
 (REQ-211), native PlantUML `skinparam linetype curved`, `spline`, and diagonal
 `polyline` routing (REQ-212, REQ-213), and Java-compatible resolution of
-conflicting `-right->` and `-->` directional hints (REQ-214).
+conflicting `-right->` and `-->` directional hints (REQ-214). 1.7.8 followed on
+2026-12-16 with Graphviz/Smetana `minlen=0`/`minlen=1` DAG rank prediction for
+horizontal cycle holds (`A -right-> B`, `B -down-> C`, `C -left-> A`, REQ-215),
+radial subgraph placement and cross-border edge routing in `layout: elk.radial`
+(REQ-216, REQ-210), verbatim visibility markers (`+`, `-`, `#`, `~`, including
+`~T~` generics) in Mermaid `classDiagram` (REQ-218), native Mermaid `gantt`
+support for intraday `dateFormat HH:mm` clock axes alongside compact unknown
+`until` fallbacks and `unknown-task` lint warnings with typo autofixes
+(REQ-219), subnormal decimal normalization and a 24-color high-contrast CVD-safe
+palette with proportional radius scaling for Mermaid `pie` charts (REQ-220,
+REQ-221, REQ-200), downward-pointing `@startchart` `<<arrow>>` annotations near
+peak values (REQ-202), curve-only horizontal `--build` sweeps on line charts
+keeping title and axes static from frame 0 (REQ-217, REQ-204), and native
+`white-space:nowrap` support in Mermaid flowchart `style` and `classDef` rules
+with `unheeded-setting` warnings for unsupported CSS properties (REQ-027).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and

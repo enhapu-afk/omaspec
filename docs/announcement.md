@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7.7: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.7.8: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,39 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.7.8
+
+- **Directional cycle layout & radial subgraphs (REQ-215, REQ-216, REQ-210).**
+  Competing horizontal holds in directional cycles (`A -right-> B`, `B -down-> C`,
+  `C -left-> A`) resolve via Graphviz/Smetana `minlen=0`/`minlen=1` DAG rank
+  prediction so `[A, B]` stay on the top row with `C` below, matching Java
+  PlantUML. Mermaid `layout: elk.radial` now places subgraphs on their concentric
+  rings and routes cross-border edges cleanly to inner nodes.
+- **Mermaid class visibility markers & `white-space:nowrap` styles (REQ-218, REQ-027).**
+  Visibility markers (`+`, `-`, `#`, `~`, with or without trailing spaces and
+  alongside `~T~` generics) render verbatim in Mermaid `classDiagram` without
+  `# ` turning into `"1. "` or `~` disappearing. Flowchart `style` and `classDef`
+  rules now honor `white-space:nowrap` (and `pre` / `normal`) natively while
+  emitting `unheeded-setting` warnings on unsupported CSS properties.
+- **Native `dateFormat HH:mm` Gantt charts & `unknown-task` lint (REQ-219).**
+  Mermaid `gantt` charts with `dateFormat HH:mm` (`H:mm`, `HH:mm:ss`) draw
+  natively with clock ticks (`08:00`, `08:30`, …), minute/hour durations, and
+  intraday `tickInterval`. Unknown `until` task ids fall back to a compact single
+  unit instead of stretching the canvas, and `lint` emits `unknown-task` warnings
+  with typo autofixes for unknown `after` and `until` task ids.
+- **24-color high-contrast CVD-safe pies & subnormal precision (REQ-200, REQ-220, REQ-221).**
+  Mermaid `pie` charts expand to a 24-color lightness-staggered palette keeping
+  strong visibility on white (contrast ≥ 1.7 even after `pieOpacity` mixing) and
+  ΔE2000 ≥ 10 across `2..=24` slices under Deuteranopia and Protanopia, scale the
+  pie radius beside tall single-column legends, and normalize decimal mantissas
+  and exponents so tiny equal values below `f32`/`f64` subnormals still draw two
+  50% wedges.
+- **Peak `@startchart` arrows & curve-only `--build` sweeps (REQ-202, REQ-204, REQ-217).**
+  `annotation … <<arrow>>` reserves headroom near peak values so arrows always
+  point downward toward their data point, and `omaspec play --build` on line
+  charts keeps the title, axes, ticks, and grid static from frame 0 while
+  sweeping only the data curve left-to-right.
 
 ## New in 1.7.7
 
