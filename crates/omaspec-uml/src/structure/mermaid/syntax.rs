@@ -801,23 +801,36 @@ pub(super) fn quoted(text: &str) -> Option<(String, &str)> {
         return None;
     }
     let rest = &text[quote.len_utf8()..];
-    let end = rest.find(quote)?;
-    Some((
-        breaks(&rest[..end]),
-        rest[end + quote.len_utf8()..].trim_start(),
-    ))
+    let mut escape = false;
+    let mut end = None;
+    for (idx, ch) in rest.char_indices() {
+        if quote == '"' {
+            if escape {
+                escape = false;
+                continue;
+            }
+            if ch == '\\' {
+                escape = true;
+                continue;
+            }
+        }
+        if ch == quote {
+            end = Some(idx);
+            break;
+        }
+    }
+    let end = end?;
+    let raw = &rest[..end];
+    let inner = if quote == '"' {
+        crate::unescape_double_quoted(raw)
+    } else {
+        raw.to_owned()
+    };
+    Some((breaks(&inner), rest[end + quote.len_utf8()..].trim_start()))
 }
 
 pub(in crate::structure) fn unquote(text: &str) -> String {
-    let text = text.trim();
-    if text.len() >= 2 {
-        let bytes = text.as_bytes();
-        let quote = bytes[0];
-        if (quote == b'"' || quote == b'\'') && bytes[bytes.len() - 1] == quote {
-            return text[1..text.len() - 1].to_owned();
-        }
-    }
-    text.to_owned()
+    crate::unquote_yaml(text)
 }
 
 pub(in crate::structure) fn breaks(text: &str) -> String {

@@ -702,8 +702,5 @@ pub(super) fn split_attr_end(text: &str) -> Option<(&str, Option<String>)> {
 }
 
 pub(super) fn unquote(text: &str) -> String {
-    text.strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .unwrap_or(text)
-        .to_owned()
+    crate::unquote_yaml(text)
 }

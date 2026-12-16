@@ -397,12 +397,43 @@ pub fn title(code: &str, language: Language) -> Option<String> {
                     }
                     front = true;
                 } else if front && let Some(rest) = line.strip_prefix("title:") {
-                    return Some(rest.trim().trim_matches('"').to_owned());
+                    return Some(unquote_yaml_title(rest));
                 }
             }
         }
     }
     None
+}
+
+fn unquote_yaml_title(raw: &str) -> String {
+    let text = raw.trim();
+    if let Some(inner) = text.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+        let mut out = String::with_capacity(inner.len());
+        let mut chars = inner.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                match chars.next() {
+                    Some('"') => out.push('"'),
+                    Some('\\') => out.push('\\'),
+                    Some('n') => out.push('\n'),
+                    Some('t') => out.push('\t'),
+                    Some('/') => out.push('/'),
+                    Some(other) => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                    None => out.push('\\'),
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        return out;
+    }
+    if let Some(inner) = text.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+        return inner.replace("''", "'");
+    }
+    text.to_owned()
 }
 
 /// A TOML string: basic (`"…"`, with escapes) or literal (`'…'`), and

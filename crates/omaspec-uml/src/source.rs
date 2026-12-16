@@ -277,9 +277,89 @@ pub(crate) fn shows_nothing(text: &str) -> bool {
     text.ends_with(NO_BREAK_SPACE)
 }
 
+/// Unescapes `\"`, `\\`, `\n`, `\t` and `\/` inside a double-quoted string.
+/// Any other backslash sequence is kept as written so paths like `C:\temp`
+/// are not mangled.
+pub fn unescape_double_quoted(inner: &str) -> String {
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            match chars.next() {
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some('/') => out.push('/'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn is_single_double_quoted(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() < 2 || bytes[0] != b'"' || bytes[bytes.len() - 1] != b'"' {
+        return false;
+    }
+    let mut i = 1;
+    while i < bytes.len() - 1 {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'"' {
+            return false;
+        }
+        i += 1;
+    }
+    i == bytes.len() - 1
+}
+
+fn is_single_single_quoted(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() < 2 || bytes[0] != b'\'' || bytes[bytes.len() - 1] != b'\'' {
+        return false;
+    }
+    let mut i = 1;
+    while i < bytes.len() - 1 {
+        if bytes[i] == b'\'' {
+            if i + 1 < bytes.len() - 1 && bytes[i + 1] == b'\'' {
+                i += 2;
+                continue;
+            }
+            return false;
+        }
+        i += 1;
+    }
+    i == bytes.len() - 1
+}
+
+/// Unquotes a YAML or Mermaid quoted scalar: strips a trailing unquoted
+/// `# comment`, strips matching outer double or single quotes when the whole
+/// value is one quoted string, and unescapes `\"`/`\\` (or `''` in single
+/// quotes).
+pub fn unquote_yaml(raw: &str) -> String {
+    let text = strip_yaml_comment(raw).trim();
+    if is_single_double_quoted(text) {
+        return unescape_double_quoted(&text[1..text.len() - 1]);
+    }
+    if is_single_single_quoted(text) {
+        return text[1..text.len() - 1].replace("''", "'");
+    }
+    text.to_owned()
+}
+
 /// The `title:` of the front matter a Mermaid diagram may start with,
-/// unquoted, and its zero-based line.
-pub fn front_title(source: &str) -> Option<(usize, &str)> {
+/// unquoted and unescaped, and its zero-based line.
+pub fn front_title(source: &str) -> Option<(usize, String)> {
     let mut open = false;
     for (no, line) in source.split('\n').enumerate() {
         let line = line.trim();
@@ -297,7 +377,8 @@ pub fn front_title(source: &str) -> Option<(usize, &str)> {
             return None;
         }
         if let Some(title) = line.strip_prefix("title:") {
-            let title = title.trim().trim_matches('"').trim();
+            let title = unquote_yaml(title);
+            let title = title.trim().to_owned();
             return (!title.is_empty()).then_some((no, title));
         }
     }
@@ -631,11 +712,19 @@ mod tests {
         let title = |s| front_title(s);
         assert_eq!(
             title("---\ntitle: Door\n---\nflowchart LR\n"),
-            Some((1, "Door"))
+            Some((1, "Door".to_owned()))
         );
         assert_eq!(
             title("\n---\nconfig: x\ntitle: \"Two words\"\n---\n"),
-            Some((3, "Two words"))
+            Some((3, "Two words".to_owned()))
+        );
+        assert_eq!(
+            title("---\ntitle: \"plain \\\"why?\\\" \\\\ loop\"\n---\n"),
+            Some((1, "plain \"why?\" \\ loop".to_owned()))
+        );
+        assert_eq!(
+            title("---\ntitle: 'it''s fine'\n---\n"),
+            Some((1, "it's fine".to_owned()))
         );
         assert_eq!(title("---\n---\ntitle: late\n"), None);
         assert_eq!(title("flowchart LR\n---\ntitle: Not one\n---\n"), None);

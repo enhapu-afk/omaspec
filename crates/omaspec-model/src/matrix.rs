@@ -187,6 +187,7 @@ impl Matrix {
             columns: self.events.clone(),
             rows,
             compact: false,
+            frames: Vec::new(),
         }
     }
 

@@ -7247,3 +7247,21 @@ was open.
       `pre`/`normal`) in `style` and `classDef` and emit `unheeded-setting`
       warnings on unsupported CSS properties (`mermaid/layered`, `settings.rs`,
       REQ-027).
+- [x] Escaped Mermaid titles and labels, matrix `--scale`/`--look` and header
+      wrapping, DSM cycle frames and empty subgraphs, `Note`-node lint fix, and
+      `play` auto-stepping docs (REQ-222 through REQ-224, REQ-050, REQ-057,
+      REQ-208): Mermaid frontmatter `title:` and quoted labels unescape `\"`
+      and `\\` consistently across flowcharts, state, class, sequence, pie,
+      chart, and project metadata (`source.rs`, `layered/reading.rs`,
+      `mermaid_flow.rs`, `project.rs`, REQ-222); `omaspec matrix` accepts
+      `--scale` and `--look` for SVG, PNG, and PDF exports (`main.rs`,
+      `matrix_command.rs`, REQ-223); matrix headers and cells honor explicit
+      `<br/>` / `<br />` / `<br>` / `\n` line breaks and word-wrap long labels
+      so wide tables stay compact (`table.rs`, `dsm.rs`, REQ-224); DSM pictures
+      frame contiguous coupled cycle blocks (`dsm-block-*`) and include empty
+      subgraphs as group banners or edge-referenced nodes (`dsm.rs`,
+      `layered/dsm.rs`, `table.rs`, REQ-208); nodes, states, and components
+      named `Note` no longer emit false `"Unclosed note"` lint findings in
+      Mermaid or PlantUML (`lint.rs`, `text.rs`, REQ-050); `omaspec play
+      --help` and the guide document that automatic stepping prefers unvisited
+      transitions over already-taken ones (`main.rs`, `docs/guide/`, REQ-057).

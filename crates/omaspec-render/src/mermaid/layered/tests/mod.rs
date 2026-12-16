@@ -1,4 +1,4 @@
-use mermaid_rs_renderer::{RenderOptions, parse_mermaid_strict};
+use mermaid_rs_renderer::RenderOptions;
 
 use super::{Block, Family, Placed, Rect, Scene, Spot, layout_spot, nest, palette, prepare};
 
@@ -9,7 +9,7 @@ mod recover;
 /// The flowchart laid out and its lines between subgraphs routed, as
 /// [`super::try_draw`] does before painting.
 pub(super) fn laid(source: &str) -> Scene {
-    let parsed = parse_mermaid_strict(source).unwrap();
+    let parsed = super::reading::read(source).unwrap();
     let graph = parsed.graph;
     let mut repaired = None;
     let (graph, fix) = super::flowchart::apply(&graph, source, &mut repaired).unwrap();

@@ -518,14 +518,7 @@ fn bare(raw: &str) -> Option<&str> {
 }
 
 fn unquote(text: &str) -> String {
-    text.strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .or_else(|| {
-            text.strip_prefix('\'')
-                .and_then(|rest| rest.strip_suffix('\''))
-        })
-        .unwrap_or(text)
-        .to_owned()
+    crate::unquote_yaml(text)
 }
 
 /// `journey` and nothing after it. Anything else on the header is refused.

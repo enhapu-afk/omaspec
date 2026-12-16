@@ -229,11 +229,8 @@ pub fn render_dsm_table(
         let mut top = 0.0f32;
         let title_block = omaspec_uml::front_title(source).map(|(_, title)| {
             let tfont = omaspec_uml::Font::new(title_size(theme), ink).bold();
-            let block = omaspec_uml::measure_styled(
-                vec![vec![(title.to_owned(), tfont.into())]],
-                tfont,
-                family,
-            );
+            let block =
+                omaspec_uml::measure_styled(vec![vec![(title, tfont.into())]], tfont, family);
             top = block.height + 10.0;
             block
         });

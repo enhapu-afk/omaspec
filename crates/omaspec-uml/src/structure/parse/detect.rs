@@ -43,9 +43,44 @@ pub fn is_structure(lines: &[Line]) -> bool {
 }
 
 pub(super) fn is_note_header(text: &str) -> bool {
-    keyword(text, "note").is_some()
-        || keyword(text, "rnote").is_some()
-        || keyword(text, "hnote").is_some()
+    let Some(rest) = keyword(text, "note")
+        .or_else(|| keyword(text, "rnote"))
+        .or_else(|| keyword(text, "hnote"))
+    else {
+        return false;
+    };
+    let head = text[..text.len() - rest.len()].trim_end();
+    if names_an_end(text, head) {
+        return false;
+    }
+    let mut after = rest.trim_start();
+    loop {
+        if let Some(next) = after.strip_prefix('#') {
+            let end = next.find(char::is_whitespace).unwrap_or(next.len());
+            after = next[end..].trim_start();
+        } else if let Some(next) = after.strip_prefix("<<")
+            && let Some(close) = next.find(">>")
+        {
+            after = next[close + 2..].trim_start();
+        } else {
+            break;
+        }
+    }
+    if after.starts_with('"') {
+        return find_arrow(text).is_none();
+    }
+    super::side_of(after).is_some()
+        || keyword(after, "over").is_some()
+        || keyword(after, "across").is_some()
+        || keyword(after, "as").is_some()
+        || keyword(after, "on").is_some_and(|tail| {
+            tail.get(..4)
+                .is_some_and(|w| w.eq_ignore_ascii_case("link"))
+                && matches!(
+                    tail[4..].chars().next(),
+                    None | Some(' ' | '\t' | ':' | '#')
+                )
+        })
 }
 
 /// A line that only a sequence diagram writes. `actor` and `database` are

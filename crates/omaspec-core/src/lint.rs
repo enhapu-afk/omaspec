@@ -633,6 +633,11 @@ fn mermaid_syntax(lines: &[&str]) -> Vec<Finding> {
         .and_then(|i| crate::mermaid_head::kind_of(lines[i]))
         .unwrap_or_default();
     let sequence_blocks = head_kind.is_empty() || head_kind == "sequencediagram";
+    let note_blocks = head_kind.is_empty()
+        || matches!(
+            head_kind,
+            "sequencediagram" | "statediagram" | "statediagram-v2"
+        );
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut in_init = false;
     for (row, raw) in lines.iter().enumerate() {
@@ -658,7 +663,10 @@ fn mermaid_syntax(lines: &[&str]) -> Vec<Finding> {
             && !re!(r"^(?:[(\[{]|\s*[-<.:])").is_match(&t[c[0].len()..])
         {
             stack.push((row, first_word(&t)));
-        } else if re!(r"(?i)^note\b").is_match(&t) && !t.contains(':') {
+        } else if note_blocks
+            && re!(r"(?i)^note\s+(?:left\s+of|right\s+of|over)\b").is_match(&t)
+            && !t.contains(':')
+        {
             stack.push((row, "note".into()));
         } else if re!(r"(?i)^end(?:note)?\b").is_match(&t) || re!(r"^\}\s*$").is_match(&t) {
             stack.pop();
@@ -1765,5 +1773,58 @@ mod tests {
         assert_eq!(found[0].severity, Severity::Warning);
         assert!(found[0].message.contains("shipp") && found[0].message.contains("ship"));
         assert!(found[0].fix.is_some());
+    }
+
+    #[test]
+    fn node_named_note_does_not_emit_unclosed_note() {
+        let mermaid_flow = "flowchart LR\n  Note[Take note] --> A[Done]\n  Note --> B\n";
+        assert!(
+            lint(mermaid_flow, Language::Mermaid)
+                .iter()
+                .all(|f| f.code != "unclosed-block"),
+            "{:?}",
+            lint(mermaid_flow, Language::Mermaid)
+        );
+
+        let mermaid_state = "stateDiagram-v2\n  [*] --> Note\n  Note --> Done\n  Note\n";
+        assert!(
+            lint(mermaid_state, Language::Mermaid)
+                .iter()
+                .all(|f| f.code != "unclosed-block"),
+            "{:?}",
+            lint(mermaid_state, Language::Mermaid)
+        );
+
+        let puml_comp = "@startuml\ncomponent Note\nNote --> Done\nNote -right-> Other\nNote \"1\" --> \"*\" Target\n@enduml\n";
+        assert!(
+            lint(puml_comp, Language::PlantUml)
+                .iter()
+                .all(|f| f.code != "unclosed-block"),
+            "{:?}",
+            lint(puml_comp, Language::PlantUml)
+        );
+
+        let puml_state = "@startuml\n[*] --> Note\nNote --> Done\nNote\n@enduml\n";
+        assert!(
+            lint(puml_state, Language::PlantUml)
+                .iter()
+                .all(|f| f.code != "unclosed-block"),
+            "{:?}",
+            lint(puml_state, Language::PlantUml)
+        );
+
+        // Real unclosed notes are still caught in both languages.
+        let unclosed_mmd = "stateDiagram-v2\n  [*] --> Idle\n  note right of Idle\n    waiting\n";
+        assert!(
+            lint(unclosed_mmd, Language::Mermaid)
+                .iter()
+                .any(|f| f.code == "unclosed-block" && f.message == "Unclosed note")
+        );
+        let unclosed_puml = "@startuml\nAlice -> Bob\nnote right of Alice\n  hi\n@enduml\n";
+        assert!(
+            lint(unclosed_puml, Language::PlantUml)
+                .iter()
+                .any(|f| f.code == "unclosed-block" && f.message == "Unclosed note")
+        );
     }
 }

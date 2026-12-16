@@ -12,12 +12,18 @@
 /// bars (`-->|a;b|`) is words.
 pub fn statements(line: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
-    let (mut depth, mut quote, mut bar) = (0usize, false, false);
+    let (mut depth, mut quote, mut escape, mut bar) = (0usize, false, false, false);
     let mut start = 0;
     let mut end = line.trim_end_matches(['\n', '\r']).len();
     for (at, ch) in line[..end].char_indices() {
         if quote {
-            quote = ch != '"';
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                quote = false;
+            }
         } else if ch == '"' {
             quote = true;
         } else if bar {
@@ -64,12 +70,18 @@ pub fn links(text: &str) -> Vec<Link> {
     // The opening dashes of a link with words, `-- yes -->`: where they
     // start and end, and whether a space follows them.
     let mut open: Option<(usize, usize, bool)> = None;
-    let (mut depth, mut quote) = (0usize, false);
+    let (mut depth, mut quote, mut escape) = (0usize, false, false);
     let mut index = 0;
     while index < chars.len() {
         let (_, ch) = chars[index];
         if quote {
-            quote = ch != '"';
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                quote = false;
+            }
         } else if ch == '"' {
             quote = true;
         } else if matches!(ch, '[' | '(' | '{') {
@@ -168,11 +180,23 @@ pub fn links(text: &str) -> Vec<Link> {
 /// opening `|`: the first outside quotes (`-->|"a|b"|`).
 fn bar_close(rest: &[(usize, char)]) -> Option<usize> {
     let mut quote = false;
+    let mut escape = false;
     rest.iter().position(|&(_, ch)| {
-        if ch == '"' {
-            quote = !quote;
+        if quote {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                quote = false;
+            }
+            return false;
         }
-        ch == '|' && !quote
+        if ch == '"' {
+            quote = true;
+            return false;
+        }
+        ch == '|'
     })
 }
 
@@ -274,6 +298,7 @@ const KEYWORDS: &[&str] = &[
 /// nothing, where the line starts with none open.
 fn carried(line: &str, open: (usize, bool)) -> (usize, bool) {
     let (mut depth, mut quote) = open;
+    let mut escape = false;
     let spans = if open == (0, false) {
         links(line)
     } else {
@@ -288,7 +313,13 @@ fn carried(line: &str, open: (usize, bool)) -> (usize, bool) {
             continue;
         }
         if quote {
-            quote = ch != '"';
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                quote = false;
+            }
         } else if ch == '"' {
             quote = true;
         } else if matches!(ch, '[' | '(' | '{') {
@@ -321,7 +352,7 @@ struct Name {
 fn names(end: &str) -> Vec<Name> {
     let chars: Vec<(usize, char)> = end.char_indices().collect();
     let mut words = Vec::new();
-    let (mut depth, mut quote) = (0usize, false);
+    let (mut depth, mut quote, mut escape) = (0usize, false, false);
     let mut start: Option<usize> = None;
     for (index, &(at, ch)) in chars.iter().enumerate() {
         if !quote && depth == 0 && ch.is_whitespace() {
@@ -332,7 +363,13 @@ fn names(end: &str) -> Vec<Name> {
         }
         start.get_or_insert(at);
         if quote {
-            quote = ch != '"';
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                quote = false;
+            }
         } else if ch == '"' {
             quote = true;
         } else if matches!(ch, '[' | '(' | '{') {

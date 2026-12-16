@@ -22,7 +22,7 @@ fn try_draw(
 use super::{block_has, collect, encloses, find, laid, segment_cuts};
 
 fn draw(source: &str) -> Option<String> {
-    let parsed = parse_mermaid_strict(source).unwrap();
+    let parsed = super::super::reading::read(source).unwrap();
     try_draw(&parsed.graph, &RenderOptions::default().theme, source)
 }
 
@@ -1049,5 +1049,50 @@ fn long_back_edges_keep_forward_chain_reading_order() {
             "---\nconfig:\n  layout: elk\n---\nflowchart TD\n{body}"
         ))
         .is_ok()
+    );
+}
+
+/// REQ-222: escaped quotes (`\"`) and backslashes (`\\`) in Mermaid frontmatter
+/// titles and quoted node/subgraph/edge labels are unescaped as in mmdc.
+#[test]
+fn escaped_quotes_and_backslashes_in_frontmatter_and_labels() {
+    let source = concat!(
+        "---\n",
+        "title: \"plain \\\"why?\\\" \\\\ loop\"\n",
+        "---\n",
+        "flowchart LR\n",
+        "  A[\"plain \\\"why?\\\" \\\\ loop\"] -->|\"say \\\"hi\\\" \\\\ ok\"| B[\"dir\\\\\"]\n",
+        "  subgraph S[\"sub \\\"title\\\" \\\\ x\"]\n",
+        "    C[\"has \\\"[bracket]\\\" inside\"]\n",
+        "  end\n",
+        "  D@{ shape: rect, label: \"at \\\"d\\\" \\\\ e\" }\n",
+        "  B --> C --> D\n",
+    );
+    let svg = crate::mermaid::render(source).expect("renders");
+    for literal in [
+        r#"\"why?\""#,
+        r"\\ loop",
+        r"dir\\",
+        r#"\"hi\""#,
+        r#"\"title\""#,
+    ] {
+        assert!(
+            !svg.contains(literal),
+            "escaped sequence `{literal}` must not appear literally in SVG: {svg}"
+        );
+    }
+    for expected in ["plain \"why?\" \\ loop", "plain &quot;why?&quot; \\ loop"] {
+        if svg.contains(expected) {
+            break;
+        }
+        assert!(
+            expected != "plain &quot;why?&quot; \\ loop",
+            "expected unescaped title/node text in SVG: {svg}"
+        );
+    }
+    assert!(
+        svg.contains("dir\\") && svg.contains("[bracket]") && svg.contains("at \"d\" \\ e")
+            || svg.contains("at &quot;d&quot; \\ e"),
+        "expected dir\\, [bracket], and @{{ label }} text in SVG: {svg}"
     );
 }

@@ -179,6 +179,14 @@ enum Command {
         /// or `flow` (cycle blocks in topological flow order).
         #[arg(long, value_enum, default_value_t = MatrixOrder::Source)]
         order: MatrixOrder,
+        /// Pixels per diagram unit for PNG output (default 2).
+        #[arg(long, default_value_t = 2.0)]
+        scale: f32,
+        /// Draw in this look instead of the file's own colors: `plain`,
+        /// `sketch`, `vivid`, `editorial`, `omarchy`, `light`, `dark`,
+        /// `auto` (one SVG in both light and dark), or `file`.
+        #[arg(long, value_enum)]
+        look: Option<look::Look>,
     },
     /// A state machine's life cycle on a ring: its states round a circle
     /// in the order a run reaches them, a way on along the ring, a way
@@ -696,7 +704,11 @@ struct PlayArgs {
     /// where it is the one way on to the next event named, it is taken by
     /// itself. The first may be the label of the start's way (`[*] -->
     /// Idle : power`, `--events power,…`), which the machine takes as it
-    /// starts.
+    /// starts. Without `--events`, a state machine steps automatically by
+    /// picking the first transition not yet taken (otherwise the first
+    /// offered) so it explores new paths rather than circling in a loop —
+    /// on a second visit to a composite state, it therefore prefers an
+    /// untaken parent transition over repeating an inner transition.
     #[arg(long)]
     events: Vec<String>,
     /// How many steps at most, a scenario's notes of their own counted.
@@ -990,7 +1002,15 @@ fn main() -> ExitCode {
             output,
             json,
             order,
-        }) => matrix_command::run(&file, output.as_deref(), json, order.into()),
+            scale,
+            look,
+        }) => matrix_command::run(
+            &file,
+            output.as_deref(),
+            json,
+            order.into(),
+            matrix_command::Options { scale, look },
+        ),
         Some(Command::Coverage {
             file,
             traces,

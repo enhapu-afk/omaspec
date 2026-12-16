@@ -14,8 +14,35 @@ use serde_json::{Value, json};
 
 use crate::commands::{language, stdout};
 use crate::files::{ensure_not_same, read_input, write_atomic};
+use crate::look::{Look, Skin};
 
-pub fn run(file: &Path, output: Option<&Path>, json: bool, order: DsmOrder) -> Result<ExitCode> {
+/// Rendering options for `omaspec matrix -o` pictures (REQ-223).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Options {
+    pub scale: f32,
+    pub look: Option<Look>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            scale: 2.0,
+            look: None,
+        }
+    }
+}
+
+pub fn run(
+    file: &Path,
+    output: Option<&Path>,
+    json: bool,
+    order: DsmOrder,
+    options: Options,
+) -> Result<ExitCode> {
+    anyhow::ensure!(
+        options.scale > 0.0 && options.scale <= 16.0,
+        "--scale must be between 0 and 16"
+    );
     let input = read_input(Some(file))?;
     let lang = language(&input, None);
     if let Some(m) = Machine::read(&input.text, lang) {
@@ -27,6 +54,7 @@ pub fn run(file: &Path, output: Option<&Path>, json: bool, order: DsmOrder) -> R
                 (&input.text, lang),
                 input.path.as_deref(),
                 output,
+                options,
             )?;
         }
         let mut out = stdout();
@@ -61,6 +89,7 @@ pub fn run(file: &Path, output: Option<&Path>, json: bool, order: DsmOrder) -> R
             input.path.as_deref(),
             place.as_ref(),
             output,
+            options,
         )?;
     }
     let mut out = stdout();
@@ -83,6 +112,7 @@ pub(crate) fn write(
     (source, lang): (&str, omaspec_core::Language),
     file: Option<&Path>,
     output: &Path,
+    options: Options,
 ) -> Result<()> {
     ensure_not_same(file, output)?;
     let markdown = output
@@ -92,17 +122,18 @@ pub(crate) fn write(
     if markdown {
         return write_atomic(output, table.markdown(m).as_bytes());
     }
-    draw(source, lang, file, output)
+    draw(source, lang, file, output, options)
 }
 
 /// The dependency matrix `dsm` into `output`: Markdown for `.md`, else a
-/// picture (`.svg`, `.png`, `.pdf`) in the diagram's look (REQ-207).
+/// picture (`.svg`, `.png`, `.pdf`) in the diagram's look (REQ-207, REQ-223).
 pub(crate) fn write_dsm(
     dsm: &Dsm,
     (source, lang): (&str, omaspec_core::Language),
     file: Option<&Path>,
     place: Option<&omaspec_render::Place>,
     output: &Path,
+    options: Options,
 ) -> Result<()> {
     use omaspec_render::export::{self, Format};
     ensure_not_same(file, output)?;
@@ -119,10 +150,19 @@ pub(crate) fn write_dsm(
         .and_then(Format::from_extension)
         .filter(|format| matches!(format, Format::Svg | Format::Png | Format::Pdf))
         .with_context(|| format!("{} is no .md, .svg, .png or .pdf", output.display()))?;
+    let root = place.map(|p| p.root.as_path());
+    let skin = skin_for_format(options.look, root, format)?;
     let table = dsm.table();
-    let rendered = omaspec_render::render_dsm_table(source, lang, place, &table)
-        .map_err(|err| anyhow::anyhow!("{err}"))?;
-    let bytes = export::export(&rendered.svg, format, &export::Options::default())?;
+    let svg = render_with_skin(source, lang, skin.as_ref(), |text| {
+        omaspec_render::render_dsm_table(text, lang, place, &table)
+            .map(|r| r.svg)
+            .map_err(|err| anyhow::anyhow!("{err}"))
+    })?;
+    let export_opts = export::Options {
+        scale: options.scale,
+        ..export::Options::default()
+    };
+    let bytes = export::export(&svg, format, &export_opts)?;
     write_atomic(output, &bytes)?;
     Ok(())
 }
@@ -134,6 +174,7 @@ pub(crate) fn draw(
     lang: omaspec_core::Language,
     file: Option<&Path>,
     output: &Path,
+    options: Options,
 ) -> Result<()> {
     use omaspec_render::export::{self, Format};
     ensure_not_same(file, output)?;
@@ -144,11 +185,56 @@ pub(crate) fn draw(
         .filter(|format| matches!(format, Format::Svg | Format::Png | Format::Pdf))
         .with_context(|| format!("{} is no .md, .svg, .png or .pdf", output.display()))?;
     let place = file.and_then(|file| omaspec_render::Place::of(file, None));
-    let rendered = omaspec_render::render_table(source, lang, place.as_ref())
-        .map_err(|err| anyhow::anyhow!("{err}"))?;
-    let bytes = export::export(&rendered.svg, format, &export::Options::default())?;
+    let root = place.as_ref().map(|p| p.root.as_path());
+    let skin = skin_for_format(options.look, root, format)?;
+    let svg = render_with_skin(source, lang, skin.as_ref(), |text| {
+        omaspec_render::render_table(text, lang, place.as_ref())
+            .map(|r| r.svg)
+            .map_err(|err| anyhow::anyhow!("{err}"))
+    })?;
+    let export_opts = export::Options {
+        scale: options.scale,
+        ..export::Options::default()
+    };
+    let bytes = export::export(&svg, format, &export_opts)?;
     write_atomic(output, &bytes)?;
     Ok(())
+}
+
+fn skin_for_format(
+    look: Option<Look>,
+    root: Option<&Path>,
+    format: omaspec_render::export::Format,
+) -> Result<Option<Skin>> {
+    Ok(crate::look::skin_for(look, root)?.map(|skin| {
+        if format == omaspec_render::export::Format::Svg {
+            skin
+        } else {
+            skin.without_schemes()
+        }
+    }))
+}
+
+fn render_with_skin(
+    source: &str,
+    lang: omaspec_core::Language,
+    skin: Option<&Skin>,
+    mut render: impl FnMut(&str) -> Result<String>,
+) -> Result<String> {
+    let Some(skin) = skin else {
+        return render(source);
+    };
+    if skin.is_auto() {
+        let (light_src, _) = crate::look::apply(source, lang, &skin.on(false));
+        let (dark_src, _) = crate::look::apply(source, lang, &skin.on(true));
+        let light = render(&light_src)?;
+        let dark = render(&dark_src)?;
+        return omaspec_render::schemes::both(&light, &dark).map_err(|err| {
+            anyhow::anyhow!("the look auto does not draw here: {err}; take light or dark")
+        });
+    }
+    let (shown, _) = crate::look::apply(source, lang, skin);
+    render(&shown)
 }
 
 /// The state-event table as the JSON report and the MCP tool give it: the

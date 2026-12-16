@@ -216,11 +216,16 @@ fn head(lines: &[&str]) -> Option<(usize, Option<Text>)> {
                     .strip_prefix("title:")
                     .filter(|_| !line.starts_with([' ', '\t']))
                 {
-                    let value = crate::chart::unquote(t.trim());
+                    let trimmed = t.trim();
+                    let raw_inner = trimmed
+                        .strip_prefix('"')
+                        .and_then(|s| s.strip_suffix('"'))
+                        .unwrap_or(trimmed);
+                    let value = crate::chart::unquote(trimmed);
                     title = Some(Text {
-                        value: value.to_owned(),
+                        value,
                         line: at,
-                        col: Some(offset(line, value)),
+                        col: Some(offset(line, raw_inner)),
                     });
                 }
                 at += 1;

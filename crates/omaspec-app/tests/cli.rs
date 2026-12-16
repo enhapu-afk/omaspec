@@ -4393,3 +4393,201 @@ fn uncarried_layouts_warn_and_curved_spline_polyline_linetypes_render_natively()
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn req_222_to_224_matrix_scale_look_wrapping_cycle_frame_empty_subgraph_and_note_lint() {
+    let dir = scratch("req222_224");
+    fs::create_dir_all(&dir).unwrap();
+
+    // REQ-222: escaped quotes and backslashes in frontmatter title and Mermaid labels.
+    let esc = dir.join("esc.mmd");
+    fs::write(
+        &esc,
+        concat!(
+            "---\n",
+            "title: \"plain \\\"why?\\\" \\\\ loop\"\n",
+            "---\n",
+            "flowchart LR\n",
+            "  A[\"plain \\\"why?\\\" \\\\ loop\"] -->|\"say \\\"hi\\\" \\\\ ok\"| B[\"path C:\\\\temp\"]\n",
+        ),
+    )
+    .unwrap();
+    let out = omaspec(&["render", esc.to_str().unwrap(), "-o", "-"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = stdout(&out);
+    let body = svg
+        .split_once("</metadata>")
+        .map_or(svg.as_str(), |(_, rest)| rest);
+    assert!(!body.contains(r#"\"why?\""#), "{body}");
+    assert!(!body.contains(r"\\ loop"), "{body}");
+    assert!(!body.contains(r"C:\\temp"), "{body}");
+    assert!(
+        body.contains(r#"plain "why?" \ loop"#) || body.contains(r"plain &quot;why?&quot; \ loop"),
+        "{body}"
+    );
+    assert!(
+        body.contains(r#"say "hi" \ ok"#) || body.contains(r"say &quot;hi&quot; \ ok"),
+        "{body}"
+    );
+    assert!(body.contains(r"path C:\temp"), "{body}");
+
+    // REQ-223, REQ-224 & REQ-208 addendum: matrix --scale, --look, header wrapping,
+    // cycle block framing, and empty subgraph visibility.
+    let mmd = dir.join("dsm_wrap.mmd");
+    fs::write(
+        &mmd,
+        concat!(
+            "flowchart LR\n",
+            "  subgraph Loop[\"Control Loop\"]\n",
+            "    S[\"Very Long Primary Sensor<br/>Acquisition Module\"] -->|measurement| C[\"Adaptive PID Feedback<br/>Controller Service\"]\n",
+            "    C -->|command| A[\"High-Precision Actuator<br/>Driver Subsystem\"]\n",
+            "    A -->|physical| S\n",
+            "  end\n",
+            "  subgraph Empty[\"Staging Buffer\"]\n",
+            "  end\n",
+            "  S --> L[\"Central Telemetry &amp; Audit<br/>Logger Pipeline\"]\n",
+        ),
+    )
+    .unwrap();
+
+    let svg_path = dir.join("dsm.svg");
+    let out = omaspec(&[
+        "matrix",
+        mmd.to_str().unwrap(),
+        "--order",
+        "flow",
+        "--look",
+        "light",
+        "-o",
+        svg_path.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let dsm_svg = fs::read_to_string(&svg_path).unwrap();
+    assert!(
+        dsm_svg.contains("dsm-block-1"),
+        "cycle block must be framed: {dsm_svg}"
+    );
+    assert!(
+        dsm_svg.contains("Staging Buffer"),
+        "empty subgraph must appear: {dsm_svg}"
+    );
+    assert!(
+        !dsm_svg.contains("<br/>"),
+        "raw <br/> must not leak into SVG text: {dsm_svg}"
+    );
+
+    let dark_svg_path = dir.join("dsm_dark.svg");
+    let out = omaspec(&[
+        "matrix",
+        mmd.to_str().unwrap(),
+        "--order",
+        "flow",
+        "--look",
+        "dark",
+        "-o",
+        dark_svg_path.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let dark_svg = fs::read_to_string(&dark_svg_path).unwrap();
+    assert_ne!(dsm_svg, dark_svg, "--look dark must change matrix palette");
+
+    // Compare --scale 1 vs --scale 2 PNG pixel dimensions and check header wrapping keeps width compact.
+    let png1 = dir.join("dsm_1x.png");
+    let png2 = dir.join("dsm_2x.png");
+    assert!(
+        omaspec(&[
+            "matrix",
+            mmd.to_str().unwrap(),
+            "--order",
+            "flow",
+            "--scale",
+            "1",
+            "-o",
+            png1.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    assert!(
+        omaspec(&[
+            "matrix",
+            mmd.to_str().unwrap(),
+            "--order",
+            "flow",
+            "--scale",
+            "2",
+            "-o",
+            png2.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    let png_dims = |p: &Path| -> (u32, u32) {
+        let bytes = fs::read(p).unwrap();
+        let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+        let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+        (w, h)
+    };
+    let (w1, h1) = png_dims(&png1);
+    let (w2, h2) = png_dims(&png2);
+    assert!(
+        (w2 as i32 - (w1 * 2) as i32).abs() <= 2,
+        "2x width {w2} vs 2*{w1}"
+    );
+    assert!(
+        (h2 as i32 - (h1 * 2) as i32).abs() <= 2,
+        "2x height {h2} vs 2*{h1}"
+    );
+    assert!(
+        w2 < 2200,
+        "wrapped matrix at 2x must stay compact (not 4076px): {w2}x{h2}"
+    );
+
+    // REQ-050 addendum: nodes named `Note` pass `lint --strict` cleanly.
+    for (name, body) in [
+        (
+            "note_flow.mmd",
+            "flowchart LR\n  Note[Memo] --> Done[End]\n",
+        ),
+        (
+            "note_state.mmd",
+            "stateDiagram-v2\n  [*] --> Note\n  Note --> Done\n  Done --> [*]\n",
+        ),
+        (
+            "note_comp.puml",
+            "@startuml\ncomponent Note\nNote --> Done\n@enduml\n",
+        ),
+    ] {
+        let p = dir.join(name);
+        fs::write(&p, body).unwrap();
+        let out = omaspec(&["lint", "--strict", p.to_str().unwrap()]);
+        assert!(
+            out.status.success(),
+            "`{name}` must pass lint --strict: {}",
+            stdout(&out)
+        );
+    }
+
+    // REQ-057 addendum: `play --help` explains automatic stepping prefers untaken transitions.
+    let help = omaspec(&["play", "--help"]);
+    assert!(help.status.success());
+    let help_text = stdout(&help);
+    assert!(
+        help_text.contains("not yet taken") && help_text.contains("composite state"),
+        "play --help should explain automatic stepping on composite states: {help_text}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

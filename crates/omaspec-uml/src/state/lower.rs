@@ -37,7 +37,7 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
         mirrored,
         paths: vec![Vec::new(); chart.states.len()],
         frame: Frame {
-            title: crate::front_title(source).map(|(no, title)| text(title, no)),
+            title: crate::front_title(source).map(|(no, title)| text(&title, no)),
             ..Frame::default()
         },
         looks: looks(&chart),

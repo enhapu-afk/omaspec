@@ -352,10 +352,7 @@ fn breaks(text: &str) -> String {
 }
 
 fn unquote(text: &str) -> String {
-    text.strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .unwrap_or(text)
-        .to_owned()
+    crate::unquote_yaml(text)
 }
 
 #[cfg(test)]

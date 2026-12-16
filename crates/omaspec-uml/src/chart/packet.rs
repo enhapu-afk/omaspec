@@ -42,7 +42,7 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
         if to < from || to > 1 << 16 {
             return None;
         }
-        fields.push((from, to, unquote(label).to_owned()));
+        fields.push((from, to, unquote(label)));
         next = to + 1;
     }
     (!fields.is_empty()).then_some(Diagram { title, fields })

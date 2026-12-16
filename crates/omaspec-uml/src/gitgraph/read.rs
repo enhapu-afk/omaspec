@@ -108,7 +108,7 @@ fn scan(source: &str) -> Scanned {
                 Some((key, value)) if key.trim().eq_ignore_ascii_case("title") => {
                     let value = unquote(value.trim());
                     if !value.is_empty() {
-                        title = Some(text_at(value, no));
+                        title = Some(text_at(&value, no));
                     }
                 }
                 _ => {
@@ -140,14 +140,8 @@ fn scan(source: &str) -> Scanned {
     }
 }
 
-fn unquote(text: &str) -> &str {
-    text.strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .or_else(|| {
-            text.strip_prefix('\'')
-                .and_then(|rest| rest.strip_suffix('\''))
-        })
-        .unwrap_or(text)
+fn unquote(text: &str) -> String {
+    crate::unquote_yaml(text)
 }
 
 /// `gitGraph`, `gitGraph:`, `gitGraph LR:`, `TB` or `BT`: the direction,

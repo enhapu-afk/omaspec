@@ -55,12 +55,12 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
         let line = line.split(":::").next().unwrap_or(line).trim();
         let item = match line.rsplit_once(':') {
             Some((name, value)) if number(value).is_some() => Item {
-                name: unquote(name).to_owned(),
+                name: unquote(name),
                 value: number(value),
                 children: Vec::new(),
             },
             _ if line.starts_with('"') => Item {
-                name: unquote(line).to_owned(),
+                name: unquote(line),
                 value: None,
                 children: Vec::new(),
             },

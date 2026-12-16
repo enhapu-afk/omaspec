@@ -139,10 +139,17 @@ fn strip_comment(line: &str) -> &str {
 
 fn find_at_open(line: &str) -> Option<usize> {
     let mut quote = false;
+    let mut escape = false;
     let mut depth = 0i32;
     for (i, ch) in line.char_indices() {
         if quote {
-            quote = ch != '"';
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                quote = false;
+            }
             continue;
         }
         if ch == '"' {
@@ -164,18 +171,82 @@ fn read_line(line: &str) -> Option<String> {
     let text = titled.as_deref().unwrap_or(line);
     let quoted = quote_asymmetric(text);
     let text = quoted.as_deref().unwrap_or(text);
+    let escaped = mask_escapes(text);
+    let text = escaped.as_deref().unwrap_or(text);
     let masked = mask_apostrophes(text);
     let text = masked.as_deref().unwrap_or(text);
-    split_chains(text).or(masked).or(quoted).or(titled)
+    split_chains(text)
+        .or(masked)
+        .or(escaped)
+        .or(quoted)
+        .or(titled)
 }
 
 /// What stands for a `'` in mmdr's copy: a character of the private use
 /// area, which no text writes.
 const APOSTROPHE: char = '\u{E027}';
 
+/// What stands for `\"` inside a double-quoted Mermaid label so mmdr does
+/// not split the string on it or leave the backslash literal (REQ-222).
+const ESCAPED_QUOTE: char = '\u{E022}';
+
+/// What stands for `\\` inside a double-quoted Mermaid label (REQ-222).
+const ESCAPED_BACKSLASH: char = '\u{E05C}';
+
 /// Words that start a statement about parts: their quotes are CSS's or a
 /// call's (`style a font-family:'Mono'`), and stay.
 const PARTS: &[&str] = &["classDef", "style", "linkStyle", "click"];
+
+/// Replaces `\"` and `\\` inside double-quoted strings with private-use
+/// placeholders so mmdr parses quoted labels reliably, then [`restore`]
+/// unescapes them to `"` and `\` (REQ-222).
+fn mask_escapes(line: &str) -> Option<String> {
+    if !line.contains('\\') || !line.contains('"') {
+        return None;
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut changed = false;
+    let mut from = 0;
+    for (start, end) in statements(line) {
+        let text = &line[start..end];
+        let word = text
+            .trim_start()
+            .split(|c: char| c.is_whitespace() || c == ':')
+            .next()
+            .unwrap_or("");
+        if PARTS.contains(&word) {
+            continue;
+        }
+        let mut quote = false;
+        let mut chars = text.char_indices().peekable();
+        while let Some((byte, ch)) = chars.next() {
+            if quote {
+                if ch == '\\'
+                    && let Some(&(next_byte, next_ch)) = chars.peek()
+                    && (next_ch == '"' || next_ch == '\\')
+                {
+                    out.push_str(&line[from..start + byte]);
+                    out.push(if next_ch == '"' {
+                        ESCAPED_QUOTE
+                    } else {
+                        ESCAPED_BACKSLASH
+                    });
+                    chars.next();
+                    from = start + next_byte + next_ch.len_utf8();
+                    changed = true;
+                } else if ch == '"' {
+                    quote = false;
+                }
+            } else if ch == '"' {
+                quote = true;
+            }
+        }
+    }
+    changed.then(|| {
+        out.push_str(&line[from..]);
+        out
+    })
+}
 
 /// Each `'` on `line` in a box's text, in quotes or in a link's label,
 /// written as [`APOSTROPHE`]; `None` where there is none. One in a name
@@ -197,7 +268,7 @@ pub(super) fn mask_apostrophes(line: &str) -> Option<String> {
         }
         let labels = links(text);
         let chars: Vec<(usize, char)> = text.char_indices().collect();
-        let (mut depth, mut quote) = (0usize, false);
+        let (mut depth, mut quote, mut escape) = (0usize, false, false);
         for (index, &(byte, ch)) in chars.iter().enumerate() {
             if ch == '\'' {
                 let labelled = labels
@@ -207,7 +278,13 @@ pub(super) fn mask_apostrophes(line: &str) -> Option<String> {
                     at.push(start + byte);
                 }
             } else if quote {
-                quote = ch != '"';
+                if escape {
+                    escape = false;
+                } else if ch == '\\' {
+                    escape = true;
+                } else if ch == '"' {
+                    quote = false;
+                }
             } else if ch == '"' {
                 quote = true;
             } else if matches!(ch, '[' | '(' | '{') {
@@ -238,12 +315,30 @@ pub(super) fn mask_apostrophes(line: &str) -> Option<String> {
     Some(out)
 }
 
-/// The `'` written as [`APOSTROPHE`] put back in the words of what mmdr
-/// read: the boxes' text, the links' labels and the subgraphs' titles.
+/// Strips surrounding double quotes from a Mermaid edge label
+/// (`-->|"text"|`, REQ-181) when the whole label is one quoted string
+/// (before [`ESCAPED_QUOTE`] is turned back into `"`).
+fn strip_single_double_quotes(text: &mut String) {
+    let trimmed = text.trim();
+    if let Some(inner) = trimmed
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        && !inner.contains('"')
+    {
+        *text = inner.to_owned();
+    }
+}
+
+/// Puts back masked `'`, `\"` and `\\` in the words of what mmdr read: the
+/// boxes' text, the links' labels (after stripping surrounding quotes of a
+/// single quoted edge label) and the subgraphs' titles.
 pub(in crate::mermaid) fn restore(graph: &mut Graph) {
     let back = |text: &mut String| {
-        if text.contains(APOSTROPHE) {
-            *text = text.replace(APOSTROPHE, "'");
+        if text.contains([APOSTROPHE, ESCAPED_QUOTE, ESCAPED_BACKSLASH]) {
+            *text = text
+                .replace(APOSTROPHE, "'")
+                .replace(ESCAPED_QUOTE, "\"")
+                .replace(ESCAPED_BACKSLASH, "\\");
         }
     };
     for node in graph.nodes.values_mut() {
@@ -254,6 +349,7 @@ pub(in crate::mermaid) fn restore(graph: &mut Graph) {
             .into_iter()
             .flatten()
         {
+            strip_single_double_quotes(label);
             back(label);
         }
     }
@@ -262,9 +358,12 @@ pub(in crate::mermaid) fn restore(graph: &mut Graph) {
     }
 }
 
-/// `words` from mmdr, a refusal's, with each `'` put back.
+/// `words` from mmdr, a refusal's, with each masked character put back as written.
 pub(in crate::mermaid) fn unmasked(words: &str) -> String {
-    words.replace(APOSTROPHE, "'")
+    words
+        .replace(APOSTROPHE, "'")
+        .replace(ESCAPED_QUOTE, "\\\"")
+        .replace(ESCAPED_BACKSLASH, "\\\\")
 }
 
 /// The flowchart `body` as mmdr reads the copy written for it
@@ -296,12 +395,18 @@ fn quote_asymmetric(line: &str) -> Option<String> {
     let chars: Vec<char> = line.chars().collect();
     let mut out = String::with_capacity(line.len() + 4);
     let mut changed = false;
-    let (mut depth, mut quote, mut label) = (0usize, false, false);
+    let (mut depth, mut quote, mut escape, mut label) = (0usize, false, false, false);
     let mut index = 0;
     while index < chars.len() {
         let ch = chars[index];
         if quote {
-            quote = ch != '"';
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                quote = false;
+            }
         } else if label {
             label = ch != '|';
         } else if ch == '"' {

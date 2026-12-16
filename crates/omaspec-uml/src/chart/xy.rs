@@ -127,7 +127,7 @@ fn read(source: &str, allow_horizontal: bool) -> Option<Diagram> {
                     d.categories = list
                         .strip_suffix(']')?
                         .split(',')
-                        .map(|c| unquote(c.trim()).to_owned())
+                        .map(|c| unquote(c.trim()))
                         .filter(|c| !c.is_empty())
                         .collect();
                 } else if !rest.is_empty() {
@@ -165,10 +165,24 @@ fn read(source: &str, allow_horizontal: bool) -> Option<Diagram> {
 /// A title in quotes or one word before the rest, if one is.
 fn titled(text: &str) -> (Option<String>, &str) {
     let text = text.trim();
-    if let Some(after) = text.strip_prefix('"')
-        && let Some(end) = after.find('"')
-    {
-        return (Some(after[..end].to_owned()), after[end + 1..].trim());
+    if let Some(after) = text.strip_prefix('"') {
+        let mut escape = false;
+        for (end, ch) in after.char_indices() {
+            if escape {
+                escape = false;
+                continue;
+            }
+            if ch == '\\' {
+                escape = true;
+                continue;
+            }
+            if ch == '"' {
+                return (
+                    Some(crate::unescape_double_quoted(&after[..end])),
+                    after[end + 1..].trim(),
+                );
+            }
+        }
     }
     if text.starts_with('[') || text.is_empty() {
         return (None, text);

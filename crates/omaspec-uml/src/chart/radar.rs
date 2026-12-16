@@ -50,16 +50,24 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
                     // Values may name an axis by its id; a name for its
                     // part, by its words where it has no id.
                     ids.push(id.to_owned());
-                    axis_ids.push(if id.is_empty() { label } else { id }.to_owned());
-                    axes.push(label.to_owned());
+                    axis_ids.push(if id.is_empty() {
+                        label.clone()
+                    } else {
+                        id.to_owned()
+                    });
+                    axes.push(label);
                 }
             }
             "curve" => {
                 let open = rest.find('{')?;
                 let close = rest.rfind('}').filter(|close| *close > open)?;
                 let (id, label) = labelled(rest[..open].trim())?;
-                curve_ids.push(if id.is_empty() { label } else { id }.to_owned());
-                raw.push((label.to_owned(), rest[open + 1..close].to_owned()));
+                curve_ids.push(if id.is_empty() {
+                    label.clone()
+                } else {
+                    id.to_owned()
+                });
+                raw.push((label, rest[open + 1..close].to_owned()));
             }
             "min" => min = Some(number(rest)?),
             "max" => max = Some(number(rest)?),
@@ -247,11 +255,11 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
 }
 
 /// `id["Label"]` as its id and its label; a bare id is its own label.
-fn labelled(text: &str) -> Option<(&str, &str)> {
+fn labelled(text: &str) -> Option<(&str, String)> {
     let text = text.trim();
     match text.split_once('[') {
         Some((id, rest)) => Some((id.trim(), unquote(rest.strip_suffix(']')?))),
-        None => (!text.is_empty()).then_some((text, text)),
+        None => (!text.is_empty()).then_some((text, text.to_owned())),
     }
 }
 

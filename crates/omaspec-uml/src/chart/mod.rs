@@ -165,7 +165,7 @@ fn significant_lines(source: &str) -> (Option<String>, Vec<(usize, &str)>) {
         }
         if in_front {
             if let Some(t) = line.strip_prefix("title:") {
-                title = Some(unquote(t.trim()).to_owned());
+                title = Some(unquote(t.trim()));
             }
             continue;
         }
@@ -204,7 +204,7 @@ pub(crate) fn body<'a>(source: &'a str, header: &str) -> Option<Body<'a>> {
             .strip_prefix("title ")
             .or_else(|| (line == "title").then_some(""))
         {
-            title = Some(unquote(t.trim()).to_owned());
+            title = Some(unquote(t.trim()));
         } else if line.starts_with("accTitle") || line.starts_with("accDescr") {
             continue;
         } else {
@@ -214,12 +214,9 @@ pub(crate) fn body<'a>(source: &'a str, header: &str) -> Option<Body<'a>> {
     Some((title, out))
 }
 
-/// Text without the quotes around it.
-pub(crate) fn unquote(text: &str) -> &str {
-    let text = text.trim();
-    text.strip_prefix('"')
-        .and_then(|t| t.strip_suffix('"'))
-        .unwrap_or(text)
+/// Text without the quotes around it, unescaping `\"` and `\\`.
+pub(crate) fn unquote(text: &str) -> String {
+    crate::unquote_yaml(text)
 }
 
 /// A number as Mermaid writes one; `None` for anything else.

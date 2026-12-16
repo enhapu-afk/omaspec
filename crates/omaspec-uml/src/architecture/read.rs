@@ -397,15 +397,7 @@ pub(super) fn split_in(rest: &str) -> (&str, Option<&str>) {
 }
 
 pub(super) fn unquote(value: &str) -> String {
-    let value = value.trim();
-    if value.len() >= 2
-        && ((value.starts_with('"') && value.ends_with('"'))
-            || (value.starts_with('\'') && value.ends_with('\'')))
-    {
-        value[1..value.len() - 1].to_string()
-    } else {
-        value.to_string()
-    }
+    crate::unquote_yaml(value)
 }
 
 pub(super) fn header_word(line: &str) -> bool {

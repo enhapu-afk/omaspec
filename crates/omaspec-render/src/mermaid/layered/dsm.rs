@@ -39,30 +39,60 @@ pub(in crate::mermaid) fn dsm_graph(
     }
     let listing = listings(graph, &parent);
 
+    let mut has_child_sub = vec![false; graph.subgraphs.len()];
+    for p in parent.iter().flatten() {
+        if *p < has_child_sub.len() {
+            has_child_sub[*p] = true;
+        }
+    }
+    let edge_endpoints: HashSet<&str> = graph
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(idx, _)| !invisible.contains(idx))
+        .flat_map(|(_, edge)| [edge.from.as_str(), edge.to.as_str()])
+        .collect();
+
+    // An empty leaf subgraph referenced by an edge acts as a node in the matrix
+    // so edges to/from it are preserved; an unreferenced empty subgraph stays
+    // as a group banner (REQ-208).
+    let mut empty_sub_node: HashMap<&str, (String, Option<usize>)> = HashMap::new();
+    let mut sub_to_group: Vec<Option<usize>> = vec![None; graph.subgraphs.len()];
+    let mut groups: Vec<DsmGroup> = Vec::new();
+    for (idx, sub) in graph.subgraphs.iter().enumerate() {
+        let is_empty_leaf = sub.nodes.is_empty() && !has_child_sub[idx];
+        let title = clean_label(&sub.label);
+        let name = if !title.is_empty() {
+            title
+        } else {
+            sub.id
+                .clone()
+                .unwrap_or_else(|| format!("Group {}", idx + 1))
+        };
+        if is_empty_leaf
+            && let Some(id) = sub.id.as_deref()
+            && edge_endpoints.contains(id)
+        {
+            empty_sub_node.insert(id, (name, parent[idx]));
+            continue;
+        }
+        let gid = groups.len();
+        sub_to_group[idx] = Some(gid);
+        groups.push(DsmGroup {
+            name,
+            parent: parent[idx],
+        });
+    }
+    for g in &mut groups {
+        g.parent = g.parent.and_then(|old| sub_to_group[old]);
+    }
+
     let composite_of: HashSet<&str> = graph
         .subgraphs
         .iter()
-        .filter_map(|s| s.id.as_deref())
-        .collect();
-
-    let groups: Vec<DsmGroup> = graph
-        .subgraphs
-        .iter()
         .enumerate()
-        .map(|(idx, sub)| {
-            let title = clean_label(&sub.label);
-            let name = if !title.is_empty() {
-                title
-            } else {
-                sub.id
-                    .clone()
-                    .unwrap_or_else(|| format!("Group {}", idx + 1))
-            };
-            DsmGroup {
-                name,
-                parent: parent[idx],
-            }
-        })
+        .filter(|(idx, _)| sub_to_group[*idx].is_some())
+        .filter_map(|(_, s)| s.id.as_deref())
         .collect();
 
     let first_seen = source_node_order(source, graph);
@@ -72,7 +102,7 @@ pub(in crate::mermaid) fn dsm_graph(
         .keys()
         .filter(|id| !composite_of.contains(id.as_str()))
         .collect();
-    if leaf_ids.is_empty() {
+    if leaf_ids.is_empty() && groups.is_empty() {
         return None;
     }
     leaf_ids.sort_by(|a, b| {
@@ -92,7 +122,18 @@ pub(in crate::mermaid) fn dsm_graph(
     for (idx, id) in leaf_ids.into_iter().enumerate() {
         let node = &graph.nodes[id];
         let label = clean_label(&node.label);
-        let name = if label.is_empty() { id.clone() } else { label };
+        let (name, group) = if let Some((sub_name, sub_parent)) = empty_sub_node.get(id.as_str()) {
+            let shown = if label.is_empty() || label == *id {
+                sub_name.clone()
+            } else {
+                label
+            };
+            (shown, (*sub_parent).and_then(|old| sub_to_group[old]))
+        } else {
+            let shown = if label.is_empty() { id.clone() } else { label };
+            let grp = listing.get(id).copied().and_then(|old| sub_to_group[old]);
+            (shown, grp)
+        };
         let line = written
             .nodes
             .get(id)
@@ -104,7 +145,7 @@ pub(in crate::mermaid) fn dsm_graph(
         nodes.push(DsmNode {
             id: id.clone(),
             name,
-            group: listing.get(id).copied(),
+            group,
             line,
         });
     }
@@ -293,6 +334,12 @@ fn mask_labels_and_pipes(stmt: &str) -> String {
     while i < bytes.len() {
         let b = bytes[i];
         if in_quote {
+            if b == b'\\' && i + 1 < bytes.len() {
+                out.push(b' ');
+                out.push(b' ');
+                i += 2;
+                continue;
+            }
             if b == b'"' {
                 in_quote = false;
             }

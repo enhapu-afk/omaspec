@@ -13,7 +13,7 @@ use crate::color::{Color, Paint};
 use crate::graph::Rect;
 use crate::map;
 use crate::svg::{Align, Canvas, Layer, Stroke, n};
-use crate::text::{Block, Family, Font, Style, styled};
+use crate::text::{Block, Family, Font, Style, measure, styled};
 
 /// Room around the words of a cell.
 const PAD_X: f32 = 10.0;
@@ -24,6 +24,20 @@ const INDENT: f32 = 14.0;
 const LEGIBLE: f32 = 4.5;
 const MUTED: Color = Color::hex(0x888888);
 
+/// A framed rectangular region over contiguous data rows and columns
+/// (used to highlight coupled cycle blocks in a DSM, REQ-208).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frame {
+    /// First table row index (inclusive, in [`Table::rows`]).
+    pub row_start: usize,
+    /// Last table row index (inclusive, in [`Table::rows`]).
+    pub row_end: usize,
+    /// First data column index (inclusive, in [`Table::columns`]).
+    pub col_start: usize,
+    /// Last data column index (inclusive, in [`Table::columns`]).
+    pub col_end: usize,
+}
+
 /// A table to draw.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Table {
@@ -33,6 +47,8 @@ pub struct Table {
     pub rows: Vec<Row>,
     /// Tighter cell padding for large (e.g. 30×30) dependency matrices.
     pub compact: bool,
+    /// Framed rectangular sub-blocks (e.g. coupled cycle blocks in a DSM).
+    pub frames: Vec<Frame>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -110,11 +126,25 @@ pub fn draw(
         size: (look.font.size - 2.0).max(8.0),
         ..muted
     };
-    let words = |text: &str, font: Font| one(text, font, family);
+    let col_max = (look.font.size * 11.0).max(120.0);
+    let head_max = (look.font.size * 16.0).max(180.0);
+    let cell_max = (look.font.size * 14.0).max(160.0);
+    let group_max = (look.font.size * 36.0).max(420.0);
 
-    let corner = words(&table.corner, muted);
-    let columns: Vec<Block> = table.columns.iter().map(|c| words(c, bold)).collect();
-    let heads: Vec<Block> = table.rows.iter().map(|r| words(&r.head, bold)).collect();
+    let corner = wrap_text(&table.corner, muted, family, None);
+    let columns: Vec<Block> = table
+        .columns
+        .iter()
+        .map(|c| wrap_text(c, bold, family, Some(col_max)))
+        .collect();
+    let heads: Vec<Block> = table
+        .rows
+        .iter()
+        .map(|r| {
+            let max_w = if r.group { group_max } else { head_max };
+            wrap_text(&r.head, bold, family, Some(max_w))
+        })
+        .collect();
     // Each cell's blocks: its lines, then where they come from.
     let cells: Vec<Vec<(Vec<Block>, Option<Block>)>> = table
         .rows
@@ -127,8 +157,17 @@ pub fn draw(
                         Tone::Borrowed => borrowed,
                         _ => look.font,
                     };
-                    let lines = cell.lines.iter().map(|(t, _)| words(t, font)).collect();
-                    (lines, cell.from.as_deref().map(|f| words(f, small)))
+                    let lines = cell
+                        .lines
+                        .iter()
+                        .map(|(t, _)| wrap_text(t, font, family, Some(cell_max)))
+                        .collect();
+                    (
+                        lines,
+                        cell.from
+                            .as_deref()
+                            .map(|f| wrap_text(f, small, family, Some(cell_max))),
+                    )
                 })
                 .collect()
         })
@@ -186,10 +225,20 @@ pub fn draw(
             Some(left)
         })
         .collect();
+    let row_tops: Vec<f32> = heights
+        .iter()
+        .scan(top + head_h, |y, &h| {
+            let start = *y;
+            *y += h;
+            Some(start)
+        })
+        .collect();
     let stroke = Stroke::new(look.grid, 1.0);
     let group_fill = look.head.unwrap_or_else(|| page.mix(look.grid, 0.14));
     let diag_fill = page.mix(look.grid, 0.12);
     let warn_fill = page.mix(look.warn, 0.15);
+    let block_fill = page.mix(look.warn, 0.06);
+    let block_stroke = look.warn.mix(ink, 0.25);
 
     // Vertical spans `[y_start, y_end]` across contiguous non-group rows so
     // vertical column grid lines don't cut through spanning group headers.
@@ -247,15 +296,34 @@ pub fn draw(
                 None,
             );
         }
+        // Subtle wash under framed coupled cycle blocks (REQ-208).
+        for frame in &table.frames {
+            if let Some((fx, fy, fw, fh)) = frame_rect(frame, &lefts, &widths, &row_tops, &heights)
+            {
+                canvas.rect(
+                    Layer::Background,
+                    (fx + 0.5, fy + 0.5, (fw - 1.0).max(0.0), (fh - 1.0).max(0.0)),
+                    2.0,
+                    Some(block_fill),
+                    None,
+                );
+            }
+        }
         // Group header banners, diagonal cell tints, and feedback cell tints.
         let mut ry = top + head_h;
         for (r, row) in table.rows.iter().enumerate() {
             let rh = heights[r];
             if row.group {
+                let last = r + 1 == table.rows.len();
+                let (gh, round) = if last {
+                    ((rh - 1.0).max(0.0), (look.round - 1.0).max(0.0))
+                } else {
+                    (rh, 0.0)
+                };
                 canvas.rect(
                     Layer::Background,
-                    (1.0, ry, (width - 2.0).max(0.0), rh),
-                    0.0,
+                    (1.0, ry, (width - 2.0).max(0.0), gh),
+                    round,
                     Some(group_fill),
                     None,
                 );
@@ -330,6 +398,26 @@ pub fn draw(
         None,
         Some(strong),
     );
+    // Bold frames around coupled cycle blocks in a DSM (REQ-208).
+    for (idx, frame) in table.frames.iter().enumerate() {
+        if let Some((fx, fy, fw, fh)) = frame_rect(frame, &lefts, &widths, &row_tops, &heights) {
+            let name = format!("dsm-block-{}", idx + 1);
+            canvas.part(&name, |canvas| {
+                canvas.rect(
+                    Layer::Frames,
+                    (
+                        fx + 0.75,
+                        fy + 0.75,
+                        (fw - 1.5).max(0.0),
+                        (fh - 1.5).max(0.0),
+                    ),
+                    3.0,
+                    None,
+                    Some(Stroke::new(block_stroke, 2.5)),
+                );
+            });
+        }
+    }
 
     // The words.
     let mut out = Vec::new();
@@ -404,14 +492,198 @@ pub fn draw(
     out
 }
 
-/// `text` on one line, as written: no markup.
-fn one(text: &str, font: Font, family: Family) -> Block {
+fn frame_rect(
+    frame: &Frame,
+    lefts: &[f32],
+    widths: &[f32],
+    row_tops: &[f32],
+    heights: &[f32],
+) -> Option<(f32, f32, f32, f32)> {
+    if frame.row_start > frame.row_end || frame.col_start > frame.col_end {
+        return None;
+    }
+    let &fx = lefts.get(frame.col_start + 1)?;
+    let &fx_last = lefts.get(frame.col_end + 1)?;
+    let &fw_last = widths.get(frame.col_end + 1)?;
+    let &fy = row_tops.get(frame.row_start)?;
+    let &fy_last = row_tops.get(frame.row_end)?;
+    let &fh_last = heights.get(frame.row_end)?;
+    Some((
+        fx,
+        fy,
+        (fx_last + fw_last - fx).max(0.0),
+        (fy_last + fh_last - fy).max(0.0),
+    ))
+}
+
+/// Breaks `text` at explicit line breaks (`\n`, `\\n`, `<br>`, `<br/>`,
+/// `<br />`) and wraps any line wider than `max_width` so long matrix
+/// headers and cell labels stay compact (REQ-224).
+fn wrap_text(text: &str, font: Font, family: Family, max_width: Option<f32>) -> Block {
     if text.is_empty() {
         return styled(Vec::new(), font, family);
     }
-    styled(
-        vec![vec![(text.to_owned(), Style::from(font))]],
-        font,
-        family,
-    )
+    let style = Style::from(font);
+    let mut lines: Vec<Vec<(String, Style)>> = Vec::new();
+    for raw_line in split_explicit_breaks(text) {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Some(limit) = max_width else {
+            lines.push(vec![(trimmed.to_owned(), style)]);
+            continue;
+        };
+        if measure(trimmed, &style, family) <= limit {
+            lines.push(vec![(trimmed.to_owned(), style)]);
+            continue;
+        }
+        let mut current = String::new();
+        for word in trimmed.split_whitespace() {
+            if current.is_empty() {
+                if measure(word, &style, family) <= limit {
+                    current.push_str(word);
+                } else {
+                    for chunk in split_long_token(word, &style, family, limit) {
+                        lines.push(vec![(chunk, style)]);
+                    }
+                }
+            } else {
+                let candidate = format!("{current} {word}");
+                if measure(&candidate, &style, family) <= limit {
+                    current = candidate;
+                } else {
+                    lines.push(vec![(std::mem::take(&mut current), style)]);
+                    if measure(word, &style, family) <= limit {
+                        current.push_str(word);
+                    } else {
+                        for chunk in split_long_token(word, &style, family, limit) {
+                            lines.push(vec![(chunk, style)]);
+                        }
+                    }
+                }
+            }
+        }
+        if !current.is_empty() {
+            lines.push(vec![(current, style)]);
+        }
+    }
+    if lines.is_empty() {
+        lines.push(vec![(text.trim().to_owned(), style)]);
+    }
+    styled(lines, font, family)
+}
+
+/// Splits `text` on `\r\n`, `\n`, literal `\n`, and HTML `<br>` / `<br/>` /
+/// `<br />` tags (case-insensitive).
+fn split_explicit_breaks(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let bytes = text.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+            out.push(&text[start..i]);
+            i += 2;
+            start = i;
+            continue;
+        }
+        if bytes[i] == b'\n' {
+            out.push(&text[start..i]);
+            i += 1;
+            start = i;
+            continue;
+        }
+        if bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'n') {
+            out.push(&text[start..i]);
+            i += 2;
+            start = i;
+            continue;
+        }
+        if bytes[i] == b'<'
+            && let Some(tag_len) = br_tag_len(&text[i..])
+        {
+            out.push(&text[start..i]);
+            i += tag_len;
+            start = i;
+            continue;
+        }
+        i += 1;
+    }
+    out.push(&text[start..]);
+    out
+}
+
+fn br_tag_len(rest: &str) -> Option<usize> {
+    let bytes = rest.as_bytes();
+    if bytes.len() < 4
+        || bytes[0] != b'<'
+        || !bytes[1].eq_ignore_ascii_case(&b'b')
+        || !bytes[2].eq_ignore_ascii_case(&b'r')
+    {
+        return None;
+    }
+    let mut i = 3;
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if i < bytes.len() && bytes[i] == b'/' {
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+    }
+    (i < bytes.len() && bytes[i] == b'>').then_some(i + 1)
+}
+
+/// Wraps a single unbroken token wider than `limit`, preferring soft break
+/// points (`/`, `_`, `-`, `.`) and falling back to character boundaries.
+fn split_long_token(word: &str, style: &Style, family: Family, limit: f32) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    let mut piece = String::new();
+    for ch in word.chars() {
+        piece.push(ch);
+        if matches!(ch, '/' | '_' | '-' | '.') {
+            push_piece(&mut chunks, &mut current, &piece, style, family, limit);
+            piece.clear();
+        }
+    }
+    if !piece.is_empty() {
+        push_piece(&mut chunks, &mut current, &piece, style, family, limit);
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+fn push_piece(
+    chunks: &mut Vec<String>,
+    current: &mut String,
+    piece: &str,
+    style: &Style,
+    family: Family,
+    limit: f32,
+) {
+    let combined = format!("{current}{piece}");
+    if !current.is_empty() && measure(&combined, style, family) <= limit {
+        *current = combined;
+        return;
+    }
+    if !current.is_empty() {
+        chunks.push(std::mem::take(current));
+    }
+    if measure(piece, style, family) <= limit {
+        current.push_str(piece);
+        return;
+    }
+    for ch in piece.chars() {
+        let mut next = current.clone();
+        next.push(ch);
+        if !current.is_empty() && measure(&next, style, family) > limit {
+            chunks.push(std::mem::take(current));
+        }
+        current.push(ch);
+    }
 }

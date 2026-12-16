@@ -381,9 +381,9 @@ fn read(source: &str) -> Result<Diagram, Stop> {
             }
             match text.split_once(':') {
                 Some((key, value)) if key.trim().eq_ignore_ascii_case("title") => {
-                    let value = value.trim().trim_matches(['"', '\'']);
+                    let value = crate::unquote_yaml(value);
                     if !value.is_empty() {
-                        title = Some(text_at(value, no));
+                        title = Some(text_at(&value, no));
                     }
                 }
                 _ => {

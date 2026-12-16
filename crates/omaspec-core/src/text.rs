@@ -95,9 +95,31 @@ pub(crate) fn significant_lines(code: &str, limit: usize) -> Vec<&str> {
     out
 }
 
-/// `note`, `hnote`, `rnote`, also `floating note` and `/ note` (aligned).
+/// `note`, `hnote`, `rnote`, also `floating note` and `/ note` (aligned),
+/// followed by a PlantUML note placement (`left`, `right`, `top`, `bottom`,
+/// `over`, `across`, `on link`, `of`, `as`), a one-line `:`, or `"..." as`.
+/// Rejects nodes/states named `Note` (`Note --> B`, `Note -right-> B`, `Note`).
 pub(crate) fn is_note_keyword(t: &str) -> bool {
-    re!(r"(?i)^/?\s*(?:floating\s+)?(?:rnote|hnote|note)\b").is_match(t)
+    let Some(m) = re!(r"(?i)^/?\s*(?:floating\s+)?(?:rnote|hnote|note)\b").find(t) else {
+        return false;
+    };
+    let mut after = t[m.end()..].trim_start();
+    // Skip optional leading `#color` or `<<stereotype>>`.
+    loop {
+        if let Some(next) = after.strip_prefix('#') {
+            let end = next.find(char::is_whitespace).unwrap_or(next.len());
+            after = next[end..].trim_start();
+        } else if let Some(next) = after.strip_prefix("<<")
+            && let Some(close) = next.find(">>")
+        {
+            after = next[close + 2..].trim_start();
+        } else {
+            break;
+        }
+    }
+    after.starts_with(':')
+        || re!(r#"(?i)^"[^"]*"\s+as\b"#).is_match(after)
+        || re!(r"(?i)^(?:left|right|top|bottom|over|across|on\s+link|of|as)\b").is_match(after)
 }
 
 /// A note that ends on its own line: `note left: text` or `note "x" as N`.

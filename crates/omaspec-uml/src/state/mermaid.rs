@@ -244,7 +244,7 @@ impl Reader {
                 }
             }
             "state" => self.declare(l["state".len()..].trim(), no)?,
-            _ if first.eq_ignore_ascii_case("note") => return self.note(l, no),
+            _ if first.eq_ignore_ascii_case("note") && is_note_head(l) => return self.note(l, no),
             _ => self.statement(l, no)?,
         }
         Some(None)
@@ -285,7 +285,7 @@ impl Reader {
         let rest = rest.trim_start();
         let description = match rest.strip_prefix(':') {
             Some(text) if !text.starts_with(':') => strip_quotes(text.trim()),
-            None if rest.is_empty() => "",
+            None if rest.is_empty() => String::new(),
             _ => return None,
         };
         if name == "[*]" {
@@ -293,9 +293,7 @@ impl Reader {
         }
         let state = self.named(name, class, no)?;
         if !description.is_empty() {
-            self.chart.states[state]
-                .descriptions
-                .push(description.to_owned());
+            self.chart.states[state].descriptions.push(description);
         }
         Some(())
     }
@@ -313,7 +311,7 @@ impl Reader {
         };
         let (label, name, rest) = match rest.strip_prefix('"') {
             Some(quoted) => {
-                let (label, after) = quoted.split_once('"')?;
+                let (label, after) = split_double_quoted(quoted)?;
                 let name = after
                     .trim_start()
                     .strip_prefix("as")
@@ -340,11 +338,11 @@ impl Reader {
         let state = self.state(name, no)?;
         if let Some(written) = self.chart.names.last_mut() {
             written.declares = true;
-            written.shown = label.unwrap_or_default().to_owned();
+            written.shown = label.as_deref().unwrap_or_default().to_owned();
         }
         let s = &mut self.chart.states[state];
         if let Some(label) = label {
-            s.label = Some(label.to_owned());
+            s.label = Some(label);
         }
         if let Some(kind) = kind {
             if s.composite {
@@ -516,6 +514,21 @@ fn strip_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
         .then(|| rest.trim_start())
 }
 
+/// Whether `l` starts with `note left ...`, `note right ...`, or `note over ...`
+/// rather than a state named `Note` (`Note --> Done`, `Note : desc`, `Note`).
+fn is_note_head(l: &str) -> bool {
+    let Some(rest) = l.get(4..) else {
+        return false;
+    };
+    if !rest.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let rest = rest.trim_start();
+    strip_word(rest, "left").is_some()
+        || strip_word(rest, "right").is_some()
+        || strip_word(rest, "over").is_some()
+}
+
 fn is_end_note(l: &str) -> bool {
     let mut words = l.split_whitespace();
     matches!(
@@ -558,11 +571,29 @@ fn single(text: &str) -> Option<(&str, Option<&str>)> {
     rest.trim().is_empty().then_some((name, class))
 }
 
-fn strip_quotes(text: &str) -> &str {
-    ['"', '\'']
-        .iter()
-        .find_map(|&q| text.strip_prefix(q).and_then(|inner| inner.strip_suffix(q)))
-        .unwrap_or(text)
+fn split_double_quoted(quoted: &str) -> Option<(String, &str)> {
+    let mut escape = false;
+    for (idx, ch) in quoted.char_indices() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if ch == '\\' {
+            escape = true;
+            continue;
+        }
+        if ch == '"' {
+            return Some((
+                crate::unescape_double_quoted(&quoted[..idx]),
+                &quoted[idx + 1..],
+            ));
+        }
+    }
+    None
+}
+
+fn strip_quotes(text: &str) -> String {
+    crate::unquote_yaml(text)
 }
 
 #[cfg(test)]

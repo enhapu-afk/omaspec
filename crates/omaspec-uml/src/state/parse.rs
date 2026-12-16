@@ -265,7 +265,10 @@ impl Parser {
             self.declare(decl)?;
             return Ok(at + 1);
         }
-        if keyword(text, "note").is_some() {
+        if let Some(rest) = keyword(text, "note")
+            && is_state_note_head(rest)
+            && transition(text, no).is_none()
+        {
             return self.note(lines, at);
         }
         if is_separator(text) {
@@ -1030,4 +1033,36 @@ impl Parser {
         }
         path
     }
+}
+
+fn starts_note_word(text: &str, word: &str) -> bool {
+    let Some(head) = text.get(..word.len()) else {
+        return false;
+    };
+    if !head.eq_ignore_ascii_case(word) {
+        return false;
+    }
+    matches!(
+        text[word.len()..].chars().next(),
+        None | Some(' ' | '\t' | ':' | '#')
+    )
+}
+
+/// Whether `rest` after `note` opens a PlantUML state note (`left`, `right`,
+/// `top`, `bottom`, `over`, `on link`, `as`, `"..." as`, or `#color ...`)
+/// rather than referencing a state named `Note` (`Note --> Done`, `Note : desc`).
+fn is_state_note_head(rest: &str) -> bool {
+    let mut after = rest.trim_start();
+    if let Some(next) = after.strip_prefix('#') {
+        let end = next.find(char::is_whitespace).unwrap_or(next.len());
+        after = next[end..].trim_start();
+    }
+    after.starts_with('"')
+        || starts_note_word(after, "left")
+        || starts_note_word(after, "right")
+        || starts_note_word(after, "top")
+        || starts_note_word(after, "bottom")
+        || starts_note_word(after, "over")
+        || starts_note_word(after, "as")
+        || keyword(after, "on").is_some_and(|tail| starts_note_word(tail, "link"))
 }

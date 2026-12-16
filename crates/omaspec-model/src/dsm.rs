@@ -107,17 +107,78 @@ pub struct Dsm {
     pub cells: Vec<Vec<DsmCell>>,
     /// Cycle blocks (`len >= 2`, or `len == 1` with self-loop), in matrix order.
     pub blocks: Vec<Vec<String>>,
+    /// Inclusive `(start, end)` matrix index ranges of contiguous coupled cycle
+    /// blocks (`end > start`) to frame visually in rendered tables (REQ-208).
+    pub block_spans: Vec<(usize, usize)>,
     /// Occupied feedback cells (`source_row >= target_col`).
     pub feedback: Vec<DsmFeedback>,
 }
 
+/// Normalizes a diagram label for a DSM while preserving explicit `<br/>`,
+/// `<br />`, `<br>`, `\n` and `\\n` line breaks as `\n` (REQ-224).
 pub fn clean_label(raw: &str) -> String {
-    raw.replace("\\n", " ")
-        .replace("<br/>", " ")
-        .replace("<br>", " ")
-        .split_whitespace()
+    let mut lines = Vec::new();
+    let bytes = raw.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+            lines.push(&raw[start..i]);
+            i += 2;
+            start = i;
+            continue;
+        }
+        if bytes[i] == b'\n' {
+            lines.push(&raw[start..i]);
+            i += 1;
+            start = i;
+            continue;
+        }
+        if bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'n') {
+            lines.push(&raw[start..i]);
+            i += 2;
+            start = i;
+            continue;
+        }
+        if bytes[i] == b'<'
+            && let Some(len) = br_tag_len(&raw[i..])
+        {
+            lines.push(&raw[start..i]);
+            i += len;
+            start = i;
+            continue;
+        }
+        i += 1;
+    }
+    lines.push(&raw[start..]);
+    lines
+        .into_iter()
+        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
-        .join(" ")
+        .join("\n")
+}
+
+fn br_tag_len(rest: &str) -> Option<usize> {
+    let bytes = rest.as_bytes();
+    if bytes.len() < 4
+        || bytes[0] != b'<'
+        || !bytes[1].eq_ignore_ascii_case(&b'b')
+        || !bytes[2].eq_ignore_ascii_case(&b'r')
+    {
+        return None;
+    }
+    let mut i = 3;
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if i < bytes.len() && bytes[i] == b'/' {
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+    }
+    (i < bytes.len() && bytes[i] == b'>').then_some(i + 1)
 }
 
 impl DsmGraph {
@@ -699,21 +760,38 @@ impl Dsm {
             pos_of[orig] = pos;
         }
 
-        // Order each cycle block's names by their positions in the chosen order.
-        let mut blocks: Vec<(usize, Vec<String>)> = scc_blocks
+        // Order each cycle block's names by their positions in the chosen order
+        // and record contiguous multi-node block spans for framing (REQ-208).
+        struct BlockEntry {
+            first_pos: usize,
+            span: Option<(usize, usize)>,
+            names: Vec<String>,
+        }
+        let mut block_entries: Vec<BlockEntry> = scc_blocks
             .into_iter()
             .map(|mut members| {
                 members.sort_by_key(|&u| pos_of[u]);
                 let first_pos = members.first().map_or(0, |&u| pos_of[u]);
+                let last_pos = members.last().map_or(0, |&u| pos_of[u]);
+                let span = (members.len() >= 2 && last_pos - first_pos + 1 == members.len())
+                    .then_some((first_pos, last_pos));
                 let names = members
                     .into_iter()
                     .map(|u| display_names[u].clone())
                     .collect();
-                (first_pos, names)
+                BlockEntry {
+                    first_pos,
+                    span,
+                    names,
+                }
             })
             .collect();
-        blocks.sort_by_key(|(first_pos, _)| *first_pos);
-        let blocks: Vec<Vec<String>> = blocks.into_iter().map(|(_, names)| names).collect();
+        block_entries.sort_by_key(|entry| entry.first_pos);
+        let block_spans: Vec<(usize, usize)> = block_entries
+            .iter()
+            .filter_map(|entry| entry.span)
+            .collect();
+        let blocks: Vec<Vec<String>> = block_entries.into_iter().map(|entry| entry.names).collect();
 
         let nodes: Vec<String> = perm.iter().map(|&u| display_names[u].clone()).collect();
         let node_groups: Vec<Option<usize>> = perm.iter().map(|&u| graph.nodes[u].group).collect();
@@ -784,6 +862,7 @@ impl Dsm {
             groups: graph.groups.clone(),
             cells,
             blocks,
+            block_spans,
             feedback,
         }
     }
@@ -813,10 +892,34 @@ impl Dsm {
         parts.join(" / ")
     }
 
+    /// Groups that contain no nodes and have no child groups (empty subgraphs
+    /// or packages, REQ-208).
+    fn empty_leaf_groups(&self) -> Vec<usize> {
+        let mut has_nodes = vec![false; self.groups.len()];
+        for &g in &self.node_groups {
+            if let Some(gid) = g
+                && gid < has_nodes.len()
+            {
+                has_nodes[gid] = true;
+            }
+        }
+        let mut has_children = vec![false; self.groups.len()];
+        for g in &self.groups {
+            if let Some(parent) = g.parent
+                && parent < has_children.len()
+            {
+                has_children[parent] = true;
+            }
+        }
+        (0..self.groups.len())
+            .filter(|&gid| !has_nodes[gid] && !has_children[gid])
+            .collect()
+    }
+
     /// Formats the dependency matrix as a GitHub-Flavored Markdown table,
     /// including bold group header rows for subgraphs and packages (REQ-207).
     pub fn markdown(&self) -> String {
-        let escape = |text: &str| text.replace('|', "\\|");
+        let escape = |text: &str| text.replace('|', "\\|").replace('\n', "<br/>");
         let n = self.nodes.len();
         let mut out = String::from("| source \\ target |");
         for col in &self.nodes {
@@ -846,6 +949,13 @@ impl Dsm {
             }
             out.push('\n');
         }
+        for gid in self.empty_leaf_groups() {
+            out.push_str(&format!("| **{}** |", escape(&self.group_title(gid))));
+            for _ in 0..n {
+                out.push_str("  |");
+            }
+            out.push('\n');
+        }
         out
     }
 
@@ -853,11 +963,13 @@ impl Dsm {
     ///
     /// When `N > 10` (e.g. 30 nodes), rows are numbered `1 · Name` .. `N · Name`
     /// and column headers use compact `1` .. `N` indices so large matrices stay
-    /// compact, square and legible (REQ-207).
+    /// compact, square and legible (REQ-207). Long headers wrap automatically
+    /// and break on `<br/>` / `\n` (REQ-224). Contiguous coupled cycle blocks
+    /// are framed (REQ-208), and empty subgraphs appear as group banners.
     pub fn table(&self) -> omaspec_uml::table::Table {
-        use omaspec_uml::table::{Cell as Drawn, Row, Table, Tone};
+        use omaspec_uml::table::{Cell as Drawn, Frame, Row, Table, Tone};
         let n = self.nodes.len();
-        let numbered = n > 10 || self.nodes.iter().map(String::len).sum::<usize>() > 140;
+        let numbered = n > 10;
         let columns: Vec<String> = if numbered {
             (1..=n).map(|i| i.to_string()).collect()
         } else {
@@ -865,6 +977,7 @@ impl Dsm {
         };
 
         let mut rows = Vec::new();
+        let mut row_of_node = Vec::with_capacity(n);
         let mut prev_group: Option<usize> = None;
         for (r, row) in self.cells.iter().enumerate() {
             if self.node_groups[r] != prev_group {
@@ -907,6 +1020,7 @@ impl Dsm {
                     }
                 })
                 .collect();
+            row_of_node.push(rows.len());
             rows.push(Row {
                 head,
                 depth,
@@ -914,12 +1028,36 @@ impl Dsm {
                 cells: drawn_cells,
             });
         }
+        for gid in self.empty_leaf_groups() {
+            rows.push(Row {
+                head: self.group_title(gid),
+                depth: 0,
+                group: true,
+                cells: Vec::new(),
+            });
+        }
+
+        let frames: Vec<Frame> = self
+            .block_spans
+            .iter()
+            .filter_map(|&(start, end)| {
+                let &row_start = row_of_node.get(start)?;
+                let &row_end = row_of_node.get(end)?;
+                Some(Frame {
+                    row_start,
+                    row_end,
+                    col_start: start,
+                    col_end: end,
+                })
+            })
+            .collect();
 
         Table {
             corner: "source \\ target".into(),
             columns,
             rows,
             compact: numbered,
+            frames,
         }
     }
 
@@ -1331,5 +1469,80 @@ package \"Control Loop\" {
         assert_eq!(table.columns[0], "1");
         assert_eq!(table.columns[29], "30");
         assert!(table.rows[0].head.starts_with("1 · Component_01"));
+    }
+
+    #[test]
+    fn cycle_block_spans_frame_coupled_blocks_and_empty_groups_appear() {
+        let graph = DsmGraph {
+            nodes: vec![
+                DsmNode {
+                    id: "A".into(),
+                    name: clean_label("Order Service<br/>v2"),
+                    group: Some(0),
+                    line: 1,
+                },
+                DsmNode {
+                    id: "B".into(),
+                    name: clean_label("Billing<br />Worker"),
+                    group: Some(0),
+                    line: 2,
+                },
+                DsmNode {
+                    id: "C".into(),
+                    name: "Logger".into(),
+                    group: None,
+                    line: 3,
+                },
+            ],
+            groups: vec![
+                DsmGroup {
+                    name: "Core".into(),
+                    parent: None,
+                },
+                DsmGroup {
+                    name: "Waiting Area".into(),
+                    parent: None,
+                },
+            ],
+            edges: vec![
+                DsmEdge {
+                    from: 0,
+                    to: 1,
+                    label: Some("charge".into()),
+                    line: 4,
+                },
+                DsmEdge {
+                    from: 1,
+                    to: 0,
+                    label: Some("retry".into()),
+                    line: 5,
+                },
+                DsmEdge {
+                    from: 0,
+                    to: 2,
+                    label: None,
+                    line: 6,
+                },
+            ],
+        };
+        let dsm = Dsm::of(&graph, DsmOrder::Flow);
+        assert_eq!(dsm.nodes[0], "Order Service\nv2");
+        assert_eq!(dsm.nodes[1], "Billing\nWorker");
+        assert_eq!(dsm.block_spans, vec![(0, 1)]);
+        let table = dsm.table();
+        assert_eq!(table.frames.len(), 1);
+        assert_eq!(table.frames[0].col_start, 0);
+        assert_eq!(table.frames[0].col_end, 1);
+        assert!(
+            table
+                .rows
+                .iter()
+                .any(|row| row.group && row.head == "Waiting Area"),
+            "empty subgraph must appear as group banner: {:?}",
+            table.rows
+        );
+        let md = dsm.markdown();
+        assert!(md.contains("Order Service<br/>v2"), "{md}");
+        assert!(md.contains("**Waiting Area**"), "{md}");
     }
 }

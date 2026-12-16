@@ -440,14 +440,7 @@ fn bare(raw: &str) -> Option<&str> {
 }
 
 fn unquote(text: &str) -> String {
-    text.strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .or_else(|| {
-            text.strip_prefix('\'')
-                .and_then(|rest| rest.strip_suffix('\''))
-        })
-        .unwrap_or(text)
-        .to_owned()
+    crate::unquote_yaml(text)
 }
 
 struct Header {
@@ -585,10 +578,21 @@ fn slice_of(line: usize, text: &str) -> Result<Slice, Reason> {
 /// The first `:` that is not inside double quotes.
 fn split_slice(text: &str) -> Result<(&str, &str), &'static str> {
     let mut quoted = false;
+    let mut escape = false;
     for (index, ch) in text.char_indices() {
+        if quoted {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                quoted = false;
+            }
+            continue;
+        }
         match ch {
-            '"' => quoted = !quoted,
-            ':' if !quoted => return Ok((&text[..index], &text[index + 1..])),
+            '"' => quoted = true,
+            ':' => return Ok((&text[..index], &text[index + 1..])),
             _ => {}
         }
     }

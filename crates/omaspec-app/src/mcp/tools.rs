@@ -1000,6 +1000,7 @@ fn matrix(args: &Args) -> Result<Answer> {
                 (&input.text, lang),
                 input.path.as_deref(),
                 &output,
+                crate::matrix_command::Options::default(),
             )?;
             data["output"] = json!(output.display().to_string());
         }
@@ -1023,6 +1024,7 @@ fn matrix(args: &Args) -> Result<Answer> {
             input.path.as_deref(),
             place.as_ref(),
             &output,
+            crate::matrix_command::Options::default(),
         )?;
         data["output"] = json!(output.display().to_string());
     }

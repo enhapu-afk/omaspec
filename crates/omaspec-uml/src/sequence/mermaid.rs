@@ -76,7 +76,7 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
         names: Vec::new(),
         // The front matter's title, unless a `title` line follows.
         frame: Frame {
-            title: crate::front_title(source).map(|(line, title)| words(line, title)),
+            title: crate::front_title(source).map(|(line, title)| words(line, &title)),
             ..Frame::default()
         },
     };
@@ -1142,15 +1142,7 @@ fn find_ci(hay: &str, needle: &str) -> Option<usize> {
 }
 
 fn unquote(text: &str) -> String {
-    let text = text.trim();
-    let bytes = text.as_bytes();
-    if bytes.len() >= 2
-        && ((bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"')
-            || (bytes[0] == b'\'' && bytes[bytes.len() - 1] == b'\''))
-    {
-        return text[1..text.len() - 1].to_owned();
-    }
-    text.to_owned()
+    crate::unquote_yaml(text)
 }
 
 fn words(line: usize, text: &str) -> Text {

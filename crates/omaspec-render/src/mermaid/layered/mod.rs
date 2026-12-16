@@ -274,7 +274,7 @@ fn draw(
     let names = Names::of(&tree);
     paint::paint(&mut canvas, &palette, &scene, (curve, &names));
     if let Some((_, title)) = omaspec_uml::front_title(source) {
-        paint::title(&mut canvas, &palette, title, family);
+        paint::title(&mut canvas, &palette, &title, family);
     }
     let mut map = Map::default();
     if let Some(bands) = &bands {
@@ -1427,43 +1427,13 @@ fn wrap(palette: &Palette) -> f32 {
     palette.wrap.unwrap_or(WRAP * palette.size / 16.0)
 }
 
-/// Strips surrounding double quotes from a Mermaid edge label
-/// (`-->|"text"|`, REQ-181) when the whole label is one quoted string,
-/// unescaping `\"` inside it.
-fn unquote_edge(raw: &str) -> std::borrow::Cow<'_, str> {
-    let trimmed = raw.trim();
-    let Some(inner) = trimmed
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-    else {
-        return std::borrow::Cow::Borrowed(raw);
-    };
-    let bytes = inner.as_bytes();
-    let mut escaped = false;
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'"' {
-            escaped = true;
-            i += 2;
-            continue;
-        }
-        if bytes[i] == b'"' {
-            return std::borrow::Cow::Borrowed(raw);
-        }
-        i += 1;
-    }
-    if escaped {
-        std::borrow::Cow::Owned(inner.replace("\\\"", "\""))
-    } else {
-        std::borrow::Cow::Borrowed(inner)
-    }
-}
-
 /// The label of the edge `index`, which wraps as the nodes' do: the
-/// words of the line that writes the edge.
+/// words of the line that writes the edge. Outer quotes and `\"`/`\\`
+/// escapes on quoted edge labels are already stripped in
+/// [`reading::restore`].
 fn measure_edge(tree: &Tree, index: usize, font: Font, family: Family, palette: &Palette) -> Block {
     let block = match &tree.graph.edges[index].label {
-        Some(text) => label::measure(&unquote_edge(text), font, family, Some(wrap(palette))),
+        Some(text) => label::measure(text, font, family, Some(wrap(palette))),
         None => Block::empty(),
     };
     tied(block, tree.written.edges.get(index).copied().flatten())

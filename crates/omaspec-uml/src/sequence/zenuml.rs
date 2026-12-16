@@ -51,7 +51,7 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
             if text == "---" {
                 front = !front;
             } else if let Some(title) = text.strip_prefix("title:") {
-                out.push((no, format!("title {}", title.trim().trim_matches('"'))));
+                out.push((no, format!("title {}", crate::unquote_yaml(title))));
             }
             continue;
         }
