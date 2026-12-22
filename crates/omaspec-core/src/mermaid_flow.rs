@@ -4,8 +4,10 @@
 //!
 //! A box's name is a run of letters without a space: after `D --> Order
 //! parts` mermaid.js stops at `parts`, a parse error, and mmdr drew a box
-//! `Order` and dropped the rest without a word (REQ-112). Render and lint
-//! refuse such a line alike ([`wrong`]).
+//! `Order` and dropped the rest without a word (REQ-112). A `click … call`
+//! without parentheses (`click A call cb`) is likewise a parse error in
+//! mermaid.js (mermaid-js/mermaid#9464), while mmdr drew a stray box named
+//! `click` (REQ-235). Render and lint refuse such lines alike ([`wrong`]).
 
 /// Where the statements of `line` stand: apart at each `;`, up to a
 /// comment. A `;` or `%%` in quotes, in brackets or in a link's label in
@@ -491,15 +493,105 @@ fn said(run: &str, names: &[&str]) -> String {
     }
 }
 
+/// How a flowchart statement's `click … call` syntax reads: `None` when
+/// `statement` is not a `click … call` statement, `Some(Ok(id))` when it has
+/// a callback name with balanced parentheses, or `Some(Err(reason))` when
+/// mermaid.js refuses it (mermaid-js/mermaid#9464, REQ-235) and mmdr would
+/// otherwise turn it into a stray box named `click`.
+pub fn parse_click_call(statement: &str) -> Option<Result<&str, String>> {
+    let text = statement.trim();
+    let rest = text.strip_prefix("click")?;
+    if !rest.starts_with(char::is_whitespace) || !links(text).is_empty() {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let (id, after_id) = rest.split_once(char::is_whitespace)?;
+    let after_id = after_id.trim_start();
+    let after_call = after_id.strip_prefix("call")?;
+    if !after_call.is_empty() && !after_call.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let target = after_call.trim_start();
+    if target.is_empty() {
+        return Some(Err(format!(
+            "`{text}`: `click ... call` needs a callback with parentheses, and \
+             Mermaid refuses this line too; write `click {id} call callback()`"
+        )));
+    }
+    // Find the `(` that opens the callback's arguments before any quote or `)`.
+    let open = target.find(['(', ')', '"', '\'']);
+    let Some(open) = open.filter(|&at| target.as_bytes()[at] == b'(') else {
+        let name = target
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .split(['(', ')'])
+            .next()
+            .unwrap_or("");
+        let suggestion = if name.is_empty() || name.starts_with(['"', '\'']) {
+            format!("click {id} call callback()")
+        } else {
+            format!("click {id} call {name}()")
+        };
+        return Some(Err(format!(
+            "`{text}`: `click ... call` needs parentheses after the callback name, \
+             and Mermaid refuses this line too; write `{suggestion}`"
+        )));
+    };
+    let callee = target[..open].trim();
+    if callee.is_empty() || callee.chars().any(char::is_whitespace) {
+        let name = callee
+            .split_whitespace()
+            .next()
+            .filter(|name| !name.is_empty())
+            .unwrap_or("callback");
+        return Some(Err(format!(
+            "`{text}`: `click ... call` needs a callback name immediately before \
+             parentheses, and Mermaid refuses this line too; write \
+             `click {id} call {name}()`"
+        )));
+    }
+    // Check that the opening `(` has a matching `)` on this statement,
+    // skipping `(` and `)` inside single- or double-quoted arguments.
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escape = false;
+    for ch in target[open..].chars() {
+        if let Some(q) = quote {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == q {
+                quote = None;
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch == '(' {
+            depth += 1;
+        } else if ch == ')' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(Ok(id));
+            }
+        }
+    }
+    Some(Err(format!(
+        "`{text}`: the `(` of `click ... call` is not closed, and Mermaid \
+         refuses this line too"
+    )))
+}
+
 /// The first line of the flowchart (or swimlane diagram) `body` that
 /// mermaid.js refuses and mmdr would read otherwise, with what is said of
-/// it: a box's name with a space (`D --> Order parts`). `None` for a text
-/// of another kind. The statements start after the header (`flowchart
-/// TD`), found and judged as [`crate::mermaid_head`] has it, or on it
-/// where it names no kind and mmdr reads a flowchart's line; lines in a
-/// directive over several lines, in comments, in `accDescr { … }` and
-/// within quotes or brackets that run over several lines are words, not
-/// statements.
+/// it: a box's name with a space (`D --> Order parts`, REQ-112) or a
+/// `click … call` without matching parentheses (`click A call cb`,
+/// REQ-235). `None` for a text of another kind. The statements start after
+/// the header (`flowchart TD`), found and judged as [`crate::mermaid_head`]
+/// has it, or on it where it names no kind and mmdr reads a flowchart's
+/// line; lines in a directive over several lines, in comments, in
+/// `accDescr { … }` and within quotes or brackets that run over several
+/// lines are words, not statements.
 pub fn wrong(body: &str) -> Option<(usize, String)> {
     use crate::mermaid_head::{Head, head_line, head_of, kind_of};
     let lines: Vec<&str> = body.split('\n').collect();
@@ -551,11 +643,17 @@ pub fn wrong(body: &str) -> Option<(usize, String)> {
         }
         let was = open;
         open = carried(line, was);
-        if was != (0, false) || open != (0, false) {
+        if was != (0, false) {
             continue;
         }
         for (start, end) in parts {
-            if let Some((run, names)) = side_by_side(&line[start..end]) {
+            let stmt = &line[start..end];
+            if let Some(Err(reason)) = parse_click_call(stmt) {
+                return Some((index, reason));
+            }
+            if open == (0, false)
+                && let Some((run, names)) = side_by_side(stmt)
+            {
                 return Some((index, said(run, &names)));
             }
         }
@@ -712,6 +810,104 @@ mod tests {
         assert_eq!(said("sequenceDiagram\n    Order parts\n"), None);
     }
 
+    /// REQ-235 (mermaid-js/mermaid#9464): `click A call cb` without matching
+    /// parentheses is refused on the `click` line, not left to mmdr to draw
+    /// as a stray box named `click`.
+    #[test]
+    fn click_call_without_parentheses_is_refused_on_its_line() {
+        for (body, line, hint) in [
+            (
+                "flowchart TD\n  A --> B\n  click A call cb\n  B --> C\n",
+                2,
+                "`click A call cb()`",
+            ),
+            (
+                "graph LR\n  A --> B\n  click A call cb \"Tooltip\"\n",
+                2,
+                "`click A call cb()`",
+            ),
+            (
+                "flowchart TD\n  A --> B\n  click A call cb \"see (docs)\"\n",
+                2,
+                "`click A call cb()`",
+            ),
+            (
+                "flowchart TD\n  A --> B\n  click A call cb %% (note)\n",
+                2,
+                "`click A call cb()`",
+            ),
+            (
+                "flowchart TD\n  A --> B\n  click A call cb(\n  B --> C\n",
+                2,
+                "not closed",
+            ),
+            (
+                "flowchart TD\n  A --> B\n  click A call cb(\"x\"\n",
+                2,
+                "not closed",
+            ),
+            (
+                "flowchart TD\n  A --> B\n  click A call cb)\n",
+                2,
+                "`click A call cb()`",
+            ),
+            (
+                "flowchart TD\n  A --> B\n  click A call\n",
+                2,
+                "`click A call callback()`",
+            ),
+            (
+                "flowchart TD\n  A --> B\n  click A call ()\n",
+                2,
+                "`click A call callback()`",
+            ),
+            (
+                "flowchart TD\n  A --> B\n  click A call \"Tooltip\"\n",
+                2,
+                "`click A call callback()`",
+            ),
+            (
+                "flowchart TD\n  A --> B\n  click A call cb foo()\n",
+                2,
+                "`click A call cb()`",
+            ),
+            (
+                "flowchart TD\n  A --> B; click A call cb\n",
+                1,
+                "`click A call cb()`",
+            ),
+            ("flowchart TD; click A call cb\n", 0, "`click A call cb()`"),
+            (
+                "flowchart TD\n  click call call cb\n",
+                1,
+                "`click call call cb()`",
+            ),
+            (
+                "---\ntitle: Clicks\n---\nflowchart TD\n  subgraph S\n    A --> B\n    click A call cb\n  end\n",
+                6,
+                "`click A call cb()`",
+            ),
+            (
+                "swimlane-beta LR\n  subgraph Shop\n    A --> B\n  end\n  click A call cb\n",
+                4,
+                "`click A call cb()`",
+            ),
+            ("A --> B\nclick A call cb\n", 1, "`click A call cb()`"),
+        ] {
+            let found = wrong(body).unwrap_or_else(|| panic!("expected refusal for:\n{body}"));
+            assert_eq!(found.0, line, "{body}: {found:?}");
+            assert!(found.1.contains(hint), "{body}: {}", found.1);
+        }
+        // Gantt allows `click taskId call callback` without parentheses, and
+        // other diagram kinds are not flowcharts.
+        for body in [
+            "gantt\n  section S\n  Task :a1, 2026-01-01, 2d\n  click a1 call cb\n",
+            "classDiagram\n  class A\n  click A call cb\n",
+        ] {
+            assert_eq!(wrong(body), None, "{body}");
+        }
+    }
+
     #[test]
     fn what_mermaid_reads_is_not_refused() {
         for body in [
@@ -734,6 +930,18 @@ mod tests {
             "flowchart TD\n    classDef hot fill:#f96,stroke:#333\n    class A,B hot\n",
             "flowchart TD\n    style A fill:#f9f,stroke-width:4px\n    linkStyle 0 stroke:#f00\n",
             "flowchart TD\n    click A \"https://example.org\" \"Order parts\"\n",
+            "flowchart TD\n    click A href \"https://example.org\" \"call cb\" _blank\n",
+            "flowchart TD\n    click A callback\n    click A callback \"Order parts\"\n",
+            "flowchart TD\n    click A caller\n",
+            "flowchart TD\n    click A call cb()\n    click A call cb( )\n",
+            "flowchart TD\n    click A call cb(arg1, arg2) \"Order parts\"\n",
+            "flowchart TD\n    click A call cb(\"a)b\") \"Tip\"\n",
+            "flowchart TD\n    click A call my.ns.cb(f(1))\n",
+            "flowchart TD\n    click A call cb ()\n",
+            "flowchart TD\n    click call \"https://example.org\"\n    click call callback\n    click call call cb()\n",
+            "flowchart TD\n    click -- call cb --> B\n    click[call cb] --> B\n",
+            "flowchart TD\n    A[\"line 1\n    click A call cb\n    line 3\"] --> B\n",
+            "flowchart TD\n    %% click A call cb\n    A --> B\n",
             "flowchart TD\n    accTitle: Order parts\n    accDescr: a b c\n",
             "flowchart TD\n    accDescr {\n      Order parts\n      Adjust again\n    }\n    A --> B\n",
             "flowchart TD\n    A[\"`Order\n    parts and more`\"] --> B\n",

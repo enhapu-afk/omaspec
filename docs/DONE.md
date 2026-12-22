@@ -7265,3 +7265,13 @@ was open.
       Mermaid or PlantUML (`lint.rs`, `text.rs`, REQ-050); `omaspec play
       --help` and the guide document that automatic stepping prefers unvisited
       transitions over already-taken ones (`main.rs`, `docs/guide/`, REQ-057).
+- [x] Refuse Mermaid flowchart `click … call` callbacks without matching
+      parentheses on the `click` line (2026-12-22, REQ-235,
+      mermaid-js/mermaid#9464): `mermaid_flow::parse_click_call` and
+      `mermaid_flow::wrong` reject `click A call cb` (and unclosed or nameless
+      `click … call` forms) as `refused` errors in lint, render, swimlanes, and
+      DSM matrix extraction instead of letting `mmdr` draw a stray node named
+      `click`, while `layered::reading` simplifies valid `click … call`
+      callbacks with arguments or tooltips so `mmdr` never turns them into
+      extra nodes either (`mermaid_flow.rs`, `lint.rs`, `mermaid.rs`,
+      `layered/reading.rs`).

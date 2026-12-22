@@ -19,7 +19,7 @@
 use std::borrow::Cow;
 
 use mermaid_rs_renderer::{Graph, ParseError, ParseOutput, parse_mermaid_strict};
-use omaspec_core::mermaid_flow::{links, statements};
+use omaspec_core::mermaid_flow::{links, parse_click_call, statements};
 
 /// `body` with the lines mmdr misreads written so it reads them; `body`
 /// itself when none is.
@@ -169,6 +169,8 @@ fn find_at_open(line: &str) -> Option<usize> {
 fn read_line(line: &str) -> Option<String> {
     let titled = title_node(line);
     let text = titled.as_deref().unwrap_or(line);
+    let clicked = simplify_click_calls(text);
+    let text = clicked.as_deref().unwrap_or(text);
     let quoted = quote_asymmetric(text);
     let text = quoted.as_deref().unwrap_or(text);
     let escaped = mask_escapes(text);
@@ -179,7 +181,44 @@ fn read_line(line: &str) -> Option<String> {
         .or(masked)
         .or(escaped)
         .or(quoted)
+        .or(clicked)
         .or(titled)
+}
+
+/// Simplifies valid `click <id> call <fn>(<args>) [tooltip]` statements on
+/// `line` to `click <id> call cb()` for mmdr: mmdr misparses arguments or a
+/// trailing tooltip on `click … call` as extra nodes (e.g. `click` or `x`).
+/// Invalid `click … call` lines without matching parentheses are left
+/// untouched (they are refused earlier by `mermaid_flow::wrong`, REQ-235).
+fn simplify_click_calls(line: &str) -> Option<String> {
+    if !line.contains("click") || !line.contains("call") {
+        return None;
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut changed = false;
+    let mut from = 0;
+    for (start, end) in statements(line) {
+        let stmt = &line[start..end];
+        let Some(Ok(id)) = parse_click_call(stmt) else {
+            continue;
+        };
+        let lead = stmt.len() - stmt.trim_start().len();
+        let trimmed = stmt[lead..].trim_end();
+        let simple = format!("click {id} call cb()");
+        if trimmed == simple {
+            continue;
+        }
+        let body_start = start + lead;
+        let body_end = body_start + trimmed.len();
+        out.push_str(&line[from..body_start]);
+        out.push_str(&simple);
+        from = body_end;
+        changed = true;
+    }
+    changed.then(|| {
+        out.push_str(&line[from..]);
+        out
+    })
 }
 
 /// What stands for a `'` in mmdr's copy: a character of the private use
@@ -738,6 +777,21 @@ mod tests {
         // A statement about parts keeps its quotes.
         let style = "flowchart LR\n  style a font-family:'Mono'\n";
         assert!(matches!(readable(style), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn valid_click_calls_keep_mmdr_from_adding_stray_nodes() {
+        assert_eq!(
+            readable("flowchart TD\n  A --> B\n  click A call cb(\"x\") \"Tip\" %% note\n"),
+            "flowchart TD\n  A --> B\n  click A call cb() %% note\n"
+        );
+        assert_eq!(
+            readable("flowchart TD\n  A --> B; click A call my.ns.cb(1, 2)\n"),
+            "flowchart TD\n  A --> B; click A call cb()\n"
+        );
+        // Invalid `click ... call` without parentheses is untouched here.
+        let invalid = "flowchart TD\n  A --> B\n  click A call cb\n";
+        assert!(matches!(readable(invalid), Cow::Borrowed(_)));
     }
 
     #[test]

@@ -305,6 +305,64 @@ fn a_name_with_a_space_is_refused_on_its_line() {
     }
 }
 
+/// REQ-235 (mermaid-js/mermaid#9464): `click A call cb` without matching
+/// parentheses is refused on the `click` line in flowcharts and swimlanes,
+/// and never drawn as a stray box named `click`.
+#[test]
+fn click_call_without_parentheses_is_refused_on_its_line() {
+    for (text, at) in [
+        ("flowchart TD\n  A --> B\n  click A call cb\n  B --> C\n", 2),
+        (
+            "---\ntitle: T\n---\nflowchart LR\n  A --> B\n  click A call cb \"Tip\"\n",
+            5,
+        ),
+        (
+            "```mermaid\nflowchart TD\n  A --> B\n  click A call cb\n```\n",
+            3,
+        ),
+        (
+            "swimlane-beta LR\n  subgraph shop [Shop]\n    A --> B\n  end\n  click A call cb\n",
+            4,
+        ),
+    ] {
+        let err = render(text).unwrap_err();
+        let RenderError::Diagram { line, message, .. } = err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(line, Some(at), "{text}");
+        assert!(message.contains("`click A call cb()`"), "{message}");
+
+        // DSM matrix extraction refuses the same line too.
+        let dsm_err = super::dsm_graph(text).unwrap_err();
+        let RenderError::Diagram {
+            line: dsm_line,
+            message: dsm_msg,
+            ..
+        } = dsm_err
+        else {
+            panic!("{dsm_err:?}");
+        };
+        assert_eq!(dsm_line, Some(at), "{text}");
+        assert!(dsm_msg.contains("`click A call cb()`"), "{dsm_msg}");
+    }
+
+    // Valid callbacks draw only the real nodes, never a stray `click` box.
+    for valid in [
+        "flowchart TD\n  A --> B\n  click A call cb()\n",
+        "flowchart TD\n  A --> B\n  click A call cb() \"Tip\"\n",
+        "flowchart TD\n  A --> B\n  click A call cb(\"x\")\n",
+        "flowchart TD\n  A --> B\n  click A call cb(\"x\") \"Tip\"\n",
+        "flowchart TD\n  A --> B\n  click A call cb(x, y)\n",
+        "flowchart TD\n  A --> B\n  click A call my.ns.cb()\n",
+        "flowchart TD\n  A --> B\n  click A call cb ()\n",
+        "flowchart TD\n  A --> B\n  click A callback\n",
+        "flowchart TD\n  A --> B\n  click A callback \"Tip\"\n",
+    ] {
+        let words = drawn_words(&render(valid).unwrap());
+        assert_eq!(words, vec!["A", "B"], "{valid}: {words:?}");
+    }
+}
+
 /// Creole's rules, headings and wavy lines are PlantUML's: in
 /// Mermaid's words they are drawn as they stand, a wave by mmdr, as
 /// before Omaspec drew it for PlantUML (found in review, 2026-11-24).

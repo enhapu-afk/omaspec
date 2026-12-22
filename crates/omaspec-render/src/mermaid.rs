@@ -143,6 +143,9 @@ pub fn dsm_graph(source: &str) -> Result<Option<omaspec_model::DsmGraph>, Render
     let body = rewritten.as_deref().unwrap_or(body);
     let result = crate::caught::caught(|| -> Result<Option<omaspec_model::DsmGraph>, Refused> {
         head::init(body)?;
+        if let Some((at, said)) = omaspec_core::mermaid_flow::wrong(body) {
+            return Err(Refused::Placed(at, said));
+        }
         let flowchart_text = layered::readable(body);
         let mut parsed = parse_mermaid_strict(&flowchart_text)?;
         layered::restore(&mut parsed.graph);
@@ -474,9 +477,10 @@ fn draw_with_mode(source: &str, over: Over, draw_mmdr: bool) -> Result<Drawn, Re
         let flowchart_text = head::header(body)
             .filter(|header| head::names(header, "flowchart") || head::names(header, "graph"))
             .map(|_| layered::readable(body));
-        // What Mermaid refuses and mmdr reads otherwise, a flowchart's box
-        // named with a space, is refused on its line, as lint has it
-        // (REQ-112); a swimlane diagram's by its entry's `wrong`.
+        // What Mermaid refuses and mmdr reads otherwise — a flowchart's box
+        // named with a space (REQ-112) or `click ... call` without
+        // parentheses (REQ-235) — is refused on its line, as lint has it; a
+        // swimlane diagram's by its entry's `wrong`.
         if unread.is_none()
             && let Some((at, said)) = omaspec_core::mermaid_flow::wrong(body)
         {

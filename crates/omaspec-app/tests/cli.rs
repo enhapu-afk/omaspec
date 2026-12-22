@@ -2160,6 +2160,45 @@ fn a_mermaid_click_is_a_link_and_a_callback_is_not() {
     );
 }
 
+/// REQ-235 (mermaid-js/mermaid#9464): `click A call cb` without parentheses
+/// fails both `lint` and `render` on the `click` line rather than drawing a
+/// stray node named `click`.
+#[test]
+fn click_call_without_parentheses_fails_lint_and_render_on_its_line() {
+    let dir = scratch("click-call-no-parens");
+    let file = dir.join("flow.mmd");
+    fs::write(
+        &file,
+        "flowchart TD\n  A --> B\n  click A call cb\n  B --> C\n",
+    )
+    .unwrap();
+    let path = file.to_str().unwrap();
+
+    let lint = omaspec(&["lint", "--json", path]);
+    assert_eq!(lint.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&lint.stdout).unwrap();
+    let findings = report.as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{report}");
+    assert_eq!(findings[0]["code"], "refused");
+    assert_eq!(findings[0]["line"], 3);
+    assert_eq!(findings[0]["severity"], "error");
+    assert!(
+        findings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("`click A call cb()`"),
+        "{report}"
+    );
+
+    let rendered = omaspec(&["render", path, "-o", "-"]);
+    assert_ne!(rendered.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&rendered.stderr);
+    assert!(stderr.contains(":3:"), "{stderr}");
+    assert!(stderr.contains("`click A call cb()`"), "{stderr}");
+    assert!(!dir.join("flow.svg").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_project_exports_as_svgs_linked_to_one_another_and_a_zip() {
     let dir = scratch("export-project");

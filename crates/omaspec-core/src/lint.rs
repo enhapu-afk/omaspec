@@ -176,8 +176,9 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
                     said,
                 ));
             }
-            // A flowchart's or a swimlane diagram's box named with a space,
-            // which Mermaid refuses and render too (REQ-112).
+            // A flowchart's or a swimlane diagram's lines that Mermaid refuses
+            // and mmdr reads otherwise: a box named with a space (REQ-112) or
+            // a `click ... call` without parentheses (REQ-235).
             if let Some((line, said)) = crate::mermaid_flow::wrong(body) {
                 findings.push(Finding::new(
                     "refused",
@@ -1637,6 +1638,53 @@ mod tests {
             );
         }
         assert!(messages("gitGraph\n  commit\n  branch dev\n", Language::Mermaid).is_empty());
+    }
+
+    /// REQ-235 (mermaid-js/mermaid#9464): `click A call cb` without
+    /// parentheses is reported as a `refused` error on the `click` line.
+    #[test]
+    fn click_call_without_parentheses_is_refused() {
+        let code = "flowchart TD\n  A --> B\n  click A call cb\n  B --> C\n";
+        let findings = lint(code, Language::Mermaid);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].code, "refused");
+        assert_eq!(findings[0].line, 2);
+        assert_eq!(findings[0].severity, Severity::Error);
+        assert!(
+            findings[0].message.contains("`click A call cb()`"),
+            "{}",
+            findings[0].message
+        );
+
+        // Behind a fence or frontmatter, line numbers still point to `click`.
+        for (source, line) in [
+            (
+                "```mermaid\nflowchart TD\n  A --> B\n  click A call cb\n```\n",
+                3,
+            ),
+            (
+                "---\ntitle: T\n---\nflowchart LR\n  A --> B\n  click A call cb\n",
+                5,
+            ),
+        ] {
+            let found = lint(source, Language::Mermaid);
+            assert!(
+                found.iter().any(|f| f.code == "refused"
+                    && f.line == line
+                    && f.severity == Severity::Error),
+                "{source}: {found:?}"
+            );
+        }
+
+        // Valid `click` statements produce no findings.
+        for valid in [
+            "flowchart TD\n  A --> B\n  click A call cb()\n",
+            "flowchart TD\n  A --> B\n  click A call cb(\"x\") \"Tip\"\n",
+            "flowchart TD\n  A --> B\n  click A callback\n",
+            "flowchart TD\n  A --> B\n  click A href \"https://example.org\"\n",
+        ] {
+            assert!(lint(valid, Language::Mermaid).is_empty(), "{valid}");
+        }
     }
 
     #[test]
