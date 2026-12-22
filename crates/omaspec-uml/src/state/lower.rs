@@ -379,6 +379,7 @@ fn markup(raw: &str) -> String {
             continue;
         }
         if c == '<'
+            && rest[1..].starts_with(|ch: char| ch.is_ascii_alphabetic() || ch == '/')
             && let Some(close) = rest.find('>')
         {
             let inner = rest[1..close].trim();
@@ -823,6 +824,21 @@ stateDiagram-v2
         assert!(
             horiz_rule_ys(&svg).len() >= 4,
             "all four <hr> dividers drawn: {svg}"
+        );
+
+        // PlantUML diagrams keep literal `<hr>` (only Mermaid draws `<hr>` as a rule),
+        // and guards like `[a < hr && b > c]` with whitespace after `<` stay intact.
+        let puml_hr = "@startuml\nBrowser -> DOM : <hr>\n@enduml\n";
+        let puml_svg = crate::render(puml_hr).unwrap();
+        assert!(
+            puml_svg.contains("&lt;hr&gt;"),
+            "PlantUML must keep literal <hr>: {puml_svg}"
+        );
+        let guard = "stateDiagram-v2\n    A --> B : check [a < hr && b > c]\n";
+        let guard_svg = crate::as_mermaid(|| crate::state::draw(&lowered(guard))).unwrap();
+        assert!(
+            guard_svg.contains("&lt; hr &amp;&amp; b &gt;"),
+            "guard comparison must not be parsed as <hr>: {guard_svg}"
         );
     }
 }

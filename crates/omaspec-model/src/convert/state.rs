@@ -605,8 +605,11 @@ impl ToPlantUml {
                 };
                 let name = self.name(&chart.states[note.target].id);
                 self.out.push(format!("{pad}note {side} of {name}"));
-                for line in note.text.split('\n') {
-                    self.out.push(format!("{pad}  {line}"));
+                for raw in note.text.split('\n') {
+                    let converted = to_plantuml_text(raw).replace("\\n", "\n");
+                    for line in converted.split('\n') {
+                        self.out.push(format!("{pad}  {line}"));
+                    }
                 }
                 self.out.push(format!("{pad}end note"));
             }

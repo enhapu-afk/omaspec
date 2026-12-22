@@ -257,6 +257,7 @@ impl WbsParser {
                 node.alias = d.code.map(str::to_owned);
             }
             node.class = class.or_else(|| class_of(&node.text.value));
+            node.text.value = label_mindmap(&node.text.value);
             self.add_node(&typed, d.left, node, no)?;
             return Ok(next);
         }
@@ -574,6 +575,11 @@ fn multiline_text(
     at: usize,
     first: &str,
 ) -> Option<(String, Option<String>, usize)> {
+    // A single-line `*: foo;` already closes on its own line and must not
+    // scan forward to an unrelated later `;`.
+    if block_end(first).is_some() {
+        return None;
+    }
     let mut body = vec![first];
     for (offset, line) in lines[at + 1..].iter().enumerate() {
         body.extend(std::iter::repeat_n("", line.blank_before));
@@ -1089,5 +1095,34 @@ child;
         assert!(svg.contains("Inner"), "{svg}");
         assert!(svg.contains("#DDEEFF"), "{svg}");
         assert!(svg.contains("#FFDDEE"), "{svg}");
+
+        // Single-line `*: single;` must not swallow following nodes up to a later `;`.
+        let single_and_multi = "\
+@startmindmap
+* root
+  *: single;
+  * sibling
+  *: multi
+  line;
+@endmindmap
+";
+        let svg = crate::render(single_and_multi).unwrap();
+        assert!(svg.contains("sibling"), "{svg}");
+        assert!(svg.contains("multi"), "{svg}");
+
+        // WBS multiline node with `<<stereotype>>` before `;` strips literal stereotype text.
+        let wbs_stereo = "\
+@startwbs
+<style>
+.rose { BackgroundColor #FFE0E6 }
+</style>
+* root
+**: line 1
+line 2 <<rose>>;
+@endwbs
+";
+        let svg = crate::render(wbs_stereo).unwrap();
+        assert!(svg.contains("#FFE0E6"), "{svg}");
+        assert!(!svg.contains("&lt;&lt;rose&gt;&gt;"), "{svg}");
     }
 }

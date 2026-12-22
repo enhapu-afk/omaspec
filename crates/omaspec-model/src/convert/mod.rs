@@ -130,11 +130,31 @@ fn is_plain(name: &str) -> bool {
         && name.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
 
-/// A PlantUML text (`\n` breaks lines) as Mermaid writes it (`<br>`).
+/// A PlantUML text (`\n` breaks lines, standalone `----` rules divide) as
+/// Mermaid writes it (`<br>` and `<hr>`).
 fn to_mermaid_text(text: &str) -> String {
     // A line break written as `\n` or as a line of its own, as the words
     // of `participant P [ … ]` are.
-    text.replace("\\n", "<br>").replace('\n', "<br>")
+    let normalized = text.replace("\\n", "\n");
+    let mut out = String::with_capacity(normalized.len());
+    let mut prev_was_hr = false;
+    for (index, raw_line) in normalized.split('\n').enumerate() {
+        let trimmed = raw_line.trim();
+        let is_rule = trimmed.len() >= 4
+            && matches!(trimmed.as_bytes()[0], b'-' | b'=' | b'_' | b'.')
+            && trimmed.bytes().all(|b| b == trimmed.as_bytes()[0]);
+        if is_rule {
+            out.push_str("<hr>");
+            prev_was_hr = true;
+        } else {
+            if index > 0 && !prev_was_hr {
+                out.push_str("<br>");
+            }
+            out.push_str(raw_line);
+            prev_was_hr = false;
+        }
+    }
+    out
 }
 
 /// A Mermaid text as PlantUML writes it.
@@ -148,6 +168,7 @@ fn to_plantuml_text(text: &str) -> String {
             continue;
         }
         if c == '<'
+            && rest[1..].starts_with(|ch: char| ch.is_ascii_alphabetic())
             && let Some(close) = rest.find('>')
         {
             let inner = rest[1..close].trim();
@@ -205,6 +226,28 @@ mod tests {
         assert_eq!(to_plantuml_text("In<hr>Out"), "In\\n----\\nOut");
         assert_eq!(to_plantuml_text("In<hr />Out"), "In\\n----\\nOut");
         assert_eq!(to_plantuml_text("In<hr><hr/>Out"), "In\\n----\\n----\\nOut");
+        assert_eq!(to_mermaid_text("In\\n----\\nOut"), "In<hr>Out");
+        // Guard comparisons with `< hr` (whitespace after `<`) are never HTML tags.
+        assert_eq!(
+            to_plantuml_text("check [a < hr && b > c]"),
+            "check [a < hr && b > c]"
+        );
+        assert_eq!(
+            crate::behavior::plain("check [a < hr && b > c]"),
+            "check [a < hr && b > c]"
+        );
+
+        // Full Mermaid <-> PlantUML conversion with `<hr>` in transition and note.
+        let mmd = "stateDiagram-v2\n    [*] --> Still : In<hr>Out\n    note right of Still : Top<hr>Bottom\n";
+        let puml = convert(mmd, Language::Mermaid, Language::PlantUml).unwrap();
+        assert!(puml.code.contains("In\\n----\\nOut"), "{}", puml.code);
+        assert!(
+            puml.code.contains("  Top\n  ----\n  Bottom"),
+            "{}",
+            puml.code
+        );
+        let back = convert(&puml.code, Language::PlantUml, Language::Mermaid).unwrap();
+        assert!(back.code.contains("In<hr>Out"), "{}", back.code);
     }
 
     #[test]

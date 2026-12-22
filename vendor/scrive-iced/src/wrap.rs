@@ -7,7 +7,7 @@
 
 use std::ops::Range;
 
-use scrive_core::{display_map, Bias, BufferRow, DisplayRow, Document, FoldMap, Revision};
+use scrive_core::{display_map, Bias, BufferRow, DisplayRow, DocId, Document, FoldMap, Revision};
 
 /// One visual segment of a logical buffer line when wrapped to `max_cols`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -22,24 +22,24 @@ pub(crate) struct WrapSeg {
     pub(crate) cell_end: u32,
 }
 
-/// Break `line` into visual segments of at most `max_cols` display cells
-/// (expanding tabs at `tab`-cell stops). Prefers breaking right after
-/// whitespace so words stay whole when they fit, and hard-breaks only when a
-/// single token exceeds `max_cols`. Always produces at least one segment.
-pub(crate) fn wrap_line(line: &str, max_cols: u32, tab: u32) -> Vec<WrapSeg> {
+/// Iterate visual segments of `line` wrapped to `max_cols` display cells
+/// (expanding tabs at `tab`-cell stops). Shared by [`wrap_line`] and
+/// [`wrap_line_count`] so they can never disagree.
+fn for_each_wrap_seg(line: &str, max_cols: u32, tab: u32, mut emit: impl FnMut(WrapSeg)) {
     let max_cols = max_cols.max(1);
     if line.is_empty() {
-        return vec![WrapSeg { byte_start: 0, byte_end: 0, cell_start: 0, cell_end: 0 }];
+        emit(WrapSeg { byte_start: 0, byte_end: 0, cell_start: 0, cell_end: 0 });
+        return;
     }
     if !line.contains('\t') && line.len() <= max_cols as usize {
-        return vec![WrapSeg {
+        emit(WrapSeg {
             byte_start: 0,
             byte_end: line.len() as u32,
             cell_start: 0,
             cell_end: line.chars().count() as u32,
-        }];
+        });
+        return;
     }
-    let mut segs = Vec::new();
     let mut seg_byte = 0u32;
     let mut seg_cell = 0u32;
     let mut cell = 0u32;
@@ -49,9 +49,13 @@ pub(crate) fn wrap_line(line: &str, max_cols: u32, tab: u32) -> Vec<WrapSeg> {
         let ch_end = byte + ch.len_utf8() as u32;
         let w = if ch == '\t' { display_map::tab_width(cell, tab) } else { 1 };
         let next_cell = cell + w;
-        if byte > seg_byte && next_cell - seg_cell > max_cols {
+        // Keep one trailing whitespace attached to the current segment when
+        // the word before it ended flush at `max_cols`, preventing phantom
+        // blank visual rows and stray leading spaces on continuation lines.
+        let hang_space = ch.is_whitespace() && cell - seg_cell <= max_cols;
+        if byte > seg_byte && next_cell - seg_cell > max_cols && !hang_space {
             if let Some((b_byte, b_cell)) = last_break.take() {
-                segs.push(WrapSeg {
+                emit(WrapSeg {
                     byte_start: seg_byte,
                     byte_end: b_byte,
                     cell_start: seg_cell,
@@ -61,7 +65,7 @@ pub(crate) fn wrap_line(line: &str, max_cols: u32, tab: u32) -> Vec<WrapSeg> {
                 seg_cell = b_cell;
             }
             if byte > seg_byte && next_cell - seg_cell > max_cols {
-                segs.push(WrapSeg {
+                emit(WrapSeg {
                     byte_start: seg_byte,
                     byte_end: byte,
                     cell_start: seg_cell,
@@ -77,50 +81,45 @@ pub(crate) fn wrap_line(line: &str, max_cols: u32, tab: u32) -> Vec<WrapSeg> {
             last_break = Some((ch_end, cell));
         }
     }
-    segs.push(WrapSeg {
+    emit(WrapSeg {
         byte_start: seg_byte,
         byte_end: line.len() as u32,
         cell_start: seg_cell,
         cell_end: cell,
     });
+}
+
+/// Break `line` into visual segments of at most `max_cols` display cells
+/// (expanding tabs at `tab`-cell stops). Prefers breaking right after
+/// whitespace so words stay whole when they fit, and hard-breaks only when a
+/// single token exceeds `max_cols`. Always produces at least one segment.
+pub(crate) fn wrap_line(line: &str, max_cols: u32, tab: u32) -> Vec<WrapSeg> {
+    let mut segs = Vec::new();
+    for_each_wrap_seg(line, max_cols, tab, |seg| segs.push(seg));
     segs
 }
 
 /// Number of visual rows [`wrap_line`] produces for `line`, without allocating.
 pub(crate) fn wrap_line_count(line: &str, max_cols: u32, tab: u32) -> u32 {
-    let max_cols = max_cols.max(1);
-    if line.is_empty() || (!line.contains('\t') && line.len() <= max_cols as usize) {
-        return 1;
+    let mut count = 0u32;
+    for_each_wrap_seg(line, max_cols, tab, |_| count = count.saturating_add(1));
+    count.max(1)
+}
+
+/// Tab-expanded display cell of `byte` (within `seg`) computed locally from
+/// `seg.byte_start` instead of rescanning from byte 0 of `line`.
+pub(crate) fn cell_within(line: &str, seg: WrapSeg, byte: u32, tab: u32) -> u32 {
+    let start = (seg.byte_start as usize).min(line.len());
+    let end = (byte as usize).clamp(start, line.len());
+    let slice = &line[start..end];
+    if !slice.contains('\t') {
+        return seg.cell_start + slice.chars().count() as u32;
     }
-    let mut count = 1u32;
-    let mut seg_byte = 0u32;
-    let mut seg_cell = 0u32;
-    let mut cell = 0u32;
-    let mut last_break: Option<(u32, u32)> = None;
-    for (idx, ch) in line.char_indices() {
-        let byte = idx as u32;
-        let ch_end = byte + ch.len_utf8() as u32;
-        let w = if ch == '\t' { display_map::tab_width(cell, tab) } else { 1 };
-        let next_cell = cell + w;
-        if byte > seg_byte && next_cell - seg_cell > max_cols {
-            if let Some((b_byte, b_cell)) = last_break.take() {
-                count = count.saturating_add(1);
-                seg_byte = b_byte;
-                seg_cell = b_cell;
-            }
-            if byte > seg_byte && next_cell - seg_cell > max_cols {
-                count = count.saturating_add(1);
-                seg_byte = byte;
-                seg_cell = cell;
-                last_break = None;
-            }
-        }
-        cell = next_cell;
-        if ch.is_whitespace() && ch_end > seg_byte {
-            last_break = Some((ch_end, cell));
-        }
+    let mut cell = seg.cell_start;
+    for ch in slice.chars() {
+        cell += if ch == '\t' { display_map::tab_width(cell, tab) } else { 1 };
     }
-    count
+    cell
 }
 
 /// Previous valid UTF-8 character boundary strictly before `end` in `line`,
@@ -149,7 +148,7 @@ pub(crate) fn col_to_sub(segs: &[WrapSeg], line: &str, col: u32, tab: u32) -> (u
         .position(|s| col < s.byte_end)
         .unwrap_or_else(|| segs.len().saturating_sub(1));
     let seg = segs[idx];
-    let abs_cell = display_map::expand(line, col, tab);
+    let abs_cell = cell_within(line, seg, col, tab);
     (idx as u32, abs_cell.saturating_sub(seg.cell_start))
 }
 
@@ -225,20 +224,23 @@ pub(crate) fn expand_tabs_from(text: &str, start_cell: u32, tab: u32) -> String 
 }
 
 /// Cached prefix-sum map between logical [`DisplayRow`]s and wrapped visual
-/// rows, keyed on `(document revision, fold-map generation, wrap_cols)`.
+/// rows, keyed on `(document id, document revision, fold-map generation,
+/// wrap_cols, tab)`.
 #[derive(Debug, Default)]
 pub(crate) struct WrapIndex {
     /// `starts[dr]` = first visual row of `DisplayRow(dr)`;
     /// `starts[display_row_count]` = total visual rows.
     starts: Vec<u32>,
     wrap_cols: u32,
+    tab: u32,
+    doc_id: Option<DocId>,
     doc_rev: Option<Revision>,
     fold_gen: u64,
 }
 
 impl WrapIndex {
-    /// Rebuild the prefix-sum table when the document, fold map, or wrap width
-    /// changed; O(1) no-op on cache hit.
+    /// Rebuild the prefix-sum table when the document, fold map, tab width, or
+    /// wrap width changed; O(1) no-op on cache hit.
     pub(crate) fn ensure(
         &mut self,
         doc: &Document,
@@ -247,9 +249,12 @@ impl WrapIndex {
         tab: u32,
     ) {
         let wrap_cols = wrap_cols.max(1);
+        let doc_id = doc.buffer().doc_id();
         let rev = doc.revision();
         let fgen = doc.folds().generation();
         if self.wrap_cols == wrap_cols
+            && self.tab == tab
+            && self.doc_id == Some(doc_id)
             && self.doc_rev == Some(rev)
             && self.fold_gen == fgen
             && !self.starts.is_empty()
@@ -276,6 +281,8 @@ impl WrapIndex {
         }
         self.starts.push(total);
         self.wrap_cols = wrap_cols;
+        self.tab = tab;
+        self.doc_id = Some(doc_id);
         self.doc_rev = Some(rev);
         self.fold_gen = fgen;
     }
@@ -336,7 +343,10 @@ impl WrapIndex {
     pub(crate) fn display_window(&self, top_vrow: f64, bottom_vrow: f64) -> Range<u32> {
         let count = self.display_row_count();
         let total = self.total_visual_rows();
-        if count == 0 || total == 0 {
+        if count == 0
+            || total == 0
+            || !(bottom_vrow > top_vrow && bottom_vrow > 0.0 && top_vrow < f64::from(total))
+        {
             return 0..0;
         }
         let first_v = top_vrow.floor().max(0.0).min(f64::from(total - 1)) as u32;
@@ -457,5 +467,46 @@ mod tests {
         assert_eq!(idx.locate_visual(5), (2, 0));
         assert_eq!(idx.display_window(2.0, 4.0), 1..2);
         assert_eq!(idx.display_window(4.5, 6.0), 1..3);
+        // Empty, out-of-bounds, and NaN viewports return an empty range.
+        assert_eq!(idx.display_window(0.0, 0.0), 0..0);
+        assert_eq!(idx.display_window(3.0, 3.0), 0..0);
+        assert_eq!(idx.display_window(-2.0, 0.0), 0..0);
+        assert_eq!(idx.display_window(7.0, 10.0), 0..0);
+        assert_eq!(idx.display_window(f64::NAN, 3.0), 0..0);
+
+        // Swapping to a different Document with the same Revision(0) rebuilds.
+        let other = Document::new("one line").unwrap();
+        let other_fm = other.fold_map();
+        idx.ensure(&other, &other_fm, 10, TAB);
+        assert_eq!(idx.total_visual_rows(), 1);
+        assert_eq!(idx.display_row_count(), 1);
+    }
+
+    #[test]
+    fn word_ending_flush_at_max_cols_emits_no_phantom_row() {
+        let pieces = |line: &str, cols: u32| -> Vec<String> {
+            let segs = wrap_line(line, cols, TAB);
+            assert_eq!(wrap_line_count(line, cols, TAB), segs.len() as u32, "{line}");
+            segs.iter()
+                .map(|s| line[s.byte_start as usize..s.byte_end as usize].to_owned())
+                .collect()
+        };
+        assert_eq!(pieces("hello world", 5), vec!["hello ", "world"]);
+        assert_eq!(pieces("hello x", 5), vec!["hello ", "x"]);
+        assert_eq!(pieces("hello ", 5), vec!["hello "]);
+        assert_eq!(pieces("foo barbaz quxxxx", 6), vec!["foo ", "barbaz ", "quxxxx"]);
+
+        let tabbed = "\talpha\tbeta gamma";
+        let segs = wrap_line(tabbed, 8, TAB);
+        for seg in &segs {
+            for (idx, _) in tabbed[seg.byte_start as usize..seg.byte_end as usize].char_indices() {
+                let b = seg.byte_start + idx as u32;
+                assert_eq!(cell_within(tabbed, *seg, b, TAB), display_map::expand(tabbed, b, TAB));
+            }
+            assert_eq!(
+                cell_within(tabbed, *seg, seg.byte_end, TAB),
+                display_map::expand(tabbed, seg.byte_end, TAB)
+            );
+        }
     }
 }

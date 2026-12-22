@@ -9,25 +9,35 @@
 //! mermaid.js (mermaid-js/mermaid#9464), while mmdr drew a stray box named
 //! `click` (REQ-235). Render and lint refuse such lines alike ([`wrong`]).
 
+/// Whether `slice` starts a `click …` statement (so single-quoted JS strings
+/// inside its `(...)` arguments are honored without affecting apostrophes in
+/// ordinary node labels like `a[it's]`).
+fn starts_click(slice: &str) -> bool {
+    slice
+        .trim_start()
+        .strip_prefix("click")
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+}
+
 /// Where the statements of `line` stand: apart at each `;`, up to a
 /// comment. A `;` or `%%` in quotes, in brackets or in a link's label in
 /// bars (`-->|a;b|`) is words.
 pub fn statements(line: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
-    let (mut depth, mut quote, mut escape, mut bar) = (0usize, false, false, false);
+    let (mut depth, mut quote, mut escape, mut bar) = (0usize, None::<char>, false, false);
     let mut start = 0;
     let mut end = line.trim_end_matches(['\n', '\r']).len();
     for (at, ch) in line[..end].char_indices() {
-        if quote {
+        if let Some(q) = quote {
             if escape {
                 escape = false;
             } else if ch == '\\' {
                 escape = true;
-            } else if ch == '"' {
-                quote = false;
+            } else if ch == q {
+                quote = None;
             }
-        } else if ch == '"' {
-            quote = true;
+        } else if ch == '"' || (ch == '\'' && depth > 0 && starts_click(&line[start..])) {
+            quote = Some(ch);
         } else if bar {
             bar = ch != '|';
         } else if depth == 0 && ch == '|' {
@@ -298,9 +308,10 @@ const KEYWORDS: &[&str] = &[
 /// `open` at its start; a comment ends it. A link with its label, in bars
 /// or between its dashes (`-->|n>0|`, `-- n>0 -->`), is words, opening
 /// nothing, where the line starts with none open.
-fn carried(line: &str, open: (usize, bool)) -> (usize, bool) {
-    let (mut depth, mut quote) = open;
+pub fn carried(line: &str, open: (usize, bool)) -> (usize, bool) {
+    let (mut depth, mut quote) = (open.0, open.1.then_some('"'));
     let mut escape = false;
+    let mut stmt_start = 0usize;
     let spans = if open == (0, false) {
         links(line)
     } else {
@@ -314,27 +325,29 @@ fn carried(line: &str, open: (usize, bool)) -> (usize, bool) {
         {
             continue;
         }
-        if quote {
+        if let Some(q) = quote {
             if escape {
                 escape = false;
             } else if ch == '\\' {
                 escape = true;
-            } else if ch == '"' {
-                quote = false;
+            } else if ch == q {
+                quote = None;
             }
-        } else if ch == '"' {
-            quote = true;
+        } else if ch == '"' || (ch == '\'' && depth > 0 && starts_click(&line[stmt_start..])) {
+            quote = Some(ch);
         } else if matches!(ch, '[' | '(' | '{') {
             depth += 1;
         } else if matches!(ch, ']' | ')' | '}') {
             depth = depth.saturating_sub(1);
+        } else if ch == ';' && depth == 0 {
+            stmt_start = at + 1;
         } else if ch == '>' && index > 0 && named(chars[index - 1].1) && depth == 0 {
             depth += 1;
         } else if depth == 0 && ch == '%' && chars.get(index + 1).map(|&(_, c)| c) == Some('%') {
             break;
         }
     }
-    (depth, quote)
+    (depth, quote == Some('"'))
 }
 
 /// A name of a box in an end: where it stands in the end, and whether
@@ -955,9 +968,15 @@ mod tests {
             "flowchart TD\n    title Orders and parts\n    A --> B\n",
             "flowchart TD;\n    A-->B;\n",
             "graph TD\n    A [Order parts] --> B\n",
+            "flowchart TD\n    A --> B\n    click A call cb('a)b;c')\n",
         ] {
             assert_eq!(wrong(body), None, "{body}");
         }
+        // Single-quoted `(` inside `click ... call` must not hide a broken click on the next line.
+        let after_squote =
+            "flowchart TD\n  A --> B\n  click A call cb('a(b')\n  click B call broken\n";
+        let found = wrong(after_squote).expect("broken click after single-quoted call");
+        assert_eq!(found.0, 3, "{found:?}");
     }
 
     #[test]

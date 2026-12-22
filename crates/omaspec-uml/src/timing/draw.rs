@@ -756,7 +756,8 @@ fn paint_row(
             _ => {
                 // `mark.color` tints the box fill, not the label ink (REQ-236).
                 let fill = mark.color.or(row.fill).or(ks.fill).unwrap_or(skin.box_fill);
-                let text = block(&mark.name, state_font, family, mark.line)?;
+                let font = bar_font(state_font, fill, skin);
+                let text = block(&mark.name, font, family, mark.line)?;
                 let y = lane.body + (body - text.height) / 2.0;
                 canvas.rect(
                     Layer::Frames,
@@ -1118,13 +1119,14 @@ fn paint_boxes(
                     Stroke::new(border_stroke.color, 1.0),
                 );
                 if state.mark.note.is_some() {
+                    let font = bar_font(state_font, fill, skin);
                     paint_mark(
                         canvas,
-                        state_font,
+                        font,
                         family,
                         &state.mark,
                         (start + end) / 2.0,
-                        y + (height - state_font.size) / 2.0,
+                        y + (height - font.size) / 2.0,
                         Name::None,
                     )?;
                 }
@@ -1133,7 +1135,7 @@ fn paint_boxes(
                 let n = items.len().max(1) as f32;
                 let band_h = height / n;
                 // Keep state text ink distinct from the bar fill (REQ-236).
-                let font = state_font;
+                let font = bar_font(state_font, fill, skin);
                 for (i, item) in items.iter().enumerate() {
                     let by = y + i as f32 * band_h;
                     canvas.rect(
@@ -1167,19 +1169,37 @@ fn paint_boxes(
                     Some(fill),
                     Some(border_stroke),
                 );
+                let font = bar_font(state_font, fill, skin);
                 paint_mark(
                     canvas,
-                    state_font,
+                    font,
                     family,
                     &state.mark,
                     (start + end) / 2.0,
-                    y + (height - state_font.size) / 2.0,
+                    y + (height - font.size) / 2.0,
                     Name::Within(end - start - 2.0 * NAME_AIR),
                 )?;
             }
         }
     }
     Ok(())
+}
+
+/// Label ink for a colored timing bar: keeps `state_font` on dark pages
+/// (where `legible::repair` adapts fills and ink together), and on light
+/// pages switches to high-contrast white/black when a dark `#Color` fill
+/// would make dark ink unreadable (REQ-236).
+fn bar_font(state_font: Font, fill: Color, skin: &Skin) -> Font {
+    if skin.background.is_some_and(Color::is_dark) || state_font.color.contrast(fill) >= 4.5 {
+        return state_font;
+    }
+    let mut font = state_font;
+    font.color = if Color::WHITE.contrast(fill) >= Color::BLACK.contrast(fill) {
+        Color::WHITE
+    } else {
+        Color::BLACK
+    };
+    font
 }
 
 fn paint_binary(

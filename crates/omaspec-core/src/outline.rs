@@ -219,15 +219,22 @@ fn decl_name(rest: &str) -> String {
     }
 }
 
+/// Strips the closing `;` (and any trailing `<<style>>`) from a PlantUML
+/// multi-line mindmap/WBS node line, returning `Some(before)` when closed.
+fn strip_mind_block_end(text: &str) -> Option<&str> {
+    if let Some(before) = text.strip_suffix(';') {
+        return Some(before);
+    }
+    text.rmatch_indices(';').find_map(|(semi, _)| {
+        let after = text[semi + 1..].trim_start();
+        (after.len() >= 5 && after.starts_with("<<") && after.ends_with(">>"))
+            .then_some(&text[..semi])
+    })
+}
+
 /// Whether `text` closes a PlantUML multi-line mindmap/WBS node (`;` or `; <<style>>`).
 fn mind_block_end(text: &str) -> bool {
-    if text.ends_with(';') {
-        return true;
-    }
-    text.rmatch_indices(';').any(|(semi, _)| {
-        let after = text[semi + 1..].trim_start();
-        after.len() >= 5 && after.starts_with("<<") && after.ends_with(">>")
-    })
+    strip_mind_block_end(text).is_some()
 }
 
 fn plantuml(
@@ -238,16 +245,18 @@ fn plantuml(
 ) -> (Vec<Entry>, Vec<(usize, usize)>) {
     let mut until: Option<&Regex> = None;
     let mut body = 0isize;
-    // The `@start…` block each line stands in, by its word: a file may
-    // hold several diagrams, each read as its kind.
+    // The `@start…` block each line stands in, by its index and word: a file
+    // may hold several diagrams, each read as its own kind and block.
     let mut current = String::new();
-    let blocks: Vec<String> = lines
+    let mut block_seq = 0usize;
+    let blocks: Vec<(usize, String)> = lines
         .iter()
         .map(|l| {
             if let Some(c) = re!(r"(?i)^\s*@start(\w+)").captures(l) {
+                block_seq += 1;
                 current = c[1].to_ascii_lowercase();
             }
-            current.clone()
+            (block_seq, current.clone())
         })
         .collect();
     // The lines the engine reads, without the comments, notes, legends and
@@ -272,12 +281,19 @@ fn plantuml(
             })
             .collect(),
     };
+    let mut last_block_seq: Option<usize> = None;
     let mut mind_first_indent: Option<usize> = None;
     let mut mind_step = 0usize;
     let mut mind_multiline = false;
 
     for (idx, &(row, l, indent)) in rows.iter().enumerate() {
-        let block = blocks.get(row).map_or("", String::as_str);
+        let (cur_seq, block) = blocks.get(row).map_or((0, ""), |(s, b)| (*s, b.as_str()));
+        if last_block_seq != Some(cur_seq) {
+            last_block_seq = Some(cur_seq);
+            mind_first_indent = None;
+            mind_step = 0;
+            mind_multiline = false;
+        }
         let mind = matches!(block, "mindmap" | "wbs");
         let flow = block == "flow";
         let story = block == "storymap";
@@ -332,24 +348,35 @@ fn plantuml(
             }
             if let Some(c) = re!(r"^([*#+-]+)(?:\[[^\]]*\])?[_<>]*(?::(.*)|\s+(.+))$").captures(l) {
                 let markers = &c[1];
-                let is_multiline = c.get(2).is_some()
+                let allows_multiline = block == "wbs" || markers.starts_with(['*', '#']);
+                let is_multiline = allows_multiline
+                    && c.get(2).is_some()
                     && !mind_block_end(l)
                     && rows[idx + 1..]
                         .iter()
+                        .take_while(|&&(next_row, _, _)| {
+                            blocks.get(next_row).map_or(0, |(s, _)| *s) == cur_seq
+                        })
                         .any(|&(_, next, _)| mind_block_end(next));
                 let raw_text = if is_multiline {
                     mind_multiline = true;
                     let first = c[2].trim();
                     if first.is_empty() {
                         rows.get(idx + 1)
-                            .map_or("", |&(_, next, _)| next.trim_end_matches(';').trim())
+                            .filter(|&&(next_row, _, _)| {
+                                blocks.get(next_row).map_or(0, |(s, _)| *s) == cur_seq
+                            })
+                            .map_or("", |&(_, next, _)| {
+                                strip_mind_block_end(next).unwrap_or(next).trim()
+                            })
                     } else {
                         first
                     }
                 } else if let Some(m) = c.get(3) {
                     m.as_str()
                 } else {
-                    &c[2]
+                    let colon_text = c[2].trim();
+                    strip_mind_block_end(colon_text).unwrap_or(colon_text)
                 };
                 let depth = if markers.len() == 1 && markers.starts_with(['*', '#']) {
                     let base = *mind_first_indent.get_or_insert(indent);
@@ -433,7 +460,7 @@ fn plantuml(
     // a WBS's and a capability map's.
     let nested = blocks
         .iter()
-        .any(|b| matches!(b.as_str(), "mindmap" | "wbs" | "capabilities"));
+        .any(|(_, b)| matches!(b.as_str(), "mindmap" | "wbs" | "capabilities"));
     b.finish(lines, nested)
 }
 
@@ -1222,5 +1249,55 @@ Multiline entry;
         let long = "x".repeat(80);
         assert_eq!(label(&long).chars().count(), 60);
         assert_eq!(label("\"a\\nb\" <<x>> {"), "a b");
+    }
+
+    #[test]
+    fn mindmap_outline_resets_across_blocks_and_strips_multiline_suffixes() {
+        // Empty-first-line multiline node with `; <<style>>` strips suffix cleanly.
+        let single = "\
+@startmindmap
+*:
+  second; <<rose>>
+  * child2
+@endmindmap
+";
+        assert_eq!(
+            tags(single, Language::PlantUml),
+            [e(1, 0, "", "second"), e(3, 1, "", "child2")]
+        );
+        // When `element_lines` falls back to scanning raw lines across blocks
+        // (e.g. an incomplete `@startmindmap` followed by a second block),
+        // indentation state resets on the new block and `;` lookahead stays
+        // inside its own block.
+        let multi_fallback = "\
+@startmindmap
+    * first
+        * child1
+@startmindmap
+* second
+  * child2
+@endmindmap
+";
+        assert_eq!(
+            tags(multi_fallback, Language::PlantUml),
+            [
+                e(1, 0, "", "first"),
+                e(2, 1, "", "child1"),
+                e(4, 0, "", "second"),
+                e(5, 1, "", "child2"),
+            ]
+        );
+        // Unclosed `*: open` in a mindmap must not scan `;` from a later block.
+        let unclosed = "\
+@startmindmap
+* root
+  *: open
+  * sibling
+@startuml
+:action;
+@enduml
+";
+        let got = tags(unclosed, Language::PlantUml);
+        assert!(got.iter().any(|x| x.3 == "sibling"), "{got:?}");
     }
 }

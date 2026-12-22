@@ -219,18 +219,29 @@ fn scenario_lines(d: &sequence::Diagram) -> Vec<String> {
     lines
 }
 
-/// A label as text: line breaks (`\n`, `<br>`) and horizontal rules (`<hr>`)
-/// as spaces, runs of spaces as one.
+/// Whether a trimmed line is a standalone PlantUML Creole horizontal rule
+/// (`----`, `====`, `....`, `____`) that carries no behavioral words.
+fn is_creole_rule(trimmed: &str) -> bool {
+    let bytes = trimmed.as_bytes();
+    bytes.len() >= 4
+        && matches!(bytes[0], b'-' | b'=' | b'_' | b'.')
+        && bytes.iter().all(|&b| b == bytes[0])
+}
+
+/// A label as text: line breaks (`\n`, `<br>`), HTML horizontal rules
+/// (`<hr>`), and standalone PlantUML Creole rules (`----`) as spaces, runs
+/// of spaces as one.
 pub(crate) fn plain(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+    let mut lines = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
         if rest.starts_with("\\n") {
-            out.push(' ');
+            lines.push('\n');
             rest = &rest[2..];
             continue;
         }
         if c == '<'
+            && rest[1..].starts_with(|ch: char| ch.is_ascii_alphabetic())
             && let Some(close) = rest.find('>')
         {
             let inner = rest[1..close].trim();
@@ -244,15 +255,23 @@ pub(crate) fn plain(text: &str) -> String {
                 && (inner[..name_len].eq_ignore_ascii_case("br")
                     || inner[..name_len].eq_ignore_ascii_case("hr"))
             {
-                out.push(' ');
+                lines.push('\n');
                 rest = &rest[close + 1..];
                 continue;
             }
         }
-        out.push(c);
+        lines.push(c);
         rest = &rest[c.len_utf8()..];
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut words = Vec::new();
+    for line in lines.split('\n') {
+        let trimmed = line.trim();
+        if is_creole_rule(trimmed) {
+            continue;
+        }
+        words.extend(trimmed.split_whitespace());
+    }
+    words.join(" ")
 }
 
 #[cfg(test)]

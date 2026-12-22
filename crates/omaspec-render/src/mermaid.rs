@@ -137,13 +137,14 @@ pub fn dsm_graph(source: &str) -> Result<Option<omaspec_model::DsmGraph>, Render
     if !is_flow {
         return Ok(None);
     }
+    let orig_body = body;
     let rewritten = head::header(body)
         .filter(|header| head::names(header, "swimlane"))
         .and_then(|_| swimlane::as_flowchart(body));
     let body = rewritten.as_deref().unwrap_or(body);
     let result = crate::caught::caught(|| -> Result<Option<omaspec_model::DsmGraph>, Refused> {
         head::init(body)?;
-        if let Some((at, said)) = omaspec_core::mermaid_flow::wrong(body) {
+        if let Some((at, said)) = omaspec_core::mermaid_flow::wrong(orig_body) {
             return Err(Refused::Placed(at, said));
         }
         let flowchart_text = layered::readable(body);

@@ -1515,9 +1515,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let jump = self.doc.reveal_seq() != state.last_reveal_seq;
         if jump {
             state.last_reveal_seq = self.doc.reveal_seq();
+            state.wrap_goal_col = None;
             state.autoscroll = true;
         }
-        if state.autoscroll {
+        if state.autoscroll && size.height > 0.0 && size.width > 0.0 {
             let buffer = self.doc.buffer();
             let head = self.doc.selections().newest().head();
             let wrap = self.word_wrap.then(|| state.wrap.borrow());
@@ -1766,7 +1767,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let hover_chevron_row = cursor
             .position_over(bounds)
             .filter(|p| geo.in_gutter(p.x))
-            .map(|p| self.visual_row_at(&fold_map, wrap_ref, geo.rows_from_top(p.y)).0.0);
+            .and_then(|p| {
+                let (br, sub) = self.visual_row_at(&fold_map, wrap_ref, geo.rows_from_top(p.y));
+                (sub == 0).then_some(br.0)
+            });
         // Only headers on visible buffer rows can paint a chevron — a windowed
         // bracket query, never a whole-document scan per frame. Hidden in-window
         // headers still hit the `visible_y` cull below.
@@ -2103,8 +2107,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                             if sy + line_h < bounds.y || sy > bounds.y + bounds.height {
                                 continue;
                             }
-                            let c0 = display_map::expand(line, lo, TAB).saturating_sub(seg.cell_start);
-                            let c1 = display_map::expand(line, hi, TAB).saturating_sub(seg.cell_start);
+                            let c0 = crate::wrap::cell_within(line, *seg, lo, TAB)
+                                .saturating_sub(seg.cell_start);
+                            let c1 = crate::wrap::cell_within(line, *seg, hi, TAB)
+                                .saturating_sub(seg.cell_start);
                             let x0 = geo.cell_x(c0 as f32);
                             let x1 = geo.cell_x(c1 as f32).max(x0 + advance);
                             let baseline = sy + line_h - SQUIGGLE_AMPLITUDE - 0.5;
@@ -2474,9 +2480,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 if geo.in_gutter(pos.x) {
                     let row = {
                         let wrap = self.word_wrap.then(|| state.wrap.borrow());
-                        self.visual_row_at(&fold_map, wrap.as_deref(), geo.rows_from_top(pos.y)).0.0
+                        let (br, sub) = self.visual_row_at(&fold_map, wrap.as_deref(), geo.rows_from_top(pos.y));
+                        (sub == 0).then_some(br.0)
                     };
-                    if let Some(opener) = self.doc.block_opener_on_row(row) {
+                    if let Some(opener) = row.and_then(|row| self.doc.block_opener_on_row(row)) {
                         shell.publish((self.on_action)(Action::ToggleFold { opener }));
                         shell.capture_event();
                         return;
@@ -2593,9 +2600,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 }
                 // Track the gutter row under the pointer so the hovered fold
                 // chevron's brightening follows row-to-row moves WITHIN the gutter.
-                let gutter_row = cursor.position_over(bounds).filter(|p| geo.in_gutter(p.x)).map(|p| {
+                let gutter_row = cursor.position_over(bounds).filter(|p| geo.in_gutter(p.x)).and_then(|p| {
                     let wrap = self.word_wrap.then(|| state.wrap.borrow());
-                    self.visual_row_at(&fold_map, wrap.as_deref(), geo.rows_from_top(p.y)).0.0
+                    let (br, sub) = self.visual_row_at(&fold_map, wrap.as_deref(), geo.rows_from_top(p.y));
+                    (sub == 0).then_some(br.0)
                 });
                 if gutter_row != state.gutter_hover_row {
                     state.gutter_hover_row = gutter_row;
@@ -2773,6 +2781,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // through so Ctrl/Alt+numpad still reach their handlers.
                 if !modifiers.command() && !modifiers.control() && !modifiers.alt() {
                     if let Some(ch) = numpad_text(physical_key, text.as_deref()) {
+                        state.wrap_goal_col = None;
                         state.autoscroll = true;
                         state.ping();
                         shell.publish((self.on_action)(Action::Type(ch)));
@@ -2797,6 +2806,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         _ => None,
                     };
                     if let Some(action) = popup_action {
+                        if matches!(action, Action::PopupAccept) {
+                            state.wrap_goal_col = None;
+                        }
                         state.ping();
                         shell.publish((self.on_action)(action));
                         shell.capture_event();
@@ -2822,6 +2834,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         _ => None,
                     };
                     if let Some(action) = snip {
+                        if matches!(action, Action::SnippetTab | Action::SnippetTabPrev) {
+                            state.wrap_goal_col = None;
+                        }
                         state.ping();
                         shell.publish((self.on_action)(action));
                         shell.capture_event();
@@ -2840,6 +2855,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                             }
                             "x" => {
                                 self.write_clipboard(clipboard);
+                                state.wrap_goal_col = None;
                                 state.autoscroll = true;
                                 state.ping();
                                 shell.publish((self.on_action)(Action::Cut));
@@ -2848,6 +2864,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                             }
                             "v" => {
                                 if let Some(pasted) = clipboard.read(ClipboardKind::Standard) {
+                                    state.wrap_goal_col = None;
                                     state.autoscroll = true;
                                     state.ping();
                                     // Whole-line copies paste above the caret's
@@ -2875,6 +2892,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         if unfold || matches!(c.as_str(), "[" | "{") {
                             // Fold/unfold the block at EVERY caret (the core
                             // resolves the openers and no-ops if none apply).
+                            state.wrap_goal_col = None;
                             shell.publish((self.on_action)(Action::FoldAtCarets { unfold }));
                             shell.capture_event();
                             return;
@@ -3055,11 +3073,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             // Over the gutter: a pointer (finger) on a foldable header row — the
             // clickable fold chevron — otherwise the default arrow.
             Some(p) if geo.in_gutter(p.x) => {
-                let row = self.visual_row_at(&fold_map, wrap_ref, geo.rows_from_top(p.y)).0.0;
+                let (br, sub) = self.visual_row_at(&fold_map, wrap_ref, geo.rows_from_top(p.y));
+                let row = br.0;
                 // Windowed to the hovered row — never a whole-document
                 // `foldable_ranges()` scan per mouse-move, so the gutter cursor
                 // stays responsive on a large document.
-                if self.doc.foldable_ranges_in_rows(row..row + 1).iter().any(|(h, _)| h.0 == row) {
+                if sub == 0 && self.doc.foldable_ranges_in_rows(row..row + 1).iter().any(|(h, _)| h.0 == row) {
                     mouse::Interaction::Pointer
                 } else {
                     mouse::Interaction::default()
@@ -3457,8 +3476,10 @@ impl<Message> Editor<'_, Message> {
                 let lo = sel_a.max(seg.byte_start);
                 let hi = sel_b.min(seg.byte_end);
                 if lo < hi {
-                    let c0 = display_map::expand(&line, lo, TAB).saturating_sub(seg.cell_start);
-                    let c1 = display_map::expand(&line, hi, TAB).saturating_sub(seg.cell_start);
+                    let c0 = crate::wrap::cell_within(&line, *seg, lo, TAB)
+                        .saturating_sub(seg.cell_start);
+                    let c1 = crate::wrap::cell_within(&line, *seg, hi, TAB)
+                        .saturating_sub(seg.cell_start);
                     let x0 = geo.cell_x(c0 as f32);
                     let mut x1 = geo.cell_x(c1 as f32);
                     if is_last && continues {
@@ -3466,7 +3487,7 @@ impl<Message> Editor<'_, Message> {
                     }
                     fill(renderer, Rectangle { x: x0, y: sy, width: (x1 - x0).max(1.0), height: line_h }, color);
                 } else if is_last && continues && sel_a <= seg.byte_end {
-                    let c0 = display_map::expand(&line, sel_a.max(seg.byte_start), TAB)
+                    let c0 = crate::wrap::cell_within(&line, *seg, sel_a.max(seg.byte_start), TAB)
                         .saturating_sub(seg.cell_start);
                     let x0 = geo.cell_x(c0 as f32);
                     fill(renderer, Rectangle { x: x0, y: sy, width: (advance * 0.5).max(1.0), height: line_h }, color);
@@ -3560,8 +3581,19 @@ impl<Message> Editor<'_, Message> {
         let fold_map = self.fold_map();
         // The click lands on a visual/display row; map it back to a buffer row (a
         // folded interior is unreachable — clicks resolve to visible rows).
-        let row = self.visual_row_at(&fold_map, wrap, geo.rows_from_top(pos.y)).0.0;
-        (row, scrive_core::virtual_cell(geo.x_cell(pos.x)))
+        let (br, sub) = self.visual_row_at(&fold_map, wrap, geo.rows_from_top(pos.y));
+        let mut cell = scrive_core::virtual_cell(geo.x_cell(pos.x));
+        if let Some(w) = wrap {
+            let dr = fold_map.to_display_row(br);
+            if sub > 0 && crate::wrap::WrapIndex::row_wraps(&fold_map, br) && w.visual_count(dr) > 1 {
+                let line = self.doc.buffer().line(br.0);
+                let segs = crate::wrap::wrap_line(&line, w.wrap_cols(), TAB);
+                if let Some(seg) = segs.get(sub as usize) {
+                    cell = cell.saturating_add(seg.cell_start);
+                }
+            }
+        }
+        (br.0, cell)
     }
 
     /// Pixel → buffer offset: resolves y through wrap + fold display space and
@@ -4019,14 +4051,18 @@ impl<Message> Editor<'_, Message> {
             }
             match spans {
                 Some(spans) if !spans.is_empty() => {
-                    for span in spans {
+                    let first = spans.partition_point(|s| s.range.end <= seg.byte_start);
+                    for span in &spans[first..] {
+                        if span.range.start >= seg.byte_end {
+                            break;
+                        }
                         let lo = span.range.start.max(seg.byte_start);
                         let hi = span.range.end.min(seg.byte_end);
                         if lo >= hi {
                             continue;
                         }
                         let text = &line[lo as usize..hi as usize];
-                        let abs_cell = display_map::expand(line, lo, TAB);
+                        let abs_cell = crate::wrap::cell_within(line, *seg, lo, TAB);
                         let local_cell = abs_cell.saturating_sub(seg.cell_start);
                         let x = geo.cell_x(local_cell as f32);
                         let fg = span.style.fg;

@@ -73,7 +73,7 @@ files keep their CRLF line endings.
   `word_wrap`, `Editor::word_wrap`, `Geo::visual_row_y`): breaks long lines
   at word boundaries (falling back to character breaks for over-long tokens)
   without altering the buffer, caches display-to-visual prefix sums keyed on
-  `(Document::revision, FoldState::generation, wrap_cols)`, hides horizontal
+  `(DocId, Document::revision, FoldSet::generation, wrap_cols, tab)`, hides horizontal
   scrolling while enabled, leaves continuation gutter rows blank, splits
   selections/matches/diagnostics/brackets across wrapped segments, keeps
   mouse hit-testing and popup anchors aligned, and maps Up/Down/PageUp/

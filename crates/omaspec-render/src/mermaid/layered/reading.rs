@@ -19,7 +19,7 @@
 use std::borrow::Cow;
 
 use mermaid_rs_renderer::{Graph, ParseError, ParseOutput, parse_mermaid_strict};
-use omaspec_core::mermaid_flow::{links, parse_click_call, statements};
+use omaspec_core::mermaid_flow::{carried, links, parse_click_call, statements};
 
 /// `body` with the lines mmdr misreads written so it reads them; `body`
 /// itself when none is.
@@ -27,6 +27,8 @@ pub(in crate::mermaid) fn readable(body: &str) -> Cow<'_, str> {
     let mut out = String::new();
     let mut changed = false;
     let mut front = false;
+    let mut described = false;
+    let mut open = (0usize, false);
     let lines: Vec<&str> = body.split_inclusive('\n').collect();
     let mut index = 0;
     while index < lines.len() {
@@ -34,9 +36,32 @@ pub(in crate::mermaid) fn readable(body: &str) -> Cow<'_, str> {
         let trimmed = line.trim();
         if trimmed == "---" {
             front = !front;
+            out.push_str(line);
+            index += 1;
+            continue;
         }
-        if !front
-            && trimmed != "---"
+        if front {
+            out.push_str(line);
+            index += 1;
+            continue;
+        }
+        if described {
+            if trimmed.contains('}') {
+                described = false;
+            }
+            out.push_str(line);
+            index += 1;
+            continue;
+        }
+        if open == (0, false) && trimmed.starts_with("accDescr") && trimmed.contains('{') {
+            if !trimmed.contains('}') {
+                described = true;
+            }
+            out.push_str(line);
+            index += 1;
+            continue;
+        }
+        if open == (0, false)
             && !trimmed.starts_with("%%")
             && let Some((joined, taken)) = join_multiline_at(&lines[index..])
         {
@@ -49,11 +74,21 @@ pub(in crate::mermaid) fn readable(body: &str) -> Cow<'_, str> {
             index += taken;
             continue;
         }
-        let read = if front || trimmed == "---" || trimmed.starts_with("%%") {
+        let read = if trimmed.starts_with("%%") {
             None
+        } else if open != (0, false) {
+            // Inside an open multiline label/bracket: only mask escapes and
+            // apostrophes without running statement-level rewrites such as
+            // `simplify_click_calls` or `split_chains`.
+            let escaped = mask_escapes(line);
+            let text = escaped.as_deref().unwrap_or(line);
+            mask_apostrophes(text).or(escaped)
         } else {
             read_line(line)
         };
+        if !trimmed.starts_with("%%") {
+            open = carried(line.trim_end_matches(['\n', '\r']), open);
+        }
         match read {
             Some(read) => {
                 changed = true;
@@ -792,6 +827,22 @@ mod tests {
         // Invalid `click ... call` without parentheses is untouched here.
         let invalid = "flowchart TD\n  A --> B\n  click A call cb\n";
         assert!(matches!(readable(invalid), Cow::Borrowed(_)));
+        // `click ... call` inside a multiline quoted label or `accDescr { ... }`
+        // must never be rewritten.
+        let multiline_label =
+            "flowchart TD\n  A[\"Usage:\n  click A call handleClick(id)\"] --> B\n";
+        assert!(
+            matches!(readable(multiline_label), Cow::Borrowed(_)),
+            "{}",
+            readable(multiline_label)
+        );
+        let in_descr =
+            "flowchart TD\n  accDescr {\n  click A call handleClick(id)\n  }\n  A --> B\n";
+        assert!(
+            matches!(readable(in_descr), Cow::Borrowed(_)),
+            "{}",
+            readable(in_descr)
+        );
     }
 
     #[test]

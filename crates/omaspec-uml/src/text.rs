@@ -641,7 +641,7 @@ pub fn block(text: &str, font: Font, family: Family) -> Result<Block, String> {
             let reading = READING.get();
             let creole = reading == Reading::PlantUml;
             for piece in split_lines(line) {
-                if is_hr_line(piece) && reading != Reading::Data {
+                if is_hr_line(piece) && reading == Reading::Mermaid {
                     counts.clear();
                     lines.push(ruled(Rule::Single, "", font, family)?);
                     continue;

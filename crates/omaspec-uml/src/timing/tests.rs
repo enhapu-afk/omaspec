@@ -815,4 +815,29 @@ fn concise_and_rectangle_colored_bars_keep_readable_label_ink() {
             "label `{label}` must not match its bar fill: `{tag}`"
         );
     }
+
+    // Dark `#Color` fills switch label ink to high-contrast white on light pages.
+    let dark_fill_src = "@startuml\n\
+        concise \"Regulator\" as R\n\
+        rectangle \"Bus\" as B\n\
+        R is Init #112233\n\
+        @0\n\
+        R is \"Steady\" #000080\n\
+        B is {Read,Write} #333333\n\
+        @50\n\
+        R is Done\n\
+        @enduml\n";
+    let dark_svg = crate::render(dark_fill_src).unwrap();
+    for label in ["Init", "Steady", "Read", "Write"] {
+        let needle = format!(">{label}</tspan>");
+        let at = dark_svg
+            .find(&needle)
+            .unwrap_or_else(|| panic!("missing `{label}` in {dark_svg}"));
+        let open = dark_svg[..at].rfind("<tspan").expect("opening tspan");
+        let tag = &dark_svg[open..at];
+        assert!(
+            tag.contains("fill=\"#FFFFFF\""),
+            "dark-filled bar label `{label}` should use white ink, got `{tag}`"
+        );
+    }
 }
