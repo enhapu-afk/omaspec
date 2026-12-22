@@ -7293,3 +7293,15 @@ was open.
       persisted across sessions (`session.json`) and preserved across tabs,
       theme reloads, and font changes (`editor/{session,doc,message,table,menu,
       settings,takes,theme,update,views,mod,tests}.rs`).
+- [x] Place PlantUML multi-line mind map items (`*:` / `#:` … `;`) by their
+      indentation (2026-12-22, REQ-225, plantuml/plantuml#3141):
+      `tree/parse.rs` passes a multi-line mind map entry's leading indentation
+      and markers through `MindMapParser::smart_level`, just like single-line
+      org-mode items, so a multi-line root with indented children stays one
+      tree instead of splitting into separate roots, and an indented multi-line
+      child places at its indented level without failing or falling back to
+      Java PlantUML; `source.rs` also counts leading non-breaking spaces
+      (`\u{a0}`) in indentation, `block_end` preserves trailing `<<stereotype>>`
+      classes after `;`, and `omaspec-core/src/outline.rs` nests indented and
+      multi-line mind map items cleanly (`source.rs`, `tree/parse.rs`,
+      `outline.rs`).

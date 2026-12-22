@@ -219,6 +219,17 @@ fn decl_name(rest: &str) -> String {
     }
 }
 
+/// Whether `text` closes a PlantUML multi-line mindmap/WBS node (`;` or `; <<style>>`).
+fn mind_block_end(text: &str) -> bool {
+    if text.ends_with(';') {
+        return true;
+    }
+    text.rmatch_indices(';').any(|(semi, _)| {
+        let after = text[semi + 1..].trim_start();
+        after.len() >= 5 && after.starts_with("<<") && after.ends_with(">>")
+    })
+}
+
 fn plantuml(
     code: &str,
     lines: &[&str],
@@ -241,17 +252,31 @@ fn plantuml(
         .collect();
     // The lines the engine reads, without the comments, notes, legends and
     // styles it skips; all lines of a diagram it cannot read.
-    let rows: Vec<(usize, &str)> = match element_lines(code) {
-        Some(found) => found.into_iter().map(|l| (l.no, l.text)).collect(),
+    let rows: Vec<(usize, &str, usize)> = match element_lines(code) {
+        Some(found) => found
+            .into_iter()
+            .map(|l| (l.no, l.text, l.indent))
+            .collect(),
         None => lines
             .iter()
-            .map(|l| l.trim())
             .enumerate()
-            .filter(|(_, l)| !l.is_empty() && !l.starts_with('\''))
+            .filter_map(|(no, raw)| {
+                let text = raw.trim();
+                (!text.is_empty() && !text.starts_with('\'')).then(|| {
+                    let indent = raw
+                        .chars()
+                        .take_while(|&c| c == ' ' || c == '\t' || c == '\u{a0}')
+                        .count();
+                    (no, text, indent)
+                })
+            })
             .collect(),
     };
+    let mut mind_first_indent: Option<usize> = None;
+    let mut mind_step = 0usize;
+    let mut mind_multiline = false;
 
-    for (row, l) in rows {
+    for (idx, &(row, l, indent)) in rows.iter().enumerate() {
         let block = blocks.get(row).map_or("", String::as_str);
         let mind = matches!(block, "mindmap" | "wbs");
         let flow = block == "flow";
@@ -299,8 +324,53 @@ fn plantuml(
             }
         }
         if mind {
-            if let Some(c) = re!(r"^([*+-]+)(?:\[[^\]]*\])?[_<>]*\s+(.+)$").captures(l) {
-                b.add_at(row, "", label(&c[2]), c[1].len() as isize - 1);
+            if mind_multiline {
+                if mind_block_end(l) {
+                    mind_multiline = false;
+                }
+                continue;
+            }
+            if let Some(c) = re!(r"^([*#+-]+)(?:\[[^\]]*\])?[_<>]*(?::(.*)|\s+(.+))$").captures(l) {
+                let markers = &c[1];
+                let is_multiline = c.get(2).is_some()
+                    && !mind_block_end(l)
+                    && rows[idx + 1..]
+                        .iter()
+                        .any(|&(_, next, _)| mind_block_end(next));
+                let raw_text = if is_multiline {
+                    mind_multiline = true;
+                    let first = c[2].trim();
+                    if first.is_empty() {
+                        rows.get(idx + 1)
+                            .map_or("", |&(_, next, _)| next.trim_end_matches(';').trim())
+                    } else {
+                        first
+                    }
+                } else if let Some(m) = c.get(3) {
+                    m.as_str()
+                } else {
+                    &c[2]
+                };
+                let depth = if markers.len() == 1 && markers.starts_with(['*', '#']) {
+                    let base = *mind_first_indent.get_or_insert(indent);
+                    let delta = indent.saturating_sub(base);
+                    if delta == 0 {
+                        mind_step = 0;
+                        0
+                    } else {
+                        if mind_step == 0 {
+                            mind_step = delta;
+                        }
+                        (delta / mind_step) as isize
+                    }
+                } else {
+                    let _ = mind_first_indent.get_or_insert(indent);
+                    if markers.len() == 1 {
+                        mind_step = 0;
+                    }
+                    markers.len() as isize - 1
+                };
+                b.add_at(row, "", label(raw_text), depth);
             }
             continue;
         }
@@ -979,6 +1049,47 @@ mod tests {
                 e(2, 1, "", "A"),
                 e(3, 2, "", "A1"),
                 e(4, 1, "", "B")
+            ]
+        );
+    }
+
+    #[test]
+    fn plantuml_mindmap_multiline_and_indented() {
+        let code = "\
+@startmindmap
+*: Linux
+Multiline entry;
+    * NixOS
+    *_ Debian
+        * Ubuntu
+@endmindmap";
+        assert_eq!(
+            tags(code, Language::PlantUml),
+            [
+                e(1, 0, "", "Linux"),
+                e(3, 1, "", "NixOS"),
+                e(4, 1, "", "Debian"),
+                e(5, 2, "", "Ubuntu"),
+            ]
+        );
+        assert_eq!(folds(code, Language::PlantUml), [(1, 5), (4, 5)]);
+
+        let child = "\
+@startmindmap
+* root
+    *: multiline
+    * bullet inside block
+    child;
+        * grandchild
+    * sibling
+@endmindmap";
+        assert_eq!(
+            tags(child, Language::PlantUml),
+            [
+                e(1, 0, "", "root"),
+                e(2, 1, "", "multiline"),
+                e(5, 2, "", "grandchild"),
+                e(6, 1, "", "sibling"),
             ]
         );
     }

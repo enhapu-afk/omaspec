@@ -100,8 +100,9 @@ impl MindMapParser {
             }
             _ => {}
         }
-        if let Some((mut node, level, next)) = multiline(lines, at) {
-            node.class = class_of(&node.text.value);
+        if let Some((mut node, typed, class, next)) = multiline(lines, at) {
+            let level = self.smart_level(&typed, no)?;
+            node.class = class.or_else(|| class_of(&node.text.value));
             node.text.value = label_mindmap(&node.text.value);
             self.add(node, level, !self.left_by_default, no)?;
             return Ok(next);
@@ -251,11 +252,11 @@ impl WbsParser {
                 return Ok(at + 1);
             }
         }
-        if let Some((node, typed, d, next)) = wbs_multiline(lines, at) {
-            let mut node = node;
+        if let Some((mut node, typed, class, d, next)) = wbs_multiline(lines, at) {
             if node.alias.is_none() {
                 node.alias = d.code.map(str::to_owned);
             }
+            node.class = class.or_else(|| class_of(&node.text.value));
             self.add_node(&typed, d.left, node, no)?;
             return Ok(next);
         }
@@ -528,28 +529,31 @@ fn stereotype_at(text: &str) -> Option<usize> {
 
 /// A mind map node over several lines: `**:first` up to a line that ends
 /// with `;` (and maybe a stereotype). `None` if `lines[at]` does not start
-/// one or nothing ends it. With the node, its level from the markers and
-/// the index of the next line. PlantUML trims the first line and counts
-/// only the markers, so the indentation does not count: `  *:x` is a root.
-fn multiline(lines: &[Line], at: usize) -> Option<(Node, usize, usize)> {
-    let Line { no, text, .. } = lines[at];
+/// one or nothing ends it. Returns the node, its indentation and markers for
+/// [`MindMapParser::smart_level`], any trailing `<<stereotype>>` after `;`,
+/// and the index of the next line (REQ-225, plantuml#3141).
+fn multiline(lines: &[Line], at: usize) -> Option<(Node, String, Option<String>, usize)> {
+    let line = lines[at];
+    let Line { no, text, .. } = line;
     let count = text.len() - text.trim_start_matches(['*', '#']).len();
     if count == 0 {
         return None;
     }
-    let (color, shape, rest) = mindmap_decoration(&text[count..]);
+    let (markers, rest) = text.split_at(count);
+    let (color, shape, rest) = mindmap_decoration(rest);
     let first = rest.strip_prefix(':')?;
-    let (value, next) = multiline_text(lines, at, first)?;
-    Some((node(value, shape, color, no), count - 1, next))
+    let (value, class, next) = multiline_text(lines, at, first)?;
+    let typed = format!("{}{markers}", " ".repeat(line.indent));
+    Some((node(value, shape, color, no), typed, class, next))
 }
 
 /// A WBS node over several lines: markers, decoration, `:`, then as for
 /// a mind map. With the markers, without the indentation that PlantUML
-/// trims, and the decoration.
+/// trims, any trailing `<<stereotype>>` after `;`, and the decoration.
 fn wbs_multiline<'a>(
     lines: &[Line<'a>],
     at: usize,
-) -> Option<(Node, String, WbsDecoration<'a>, usize)> {
+) -> Option<(Node, String, Option<String>, WbsDecoration<'a>, usize)> {
     let Line { no, text, .. } = lines[at];
     let count = text.len() - text.trim_start_matches(['*', '+', '-']).len();
     if count == 0 {
@@ -557,21 +561,26 @@ fn wbs_multiline<'a>(
     }
     let d = wbs_decoration(&text[count..])?;
     let first = d.rest.strip_prefix(':')?;
-    let (value, next) = multiline_text(lines, at, first)?;
+    let (value, class, next) = multiline_text(lines, at, first)?;
     let node = node(value, d.shape, d.color.map(str::to_owned), no);
-    Some((node, text[..count].to_owned(), d, next))
+    Some((node, text[..count].to_owned(), class, d, next))
 }
 
-/// The text of a multi-line node whose first line holds `first`, and the
-/// index after its last line; blank lines in it stay.
-fn multiline_text(lines: &[Line], at: usize, first: &str) -> Option<(String, usize)> {
+/// The text of a multi-line node whose first line holds `first`, any
+/// trailing `<<stereotype>>` after the closing `;`, and the index after
+/// its last line; blank lines in it stay.
+fn multiline_text(
+    lines: &[Line],
+    at: usize,
+    first: &str,
+) -> Option<(String, Option<String>, usize)> {
     let mut body = vec![first];
     for (offset, line) in lines[at + 1..].iter().enumerate() {
         body.extend(std::iter::repeat_n("", line.blank_before));
         match block_end(line.text) {
-            Some(last) => {
+            Some((last, class)) => {
                 body.push(last);
-                return Some((body.join("\n"), at + offset + 2));
+                return Some((body.join("\n"), class, at + offset + 2));
             }
             None => body.push(line.text),
         }
@@ -579,16 +588,18 @@ fn multiline_text(lines: &[Line], at: usize, first: &str) -> Option<(String, usi
     None
 }
 
-/// The text before the `;` that ends a multi-line node, which a
-/// `<<stereotype>>` may follow.
-fn block_end(text: &str) -> Option<&str> {
+/// The text before the `;` that ends a multi-line node, and any
+/// `<<stereotype>>` that follows it.
+fn block_end(text: &str) -> Option<(&str, Option<String>)> {
     if let Some(before) = text.strip_suffix(';') {
-        return Some(before);
+        return Some((before, None));
     }
     text.rmatch_indices(';').find_map(|(semi, _)| {
         let after = text[semi + 1..].trim_start();
-        (after.len() >= 5 && after.starts_with("<<") && after.ends_with(">>"))
-            .then(|| &text[..semi])
+        (after.len() >= 5 && after.starts_with("<<") && after.ends_with(">>")).then(|| {
+            let name = after[2..after.len() - 2].trim();
+            (&text[..semi], (!name.is_empty()).then(|| name.to_owned()))
+        })
     })
 }
 
@@ -761,10 +772,160 @@ mod tests {
         assert_eq!(outline(&d.maps[0]), "root(a(a1) | )");
         let d = mindmap("* root\n\t* a\n\t\t* a1");
         assert_eq!(outline(&d.maps[0]), "root(a(a1) | )");
-        // A multi-line node counts its markers only, as in PlantUML.
-        let d = mindmap("* root\n  *:child\nmore;\n  ** below");
+        // A multi-line node places itself by its indentation, like a single-line
+        // org-mode item (REQ-225, plantuml#3141).
+        let d = mindmap("* root\n  *:child\nmore;\n    * below");
         let maps: Vec<String> = d.maps.iter().map(outline).collect();
-        assert_eq!(maps, ["root( | )", "child\nmore(below | )"]);
+        assert_eq!(maps, ["root(child\nmore(below) | )"]);
+    }
+
+    #[test]
+    fn multiline_mindmap_indentation_matches_orgmode_levels() {
+        // REQ-225 (plantuml#3141): multiline root + indented children matches
+        // the org-mode `*`/`**` form in both tree structure and rendered SVG.
+        let indented_root = "\
+@startmindmap
+*: Linux
+Multiline entry;
+    * NixOS
+    *_ Debian
+        * Ubuntu
+            * Linux Mint
+            * Kubuntu
+@endmindmap
+";
+        let starred_root = "\
+@startmindmap
+*: Linux
+Multiline entry;
+** NixOS
+**_ Debian
+*** Ubuntu
+**** Linux Mint
+**** Kubuntu
+@endmindmap
+";
+        let d_ind = mindmap(indented_root);
+        let d_star = mindmap(starred_root);
+        assert_eq!(d_ind.maps.len(), 1, "single tree, not split roots");
+        assert_eq!(outline(&d_ind.maps[0]), outline(&d_star.maps[0]));
+        assert_eq!(
+            crate::render(indented_root).unwrap(),
+            crate::render(starred_root).unwrap(),
+            "indented and org-mode SVGs must match"
+        );
+
+        // Semicolon on its own line works identically too.
+        let lone_semi_ind = "\
+@startmindmap
+*: Linux
+Multiline entry
+;
+    * NixOS
+    *_ Debian
+        * Ubuntu
+            * Lubuntu
+            * KDE Neon
+@endmindmap
+";
+        let lone_semi_star = "\
+@startmindmap
+*: Linux
+Multiline entry
+;
+** NixOS
+**_ Debian
+*** Ubuntu
+**** Lubuntu
+**** KDE Neon
+@endmindmap
+";
+        assert_eq!(
+            crate::render(lone_semi_ind).unwrap(),
+            crate::render(lone_semi_star).unwrap()
+        );
+
+        // Indented multiline child with grandchild and sibling does not fail
+        // with "indentation is not a multiple" and matches `**`/`***`.
+        let indented_child = "\
+@startmindmap
+* root
+    *: multiline
+    child;
+        * grandchild
+    * sibling
+@endmindmap
+";
+        let starred_child = "\
+@startmindmap
+* root
+**: multiline
+child;
+*** grandchild
+** sibling
+@endmindmap
+";
+        let d_child = mindmap(indented_child);
+        assert_eq!(d_child.maps.len(), 1);
+        assert_eq!(
+            outline(&d_child.maps[0]),
+            "root( multiline\nchild(grandchild) sibling | )"
+        );
+        assert_eq!(
+            crate::render(indented_child).unwrap(),
+            crate::render(starred_child).unwrap()
+        );
+
+        // Indented multiline root, tabs, non-breaking spaces, `#` markers,
+        // `left side`, and `[#Orange]_` decorations.
+        let indented_first = mindmap("  *: root\n  line;\n    * child");
+        assert_eq!(outline(&indented_first.maps[0]), " root\nline(child | )");
+
+        let tabbed = mindmap("* root\n\t*: a\n\tb;\n\t\t* leaf");
+        assert_eq!(outline(&tabbed.maps[0]), "root( a\nb(leaf) | )");
+
+        let nbsp =
+            mindmap("* root\n\u{a0}\u{a0}*: a\n\u{a0}\u{a0}b;\n\u{a0}\u{a0}\u{a0}\u{a0}* leaf");
+        assert_eq!(outline(&nbsp.maps[0]), "root( a\nb(leaf) | )");
+
+        let hash_tree = mindmap("# root\n    #: a\n    b;\n        # leaf");
+        assert_eq!(outline(&hash_tree.maps[0]), "root( a\nb(leaf) | )");
+        let hash_err =
+            declined("@startmindmap\n# root\n## a\n    ##: multi\n    line;\n@endmindmap");
+        assert_eq!(hash_err.line, Some(3));
+        assert!(hash_err.reason.contains("skips a level"), "{hash_err:?}");
+
+        let decorated =
+            mindmap("* root\n  * right\nleft side\n  *[#Orange]_: left\n  multi;\n    * sub");
+        assert_eq!(
+            outline(&decorated.maps[0]),
+            "root(right |  left\nmulti(sub))"
+        );
+        let left_node = &decorated.maps[0].left[0].node;
+        assert_eq!(left_node.color.as_deref(), Some("#Orange"));
+        assert_eq!(left_node.shape, NodeShape::Plain);
+
+        // Trailing `<<stereotype>>` after `;` applies its style class.
+        let styled = "\
+@startmindmap
+<style>
+.rose {
+  BackgroundColor #FFCCCC
+}
+</style>
+* root
+    *: styled
+    node; <<rose>>
+        * leaf
+@endmindmap
+";
+        let d_styled = mindmap(styled);
+        assert_eq!(
+            d_styled.maps[0].right[0].node.class.as_deref(),
+            Some("rose")
+        );
+        let svg = crate::render(styled).unwrap();
+        assert!(svg.contains("#FFCCCC"), "style class applied: {svg}");
     }
 
     #[test]

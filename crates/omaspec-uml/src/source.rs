@@ -84,8 +84,8 @@ pub struct Line<'a> {
     /// written: a reader that keeps where words stand on their line
     /// counts from here ([`crate::common::Text::col`]).
     pub at: usize,
-    /// Spaces and tabs before the text, each one counting one: mind maps
-    /// and WBS diagrams take levels from them.
+    /// Spaces, tabs and non-breaking spaces before the text, each one
+    /// counting one: mind maps and WBS diagrams take levels from them.
     pub indent: usize,
     /// Blank lines right before this one (comments between them do not
     /// count): a block of text keeps them as empty lines.
@@ -208,7 +208,9 @@ pub(crate) fn offset_in(whole: &str, part: &str) -> usize {
 }
 
 fn leading_blanks(line: &str) -> usize {
-    line.chars().take_while(|&c| c == ' ' || c == '\t').count()
+    line.chars()
+        .take_while(|&c| c == ' ' || c == '\t' || c == NO_BREAK_SPACE)
+        .count()
 }
 
 /// `text` without a block comment at one of its ends, like PlantUML: after
@@ -849,10 +851,14 @@ mod tests {
     #[test]
     fn knows_the_type_and_the_indentation() {
         let (kind, lines) =
-            body("@startmindmap\n* a\n  ** b\n\t+ c\n/' x '/  * d\n@endmindmap\n").unwrap();
+            body("@startmindmap\n* a\n  ** b\n\t+ c\n/' x '/  * d\n\u{a0}\u{a0}* e\n@endmindmap\n")
+                .unwrap();
         assert_eq!(kind, Kind::MindMap);
         let indents: Vec<(&str, usize)> = lines.iter().map(|l| (l.text, l.indent)).collect();
-        assert_eq!(indents, [("* a", 0), ("** b", 2), ("+ c", 1), ("* d", 2)]);
+        assert_eq!(
+            indents,
+            [("* a", 0), ("** b", 2), ("+ c", 1), ("* d", 2), ("* e", 2)]
+        );
         let (_, lines) = body("a\n\n' x\n\nb").unwrap();
         assert_eq!((lines[1].text, lines[1].blank_before), ("b", 2));
         assert_eq!(body("@startWBS\n* a\n@endwbs").unwrap().0, Kind::Wbs);
