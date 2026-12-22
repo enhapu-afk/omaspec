@@ -6694,6 +6694,97 @@ fn motion_in_the_editor_is_turned_off_and_the_session_keeps_it() {
 }
 
 #[test]
+fn word_wrap_toggles_propagates_survives_theme_and_font_and_persists() {
+    assert_eq!(
+        shortcut(&Key::Character("z".into()), Modifiers::ALT, Mode::Editing),
+        Some(Command::WordWrap)
+    );
+    assert_eq!(
+        shortcut(
+            &Key::Character("z".into()),
+            Modifiers::ALT | Modifiers::SHIFT,
+            Mode::Editing
+        ),
+        None
+    );
+
+    let dir = temp_dir("word-wrap-session");
+    let store = Store::at(&dir).unwrap().unwrap();
+    let mut app = App::new(Start::default(), Some(store)).0;
+    let entry = table::entry(Command::WordWrap).expect("WordWrap in command table");
+    assert_eq!(entry.menu, Some(table::Menu::View));
+    assert_eq!(entry.keys, "Alt+Z");
+    assert!(!app.look.word_wrap);
+    assert!(!app.doc().editor.word_wrap());
+    assert!(!app.ticked(entry));
+    assert!(!app.session().word_wrap);
+
+    // Open a second tab, then turn word wrap on: every open tab receives it.
+    press(&mut app, Command::NewTab);
+    assert_eq!(app.docs.len(), 2);
+    press(&mut app, Command::WordWrap);
+    assert!(app.look.word_wrap);
+    assert_eq!(app.notice.as_deref(), Some("word wrap on in the editor"));
+    assert!(app.ticked(entry));
+    assert!(app.session().word_wrap);
+    assert!(app.docs.iter().all(|doc| doc.editor.word_wrap()));
+
+    // Newly opened tabs inherit word wrap too.
+    press(&mut app, Command::NewTab);
+    assert_eq!(app.docs.len(), 3);
+    assert!(app.doc().editor.word_wrap());
+
+    // Switching themes or changing the editor font keeps word wrap enabled.
+    let _ = app.update(Message::ChooseTheme(Some("catppuccin-mocha".into())));
+    app.set_font(Font::with_name("serif"));
+    assert!(app.look.word_wrap);
+    assert!(app.docs.iter().all(|doc| doc.editor.word_wrap()));
+
+    // Persisting and restoring the session brings word wrap back on.
+    app.save_session().unwrap();
+    drop(app);
+    let store = Store::at(&dir).unwrap().unwrap();
+    let mut restored = App::new(Start::default(), Some(store)).0;
+    assert!(restored.look.word_wrap);
+    assert!(restored.docs.iter().all(|doc| doc.editor.word_wrap()));
+
+    // Toggling off updates every tab and the session again.
+    press(&mut restored, Command::WordWrap);
+    assert!(!restored.look.word_wrap);
+    assert_eq!(
+        restored.notice.as_deref(),
+        Some("word wrap off in the editor")
+    );
+    assert!(!restored.ticked(entry));
+    assert!(!restored.session().word_wrap);
+    assert!(restored.docs.iter().all(|doc| !doc.editor.word_wrap()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn word_wrap_renders_long_lines_visually_without_altering_source() {
+    let long = "@startuml\nAlice -> Bob : this is a very long sequence message written on a single line so that word wrap splits it across several visual rows inside the editor pane without changing the file\n@enduml\n";
+    let mut app = open(&[]);
+    select_all_and_paste(&mut app, long);
+    assert_eq!(app.doc().text(), long);
+
+    let mut screen =
+        screen::Screen::drawn_by(&app, 1.0, Some("tiny-skia")).expect("tiny-skia headless");
+    let unwrapped = screen.frame(&app);
+    press(&mut app, Command::WordWrap);
+    assert!(app.doc().editor.word_wrap());
+    let wrapped = screen.frame(&app);
+
+    assert_eq!(app.doc().text(), long, "soft wrap never alters the buffer");
+    assert_eq!(unwrapped.width, wrapped.width);
+    assert_eq!(unwrapped.height, wrapped.height);
+    assert_ne!(
+        unwrapped.rgba, wrapped.rgba,
+        "enabling word wrap visibly changes the rendered editor pane"
+    );
+}
+
+#[test]
 fn json_is_drawn_nested_from_the_view_menu_and_the_session_keeps_it() {
     let mut app = open(&[]);
     assert!(!app.look.views.nested && !app.doc().paper.views.nested);

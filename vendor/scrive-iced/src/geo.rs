@@ -126,6 +126,13 @@ impl Geo {
             + (f64::from(row.index()) - self.scroll_rows) * f64::from(self.line_h)) as f32
     }
 
+    /// Visual row ordinal → its top screen y (Omaspec addition to scrive 0.3.0:
+    /// used when soft word wrap maps one `DisplayRow` to multiple visual rows).
+    pub(crate) fn visual_row_y(&self, vrow: u32) -> f32 {
+        (f64::from(self.bounds.y)
+            + (f64::from(vrow) - self.scroll_rows) * f64::from(self.line_h)) as f32
+    }
+
     /// Screen y → (fractional, unclamped) display rows from the content top —
     /// feed it to [`scrive_core::FoldMap::display_row_at`], which owns the
     /// floor/clamp policy. `f64` end to end: row counts past ~2²³ don't fit

@@ -69,6 +69,15 @@ files keep their CRLF line endings.
 - `scrive-iced`: the scroll bars' thumbs are drawn as pills of 6 px in
   their lanes of 12, as the window's other scrollers; the lanes take the
   pointer as before.
+- `scrive-iced`: soft word wrap (`src/wrap.rs`, `CodeEditor::set_word_wrap` /
+  `word_wrap`, `Editor::word_wrap`, `Geo::visual_row_y`): breaks long lines
+  at word boundaries (falling back to character breaks for over-long tokens)
+  without altering the buffer, caches display-to-visual prefix sums keyed on
+  `(Document::revision, FoldState::generation, wrap_cols)`, hides horizontal
+  scrolling while enabled, leaves continuation gutter rows blank, splits
+  selections/matches/diagnostics/brackets across wrapped segments, keeps
+  mouse hit-testing and popup anchors aligned, and maps Up/Down/PageUp/
+  PageDown/Home/End (with Shift) to visual lines.
 
 To see the changes:
 

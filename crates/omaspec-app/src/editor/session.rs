@@ -56,6 +56,9 @@ pub struct Session {
     /// The caret glides and the list of what could be written arrives.
     #[serde(default = "shown")]
     pub motion: bool,
+    /// Long lines wrap to the text editor's pane width.
+    #[serde(default)]
+    pub word_wrap: bool,
     /// The headings of a long diagram stay in sight at the pane's edge as
     /// it scrolls past them (REQ-073).
     #[serde(default = "shown")]
@@ -107,6 +110,7 @@ impl Default for Session {
             menu_bar: cfg!(windows),
             toolbar: true,
             motion: true,
+            word_wrap: false,
             bands: true,
             nested: false,
             table: false,
@@ -441,6 +445,7 @@ impl App {
             menu_bar: self.bar_shown,
             toolbar: self.toolbar,
             motion: self.look.motion,
+            word_wrap: self.look.word_wrap,
             bands: self.look.bands,
             nested: self.look.views.nested,
             table: self.look.views.table,
@@ -529,6 +534,7 @@ mod tests {
             menu_bar: true,
             toolbar: false,
             motion: false,
+            word_wrap: true,
             bands: false,
             nested: false,
             table: false,
@@ -576,6 +582,7 @@ mod tests {
         let loaded = store.load().unwrap();
         assert!(loaded.sidebar);
         assert!(loaded.follow_theme);
+        assert!(!loaded.word_wrap);
         // Sessions saved before the Omarchy colors were the default.
         fs::write(dir.join(FILE), r#"{"follow_theme": false}"#).unwrap();
         assert!(store.load().unwrap().follow_theme);

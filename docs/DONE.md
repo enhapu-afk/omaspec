@@ -7281,3 +7281,15 @@ was open.
       and simultaneous `{A,B}` bands, so labels stay dark on light fills in
       plain and `--look light` renders/plays and adapt cleanly in `--look dark`
       via `legible::repair` (`timing/draw.rs`, `timing/tests.rs`, `legible.rs`).
+- [x] Soft word wrap in the text editor (2026-12-22, GitHub issue #8):
+      `scrive-iced` gains soft word wrap (`vendor/scrive-iced/src/wrap.rs`,
+      `CodeEditor::set_word_wrap` / `word_wrap`, `Editor::word_wrap`) that
+      breaks long lines at word boundaries without modifying the buffer, hides
+      horizontal scrolling while enabled, supports selections, find/occurrence
+      highlights, diagnostic squiggles, bracket colors, gutter markers, caret
+      placement, mouse hit-testing, popups, and visual-line Up/Down/PageUp/
+      PageDown/Home/End navigation; exposed in Omaspec via *View → Word wrap*
+      (`Alt+Z`), Settings (`Ctrl+,`), and the command palette (`Ctrl+Shift+P`),
+      persisted across sessions (`session.json`) and preserved across tabs,
+      theme reloads, and font changes (`editor/{session,doc,message,table,menu,
+      settings,takes,theme,update,views,mod,tests}.rs`).

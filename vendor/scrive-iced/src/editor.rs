@@ -538,6 +538,12 @@ struct State {
     /// `RedrawRequested` brought.
     caret_glide: std::cell::Cell<crate::motion::Glide>,
     popup_arrive: std::cell::Cell<crate::motion::Arrive>,
+    /// Omaspec addition to scrive 0.3.0: cached soft-wrap visual-row index,
+    /// preferred visual column for vertical arrow navigation in wrapped mode,
+    /// and last wrap toggle seen (to keep the caret in view when toggling).
+    wrap: std::cell::RefCell<crate::wrap::WrapIndex>,
+    wrap_goal_col: Option<f32>,
+    last_word_wrap: bool,
 }
 
 impl Default for State {
@@ -568,6 +574,9 @@ impl Default for State {
             hover_chip: None,
             caret_glide: std::cell::Cell::default(),
             popup_arrive: std::cell::Cell::default(),
+            wrap: std::cell::RefCell::default(),
+            wrap_goal_col: None,
+            last_word_wrap: false,
         }
     }
 }
@@ -650,6 +659,8 @@ pub struct Editor<'a, Message> {
     /// Omaspec addition to scrive 0.3.0: the caret glides and the completion
     /// list arrives (see [`crate::motion`]).
     motion: bool,
+    /// Omaspec addition to scrive 0.3.0: soft word wrap at the pane edge.
+    word_wrap: bool,
     doc: &'a Document,
     on_action: Box<dyn Fn(Action) -> Message + 'a>,
     /// The open completion popup to render over the editor, if any (app-supplied
@@ -678,6 +689,7 @@ impl<'a, Message> Editor<'a, Message> {
             markers: &[],
             tints: &[],
             motion: true,
+            word_wrap: false,
             doc,
             on_action: Box::new(on_action),
             popup: None,
@@ -714,6 +726,15 @@ impl<'a, Message> Editor<'a, Message> {
     #[must_use]
     pub fn motion(mut self, on: bool) -> Self {
         self.motion = on;
+        self
+    }
+
+    /// Whether long lines soft-wrap to the editor's viewport width.
+    ///
+    /// Omaspec addition to scrive 0.3.0.
+    #[must_use]
+    pub fn word_wrap(mut self, on: bool) -> Self {
+        self.word_wrap = on;
         self
     }
 
@@ -832,21 +853,172 @@ impl<'a, Message> Editor<'a, Message> {
         geo.cell_x(cells)
     }
 
+    /// Display columns available per visual row when soft word wrap is on.
+    /// Reserves the vertical scrollbar lane so wrapped text never hides under
+    /// the scrollbar thumb or oscillates wrap width on overflow.
+    fn wrap_cols(&self, bounds: Rectangle, advance: f32) -> u32 {
+        if !advance.is_finite() || advance <= 0.0 {
+            return 80;
+        }
+        let usable =
+            (bounds.width - self.gutter_width(advance) - 2.0 * TEXT_PAD - SCROLLBAR_WIDTH).max(advance);
+        (usable / advance).floor().max(1.0) as u32
+    }
+
+    /// Lazily build/validate the cached soft-wrap visual-row index when
+    /// `word_wrap` is on; returns `None` immediately when off.
+    fn ensure_wrap<'s>(
+        &self,
+        state: &'s State,
+        fold_map: &FoldMap,
+        bounds: Rectangle,
+        advance: f32,
+    ) -> Option<Ref<'s, crate::wrap::WrapIndex>> {
+        if !self.word_wrap {
+            return None;
+        }
+        let cols = self.wrap_cols(bounds, advance);
+        state.wrap.borrow_mut().ensure(self.doc, fold_map, cols, TAB);
+        Some(state.wrap.borrow())
+    }
+
+    fn total_visual_rows(&self, fold_map: &FoldMap, wrap: Option<&crate::wrap::WrapIndex>) -> u32 {
+        match wrap {
+            Some(w) => w.total_visual_rows(),
+            None => fold_map.display_row_count(),
+        }
+    }
+
+    fn row_top_y(&self, geo: &Geo, wrap: Option<&crate::wrap::WrapIndex>, dr: scrive_core::DisplayRow) -> f32 {
+        match wrap {
+            Some(w) => geo.visual_row_y(w.visual_start(dr)),
+            None => geo.row_y(dr),
+        }
+    }
+
+    fn row_visual_count(&self, wrap: Option<&crate::wrap::WrapIndex>, dr: scrive_core::DisplayRow) -> u32 {
+        match wrap {
+            Some(w) => w.visual_count(dr),
+            None => 1,
+        }
+    }
+
+    fn visual_window(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        top_rows: f64,
+        bottom_rows: f64,
+    ) -> Range<u32> {
+        match wrap {
+            Some(w) => w.display_window(top_rows, bottom_rows),
+            None => fold_map.display_window(top_rows, bottom_rows),
+        }
+    }
+
+    /// Fractional visual row from content top → `(buffer_row, sub_row)`.
+    fn visual_row_at(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        rows_from_top: f64,
+    ) -> (BufferRow, u32) {
+        if let Some(w) = wrap {
+            let total = w.total_visual_rows();
+            let vrow = if total == 0 {
+                0
+            } else {
+                rows_from_top.floor().max(0.0).min(f64::from(total - 1)) as u32
+            };
+            let (dr_idx, sub) = w.locate_visual(vrow);
+            (fold_map.to_buffer_row(fold_map.display_row_at(f64::from(dr_idx))), sub)
+        } else {
+            (fold_map.to_buffer_row(fold_map.display_row_at(rows_from_top)), 0)
+        }
+    }
+
+    /// Buffer offset → `(visual_row, local_display_cell)` (fold- and wrap-aware).
+    fn offset_visual_pos(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        offset: u32,
+    ) -> Option<(u32, f32)> {
+        let buffer = self.doc.buffer();
+        let p = fold_map.display_position(buffer, offset, TAB)?;
+        if let Some(w) = wrap {
+            let br = fold_map.to_buffer_row(p.row);
+            let first_vrow = w.visual_start(p.row);
+            if crate::wrap::WrapIndex::row_wraps(fold_map, br) && w.visual_count(p.row) > 1 {
+                let pt = buffer.offset_to_point(offset);
+                let line = buffer.line(br.0);
+                let segs = crate::wrap::wrap_line(&line, w.wrap_cols(), TAB);
+                let (sub, local_cell) = crate::wrap::col_to_sub(&segs, &line, pt.col, TAB);
+                return Some((first_vrow + sub, local_cell as f32));
+            }
+            Some((first_vrow, p.x.cells()))
+        } else {
+            Some((p.row.index(), p.x.cells()))
+        }
+    }
+
+    /// Buffer offset → screen `(x, top_y)` (fold- and wrap-aware).
+    fn offset_visual_xy(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        geo: &Geo,
+        offset: u32,
+    ) -> Option<(f32, f32)> {
+        let (vrow, cell) = self.offset_visual_pos(fold_map, wrap, offset)?;
+        Some((geo.cell_x(cell), geo.visual_row_y(vrow)))
+    }
+
+    /// Visual row + local display cell → buffer offset (fold- and wrap-aware).
+    fn hit_visual(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        vrow: u32,
+        local_cell: f32,
+    ) -> u32 {
+        if let Some(w) = wrap {
+            let (dr_idx, sub) = w.locate_visual(vrow);
+            let dr = fold_map.display_row_at(f64::from(dr_idx));
+            let br = fold_map.to_buffer_row(dr);
+            if crate::wrap::WrapIndex::row_wraps(fold_map, br) && w.visual_count(dr) > 1 {
+                let buffer = self.doc.buffer();
+                let line = buffer.line(br.0);
+                let segs = crate::wrap::wrap_line(&line, w.wrap_cols(), TAB);
+                let col = crate::wrap::hit_sub(&segs, &line, sub, local_cell, scrive_core::Bias::Left, TAB);
+                return buffer.point_to_offset(BufPoint::new(br.0, col));
+            }
+            fold_map.hit_row(self.doc.buffer(), br, local_cell, scrive_core::Bias::Left, TAB)
+        } else {
+            let br = fold_map.to_buffer_row(fold_map.display_row_at(f64::from(vrow)));
+            fold_map.hit_row(self.doc.buffer(), br, local_cell, scrive_core::Bias::Left, TAB)
+        }
+    }
+
     /// A floating panel's display-space anchor at buffer `offset`:
     /// `(x, row_top, row_bottom)` — the one place the completion / hover /
     /// signature popups (and any future panel) get their anchor. The row is
     /// display-space by construction, so a panel anchors at the display row and
     /// cannot sit too low below a fold; each panel keeps its own flip/clamp
     /// choice on top.
-    fn popup_anchor(&self, fold_map: &FoldMap, geo: &Geo, offset: u32) -> (f32, f32, f32) {
-        let top = match fold_map.display_position(self.doc.buffer(), offset, TAB) {
-            Some(p) => geo.row_y(p.row),
-            // Hidden offset (callers don't pass one): clip to its fold's header row.
-            None => {
-                let row = self.doc.buffer().offset_to_point(offset).row;
-                geo.row_y(fold_map.to_display_row(BufferRow(row)))
-            }
-        };
+    fn popup_anchor(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        geo: &Geo,
+        offset: u32,
+    ) -> (f32, f32, f32) {
+        if let Some((x, top)) = self.offset_visual_xy(fold_map, wrap, geo, offset) {
+            return (x, top, top + geo.line_h());
+        }
+        // Hidden offset (callers don't pass one): clip to its fold's header row.
+        let row = self.doc.buffer().offset_to_point(offset).row;
+        let top = self.row_top_y(geo, wrap, fold_map.to_display_row(BufferRow(row)));
         (self.offset_screen_x(fold_map, geo, offset), top, top + geo.line_h())
     }
 
@@ -867,20 +1039,20 @@ impl<'a, Message> Editor<'a, Message> {
         &self,
         buffer: &scrive_core::Buffer,
         fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
         top_rows: f64,
         viewport_rows: f64,
     ) -> bool {
-        let first_buf = fold_map.to_buffer_row(fold_map.display_row_at(top_rows)).0;
-        let last_buf = fold_map.to_buffer_row(fold_map.display_row_at(top_rows + viewport_rows)).0;
+        let first_buf = self.visual_row_at(fold_map, wrap, top_rows).0.0;
+        let last_buf = self.visual_row_at(fold_map, wrap, top_rows + viewport_rows).0.0;
         let vis_start = buffer.point_to_offset(BufPoint { row: first_buf, col: 0 });
         let vis_end = buffer.point_to_offset(BufPoint { row: last_buf, col: buffer.line_len(last_buf) });
         let sels = self.doc.selections().all();
         // The partially-scrolled top row still counts as visible (floor it).
         let band = top_rows.floor()..(top_rows + viewport_rows);
         sels[visible_selection_span(sels, vis_start, vis_end)].iter().any(|s| {
-            fold_map
-                .display_position(buffer, s.head(), TAB)
-                .is_some_and(|p| band.contains(&f64::from(p.row.index())))
+            self.offset_visual_pos(fold_map, wrap, s.head())
+                .is_some_and(|(vrow, _)| band.contains(&f64::from(vrow)))
         })
     }
 
@@ -889,7 +1061,8 @@ impl<'a, Message> Editor<'a, Message> {
     /// never stored.
     fn geo(&self, state: &State, bounds: Rectangle) -> Geo {
         let Metrics { advance, line_height, .. } = state.metrics;
-        Geo::new(bounds, self.gutter_width(advance), advance, line_height, state.scroll_x, state.scroll)
+        let scroll_x = if self.word_wrap { 0.0 } else { state.scroll_x };
+        Geo::new(bounds, self.gutter_width(advance), advance, line_height, scroll_x, state.scroll)
     }
 
     /// The screen rectangle of one *unfolded* collapsible's Ctrl+hover box — the
@@ -964,11 +1137,18 @@ impl<'a, Message> Editor<'a, Message> {
     }
 
 
-    /// The largest valid scroll position, in f64 display-row units: total
-    /// display rows (folded interiors removed) minus the rows the viewport
-    /// shows. Row space, not pixels — the [`ScrollAnchor`] model's one clamp.
-    fn max_scroll_rows(&self, viewport_h: f32, line_height: f32) -> f64 {
-        (f64::from(self.fold_map().display_row_count())
+    /// The largest valid scroll position, in f64 visual-row units: total
+    /// visual rows (folded interiors removed, wrapped lines expanded) minus
+    /// the rows the viewport shows. Row space, not pixels — the
+    /// [`ScrollAnchor`] model's one clamp.
+    fn max_scroll_rows(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        viewport_h: f32,
+        line_height: f32,
+    ) -> f64 {
+        (f64::from(self.total_visual_rows(fold_map, wrap))
             - f64::from(viewport_h) / f64::from(line_height))
         .max(0.0)
     }
@@ -1001,28 +1181,58 @@ impl<'a, Message> Editor<'a, Message> {
 
     /// The code-area width (between the gutter and the vertical scrollbar) for a
     /// given viewport — the horizontal viewport that `scroll_x` scrolls within.
-    fn code_area_width(&self, bounds: Rectangle, advance: f32, line_h: f32, scroll_rows: f64) -> f32 {
-        let vsb = if self.scrollbar(bounds, line_h, scroll_rows).is_some() { SCROLLBAR_WIDTH } else { 0.0 };
+    fn code_area_width(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        bounds: Rectangle,
+        advance: f32,
+        line_h: f32,
+        scroll_rows: f64,
+    ) -> f32 {
+        let vsb = if self.scrollbar(fold_map, wrap, bounds, line_h, scroll_rows).is_some() {
+            SCROLLBAR_WIDTH
+        } else {
+            0.0
+        };
         (bounds.width - self.gutter_width(advance) - TEXT_PAD - vsb).max(0.0)
     }
 
     /// Max horizontal scroll: how far the widest line overhangs the code area (a
     /// trailing `TEXT_PAD` so the last glyph isn't flush against the edge).
-    fn max_scroll_x(&self, bounds: Rectangle, advance: f32, line_h: f32, scroll_rows: f64) -> f32 {
+    /// Always 0 when soft word wrap is active.
+    fn max_scroll_x(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        bounds: Rectangle,
+        advance: f32,
+        line_h: f32,
+        scroll_rows: f64,
+    ) -> f32 {
+        if self.word_wrap {
+            return 0.0;
+        }
         (self.max_line_px(advance, line_h, bounds, scroll_rows) + TEXT_PAD
-            - self.code_area_width(bounds, advance, line_h, scroll_rows))
+            - self.code_area_width(fold_map, wrap, bounds, advance, line_h, scroll_rows))
         .max(0.0)
     }
 
     /// The last *buffer* row at least partially visible, plus a small margin,
     /// clamped to the buffer — the tokenize target reported to the app. The
-    /// visible extent is measured in display rows (fold-aware), then mapped back
-    /// to a buffer row.
-    fn last_visible_row(&self, bounds: Rectangle, scroll_rows: f64, line_height: f32) -> u32 {
-        let fold_map = self.fold_map();
+    /// visible extent is measured in visual rows (fold- and wrap-aware), then
+    /// mapped back to a buffer row.
+    fn last_visible_row(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        bounds: Rectangle,
+        scroll_rows: f64,
+        line_height: f32,
+    ) -> u32 {
         let rows = (scroll_rows + f64::from(bounds.height) / f64::from(line_height)).ceil()
             + f64::from(VIEWPORT_TOKENIZE_MARGIN);
-        fold_map.to_buffer_row(fold_map.display_row_at(rows)).0
+        self.visual_row_at(fold_map, wrap, rows).0.0
     }
 
     /// Right-edge scrollbar geometry for the current scroll, or `None` when
@@ -1030,8 +1240,15 @@ impl<'a, Message> Editor<'a, Message> {
     /// and `update` (hit-test + drag) so both agree on where the thumb is.
     /// Row-space throughout (the [`ScrollAnchor`] model): the thumb is a
     /// ratio of rows, never an absolute pixel accumulation.
-    fn scrollbar(&self, bounds: Rectangle, line_h: f32, scroll_rows: f64) -> Option<Scrollbar> {
-        let total_rows = f64::from(self.fold_map().display_row_count());
+    fn scrollbar(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        bounds: Rectangle,
+        line_h: f32,
+        scroll_rows: f64,
+    ) -> Option<Scrollbar> {
+        let total_rows = f64::from(self.total_visual_rows(fold_map, wrap));
         let viewport_rows = f64::from(bounds.height) / f64::from(line_h);
         let max_scroll_rows = total_rows - viewport_rows;
         if max_scroll_rows <= 0.0 {
@@ -1056,21 +1273,34 @@ impl<'a, Message> Editor<'a, Message> {
         })
     }
 
-    /// Bottom-edge horizontal scrollbar geometry, or `None` when lines fit. The
-    /// track spans the code area (gutter edge → vertical-scrollbar edge), so the
-    /// two bars meet at the corner without overlapping. The mirror of
-    /// `scrollbar()` on the X axis.
-    fn hscrollbar(&self, bounds: Rectangle, advance: f32, line_h: f32, scroll_x: f32, scroll_rows: f64) -> Option<HScrollbar> {
-        let max_scroll = self.max_scroll_x(bounds, advance, line_h, scroll_rows);
+    /// Bottom-edge horizontal scrollbar geometry, or `None` when lines fit or
+    /// when soft word wrap is active. The track spans the code area (gutter
+    /// edge → vertical-scrollbar edge), so the two bars meet at the corner
+    /// without overlapping. The mirror of `scrollbar()` on the X axis.
+    fn hscrollbar(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        bounds: Rectangle,
+        advance: f32,
+        line_h: f32,
+        scroll_x: f32,
+        scroll_rows: f64,
+    ) -> Option<HScrollbar> {
+        if self.word_wrap {
+            return None;
+        }
+        let max_scroll = self.max_scroll_x(fold_map, wrap, bounds, advance, line_h, scroll_rows);
         if max_scroll <= 0.0 {
             return None;
         }
         let track_left = bounds.x + self.gutter_width(advance);
-        let content_right = code_area_right(bounds, self.scrollbar(bounds, line_h, scroll_rows).as_ref());
+        let content_right =
+            code_area_right(bounds, self.scrollbar(fold_map, wrap, bounds, line_h, scroll_rows).as_ref());
         let track_w = (content_right - track_left).max(0.0);
         // thumb / track = viewport / content; clamp to a grabbable min, capped at
         // the track so `travel` never goes negative.
-        let code_area_w = self.code_area_width(bounds, advance, line_h, scroll_rows);
+        let code_area_w = self.code_area_width(fold_map, wrap, bounds, advance, line_h, scroll_rows);
         let content_w = code_area_w + max_scroll;
         let thumb_w = (track_w * code_area_w / content_w).max(SCROLLBAR_MIN_THUMB).min(track_w);
         let thumb_x = track_left + (scroll_x / max_scroll) * (track_w - thumb_w);
@@ -1268,6 +1498,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // Viewport rect for the scroll math (origin-independent — it uses widths
         // and the vertical-overflow test only).
         let vp = Rectangle { x: 0.0, y: 0.0, width: size.width, height: size.height };
+        let fold_map = self.fold_map();
+        if self.word_wrap != state.last_word_wrap {
+            state.last_word_wrap = self.word_wrap;
+            state.wrap_goal_col = None;
+            state.autoscroll = true;
+        }
+        if self.word_wrap {
+            let cols = self.wrap_cols(vp, advance);
+            state.wrap.borrow_mut().ensure(self.doc, &fold_map, cols, TAB);
+        }
         // A jump-class reveal request (find navigation) moved the caret
         // outside the widget's input path — pick it up as a one-shot autoscroll.
         // Jump-class reveals CENTER the target; the widget's own edits/moves get
@@ -1280,23 +1520,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         if state.autoscroll {
             let buffer = self.doc.buffer();
             let head = self.doc.selections().newest().head();
-            let fold_map = self.fold_map();
-            // Both reveal axes read the one fold-aware projection: the row
-            // in display space, the cell inline-collapse-aware — a caret past a
-            // collapsed chip or riding a fold's tail reveals where it renders.
-            // A HIDDEN caret (inside a fold) reveals nothing — jump verbs
-            // unfold their targets first; anything else holds the viewport
-            // rather than scrolling to a fake row 0.
-            if let Some(p) = fold_map.display_position(buffer, head, TAB) {
-                // Row units end to end (the ScrollAnchor model): the caret's
-                // display row is exact, the viewport is a small row count.
-                let caret_row = f64::from(p.row.index());
+            let wrap = self.word_wrap.then(|| state.wrap.borrow());
+            let wrap_ref = wrap.as_deref();
+            // Both reveal axes read the one fold- and wrap-aware projection.
+            if let Some((vrow, cell)) = self.offset_visual_pos(&fold_map, wrap_ref, head) {
+                let caret_row = f64::from(vrow);
                 let viewport_rows = f64::from(size.height) / f64::from(line_h);
                 let cur = state.scroll.rows(line_h);
-                // The reveal mode is meaningful only on a jump (an app reveal
-                // request). The widget's own autoscroll (typing, click, drag)
-                // carries none, so it uses `Fit` — hold the viewport if a cursor
-                // is already on screen.
                 let mode = if jump { self.doc.reveal_mode() } else { RevealMode::Fit };
                 let fit = || {
                     reveal_fit(
@@ -1308,43 +1538,57 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     )
                 };
                 let rows = match mode {
-                    // Find/diagnostic jumps center the target row.
                     RevealMode::Center => caret_row + 0.5 - viewport_rows / 2.0,
-                    // Ctrl+D: jump to the just-added cursor even if others show.
                     RevealMode::FitForce => fit(),
-                    // Fit: HOLD the viewport if any cursor is already on screen —
-                    // a multi-cursor op (select-all-occurrences, multi-cursor
-                    // typing) must not scroll to the off-screen newest caret when
-                    // the user can already see one (as mainstream editors do). A
-                    // lone off-screen caret has none on screen and falls through
-                    // to fit it, so single-cursor typing/moves are unchanged.
-                    RevealMode::Fit if self.any_caret_on_screen(buffer, &fold_map, cur, viewport_rows) => cur,
+                    RevealMode::Fit
+                        if self.any_caret_on_screen(buffer, &fold_map, wrap_ref, cur, viewport_rows) =>
+                    {
+                        cur
+                    }
                     RevealMode::Fit => fit(),
                 };
                 state.scroll = ScrollAnchor::from_rows(rows, line_h);
-                // Horizontal (both reveal classes): keep cells [col−1,
-                // col+2] inside the code area, minimally; a band wider than
-                // the viewport is the reveal_fit no-op case.
-                let cell = p.x.cells();
-                let code_w = self.code_area_width(vp, advance, line_h, state.scroll.rows(line_h));
-                state.scroll_x = reveal_fit(
-                    f64::from(state.scroll_x),
-                    f64::from((cell - 1.0).max(0.0) * advance),
-                    f64::from((cell + 2.0) * advance),
-                    f64::from(code_w),
-                    0.0,
-                ) as f32;
+                if self.word_wrap {
+                    state.scroll_x = 0.0;
+                } else {
+                    let code_w = self.code_area_width(
+                        &fold_map,
+                        wrap_ref,
+                        vp,
+                        advance,
+                        line_h,
+                        state.scroll.rows(line_h),
+                    );
+                    state.scroll_x = reveal_fit(
+                        f64::from(state.scroll_x),
+                        f64::from((cell - 1.0).max(0.0) * advance),
+                        f64::from((cell + 2.0) * advance),
+                        f64::from(code_w),
+                        0.0,
+                    ) as f32;
+                }
             }
             state.autoscroll = false;
         }
         // Re-canonicalize + clamp: from_rows floors the row and bounds the
         // sub-row offset, so wheel deltas and stale anchors normalize here.
+        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+        let wrap_ref = wrap.as_deref();
         state.scroll = ScrollAnchor::from_rows(
-            state.scroll.rows(line_h).min(self.max_scroll_rows(size.height, line_h)),
+            state
+                .scroll
+                .rows(line_h)
+                .min(self.max_scroll_rows(&fold_map, wrap_ref, size.height, line_h)),
             line_h,
         );
-        state.scroll_x =
-            state.scroll_x.clamp(0.0, self.max_scroll_x(vp, advance, line_h, state.scroll.rows(line_h)));
+        state.scroll_x = if self.word_wrap {
+            0.0
+        } else {
+            state.scroll_x.clamp(
+                0.0,
+                self.max_scroll_x(&fold_map, wrap_ref, vp, advance, line_h, state.scroll.rows(line_h)),
+            )
+        };
         layout::Node::new(size)
     }
 
@@ -1374,12 +1618,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let gutter_hover = cursor.position_over(bounds).is_some_and(|p| geo.in_gutter(p.x));
         let scroll_x = state.scroll_x;
 
+        let fold_map = self.fold_map();
+        let wrap = self.ensure_wrap(state, &fold_map, bounds, advance);
+        let wrap_ref = wrap.as_deref();
+
         // The vertical scrollbar (if any), computed once and reused for both the
         // content clip and the thumb so they can never disagree. The code area —
         // where all horizontally-scrolled content lives — runs from the gutter's
         // right edge to the scrollbar's left edge (or the widget edge when there
         // is no scrollbar).
-        let sb = self.scrollbar(bounds, line_h, state.scroll.rows(line_h));
+        let sb = self.scrollbar(&fold_map, wrap_ref, bounds, line_h, state.scroll.rows(line_h));
         let content_right = code_area_right(bounds, sb.as_ref());
         let code_left = geo.code_left();
         let code_clip = Rectangle {
@@ -1400,32 +1648,35 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // syntax colors.
         let selection_color = palette.background.strong.color;
 
-        // Folds: rows hidden inside a fold are not produced. `first`/`last`
-        // are DISPLAY rows (the visible window); the render iterates display rows
-        // and maps each back to its buffer row.
-        let fold_map = self.fold_map();
-        // The visible display-row window — floor/ceil/clamp policy lives with
-        // the fold map; the widget only supplies fractional rows from pixels.
-        let window = fold_map
-            .display_window(geo.rows_from_top(bounds.y), geo.rows_from_top(bounds.y + bounds.height));
-        // The display Y of a buffer row, or `None` if it's hidden inside a fold or
-        // scrolled out of the visible display window — the one place every overlay
-        // routes its vertical position through.
-        let visible_y = |row: u32| -> Option<f32> {
+        // Folds & soft wrap: rows hidden inside a fold are not produced, and
+        // when soft wrap is on, `window` is the logical display-row range whose
+        // visual rows intersect the viewport.
+        let window = self.visual_window(
+            &fold_map,
+            wrap_ref,
+            geo.rows_from_top(bounds.y),
+            geo.rows_from_top(bounds.y + bounds.height),
+        );
+        // The top Y and total wrapped height of a buffer row, or `None` if it's
+        // hidden inside a fold or scrolled out of the visible window.
+        let visible_y_span = |row: u32| -> Option<(f32, f32)> {
             let br = BufferRow(row);
             if fold_map.is_folded(br) {
                 return None;
             }
             let dr = fold_map.to_display_row(br);
-            window.contains(&dr.index()).then(|| geo.row_y(dr))
+            window.contains(&dr.index()).then(|| {
+                let y = self.row_top_y(&geo, wrap_ref, dr);
+                let h = self.row_visual_count(wrap_ref, dr) as f32 * line_h;
+                (y, h)
+            })
         };
-        // Screen (x, top-y) of a buffer offset — the core's one fold-aware
-        // projection (tab expansion, inline collapse, chip-center clipping,
-        // collapsed-tail following), culled to the visible display window. `None`
-        // if the offset is genuinely hidden (in a fold's gap) or scrolled out.
+        let visible_y = |row: u32| -> Option<f32> { visible_y_span(row).map(|(y, _)| y) };
+        // Screen (x, top-y) of a buffer offset — fold- and wrap-aware, culled
+        // to the visible viewport.
         let offset_xy = |off: u32| -> Option<(f32, f32)> {
-            let p = fold_map.display_position(buffer, off, TAB)?;
-            window.contains(&p.row.index()).then(|| (geo.cell_x(p.x.cells()), geo.row_y(p.row)))
+            let (x, y) = self.offset_visual_xy(&fold_map, wrap_ref, &geo, off)?;
+            (y + line_h >= bounds.y && y <= bounds.y + bounds.height).then_some((x, y))
         };
 
         // Line markers (Omaspec addition): a bar in the gutter's left pad
@@ -1448,7 +1699,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     let y = if row < rows {
                         visible_y(row)
                     } else {
-                        visible_y(rows.saturating_sub(1)).map(|y| y + line_h)
+                        visible_y_span(rows.saturating_sub(1)).map(|(y, h)| y + h)
                     };
                     if let Some(y) = y {
                         let tick = Rectangle { x: bounds.x, y: y - 1.0, width: GUTTER_PAD - 1.0, height: 2.0 };
@@ -1457,13 +1708,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     continue;
                 }
                 for row in marker.rows.start.max(first)..marker.rows.end.min(last + 1) {
-                    let Some(y) = visible_y(row) else { continue };
-                    let bar = Rectangle { x: bounds.x + 2.0, y, width: MARKER_W, height: line_h };
+                    let Some((y, h)) = visible_y_span(row) else { continue };
+                    let bar = Rectangle { x: bounds.x + 2.0, y, width: MARKER_W, height: h };
                     mark(bar, marker.color);
                     if let Some(wash) = marker.wash {
                         let x = geo.text_left();
                         let width = (content_right - x).max(0.0);
-                        mark(Rectangle { x, y, width, height: line_h }, wash);
+                        mark(Rectangle { x, y, width, height: h }, wash);
                     }
                 }
             }
@@ -1475,23 +1726,30 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let selections = self.doc.selections();
         if selections.len() == 1 && selections.newest().is_empty() {
             let row = buffer.offset_to_point(selections.newest().head()).row;
-            if let Some(y) = visible_y(row) {
+            if let Some((y, h)) = visible_y_span(row) {
                 let color = Color { a: LINE_HIGHLIGHT_A, ..text_color };
                 // Start where a selection does — the text origin (gutter + pad),
                 // not the raw gutter edge; deliberately UNscrolled (the tint spans
                 // the whole text area regardless of horizontal scroll).
                 let x = geo.text_left();
-                fill(renderer, Rectangle { x, y, width: (content_right - x).max(0.0), height: line_h }, color);
+                let rect = Rectangle { x, y, width: (content_right - x).max(0.0), height: h };
+                if let Some(rect) = rect.intersection(&bounds) {
+                    fill(renderer, rect, color);
+                }
             }
         }
 
         // Line numbers (fixed — the gutter never scrolls horizontally). The
         // caret's row gets the brighter editor foreground while the rest stay
-        // dim, so the active line's number stands out.
+        // dim, so the active line's number stands out. Wrapped continuations
+        // leave the number column blank.
         let active_row = buffer.offset_to_point(selections.newest().head()).row;
         for vr in fold_map.visible_rows(window.clone()) {
             let row = vr.buffer_row.0;
-            let y = geo.row_y(vr.display_row);
+            let y = self.row_top_y(&geo, wrap_ref, vr.display_row);
+            if y + line_h < bounds.y || y > bounds.y + bounds.height {
+                continue;
+            }
             let color = if row == active_row { text_color } else { dim };
             // Real buffer line numbers at display Y ⇒ continuous with a gap across
             // each fold, matching mainstream editors' gutter.
@@ -1508,7 +1766,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let hover_chevron_row = cursor
             .position_over(bounds)
             .filter(|p| geo.in_gutter(p.x))
-            .map(|p| fold_map.to_buffer_row(fold_map.display_row_at(geo.rows_from_top(p.y))).0);
+            .map(|p| self.visual_row_at(&fold_map, wrap_ref, geo.rows_from_top(p.y)).0.0);
         // Only headers on visible buffer rows can paint a chevron — a windowed
         // bracket query, never a whole-document scan per frame. Hidden in-window
         // headers still hit the `visible_y` cull below.
@@ -1516,6 +1774,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let last_buf_row = fold_map.to_buffer_row(fold_map.display_row_at(f64::from(window.end))).0;
         for &(header, _) in &self.doc.foldable_ranges_in_rows(first_buf_row..last_buf_row + 1) {
             let Some(y) = visible_y(header.0) else { continue };
+            if y + line_h < bounds.y || y > bounds.y + bounds.height {
+                continue;
+            }
             let folded = fold_map.fold_at_header(header).is_some();
             if !folded && !gutter_hover {
                 continue;
@@ -1545,15 +1806,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         };
 
         // Selection highlights (under the text) — only the selections that
-        // intersect the visible byte range. The set is sorted and disjoint, so
-        // ends are ascending too: two binary searches bound the visible slice,
-        // so a document-scale multi-cursor set costs O(visible), not O(carets),
-        // per frame (the off-screen ones draw nothing anyway). A selection
-        // straddling the window (e.g. Ctrl+A) still lands in the slice and is drawn.
+        // intersect the visible byte range.
         let sels = self.doc.selections().all();
         for sel in &sels[visible_selection_span(sels, vis_start, vis_end)] {
             if !sel.is_empty() {
-                self.draw_selection(renderer, &geo, sel.start(), sel.end(), selection_color);
+                self.draw_selection(renderer, wrap_ref, &geo, sel.start(), sel.end(), selection_color);
             }
         }
         // Word-under-caret occurrence wash — highlight every occurrence of the
@@ -1564,22 +1821,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         if self.doc.find_query().is_none() && state.is_focused() {
             // The visible window bounds the scan, so it stays O(viewport).
             for span in self.doc.caret_word_occurrences(vis_start..vis_end) {
-                self.draw_selection(renderer, &geo, span.start, span.end, OCCURRENCE_MATCH);
+                self.draw_selection(renderer, wrap_ref, &geo, span.start, span.end, OCCURRENCE_MATCH);
             }
         }
         // Find-in-selection: shade the scope UNDER the match washes, so an
-        // in-scope match still reads over it. Clipped to the visible window, so
-        // a scope spanning the whole document still costs one viewport-sized
-        // fill — never a document-scale pass.
+        // in-scope match still reads over it.
         if let Some(scope) = self.doc.find_scope() {
             let (s, e) = (scope.start.max(vis_start), scope.end.min(vis_end));
             if s < e {
-                self.draw_selection(renderer, &geo, s, e, FIND_SCOPE);
+                self.draw_selection(renderer, wrap_ref, &geo, s, e, FIND_SCOPE);
             }
         }
         for (span, is_active) in self.doc.find_matches_in(vis_start..vis_end) {
             let color = if is_active { FIND_MATCH_ACTIVE } else { FIND_MATCH };
-            self.draw_selection(renderer, &geo, span.start, span.end, color);
+            self.draw_selection(renderer, wrap_ref, &geo, span.start, span.end, color);
         }
 
         // Indentation guides (on by default): monochrome 1 px vertical lines at
@@ -1624,7 +1879,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         for vr in fold_map.visible_rows(window.clone()) {
             let row = vr.buffer_row.0;
             let level = level_at(row);
-            let y = geo.row_y(vr.display_row);
+            let y = self.row_top_y(&geo, wrap_ref, vr.display_row);
+            if y + line_h < bounds.y || y > bounds.y + bounds.height {
+                continue;
+            }
             // Guides at levels 1..=level ⇒ cells 0, TAB, …, (level-1)*TAB. Since
             // level = ceil(indent/TAB), the deepest guide sits strictly left of a
             // content line's first glyph, so no content-overlap suppression is
@@ -1643,7 +1901,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // header gets a trailing `…` placeholder chip.
         for vr in fold_map.visible_rows(window.clone()) {
             let row = vr.buffer_row.0;
-            let y = geo.row_y(vr.display_row);
+            let y = self.row_top_y(&geo, wrap_ref, vr.display_row);
             let line = buffer.line(row);
             let origin = Point::new(geo.cell_x(0.0), y);
             let spans = crate::tint::over(
@@ -1656,8 +1914,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             // Rows with an inline (single-line) fold draw collapsed — the interior
             // between the brackets hides behind a `…` chip, the rest shifts left.
             let row_layout = fold_map.row_layout(buffer, BufferRow(row), TAB);
+            let wrap_multi = wrap_ref
+                .filter(|w| !vr.is_fold_header && w.visual_count(vr.display_row) > 1);
             if !row_layout.is_plain() {
                 self.draw_row_inline(renderer, &line, spans, origin, &geo, &row_layout, dim, text_color, code_clip);
+            } else if let Some(w) = wrap_multi {
+                let first_vrow = w.visual_start(vr.display_row);
+                let segs = crate::wrap::wrap_line(&line, w.wrap_cols(), TAB);
+                self.draw_wrapped_row(renderer, &line, spans, &segs, first_vrow, &geo, text_color, code_clip);
             } else {
                 match spans {
                     Some(spans) if !spans.is_empty() => {
@@ -1717,9 +1981,6 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
 
         // Bracket-pair colorization: over-paint each visible bracket in its
         // nesting-depth color (unmatched ⇒ red), on top of the syntax spans.
-        // Per-visible-row windowed queries — never the whole bracket set per
-        // frame; folds make the visible buffer rows non-contiguous, so per-row
-        // is simplest-correct.
         for vr in fold_map.visible_rows(window.clone()) {
             let row = vr.buffer_row.0;
             let Some(y) = visible_y(row) else { continue };
@@ -1730,21 +1991,35 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 buffer.len() + 1 // sentinel: a bracket at the final byte is inside
             };
             let row_layout = fold_map.row_layout(buffer, BufferRow(row), TAB);
+            let wrapped = wrap_ref
+                .filter(|w| row_layout.is_plain() && !vr.is_fold_header && w.visual_count(vr.display_row) > 1)
+                .map(|w| {
+                    let line = buffer.line(row);
+                    let segs = crate::wrap::wrap_line(&line, w.wrap_cols(), TAB);
+                    (w.visual_start(vr.display_row), line, segs)
+                });
             for br in self.doc.brackets().in_range_iter(row_start..row_end) {
                 let col = br.offset - row_start;
                 let Some(ch) = buffer.char_at(br.offset) else { continue };
-                // On an inline-folded row, shift the bracket to its display
-                // cell; one hidden inside a collapsed interior isn't drawn.
                 if row_layout.glyph_hidden(col) {
                     continue;
                 }
-                let x = geo.cell_x(row_layout.display_cell(col) as f32);
+                let (x, by) = if let Some((first_vrow, ref line, ref segs)) = wrapped {
+                    let (sub, local_cell) = crate::wrap::col_to_sub(segs, line, col, TAB);
+                    let sy = geo.visual_row_y(first_vrow + sub);
+                    if sy + line_h < bounds.y || sy > bounds.y + bounds.height {
+                        continue;
+                    }
+                    (geo.cell_x(local_cell as f32), sy)
+                } else {
+                    (geo.cell_x(row_layout.display_cell(col) as f32), y)
+                };
                 let color = if br.partner.is_none() {
                     UNMATCHED_BRACKET
                 } else {
                     BRACKET_DEPTH[br.depth as usize % BRACKET_DEPTH.len()]
                 };
-                self.draw_line(renderer, ch.to_string(), Point::new(x, y), color, Alignment::Left, code_clip);
+                self.draw_line(renderer, ch.to_string(), Point::new(x, by), color, Alignment::Left, code_clip);
             }
         }
 
@@ -1789,26 +2064,59 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             draw_budget::bump_rows(1);
             let row = vr.buffer_row.0;
             let Some(row_y) = visible_y(row) else { continue };
+            let line_start = buffer.point_to_offset(BufPoint { row, col: 0 });
+            let wrapped = wrap_ref
+                .filter(|w| crate::wrap::WrapIndex::row_wraps(&fold_map, BufferRow(row)) && w.visual_count(vr.display_row) > 1)
+                .map(|w| {
+                    let line = buffer.line(row);
+                    let segs = crate::wrap::wrap_line(&line, w.wrap_cols(), TAB);
+                    (w.visual_start(vr.display_row), line, segs)
+                });
             for &(start, end, sp_row, ep_row, _sev, color) in &diags {
                 if row < sp_row || row > ep_row {
                     continue;
                 }
-                let row_start = if row == sp_row { start } else { buffer.point_to_offset(BufPoint { row, col: 0 }) };
+                let row_start = if row == sp_row { start } else { line_start };
                 let row_end = if row == ep_row { end } else { buffer.point_to_offset(BufPoint { row, col: buffer.line_len(row) }) };
-                // A boundary row a multi-line span doesn't actually cover (its
-                // end landing at column 0, or an empty interior line) has zero
-                // width here — skip it so the min-one-cell rule below doesn't
-                // manufacture a phantom squiggle. A genuinely zero-width
-                // diagnostic (a point) still gets its one cell.
                 if row_start == row_end && start != end {
                     continue;
                 }
-                // Fold-aware endpoints: a diagnostic spanning a collapsed
-                // inline fold underlines the shifted glyphs, not the raw columns.
-                let x0 = self.offset_screen_x(&fold_map, &geo, row_start);
-                let x1 = self.offset_screen_x(&fold_map, &geo, row_end).max(x0 + advance);
-                let baseline = row_y + line_h - SQUIGGLE_AMPLITUDE - 0.5;
-                squiggle_spans(x0, x1, baseline, |rect| fill(renderer, rect, color));
+                if let Some((first_vrow, ref line, ref segs)) = wrapped {
+                    let col_a = row_start.saturating_sub(line_start);
+                    let col_b = row_end.saturating_sub(line_start);
+                    if col_a == col_b {
+                        let (sub, local_cell) = crate::wrap::col_to_sub(segs, line, col_a, TAB);
+                        let sy = geo.visual_row_y(first_vrow + sub);
+                        if sy + line_h >= bounds.y && sy <= bounds.y + bounds.height {
+                            let x0 = geo.cell_x(local_cell as f32);
+                            let baseline = sy + line_h - SQUIGGLE_AMPLITUDE - 0.5;
+                            squiggle_spans(x0, x0 + advance, baseline, |rect| fill(renderer, rect, color));
+                        }
+                    } else {
+                        for (sub, seg) in segs.iter().enumerate() {
+                            let lo = col_a.max(seg.byte_start);
+                            let hi = col_b.min(seg.byte_end);
+                            if lo >= hi {
+                                continue;
+                            }
+                            let sy = geo.visual_row_y(first_vrow + sub as u32);
+                            if sy + line_h < bounds.y || sy > bounds.y + bounds.height {
+                                continue;
+                            }
+                            let c0 = display_map::expand(line, lo, TAB).saturating_sub(seg.cell_start);
+                            let c1 = display_map::expand(line, hi, TAB).saturating_sub(seg.cell_start);
+                            let x0 = geo.cell_x(c0 as f32);
+                            let x1 = geo.cell_x(c1 as f32).max(x0 + advance);
+                            let baseline = sy + line_h - SQUIGGLE_AMPLITUDE - 0.5;
+                            squiggle_spans(x0, x1, baseline, |rect| fill(renderer, rect, color));
+                        }
+                    }
+                } else {
+                    let x0 = self.offset_screen_x(&fold_map, &geo, row_start);
+                    let x1 = self.offset_screen_x(&fold_map, &geo, row_end).max(x0 + advance);
+                    let baseline = row_y + line_h - SQUIGGLE_AMPLITUDE - 0.5;
+                    squiggle_spans(x0, x1, baseline, |rect| fill(renderer, rect, color));
+                }
             }
         }
         // Draw-budget gate: every wash/squiggle pass above is windowed to the
@@ -1877,7 +2185,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // span (`collapsed_chip_rect`); only the visual is this tight.
         if !state.modifiers.command() {
             if let Some(opener) = state.hover_chip {
-                if let Some(pill) = self.chip_pill_rect(&fold_map, &geo, opener) {
+                if let Some(pill) = self.chip_pill_rect(&fold_map, wrap_ref, &geo, opener) {
                     fill_rounded(renderer, pill, Color { a: CHIP_HOVER_A, ..text_color }, CHIP_PILL_RADIUS);
                 }
             }
@@ -1929,51 +2237,32 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // the clip and the thumb agree). Markers (find matches + diagnostics)
         // map line → track position; the translucent thumb shows them through.
         if let Some(sb) = sb {
-            // The track maps DISPLAY rows (fold-aware), so a marker sits where its
-            // line actually shows; one inside a fold clips to the header.
-            let total = fold_map.display_row_count().max(1) as f32;
+            // The track maps VISUAL rows (fold- and wrap-aware), so a marker
+            // sits where its line actually shows; one inside a fold clips to the header.
+            let total_rows = self.total_visual_rows(&fold_map, wrap_ref);
+            let total = total_rows.max(1) as f32;
             let mark_span = bounds.height - SCROLLBAR_MARK_H;
-            let mark_y = |row: u32| bounds.y + (fold_map.to_display_row(BufferRow(row)).index() as f32 / total) * mark_span;
-            // Overview markers ride separate ruler lanes, like mainstream
-            // editors: the band splits into thirds, find matches take the center
-            // lane and diagnostics the right lane. Distinct lanes mean a line
-            // that is both a hit and an error shows both, instead of the
-            // diagnostic overpainting the find tick.
+            let mark_y = |row: u32| {
+                let dr = fold_map.to_display_row(BufferRow(row));
+                let v = match wrap_ref {
+                    Some(w) => w.visual_start(dr),
+                    None => dr.index(),
+                };
+                bounds.y + (v as f32 / total) * mark_span
+            };
             let lane_w = SCROLLBAR_WIDTH / 3.0;
-            // Bucket the marks by TRACK PIXEL without scanning the store:
-            // `overview_marks` folds each lane per pixel in O(P + log M), so no
-            // per-frame pass walks every diagnostic or find match. The P+1 bucket
-            // bounds are the INVERSE of the `round(y)` pixel map above — for track
-            // pixel `p`, its band's lower edge is `y = p - 0.5`; invert that to the
-            // first display row landing at/below it (`ceil` of the row-space
-            // threshold), then to a buffer row, then to a byte offset. A mark at
-            // offset `o` then falls in bucket `p` exactly when
-            // `round(mark_y(row_of(o))) == p`, so the bucket IS the pixel: the
-            // reduce picks the per-pixel winner, and the draw recovers its exact
-            // float-y by re-projecting the winner's own offset.
-            // `overview_reduce_equals_linear_scan` is the correctness authority; a
-            // diagnostic-heavy `--capture` is the visual gate (float-quantization
-            // at a pixel edge can nudge a boundary mark by one pixel — acceptable,
-            // pending a human judging it on the running app).
             let denom = mark_span.max(1.0);
-            let max_disp = fold_map.max_display_row().index();
+            let max_vis = total_rows.saturating_sub(1);
             let px_to_offset = |p: f32| -> u32 {
                 let t = ((p - 0.5 - bounds.y) / denom * total).ceil();
                 if t <= 0.0 {
-                    return 0; // at/above the first display row
+                    return 0; // at/above the first visual row
                 }
                 let d = t as u32;
-                if d > max_disp {
-                    // Below the last row → tail sentinel. `len()+1` (not `len()`) so
-                    // the last bucket is `[.., len+1)` and a diagnostic clipped to
-                    // exactly `buffer.len()` (past-EOF, EmptyPolicy::Keep) still falls
-                    // in a bucket and paints.
+                if d > max_vis {
                     return buffer.len().saturating_add(1);
                 }
-                // `display_row_at(d)` reconstructs `DisplayRow(d)` (floor of a whole
-                // number is itself) — the widget-crate-visible route to a DisplayRow
-                // (its field is `pub(crate)`), the same idiom the fold-preview uses.
-                let brow = fold_map.to_buffer_row(fold_map.display_row_at(f64::from(d))).0;
+                let brow = self.visual_row_at(&fold_map, wrap_ref, f64::from(d)).0.0;
                 buffer.point_to_offset(BufPoint { row: brow, col: 0 })
             };
             let p_lo = bounds.y.floor() as i32;
@@ -2023,26 +2312,26 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // Horizontal scrollbar thumb (bottom edge, only on horizontal overflow) —
         // the same translucent thumb as the vertical bar, no overview markers. Its
         // track stops at the vertical bar, so the two meet at the corner cleanly.
-        if let Some(hb) = self.hscrollbar(bounds, advance, line_h, scroll_x, state.scroll.rows(line_h)) {
+        if let Some(hb) = self.hscrollbar(&fold_map, wrap_ref, bounds, advance, line_h, scroll_x, state.scroll.rows(line_h)) {
             let thumb = if state.hscrollbar_grab.is_some() { SCROLLBAR_THUMB_ACTIVE } else { SCROLLBAR_THUMB };
             fill_rounded(renderer, Rectangle { x: hb.thumb_x, y: hb.y + (SCROLLBAR_WIDTH - SCROLLBAR_PILL) / 2.0, width: hb.thumb_w, height: SCROLLBAR_PILL }, thumb, SCROLLBAR_PILL / 2.0);
         }
 
         // Hover popup — a markdown box at the hovered word.
         if let Some(info) = self.hover {
-            self.draw_hover(renderer, info, &geo, text_color, state.hover_scroll);
+            self.draw_hover(renderer, info, wrap_ref, &geo, text_color, state.hover_scroll);
         }
 
         // Signature-help box — above the caret, under the completion popup.
         if let Some(sig) = self.signature {
-            self.draw_signature(renderer, sig, &geo, text_color);
+            self.draw_signature(renderer, sig, wrap_ref, &geo, text_color);
         }
 
         // Fold hover preview — the collapsed fold's hidden content in a
         // floating panel, anchored under its `…` chip. In the overlay layer so it
         // rides over the code like the other popups.
         if let Some(opener) = state.fold_preview {
-            self.draw_fold_preview(renderer, &geo, opener, text_color);
+            self.draw_fold_preview(renderer, wrap_ref, &geo, opener, text_color);
         }
 
         // Completion popup — render it over everything, clipped to
@@ -2052,9 +2341,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         match (self.popup.filter(|l| !l.filtered.is_empty()), state.focus) {
             (Some(list), Some(focus)) => {
                 let shown = arrive.shown(focus.now, self.motion);
-                self.draw_popup(renderer, list, &geo, text_color, shown);
+                self.draw_popup(renderer, list, wrap_ref, &geo, text_color, shown);
             }
-            (Some(list), None) => self.draw_popup(renderer, list, &geo, text_color, 1.0),
+            (Some(list), None) => self.draw_popup(renderer, list, wrap_ref, &geo, text_color, 1.0),
             (None, _) => arrive.closed(),
         }
         state.popup_arrive.set(arrive);
@@ -2078,6 +2367,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let state = tree.state.downcast_mut::<State>();
         self.ensure_metrics(state);
         let (advance, line_h) = (state.metrics.advance, state.metrics.line_height);
+        let fold_map = self.fold_map();
+        if self.word_wrap {
+            let cols = self.wrap_cols(bounds, advance);
+            state.wrap.borrow_mut().ensure(self.doc, &fold_map, cols, TAB);
+        }
 
         // Report the visible range to the app — the view reports its viewport to
         // the model: highlighting runs only down to what is on screen,
@@ -2085,12 +2379,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // window at these rows. Checked on every event so scroll, resize, and
         // autoscroll are all caught; deduped so it publishes only when the range
         // actually moves.
-        let last_visible = self.last_visible_row(bounds, state.scroll.rows(line_h), line_h);
-        let first_visible = {
-            let fm = self.fold_map();
-            fm.to_buffer_row(fm.display_row_at(state.scroll.rows(line_h))).0
-        }
-        .saturating_sub(VIEWPORT_TOKENIZE_MARGIN);
+        let (first_visible, last_visible) = {
+            let wrap = self.word_wrap.then(|| state.wrap.borrow());
+            let wrap_ref = wrap.as_deref();
+            let last = self.last_visible_row(&fold_map, wrap_ref, bounds, state.scroll.rows(line_h), line_h);
+            let first = self
+                .visual_row_at(&fold_map, wrap_ref, state.scroll.rows(line_h))
+                .0
+                .0
+                .saturating_sub(VIEWPORT_TOKENIZE_MARGIN);
+            (first, last)
+        };
         let visible = first_visible..last_visible + 1;
         if visible != state.last_reported_viewport {
             state.last_reported_viewport = visible.clone();
@@ -2104,18 +2403,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     return;
                 };
                 state.focus();
+                state.wrap_goal_col = None;
                 state.fold_preview = None; // a click dismisses any open fold preview
                 let geo = self.geo(state, bounds);
                 // A click inside the open completion popup (on top of everything)
                 // accepts the row it lands on — never a caret or the scrollbar.
                 // A click in the popup off the rows is swallowed.
                 if let Some(list) = self.popup.filter(|l| !l.filtered.is_empty()) {
-                    let (origin, sz) = self.popup_layout(list, &geo);
+                    let (origin, sz) = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.popup_layout(list, wrap.as_deref(), &geo)
+                    };
                     if (Rectangle { x: origin.x, y: origin.y, width: sz.width, height: sz.height }).contains(pos) {
                         let n = list.filtered.len();
                         let visible = n.min(popup::POPUP_MAX_VISIBLE);
-                        // The inverse of draw_popup's row map — the same pair in
-                        // popup.rs, so the click can't drift off the painted rows.
                         if let Some(row) = popup::row_at(origin.y, pos.y, line_h, visible) {
                             let idx = popup::window_start(list.selected as usize, n) + row;
                             shell.publish((self.on_action)(Action::PopupClickAccept(idx as u32)));
@@ -2128,7 +2429,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // caret: on the thumb it starts a drag from the grab point; on
                 // the bare track it jumps the thumb to center on the click and
                 // then drags from there.
-                if let Some(sb) = self.scrollbar(bounds, line_h, state.scroll.rows(line_h)) {
+                let sb = {
+                    let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                    self.scrollbar(&fold_map, wrap.as_deref(), bounds, line_h, state.scroll.rows(line_h))
+                };
+                if let Some(sb) = sb {
                     if sb.contains_x(pos.x) {
                         let grab = if sb.thumb_contains_y(pos.y) {
                             pos.y - sb.thumb_y
@@ -2145,7 +2450,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 }
                 // Same for the bottom horizontal bar (checked after the vertical
                 // one, which owns the corner).
-                if let Some(hb) = self.hscrollbar(bounds, advance, line_h, state.scroll_x, state.scroll.rows(line_h)) {
+                let hb = {
+                    let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                    self.hscrollbar(&fold_map, wrap.as_deref(), bounds, advance, line_h, state.scroll_x, state.scroll.rows(line_h))
+                };
+                if let Some(hb) = hb {
                     if hb.contains_y(pos.y) {
                         let grab = if hb.thumb_contains_x(pos.x) {
                             pos.x - hb.thumb_x
@@ -2163,9 +2472,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // A click in the gutter on a foldable header row toggles that fold
                 // — before caret placement; the gutter never places a caret.
                 if geo.in_gutter(pos.x) {
-                    let fold_map = self.fold_map();
-                    let display = fold_map.display_row_at(geo.rows_from_top(pos.y));
-                    let row = fold_map.to_buffer_row(display).0;
+                    let row = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.visual_row_at(&fold_map, wrap.as_deref(), geo.rows_from_top(pos.y)).0.0
+                    };
                     if let Some(opener) = self.doc.block_opener_on_row(row) {
                         shell.publish((self.on_action)(Action::ToggleFold { opener }));
                         shell.capture_event();
@@ -2174,18 +2484,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 }
                 // A plain click on a collapsed fold's chip expands it — inline `[ … ]`
                 // or a block header's `{ … }`. Before caret placement so it
-                // reads as toggling the collapsed span. (Ctrl is the collapse gesture,
-                // below; a modified click falls through to selection.)
+                // reads as toggling the collapsed span.
                 if !state.modifiers.command() && !state.modifiers.shift() && !state.modifiers.alt() {
-                    if let Some(opener) = self.collapsed_chip_at(&geo, pos) {
+                    let chip = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.collapsed_chip_at(wrap.as_deref(), &geo, pos)
+                    };
+                    if let Some(opener) = chip {
                         shell.publish((self.on_action)(Action::ToggleFold { opener }));
                         shell.capture_event();
                         return;
                     }
                 }
-                // Ctrl+Click a collapsible (the Ctrl+hover affordance): collapse the
-                // innermost foldable pair under the pointer. No modifier overlap — Alt
-                // adds carets, Shift extends; plain Ctrl is otherwise just a caret.
+                // Ctrl+Click a collapsible (the Ctrl+hover affordance).
                 if SHOW_CTRL_COLLAPSE_AFFORDANCE && state.modifiers.command() && !state.modifiers.shift() && !state.modifiers.alt() {
                     let target = self
                         .armed_boxes(&geo, pos)
@@ -2198,14 +2509,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         return;
                     }
                 }
-                let offset = self.hit_test(&geo, pos);
-                // Alt+Click adds a caret. Otherwise the click count (iced
-                // `mouse::Click`) selects a caret / word / line; a single click
-                // also arms a drag-select anchored here (extended on CursorMoved).
+                let offset = {
+                    let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                    self.hit_test(wrap.as_deref(), &geo, pos)
+                };
+                // Alt+Click adds a caret. Otherwise the click count selects a
+                // caret / word / line.
                 if state.modifiers.alt() && state.modifiers.shift() {
-                    // Shift+Alt+drag → mouse box (column) selection. The anchor is
-                    // a virtual cell point; the drag moves the active corner.
-                    let anchor = self.hit_cell(&geo, pos);
+                    let anchor = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.hit_cell(wrap.as_deref(), &geo, pos)
+                    };
                     state.column_drag_anchor = Some(anchor);
                     shell.publish((self.on_action)(Action::ColumnDrag { anchor, active: anchor }));
                 } else if state.modifiers.alt() {
@@ -2266,55 +2580,61 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // Track the collapsed chip under the (non-Ctrl) pointer for the
                 // immediate plain-hover expand highlight — repaint only when it changes.
                 let chip = (!state.modifiers.command())
-                    .then(|| cursor.position_over(bounds).and_then(|p| self.collapsed_chip_at(&geo, p)))
+                    .then(|| {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        cursor
+                            .position_over(bounds)
+                            .and_then(|p| self.collapsed_chip_at(wrap.as_deref(), &geo, p))
+                    })
                     .flatten();
                 if chip != state.hover_chip {
                     state.hover_chip = chip;
                     shell.request_redraw();
                 }
                 // Track the gutter row under the pointer so the hovered fold
-                // chevron's brightening follows row-to-row moves WITHIN the
-                // gutter (crossing the gutter edge repaints above) — repaint
-                // only when the row changes.
+                // chevron's brightening follows row-to-row moves WITHIN the gutter.
                 let gutter_row = cursor.position_over(bounds).filter(|p| geo.in_gutter(p.x)).map(|p| {
-                    let fm = self.fold_map();
-                    fm.to_buffer_row(fm.display_row_at(geo.rows_from_top(p.y))).0
+                    let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                    self.visual_row_at(&fold_map, wrap.as_deref(), geo.rows_from_top(p.y)).0.0
                 });
                 if gutter_row != state.gutter_hover_row {
                     state.gutter_hover_row = gutter_row;
                     shell.request_redraw();
                 }
-                // Extend an armed drag to the cursor. Use the raw position (not
-                // `position_over`) so a drag past the viewport edge keeps
-                // selecting — `hit_test` clamps to the buffer.
+                // Extend an armed drag to the cursor.
                 if let Some(grab) = state.scrollbar_grab {
-                    // A scrollbar-thumb drag takes precedence over everything:
-                    // the thumb top follows the cursor, keeping the grab point.
-                    if let (Some(sb), Some(pos)) =
-                        (self.scrollbar(bounds, line_h, state.scroll.rows(line_h)), cursor.position())
-                    {
+                    let sb = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.scrollbar(&fold_map, wrap.as_deref(), bounds, line_h, state.scroll.rows(line_h))
+                    };
+                    if let (Some(sb), Some(pos)) = (sb, cursor.position()) {
                         state.scroll = ScrollAnchor::from_rows(sb.scroll_rows_for_thumb_top(pos.y - grab), line_h);
                         shell.request_redraw();
                     }
                     shell.capture_event();
                 } else if let Some(grab) = state.hscrollbar_grab {
-                    // Bottom-bar thumb drag — the X-axis mirror of the above.
-                    if let (Some(hb), Some(pos)) = (
-                        self.hscrollbar(bounds, advance, line_h, state.scroll_x, state.scroll.rows(line_h)),
-                        cursor.position(),
-                    ) {
+                    let hb = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.hscrollbar(&fold_map, wrap.as_deref(), bounds, advance, line_h, state.scroll_x, state.scroll.rows(line_h))
+                    };
+                    if let (Some(hb), Some(pos)) = (hb, cursor.position()) {
                         state.scroll_x = hb.scroll_for_thumb_left(pos.x - grab);
                         shell.request_redraw();
                     }
                     shell.capture_event();
                 } else if let (Some(anchor), Some(pos)) = (state.column_drag_anchor, cursor.position()) {
-                    // A box drag takes precedence over a normal drag.
-                    let active = self.hit_cell(&geo, pos);
+                    let active = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.hit_cell(wrap.as_deref(), &geo, pos)
+                    };
                     state.autoscroll = true;
                     shell.publish((self.on_action)(Action::ColumnDrag { anchor, active }));
                     shell.capture_event();
                 } else if let (Some(drag), Some(pos)) = (state.drag, cursor.position()) {
-                    let head = self.hit_test(&geo, pos);
+                    let head = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.hit_test(wrap.as_deref(), &geo, pos)
+                    };
                     state.autoscroll = true;
                     shell.publish((self.on_action)(Action::DragSelect {
                         granularity: drag.granularity,
@@ -2325,20 +2645,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 } else if let Some(pos) =
                     cursor.position_over(bounds).filter(|p| !geo.in_gutter(p.x))
                 {
-                    // A plain move (no drag) over the CODE AREA: drive the hover
-                    // idle timer. Restricted to the code area so a move over
-                    // the gutter/chevrons never arms a hover (else a column-0 word
-                    // on an unindented line would pop up). If the pointer is still
-                    // over the open hover's word, keep it; otherwise dismiss and
-                    // re-arm the timer for the new position (accurate `now` stamped
-                    // on the next RedrawRequested).
-                    let off = self.hit_test(&geo, pos);
-                    // Keep the hover open while the pointer is over its word OR over
-                    // the hover box itself — so it can be moved into and scrolled.
-                    let still_in = self.hover.is_some_and(|h| {
-                        (off >= h.range.start && off < h.range.end)
-                            || self.hover_layout(h, &geo).rect.contains(pos)
-                    });
+                    let (off, still_in) = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        let wrap_ref = wrap.as_deref();
+                        let off = self.hit_test(wrap_ref, &geo, pos);
+                        let still = self.hover.is_some_and(|h| {
+                            (off >= h.range.start && off < h.range.end)
+                                || self.hover_layout(h, wrap_ref, &geo).rect.contains(pos)
+                        });
+                        (off, still)
+                    };
+                    let _ = off;
                     if !still_in {
                         if self.hover.is_some() {
                             shell.publish((self.on_action)(Action::HoverDismiss));
@@ -2377,7 +2694,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 if let (Some(list), Some(pos)) =
                     (self.popup.filter(|l| !l.filtered.is_empty()), cursor.position_over(bounds))
                 {
-                    let (origin, sz) = self.popup_layout(list, &geo);
+                    let (origin, sz) = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.popup_layout(list, wrap.as_deref(), &geo)
+                    };
                     if (Rectangle { x: origin.x, y: origin.y, width: sz.width, height: sz.height }).contains(pos) {
                         let up = matches!(delta, mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } if *y > 0.0);
                         shell.publish((self.on_action)(if up { Action::PopupUp } else { Action::PopupDown }));
@@ -2389,7 +2709,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // state, snapped to whole lines), captured so it never reaches
                 // the editor beneath.
                 if let (Some(info), Some(pos)) = (self.hover, cursor.position_over(bounds)) {
-                    let l = self.hover_layout(info, &geo);
+                    let l = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.hover_layout(info, wrap.as_deref(), &geo)
+                    };
                     if l.overflow && l.rect.contains(pos) {
                         let dy = match delta {
                             mouse::ScrollDelta::Lines { y, .. } => y * line_h,
@@ -2415,19 +2738,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     mouse::ScrollDelta::Lines { x, y } => (x * advance * WHEEL_COLS, y * line_h * WHEEL_ROWS),
                     mouse::ScrollDelta::Pixels { x, y } => (*x, *y),
                 };
-                // Shift+wheel scrolls horizontally, as mainstream editors do: a
-                // vertical mouse wheel becomes an X delta.
-                let (dx, dy) = if state.modifiers.shift() { (dy, 0.0) } else { (dx, dy) };
-                // Predominant-axis lock: the larger-magnitude delta wins, so a
-                // trackpad flick doesn't drift diagonally.
-                if dx.abs() > dy.abs() {
-                    let max_x = self.max_scroll_x(bounds, advance, line_h, state.scroll.rows(line_h));
+                // Shift+wheel scrolls horizontally when unwrapped.
+                let (dx, dy) = if state.modifiers.shift() && !self.word_wrap { (dy, 0.0) } else { (dx, dy) };
+                if !self.word_wrap && dx.abs() > dy.abs() {
+                    let max_x = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.max_scroll_x(&fold_map, wrap.as_deref(), bounds, advance, line_h, state.scroll.rows(line_h))
+                    };
                     state.scroll_x = (state.scroll_x - dx).clamp(0.0, max_x);
                 } else {
-                    // Row-space wheel step: shift by dy/line_h rows, then
-                    // re-anchor (from_rows clamps the top; max_scroll_rows the
-                    // bottom) — no absolute pixel value ever materializes.
-                    let max_rows = self.max_scroll_rows(bounds.height, line_h);
+                    let max_rows = {
+                        let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                        self.max_scroll_rows(&fold_map, wrap.as_deref(), bounds.height, line_h)
+                    };
                     state.scroll = ScrollAnchor::from_rows(
                         (state.scroll.rows(line_h) - f64::from(dy) / f64::from(line_h))
                             .min(max_rows),
@@ -2558,6 +2881,24 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         }
                     }
                 }
+                // Visual-line navigation when soft word wrap is active and a
+                // single caret moves via Up/Down/PageUp/PageDown/Home/End
+                // without Ctrl or Alt (Shift extends the selection).
+                if self.word_wrap
+                    && self.doc.selections().len() == 1
+                    && !modifiers.command()
+                    && !modifiers.control()
+                    && !modifiers.alt()
+                {
+                    if let Some(action) = self.wrap_nav(state, &fold_map, bounds, line_h, key, modifiers.shift()) {
+                        state.autoscroll = true;
+                        state.ping();
+                        shell.publish((self.on_action)(action));
+                        shell.capture_event();
+                        return;
+                    }
+                }
+                state.wrap_goal_col = None;
                 // PageUp/PageDown move by a page of *viewport* rows, which
                 // `interpret_key` (layout-free) can't know — resolve the row count
                 // from the current bounds here.
@@ -2642,7 +2983,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                             // hidden content — a widget-drawn panel. Otherwise
                             // the pointer's word drives the app hover query.
                             let geo = self.geo(state, bounds);
-                            if let Some(opener) = self.collapsed_chip_at(&geo, pos) {
+                            let chip = {
+                                let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                                self.collapsed_chip_at(wrap.as_deref(), &geo, pos)
+                            };
+                            if let Some(opener) = chip {
                                 if state.fold_preview != Some(opener) {
                                     state.fold_preview = Some(opener);
                                     shell.request_redraw();
@@ -2651,7 +2996,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                                     shell.publish((self.on_action)(Action::HoverDismiss));
                                 }
                             } else {
-                                let off = self.hit_test(&geo, pos);
+                                let off = {
+                                    let wrap = self.word_wrap.then(|| state.wrap.borrow());
+                                    self.hit_test(wrap.as_deref(), &geo, pos)
+                                };
                                 shell.publish((self.on_action)(Action::HoverQuery(off)));
                             }
                         }
@@ -2683,6 +3031,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         }
         let line_h = state.metrics.line_height;
         let geo = self.geo(state, bounds);
+        let fold_map = self.fold_map();
+        let wrap = self.ensure_wrap(state, &fold_map, bounds, advance);
+        let wrap_ref = wrap.as_deref();
         // Ctrl held over a collapsible → the finger cursor (Ctrl+Click folds it).
         if SHOW_CTRL_COLLAPSE_AFFORDANCE && state.modifiers.command() {
             if let Some(p) = cursor.position_over(bounds).filter(|p| !geo.in_gutter(p.x)) {
@@ -2695,7 +3046,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // expands it).
         if !state.modifiers.command() {
             if let Some(p) = cursor.position_over(bounds).filter(|p| !geo.in_gutter(p.x)) {
-                if self.collapsed_chip_at(&geo, p).is_some() {
+                if self.collapsed_chip_at(wrap_ref, &geo, p).is_some() {
                     return mouse::Interaction::Pointer;
                 }
             }
@@ -2704,9 +3055,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             // Over the gutter: a pointer (finger) on a foldable header row — the
             // clickable fold chevron — otherwise the default arrow.
             Some(p) if geo.in_gutter(p.x) => {
-                let fold_map = self.fold_map();
-                let display = fold_map.display_row_at(geo.rows_from_top(p.y));
-                let row = fold_map.to_buffer_row(display).0;
+                let row = self.visual_row_at(&fold_map, wrap_ref, geo.rows_from_top(p.y)).0.0;
                 // Windowed to the hovered row — never a whole-document
                 // `foldable_ranges()` scan per mouse-move, so the gutter cursor
                 // stays responsive on a large document.
@@ -2720,9 +3069,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             // arrow; the text area past the gutter shows the I-beam.
             Some(p)
                 if !geo.in_gutter(p.x)
-                    && !self.scrollbar(bounds, line_h, state.scroll.rows(line_h)).is_some_and(|sb| sb.contains_x(p.x))
                     && !self
-                        .hscrollbar(bounds, advance, line_h, state.scroll_x, state.scroll.rows(line_h))
+                        .scrollbar(&fold_map, wrap_ref, bounds, line_h, state.scroll.rows(line_h))
+                        .is_some_and(|sb| sb.contains_x(p.x))
+                    && !self
+                        .hscrollbar(&fold_map, wrap_ref, bounds, advance, line_h, state.scroll_x, state.scroll.rows(line_h))
                         .is_some_and(|hb| hb.contains_y(p.y)) =>
             {
                 mouse::Interaction::Text
@@ -2767,11 +3118,11 @@ pub(crate) mod draw_budget {
 impl<Message> Editor<'_, Message> {
     /// The completion popup's top-left and size for the current caret/metrics —
     /// shared by `draw_popup` and mouse hit-testing so they agree on where it is.
-    fn popup_layout(&self, list: &PopupList, geo: &Geo) -> (Point, Size) {
+    fn popup_layout(&self, list: &PopupList, wrap: Option<&crate::wrap::WrapIndex>, geo: &Geo) -> (Point, Size) {
         let fold_map = self.fold_map();
         // The anchor (the completed word's start) shares the caret's row, so the
         // shared display-space anchor covers both x and y.
-        let (anchor_x, row_top, row_bottom) = self.popup_anchor(&fold_map, geo, list.anchor);
+        let (anchor_x, row_top, row_bottom) = self.popup_anchor(&fold_map, wrap, geo, list.anchor);
         let size = popup::extent(list, geo.advance(), geo.line_h());
         let origin = popup::place(anchor_x, row_top, row_bottom, size, geo.bounds());
         (origin, size)
@@ -2782,7 +3133,7 @@ impl<Message> Editor<'_, Message> {
     /// word-wraps each source line at the box width, caps the visible height at
     /// `HOVER_MAX_VISIBLE`, and places the box above the word (flips below when
     /// tight).
-    fn hover_layout(&self, info: &HoverInfo, geo: &Geo) -> HoverLayout {
+    fn hover_layout(&self, info: &HoverInfo, wrap: Option<&crate::wrap::WrapIndex>, geo: &Geo) -> HoverLayout {
         let (bounds, advance, line_h) = (geo.bounds(), geo.advance(), geo.line_h());
         let pad_x = 8.0_f32; // hovers breathe more on the x axis
         let pad_y = popup::POPUP_PAD;
@@ -2806,7 +3157,7 @@ impl<Message> Editor<'_, Message> {
         let fold_map = self.fold_map();
         // The shared display-space anchor; the hover keeps its own
         // above-first flip below.
-        let (word_x, word_top, word_bottom) = self.popup_anchor(&fold_map, geo, info.range.start);
+        let (word_x, word_top, word_bottom) = self.popup_anchor(&fold_map, wrap, geo, info.range.start);
         let y = if word_top - height >= bounds.y { word_top - height } else { word_bottom };
         let x = word_x.clamp(bounds.x, (bounds.x + bounds.width - width).max(bounds.x));
 
@@ -2829,12 +3180,13 @@ impl<Message> Editor<'_, Message> {
         &self,
         renderer: &mut iced::Renderer,
         info: &HoverInfo,
+        wrap: Option<&crate::wrap::WrapIndex>,
         geo: &Geo,
         text_color: Color,
         hover_scroll: f32,
     ) {
         let (advance, line_h) = (geo.advance(), geo.line_h());
-        let l = self.hover_layout(info, geo);
+        let l = self.hover_layout(info, wrap, geo);
         fill_panel(renderer, l.rect, POPUP_SURFACE, POPUP_BORDER, 8.0);
 
         let scroll = hover_scroll.clamp(0.0, l.max_scroll);
@@ -2881,6 +3233,7 @@ impl<Message> Editor<'_, Message> {
         &self,
         renderer: &mut iced::Renderer,
         sig: &SignatureInfo,
+        wrap: Option<&crate::wrap::WrapIndex>,
         geo: &Geo,
         text_color: Color,
     ) {
@@ -2889,7 +3242,7 @@ impl<Message> Editor<'_, Message> {
         let head = self.doc.selections().newest().head();
         // The shared display-space anchor; the signature keeps its own
         // above-first flip below.
-        let (caret_x, caret_top, caret_bottom) = self.popup_anchor(&fold_map, geo, head);
+        let (caret_x, caret_top, caret_bottom) = self.popup_anchor(&fold_map, wrap, geo, head);
 
         let dim = Color { a: 0.7, ..text_color };
         let active = Color::from_rgb8(0x66, 0xd9, 0xef); // cyan — the active param
@@ -2933,9 +3286,17 @@ impl<Message> Editor<'_, Message> {
     /// `shown` is how much of it is there, from 0 to 1 (Omaspec addition,
     /// see [`crate::motion::Arrive`]): it comes up from a little below its
     /// place while its colors come in.
-    fn draw_popup(&self, renderer: &mut iced::Renderer, list: &PopupList, geo: &Geo, text_color: Color, shown: f32) {
+    fn draw_popup(
+        &self,
+        renderer: &mut iced::Renderer,
+        list: &PopupList,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        geo: &Geo,
+        text_color: Color,
+        shown: f32,
+    ) {
         let line_h = geo.line_h();
-        let (mut origin, size) = self.popup_layout(list, geo);
+        let (mut origin, size) = self.popup_layout(list, wrap, geo);
         origin.y += (1.0 - shown) * crate::motion::RISE;
         let faint = |color: Color| Color { a: color.a * shown, ..color };
 
@@ -3003,14 +3364,22 @@ impl<Message> Editor<'_, Message> {
         range_covered_by(self.doc.selections().all(), start, end)
     }
 
-    fn draw_selection(&self, renderer: &mut iced::Renderer, geo: &Geo, start: u32, end: u32, color: Color) {
+    fn draw_selection(
+        &self,
+        renderer: &mut iced::Renderer,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        geo: &Geo,
+        start: u32,
+        end: u32,
+        color: Color,
+    ) {
         let buffer = self.doc.buffer();
         let fold_map = self.fold_map();
         let (a, b) = (buffer.offset_to_point(start), buffer.offset_to_point(end));
         // Single-row selection — the common case (a bare caret, a word
         // occurrence, a find match): wash it directly, no window walk.
         if a.row == b.row {
-            self.draw_wash_row(renderer, &fold_map, geo, a.row, a, b, start, end, color);
+            self.draw_wash_row(renderer, &fold_map, wrap, geo, a.row, a, b, start, end, color);
             return;
         }
         // Multi-row: iterate the VISIBLE DISPLAY rows, never the selection's
@@ -3023,16 +3392,20 @@ impl<Message> Editor<'_, Message> {
         // riding its display line (reached through the header's `last_folded`, so
         // a tail below the window is still drawn without visiting the rows between).
         let bounds = geo.bounds();
-        let window = fold_map
-            .display_window(geo.rows_from_top(bounds.y), geo.rows_from_top(bounds.y + bounds.height));
+        let window = self.visual_window(
+            &fold_map,
+            wrap,
+            geo.rows_from_top(bounds.y),
+            geo.rows_from_top(bounds.y + bounds.height),
+        );
         let sel = a.row..=b.row;
         for vr in fold_map.visible_rows(window) {
             if sel.contains(&vr.buffer_row.0) {
-                self.draw_wash_row(renderer, &fold_map, geo, vr.buffer_row.0, a, b, start, end, color);
+                self.draw_wash_row(renderer, &fold_map, wrap, geo, vr.buffer_row.0, a, b, start, end, color);
             }
             if let Some(tail) = vr.last_folded {
                 if sel.contains(&tail.0) {
-                    self.draw_fold_tail_wash(renderer, &fold_map, geo, tail.0, a, b, color);
+                    self.draw_fold_tail_wash(renderer, &fold_map, wrap, geo, tail.0, a, b, color);
                 }
             }
         }
@@ -3040,19 +3413,68 @@ impl<Message> Editor<'_, Message> {
 
     /// Wash one visible buffer `row` of a selection: a hidden (folded) row defers
     /// to [`draw_fold_tail_wash`] (its `}` tail rides a header line); otherwise
-    /// fill the selected span, endpoints via the one `offset_screen_x` projection.
+    /// fill the selected span, splitting across wrapped visual segments when soft
+    /// word wrap is active.
     #[allow(clippy::too_many_arguments)] // a renderer-side wash genuinely needs all of them
-    fn draw_wash_row(&self, renderer: &mut iced::Renderer, fold_map: &FoldMap, geo: &Geo, row: u32, a: BufPoint, b: BufPoint, start: u32, end: u32, color: Color) {
+    fn draw_wash_row(
+        &self,
+        renderer: &mut iced::Renderer,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        geo: &Geo,
+        row: u32,
+        a: BufPoint,
+        b: BufPoint,
+        start: u32,
+        end: u32,
+        color: Color,
+    ) {
         // The choke point every washed row flows through — count it so the draw
         // budget trips if a caller ever washes O(document) rows.
         draw_budget::bump_rows(1);
         if fold_map.is_folded(BufferRow(row)) {
-            self.draw_fold_tail_wash(renderer, fold_map, geo, row, a, b, color);
+            self.draw_fold_tail_wash(renderer, fold_map, wrap, geo, row, a, b, color);
             return;
         }
         let (bounds, advance, line_h) = (geo.bounds(), geo.advance(), geo.line_h());
         let buffer = self.doc.buffer();
-        let y = geo.row_y(fold_map.to_display_row(BufferRow(row)));
+        let dr = fold_map.to_display_row(BufferRow(row));
+        if let Some(w) = wrap
+            .filter(|w| crate::wrap::WrapIndex::row_wraps(fold_map, BufferRow(row)) && w.visual_count(dr) > 1)
+        {
+            let first_vrow = w.visual_start(dr);
+            let line = buffer.line(row);
+            let segs = crate::wrap::wrap_line(&line, w.wrap_cols(), TAB);
+            let sel_a = if row == a.row { a.col } else { 0 };
+            let sel_b = if row == b.row { b.col } else { line.len() as u32 };
+            let continues = row != b.row;
+            for (sub, seg) in segs.iter().enumerate() {
+                let sy = geo.visual_row_y(first_vrow + sub as u32);
+                if sy + line_h < bounds.y || sy > bounds.y + bounds.height {
+                    continue;
+                }
+                let is_last = sub + 1 == segs.len();
+                let lo = sel_a.max(seg.byte_start);
+                let hi = sel_b.min(seg.byte_end);
+                if lo < hi {
+                    let c0 = display_map::expand(&line, lo, TAB).saturating_sub(seg.cell_start);
+                    let c1 = display_map::expand(&line, hi, TAB).saturating_sub(seg.cell_start);
+                    let x0 = geo.cell_x(c0 as f32);
+                    let mut x1 = geo.cell_x(c1 as f32);
+                    if is_last && continues {
+                        x1 += advance * 0.5;
+                    }
+                    fill(renderer, Rectangle { x: x0, y: sy, width: (x1 - x0).max(1.0), height: line_h }, color);
+                } else if is_last && continues && sel_a <= seg.byte_end {
+                    let c0 = display_map::expand(&line, sel_a.max(seg.byte_start), TAB)
+                        .saturating_sub(seg.cell_start);
+                    let x0 = geo.cell_x(c0 as f32);
+                    fill(renderer, Rectangle { x: x0, y: sy, width: (advance * 0.5).max(1.0), height: line_h }, color);
+                }
+            }
+            return;
+        }
+        let y = self.row_top_y(geo, wrap, dr);
         if y + line_h < bounds.y || y > bounds.y + bounds.height {
             return;
         }
@@ -3078,7 +3500,17 @@ impl<Message> Editor<'_, Message> {
     /// scrolled off. Split out so both the windowed loop and the single-row path
     /// reuse the exact same tail projection.
     #[allow(clippy::too_many_arguments)] // a renderer-side wash genuinely needs all of them
-    fn draw_fold_tail_wash(&self, renderer: &mut iced::Renderer, fold_map: &FoldMap, geo: &Geo, tail_row: u32, a: BufPoint, b: BufPoint, color: Color) {
+    fn draw_fold_tail_wash(
+        &self,
+        renderer: &mut iced::Renderer,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        geo: &Geo,
+        tail_row: u32,
+        a: BufPoint,
+        b: BufPoint,
+        color: Color,
+    ) {
         draw_budget::bump_rows(1); // choke point — counted for the draw budget
         let (bounds, advance, line_h) = (geo.bounds(), geo.advance(), geo.line_h());
         let buffer = self.doc.buffer();
@@ -3090,7 +3522,7 @@ impl<Message> Editor<'_, Message> {
         let sel_a = if tail_row == a.row { a.col } else { 0 };
         let sel_b = if tail_row == b.row { b.col } else { buffer.line_len(tail_row) };
         let s_col = sel_a.max(lead); // clamp to the visible tail
-        let y = geo.row_y(fold_map.to_display_row(hdr));
+        let y = self.row_top_y(geo, wrap, fold_map.to_display_row(hdr));
         let onscreen = y + line_h >= bounds.y && y <= bounds.y + bounds.height;
         if s_col <= sel_b && onscreen {
             // Both endpoints through the one tail projection — the wash sits exactly
@@ -3124,21 +3556,27 @@ impl<Message> Editor<'_, Message> {
     /// by the line, so a drag past a short line still reaches the full width
     /// of longer ones. The core resolves each spanned row's cells to bytes
     /// (`Document::column_drag`).
-    fn hit_cell(&self, geo: &Geo, pos: Point) -> (u32, u32) {
+    fn hit_cell(&self, wrap: Option<&crate::wrap::WrapIndex>, geo: &Geo, pos: Point) -> (u32, u32) {
         let fold_map = self.fold_map();
-        // The click lands on a *display* row; map it back to a buffer row (a
+        // The click lands on a visual/display row; map it back to a buffer row (a
         // folded interior is unreachable — clicks resolve to visible rows).
-        let row = fold_map.to_buffer_row(fold_map.display_row_at(geo.rows_from_top(pos.y))).0;
+        let row = self.visual_row_at(&fold_map, wrap, geo.rows_from_top(pos.y)).0.0;
         (row, scrive_core::virtual_cell(geo.x_cell(pos.x)))
     }
 
-    /// Pixel → buffer offset: the y half resolves through the ONE row-inversion
-    /// policy ([`FoldMap::display_row_at`]), the x half through the ONE
-    /// cell-inversion owner ([`FoldMap::hit_row`]: collapsed header gap/tail
-    /// resolution, chip clicks, tab snapping). The widget's only contribution is
-    /// px → (fractional row, fractional cell) via [`Geo`].
-    fn hit_test(&self, geo: &Geo, pos: Point) -> u32 {
+    /// Pixel → buffer offset: resolves y through wrap + fold display space and
+    /// x through the matching cell-inversion owner.
+    fn hit_test(&self, wrap: Option<&crate::wrap::WrapIndex>, geo: &Geo, pos: Point) -> u32 {
         let fold_map = self.fold_map();
+        if let Some(w) = wrap {
+            let total = w.total_visual_rows();
+            let vrow = if total == 0 {
+                0
+            } else {
+                geo.rows_from_top(pos.y).floor().max(0.0).min(f64::from(total - 1)) as u32
+            };
+            return self.hit_visual(&fold_map, Some(w), vrow, geo.x_cell(pos.x));
+        }
         let row = fold_map.to_buffer_row(fold_map.display_row_at(geo.rows_from_top(pos.y)));
         fold_map.hit_row(self.doc.buffer(), row, geo.x_cell(pos.x), scrive_core::Bias::Left, TAB)
     }
@@ -3215,7 +3653,13 @@ impl<Message> Editor<'_, Message> {
     /// the highlight, the finger, the click, and the hover preview all measure against
     /// it, so they agree. `None` if `opener` isn't collapsed or its line is itself
     /// hidden inside an outer collapsed fold.
-    fn collapsed_chip_rect(&self, fold_map: &FoldMap, geo: &Geo, opener: u32) -> Option<Rectangle> {
+    fn collapsed_chip_rect(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        geo: &Geo,
+        opener: u32,
+    ) -> Option<Rectangle> {
         if !self.doc.folds().is_folded(opener) {
             return None;
         }
@@ -3228,7 +3672,7 @@ impl<Message> Editor<'_, Message> {
             return None;
         }
         let code_left = geo.code_left();
-        let y = geo.row_y(fold_map.to_display_row(BufferRow(header)));
+        let y = self.row_top_y(geo, wrap, fold_map.to_display_row(BufferRow(header)));
         if last > header {
             // Block: the `{ … }` placeholder — the header's `{` through the closing
             // `}`. End at the CLOSER's cell, NOT `hl.width()` (the whole tail line):
@@ -3264,7 +3708,13 @@ impl<Message> Editor<'_, Message> {
     /// from the same owners the painter reads (`gap_center` / `chips` /
     /// [`Geo::chip_pill`]). `None` when the fold has no on-screen pill (not
     /// collapsed, hidden inside an outer fold, or nested away).
-    fn chip_pill_rect(&self, fold_map: &FoldMap, geo: &Geo, opener: u32) -> Option<Rectangle> {
+    fn chip_pill_rect(
+        &self,
+        fold_map: &FoldMap,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        geo: &Geo,
+        opener: u32,
+    ) -> Option<Rectangle> {
         if !self.doc.folds().is_folded(opener) {
             return None;
         }
@@ -3276,7 +3726,7 @@ impl<Message> Editor<'_, Message> {
         if fold_map.is_folded(BufferRow(header)) {
             return None;
         }
-        let y = geo.row_y(fold_map.to_display_row(BufferRow(header)));
+        let y = self.row_top_y(geo, wrap, fold_map.to_display_row(BufferRow(header)));
         let mid = if last > header {
             geo.cell_x(fold_map.header_layout(buffer, BufferRow(header), TAB)?.gap_center())
         } else {
@@ -3290,7 +3740,7 @@ impl<Message> Editor<'_, Message> {
 
     /// The collapsed fold whose `…` chip is under `pos` — the plain-hover expand
     /// target. Chips are disjoint on screen, so the first match wins.
-    fn collapsed_chip_at(&self, geo: &Geo, pos: Point) -> Option<u32> {
+    fn collapsed_chip_at(&self, wrap: Option<&crate::wrap::WrapIndex>, geo: &Geo, pos: Point) -> Option<u32> {
         let fold_map = self.fold_map();
         // A `…` chip renders only on its fold's header (opener) row, so only a
         // pair headed on the pointer's display row can sit under `pos`. Resolve
@@ -3299,12 +3749,12 @@ impl<Message> Editor<'_, Message> {
         // which would build one `HeaderLayout` (rope reads) per fold on every
         // `mouse_interaction` frame and stall a collapsed large file. Chips are
         // disjoint on screen, so the first hit wins regardless of order.
-        let row = fold_map.to_buffer_row(fold_map.display_row_at(geo.rows_from_top(pos.y))).0;
+        let row = self.visual_row_at(&fold_map, wrap, geo.rows_from_top(pos.y)).0.0;
         self.doc
             .foldable_pairs_in_rows(row..row + 1)
             .into_iter()
             .map(|(open, ..)| open)
-            .find(|&o| self.collapsed_chip_rect(&fold_map, geo, o).is_some_and(|r| r.contains(pos)))
+            .find(|&o| self.collapsed_chip_rect(&fold_map, wrap, geo, o).is_some_and(|r| r.contains(pos)))
     }
 
     /// Draw the hover preview of a collapsed fold's hidden content: a floating
@@ -3315,7 +3765,14 @@ impl<Message> Editor<'_, Message> {
     /// collapsed pair's opening-bracket offset; a no-op if it is not a live
     /// collapsed fold (e.g. expanded since the preview armed) or its header is
     /// scrolled/folded out of view.
-    fn draw_fold_preview(&self, renderer: &mut iced::Renderer, geo: &Geo, opener: u32, text_color: Color) {
+    fn draw_fold_preview(
+        &self,
+        renderer: &mut iced::Renderer,
+        wrap: Option<&crate::wrap::WrapIndex>,
+        geo: &Geo,
+        opener: u32,
+        text_color: Color,
+    ) {
         let (bounds, advance, line_h) = (geo.bounds(), geo.advance(), geo.line_h());
         if !self.doc.folds().is_folded(opener) {
             return; // expanded since the preview armed — nothing hidden
@@ -3364,12 +3821,12 @@ impl<Message> Editor<'_, Message> {
         // opens under the thing the pointer is on (a mid-line inline chip
         // included, not the row's end). Flip above when it would overflow the
         // bottom, and clamp horizontally.
-        let Some(chip) = self.collapsed_chip_rect(&fold_map, geo, opener) else {
+        let Some(chip) = self.collapsed_chip_rect(&fold_map, wrap, geo, opener) else {
             return; // no chip on screen (nested away) ⇒ nothing to anchor to
         };
         let code_left = geo.code_left();
         let x = chip.x.clamp(code_left, (bounds.x + bounds.width - width - 4.0).max(code_left));
-        let line_top = geo.row_y(fold_map.to_display_row(BufferRow(header)));
+        let line_top = self.row_top_y(geo, wrap, fold_map.to_display_row(BufferRow(header)));
         let below = line_top + line_h + 2.0;
         let y = if below + height <= bounds.y + bounds.height { below } else { (line_top - height - 2.0).max(bounds.y) };
         let rect = Rectangle { x, y, width, height };
@@ -3393,6 +3850,209 @@ impl<Message> Editor<'_, Message> {
             let ry = rect.y + pad + shown as f32 * line_h;
             let msg = format!("… {more} more line{}", if more == 1 { "" } else { "s" });
             self.draw_line(renderer, msg, Point::new(rect.x + pad, ry), Color { a: 0.6, ..text_color }, Alignment::Left, rect);
+        }
+    }
+
+    /// Visual-line keyboard navigation when soft word wrap is active:
+    /// Up/Down/PageUp/PageDown step by visual rows keeping a preferred
+    /// horizontal cell column; Home/End stop at the visual segment boundary
+    /// before falling through to logical line start/end on a second press.
+    ///
+    /// Omaspec addition to scrive 0.3.0.
+    fn wrap_nav(
+        &self,
+        state: &mut State,
+        fold_map: &FoldMap,
+        bounds: Rectangle,
+        line_h: f32,
+        key: &Key,
+        shift: bool,
+    ) -> Option<Action> {
+        let sel = self.doc.selections().newest();
+        let head = sel.head();
+        let to_action = |target: u32| {
+            if shift {
+                Action::DragSelect {
+                    granularity: Granularity::Char,
+                    origin: sel.tail(),
+                    head: target,
+                }
+            } else {
+                Action::PlaceCaret(target)
+            }
+        };
+        match key {
+            Key::Named(
+                named @ (Named::ArrowUp | Named::ArrowDown | Named::PageUp | Named::PageDown),
+            ) => {
+                let anchor_head = if !shift && !sel.is_empty() {
+                    match named {
+                        Named::ArrowUp | Named::PageUp => sel.start(),
+                        Named::ArrowDown | Named::PageDown => sel.end(),
+                        _ => head,
+                    }
+                } else {
+                    head
+                };
+                let (target, next_goal) = {
+                    let wrap = state.wrap.borrow();
+                    let total = wrap.total_visual_rows();
+                    if total == 0 {
+                        return None;
+                    }
+                    let (vrow, cur_cell) =
+                        self.offset_visual_pos(fold_map, Some(&wrap), anchor_head)?;
+                    let goal = state.wrap_goal_col.unwrap_or(cur_cell);
+                    let page = ((bounds.height / line_h).floor() as u32).max(1);
+                    match named {
+                        Named::ArrowUp => {
+                            if vrow == 0 {
+                                (0, None)
+                            } else {
+                                (self.hit_visual(fold_map, Some(&wrap), vrow - 1, goal), Some(goal))
+                            }
+                        }
+                        Named::ArrowDown => {
+                            if vrow + 1 >= total {
+                                (self.doc.buffer().len(), None)
+                            } else {
+                                (self.hit_visual(fold_map, Some(&wrap), vrow + 1, goal), Some(goal))
+                            }
+                        }
+                        Named::PageUp => {
+                            if vrow == 0 {
+                                (0, None)
+                            } else {
+                                (
+                                    self.hit_visual(
+                                        fold_map,
+                                        Some(&wrap),
+                                        vrow.saturating_sub(page),
+                                        goal,
+                                    ),
+                                    Some(goal),
+                                )
+                            }
+                        }
+                        Named::PageDown => {
+                            if vrow + 1 >= total {
+                                (self.doc.buffer().len(), None)
+                            } else {
+                                (
+                                    self.hit_visual(
+                                        fold_map,
+                                        Some(&wrap),
+                                        vrow.saturating_add(page).min(total - 1),
+                                        goal,
+                                    ),
+                                    Some(goal),
+                                )
+                            }
+                        }
+                        _ => return None,
+                    }
+                };
+                state.wrap_goal_col = next_goal;
+                Some(to_action(target))
+            }
+            Key::Named(named @ (Named::Home | Named::End)) => {
+                state.wrap_goal_col = None;
+                let buffer = self.doc.buffer();
+                let pt = buffer.offset_to_point(head);
+                let br = BufferRow(pt.row);
+                if fold_map.is_folded(br) || !crate::wrap::WrapIndex::row_wraps(fold_map, br) {
+                    return None;
+                }
+                let dr = fold_map.to_display_row(br);
+                let wrap_cols = {
+                    let wrap = state.wrap.borrow();
+                    if wrap.visual_count(dr) <= 1 {
+                        return None;
+                    }
+                    wrap.wrap_cols()
+                };
+                let line = buffer.line(pt.row);
+                let segs = crate::wrap::wrap_line(&line, wrap_cols, TAB);
+                let (sub, _) = crate::wrap::col_to_sub(&segs, &line, pt.col, TAB);
+                let row_start = buffer.point_to_offset(BufPoint::new(pt.row, 0));
+                match named {
+                    Named::Home if sub > 0 => {
+                        let target = row_start + segs[sub as usize].byte_start;
+                        (head != target).then(|| to_action(target))
+                    }
+                    Named::End if (sub as usize) + 1 < segs.len() => {
+                        let target =
+                            row_start + crate::wrap::visual_line_end_col(&segs, &line, sub);
+                        (head != target).then(|| to_action(target))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Draw a plain logical line split into wrapped visual segments `segs`
+    /// starting at visual row `first_vrow`.
+    ///
+    /// Omaspec addition to scrive 0.3.0.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_wrapped_row(
+        &self,
+        renderer: &mut iced::Renderer,
+        line: &str,
+        spans: Option<&[HighlightSpan]>,
+        segs: &[crate::wrap::WrapSeg],
+        first_vrow: u32,
+        geo: &Geo,
+        text_color: Color,
+        clip: Rectangle,
+    ) {
+        let (bounds, line_h) = (geo.bounds(), geo.line_h());
+        for (sub, seg) in segs.iter().enumerate() {
+            let y = geo.visual_row_y(first_vrow + sub as u32);
+            if y + line_h < bounds.y || y > bounds.y + bounds.height {
+                continue;
+            }
+            if seg.byte_start >= seg.byte_end {
+                continue;
+            }
+            match spans {
+                Some(spans) if !spans.is_empty() => {
+                    for span in spans {
+                        let lo = span.range.start.max(seg.byte_start);
+                        let hi = span.range.end.min(seg.byte_end);
+                        if lo >= hi {
+                            continue;
+                        }
+                        let text = &line[lo as usize..hi as usize];
+                        let abs_cell = display_map::expand(line, lo, TAB);
+                        let local_cell = abs_cell.saturating_sub(seg.cell_start);
+                        let x = geo.cell_x(local_cell as f32);
+                        let fg = span.style.fg;
+                        self.draw_line(
+                            renderer,
+                            crate::wrap::expand_tabs_from(text, abs_cell, TAB),
+                            Point::new(x, y),
+                            Color::from_rgb8(fg.r, fg.g, fg.b),
+                            Alignment::Left,
+                            clip,
+                        );
+                    }
+                }
+                _ => {
+                    let text = &line[seg.byte_start as usize..seg.byte_end as usize];
+                    let x = geo.cell_x(0.0);
+                    self.draw_line(
+                        renderer,
+                        crate::wrap::expand_tabs_from(text, seg.cell_start, TAB),
+                        Point::new(x, y),
+                        text_color,
+                        Alignment::Left,
+                        clip,
+                    );
+                }
+            }
         }
     }
 
@@ -4352,14 +5012,15 @@ mod tests {
         let text = vec!["x"; 100].join("\n");
         let doc = Document::new(&text).unwrap();
         let ed = Editor::new(&doc, |_: Action| ());
+        let fm = ed.fold_map();
         let bounds = Rectangle { x: 0.0, y: 0.0, width: 300.0, height: 200.0 };
         // scroll 0: last px 200 → row 20 + margin 8 = 28.
-        assert_eq!(ed.last_visible_row(bounds, 0.0, 10.0), 28);
+        assert_eq!(ed.last_visible_row(&fm, None, bounds, 0.0, 10.0), 28);
         // scrolled 50 rows (500 px): last row 70 + 8 = 78 (row units — the
         // ScrollAnchor currency).
-        assert_eq!(ed.last_visible_row(bounds, 50.0, 10.0), 78);
+        assert_eq!(ed.last_visible_row(&fm, None, bounds, 50.0, 10.0), 78);
         // scrolled past the end: clamps to the last row (line_count - 1 = 99).
-        assert_eq!(ed.last_visible_row(bounds, 500.0, 10.0), 99);
+        assert_eq!(ed.last_visible_row(&fm, None, bounds, 500.0, 10.0), 99);
     }
 
     #[test]
@@ -4444,13 +5105,13 @@ mod tests {
         let fm = ed.fold_map();
         let opener = doc.buffer().text().find('{').unwrap() as u32;
         // Hover the exact chip rect the painter uses.
-        let rect = ed.collapsed_chip_rect(&fm, &geo, opener).expect("collapsed header has a chip");
+        let rect = ed.collapsed_chip_rect(&fm, None, &geo, opener).expect("collapsed header has a chip");
         let center = Point::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
-        assert_eq!(ed.collapsed_chip_at(&geo, center), Some(opener), "hover over the chip finds it");
+        assert_eq!(ed.collapsed_chip_at(None, &geo, center), Some(opener), "hover over the chip finds it");
         // A point far right of the chip on the same row is off it.
-        assert_eq!(ed.collapsed_chip_at(&geo, Point::new(rect.x + rect.width + 200.0, center.y)), None);
+        assert_eq!(ed.collapsed_chip_at(None, &geo, Point::new(rect.x + rect.width + 200.0, center.y)), None);
         // A point on display row 0 ("x", no fold) resolves a fold-less row.
-        assert_eq!(ed.collapsed_chip_at(&geo, Point::new(center.x, 5.0)), None);
+        assert_eq!(ed.collapsed_chip_at(None, &geo, Point::new(center.x, 5.0)), None);
     }
 
     #[test]
@@ -4465,11 +5126,11 @@ mod tests {
         let ed = Editor::new(&doc, |_: Action| ());
         let geo = test_geo();
         let fm = ed.fold_map();
-        let rect = ed.collapsed_chip_rect(&fm, &geo, opener).expect("collapsed header has a chip");
+        let rect = ed.collapsed_chip_rect(&fm, None, &geo, opener).expect("collapsed header has a chip");
         let cy = rect.y + rect.height / 2.0;
         // The `…` chip is still the expand target.
         assert_eq!(
-            ed.collapsed_chip_at(&geo, Point::new(rect.x + rect.width / 2.0, cy)),
+            ed.collapsed_chip_at(None, &geo, Point::new(rect.x + rect.width / 2.0, cy)),
             Some(opener),
         );
         // The box ends at the closer: `a {`(3) + ` … `(4) + `}`(1) ≈ 8 cells, far
@@ -4481,7 +5142,7 @@ mod tests {
             rect.width
         );
         assert_eq!(
-            ed.collapsed_chip_at(&geo, Point::new(geo.cell_x(16.0), cy)),
+            ed.collapsed_chip_at(None, &geo, Point::new(geo.cell_x(16.0), cy)),
             None,
             "text after the closing brace is not part of the fold's hover area"
         );
@@ -4563,18 +5224,18 @@ mod tests {
 
         // The one shared anchor must be display-space: row 2 × 10 px, NOT buffer
         // row 5 × 10 px — so a popup below a fold sits at the right height.
-        let (x, top, bottom) = ed.popup_anchor(&fm, &geo, head);
+        let (x, top, bottom) = ed.popup_anchor(&fm, None, &geo, head);
         assert_eq!((top, bottom), (20.0, 30.0), "display row 2, not buffer row 5");
         assert_eq!(x, 56.0, "gutter 50 + TEXT_PAD 6 + col 0");
 
         // Both testable panels consume it: the completion flips below-first…
         let list = PopupList { items: vec![], filtered: vec![], selected: 0, anchor: head };
-        let (origin, _) = ed.popup_layout(&list, &geo);
+        let (origin, _) = ed.popup_layout(&list, None, &geo);
         assert_eq!(origin.y, 30.0, "completion sits below the DISPLAY row");
         // …the hover above-first. (The signature box calls the same
         // popup_anchor by construction.)
         let info = HoverInfo { markdown: "hi".into(), range: head..head + 4 };
-        let l = ed.hover_layout(&info, &geo);
+        let l = ed.hover_layout(&info, None, &geo);
         assert_eq!(l.rect.y, top - l.rect.height, "hover sits above the DISPLAY row");
     }
 
@@ -4591,11 +5252,11 @@ mod tests {
             l.lines.iter().flatten().flat_map(|(t, _)| t.split_whitespace().map(str::to_owned)).collect()
         };
         let narrow = Geo::new(Rectangle { x: 0.0, y: 0.0, width: 300.0, height: 600.0 }, 50.0, 10.0, 10.0, 0.0, ScrollAnchor::TOP);
-        let l = ed.hover_layout(&info, &narrow);
+        let l = ed.hover_layout(&info, None, &narrow);
         assert!(l.rect.x + l.rect.width <= 300.0, "{:?}", l.rect);
         assert_eq!(words(&l), text.split_whitespace().collect::<Vec<_>>());
         // With room, the card is as wide as before: 60 characters.
-        let l = ed.hover_layout(&info, &test_geo());
+        let l = ed.hover_layout(&info, None, &test_geo());
         assert_eq!(l.rect.width, 60.0 * 10.0 + 16.0);
         assert_eq!(words(&l), text.split_whitespace().collect::<Vec<_>>());
     }
@@ -4623,7 +5284,7 @@ mod tests {
         for off in [0, inline_open + 1, close, block_open, tail, after] {
             let p = fm.display_position(buffer, off, TAB).expect("landable offset");
             let pos = Point::new(ed.offset_screen_x(&fm, &geo, off), geo.row_y(p.row) + 5.0);
-            assert_eq!(ed.hit_test(&geo, pos), off, "offset {off} round-trips");
+            assert_eq!(ed.hit_test(None, &geo, pos), off, "offset {off} round-trips");
         }
     }
 
@@ -4697,5 +5358,122 @@ mod tests {
         assert_eq!(ed.max_line_px(10.0, 20.0, two_rows, 0.0), 2.0 * 10.0, "only visible rows count");
         // Scrolled down 2 rows to the wide line, the range adapts up.
         assert_eq!(ed.max_line_px(10.0, 20.0, two_rows, 2.0), 200.0 * 10.0);
+    }
+
+    #[test]
+    fn word_wrap_geometry_hit_test_scrollbars_and_visual_nav() {
+        // Omaspec addition to scrive 0.3.0: pin soft-wrap hit-testing,
+        // horizontal-scrollbar suppression, visual row scroll range, and
+        // visual-line keyboard navigation.
+        let text = "Alice -> Bob : hello world from omaspec\nshort\n";
+        let mut doc = Document::new(text).unwrap();
+        // Advance 10, line_h 10, gutter 50, text pad 6, scrollbar 12:
+        // bounds width 178 -> wrap_cols = floor((178 - 50 - 6 - 12)/10) = 11 cols.
+        let bounds = Rectangle { x: 0.0, y: 0.0, width: 178.0, height: 30.0 };
+        let mut st = State::default();
+        st.metrics.advance = 10.0;
+        st.metrics.line_height = 10.0;
+        {
+            let ed = Editor::new(&doc, |_: Action| ()).word_wrap(true);
+            let fm = ed.fold_map();
+            let wrap = ed.ensure_wrap(&st, &fm, bounds, 10.0).expect("wrap active");
+            assert!(wrap.total_visual_rows() > 3, "line 0 wraps across several visual rows");
+            // No horizontal scroll or hscrollbar when word wrap is on.
+            assert_eq!(ed.max_scroll_x(&fm, Some(&wrap), bounds, 10.0, 10.0, 0.0), 0.0);
+            assert!(ed.hscrollbar(&fm, Some(&wrap), bounds, 10.0, 10.0, 0.0, 0.0).is_none());
+            // Vertical scrollbar reflects wrapped visual rows.
+            assert!(ed.max_scroll_rows(&fm, Some(&wrap), bounds.height, 10.0) > 0.0);
+            // Round-trip every offset on the wrapped line and the following short line.
+            let geo = ed.geo(&st, bounds);
+            for off in 0..=doc.buffer().len() {
+                let (x, y) = ed.offset_visual_xy(&fm, Some(&wrap), &geo, off).expect("visible offset");
+                let hit = ed.hit_test(Some(&wrap), &geo, Point::new(x, y + 5.0));
+                assert_eq!(hit, off, "offset {off} round-trips under word wrap");
+            }
+        }
+
+        // Visual ArrowDown moves from sub-row 0 to sub-row 1 on the SAME logical line.
+        doc.set_selections(scrive_core::SelectionSet::new(3));
+        let off1 = {
+            let ed = Editor::new(&doc, |_: Action| ()).word_wrap(true);
+            let fm = ed.fold_map();
+            let down = ed.wrap_nav(&mut st, &fm, bounds, 10.0, &Key::Named(Named::ArrowDown), false);
+            let Some(Action::PlaceCaret(off1)) = down else {
+                panic!("expected PlaceCaret from ArrowDown, got {down:?}");
+            };
+            assert_eq!(doc.buffer().offset_to_point(off1).row, 0, "still on logical row 0");
+            assert!(off1 > 3, "advanced to next visual segment ({off1})");
+            off1
+        };
+
+        // Pressing Home mid-segment jumps to visual segment start; pressing Home
+        // again returns None so the editor falls through to logical LineStart.
+        doc.set_selections(scrive_core::SelectionSet::new(off1));
+        let seg_start = {
+            let ed = Editor::new(&doc, |_: Action| ()).word_wrap(true);
+            let fm = ed.fold_map();
+            let home1 = ed.wrap_nav(&mut st, &fm, bounds, 10.0, &Key::Named(Named::Home), false);
+            let Some(Action::PlaceCaret(seg_start)) = home1 else {
+                panic!("expected visual Home on continuation row, got {home1:?}");
+            };
+            assert!(seg_start > 0 && seg_start < off1);
+            seg_start
+        };
+        doc.set_selections(scrive_core::SelectionSet::new(seg_start));
+        {
+            let ed = Editor::new(&doc, |_: Action| ()).word_wrap(true);
+            let fm = ed.fold_map();
+            assert_eq!(
+                ed.wrap_nav(&mut st, &fm, bounds, 10.0, &Key::Named(Named::Home), false),
+                None,
+                "second Home falls through to logical LineStart"
+            );
+        }
+
+        // Shift+ArrowDown extends selection visually.
+        doc.set_selections(scrive_core::SelectionSet::new(2));
+        {
+            let ed = Editor::new(&doc, |_: Action| ()).word_wrap(true);
+            let fm = ed.fold_map();
+            let ext = ed.wrap_nav(&mut st, &fm, bounds, 10.0, &Key::Named(Named::ArrowDown), true);
+            assert!(matches!(ext, Some(Action::DragSelect { origin: 2, head, .. }) if head > 2));
+        }
+    }
+
+    #[test]
+    fn word_wrap_headless_draw_stays_within_draw_budget() {
+        // Omaspec addition to scrive 0.3.0: headless draw with word wrap on,
+        // long lines, and Ctrl+A selection stays O(viewport) and does not panic.
+        use iced::advanced::{clipboard, mouse, renderer};
+        use iced::{Font, Pixels, Point as IPoint, Size};
+        use iced_runtime::user_interface::{Cache, UserInterface};
+
+        let long = "Alice -> Bob : a moderately long message that wraps several times across a narrow pane\n";
+        let text = long.repeat(200);
+        let mut doc = Document::new(&text).unwrap();
+        doc.select_all();
+        iced_tiny_skia::graphics::text::font_system()
+            .write()
+            .expect("font system lock")
+            .load_font(std::borrow::Cow::Borrowed(crate::CODICON_FONT));
+        let mut r = iced_renderer::fallback::Renderer::Secondary(
+            iced_tiny_skia::Renderer::new(Font::default(), Pixels(14.0)),
+        );
+        let (w, h) = (320.0_f32, 240.0_f32);
+        let cursor = mouse::Cursor::Available(IPoint::new(w / 2.0, h / 2.0));
+        let element: iced::Element<'_, (), iced::Theme, iced::Renderer> =
+            Editor::new(&doc, |_: Action| ()).word_wrap(true).into();
+        let mut ui = UserInterface::build(element, Size::new(w, h), Cache::new(), &mut r);
+        let mut msgs: Vec<()> = Vec::new();
+        ui.update(
+            &[iced::Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now()))],
+            cursor,
+            &mut r,
+            &mut clipboard::Null,
+            &mut msgs,
+        );
+        ui.draw(&mut r, &iced::Theme::Dark, &renderer::Style::default(), cursor);
+        let rows = draw_budget::rows();
+        assert!((2..200).contains(&rows), "wrapped draw visited {rows} rows — expected O(viewport)");
     }
 }

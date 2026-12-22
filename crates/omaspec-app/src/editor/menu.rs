@@ -504,6 +504,7 @@ impl App {
             Command::LanguagePlantUml => doc.language == omaspec_core::Language::PlantUml,
             Command::LanguageMermaid => doc.language == omaspec_core::Language::Mermaid,
             Command::Motion => self.look.motion,
+            Command::WordWrap => self.look.word_wrap,
             Command::KeepBands => self.look.bands,
             Command::JsonLayout => self.look.views.nested,
             Command::StateTable => self.look.views.table,

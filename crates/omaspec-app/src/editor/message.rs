@@ -207,6 +207,8 @@ pub enum Command {
     Suggest,
     /// The caret glides and the list arrives, or both stand at once.
     Motion,
+    /// Wrap long lines in the text editor to fit the pane.
+    WordWrap,
     /// The headings of a long diagram kept in sight at the pane's edge.
     KeepBands,
     /// JSON and YAML diagrams as a tree, or nested.
@@ -469,6 +471,7 @@ pub(super) fn window_key(key: &Key, mods: Modifiers, mode: Mode) -> Option<Comma
             "-" => Some(Command::ZoomOut),
             "0" => Some(Command::ActualSize),
             "f" => Some(Command::Fit),
+            "z" if !mods.shift() => Some(Command::WordWrap),
             _ => None,
         },
         _ => None,

@@ -377,6 +377,13 @@ pub const TABLE: &[Entry] = &[
         .menu(Diagram)
         .tool(6)
         .at(Spot::Diagram),
+    cmd(
+        "Word wrap in the editor: on or off",
+        "Alt+Z",
+        Command::WordWrap,
+    )
+    .menu(View)
+    .short("Word wrap"),
     cmd("Motion in the editor: on or off", "", Command::Motion)
         .menu(View)
         .short("Motion in the editor"),

@@ -24,7 +24,7 @@
 //! close tab, Ctrl+PageDown/PageUp next/previous tab, Ctrl+B sidebar
 //! on/off, Ctrl+Alt+arrows move between the project, the editor and the
 //! diagram, Ctrl+Q quit, Alt+= / Alt+- zoom the diagram, Alt+0 100 %,
-//! Alt+F fit. The
+//! Alt+F fit, Alt+Z word wrap. The
 //! editor's own: Ctrl+F find, Ctrl+H replace, Ctrl+/ comment, F8 next
 //! finding, Ctrl+Z undo.
 
@@ -482,6 +482,7 @@ impl App {
             palette,
             look: Look {
                 motion: session.motion,
+                word_wrap: session.word_wrap,
                 bands: session.bands,
                 views: crate::worker::Views {
                     nested: session.nested,

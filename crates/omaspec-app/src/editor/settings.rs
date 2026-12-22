@@ -223,6 +223,12 @@ impl App {
                 self.outline_shown,
                 Command::Outline,
             ),
+            switch(
+                "Word wrap",
+                "Wrap long lines in the text editor to fit the pane (Alt+Z)",
+                self.look.word_wrap,
+                Command::WordWrap,
+            ),
             Space::new().height(6),
             heading("Diagram defaults"),
             switch(

@@ -208,6 +208,8 @@ pub struct CodeEditor {
     /// Omaspec addition to scrive 0.3.0: the caret glides and the completion
     /// list arrives.
     motion: bool,
+    /// Omaspec addition to scrive 0.3.0: soft word wrap at the pane edge.
+    word_wrap: bool,
     /// The off-thread parallel highlight sweep — `Some` for a large document
     /// (`PARALLEL_MIN_BYTES`), `None` for small ones (the synchronous path). Owned
     /// here so a batteries-included host gets large-document highlighting for free.
@@ -316,6 +318,7 @@ impl CodeEditor {
             markers: Vec::new(),
             tints: Vec::new(),
             motion: true,
+            word_wrap: false,
             hl_pool: None,
         }
     }
@@ -532,6 +535,21 @@ impl CodeEditor {
     /// Omaspec addition to scrive 0.3.0.
     pub fn set_motion(&mut self, on: bool) {
         self.motion = on;
+    }
+
+    /// Whether long lines soft-wrap to the editor's viewport width.
+    ///
+    /// Omaspec addition to scrive 0.3.0.
+    pub fn set_word_wrap(&mut self, on: bool) {
+        self.word_wrap = on;
+    }
+
+    /// Whether soft word wrap is currently enabled.
+    ///
+    /// Omaspec addition to scrive 0.3.0.
+    #[must_use]
+    pub fn word_wrap(&self) -> bool {
+        self.word_wrap
     }
 
     /// The gutter marks set last.
@@ -1002,6 +1020,7 @@ impl CodeEditor {
             .line_markers(&self.markers)
             .tints(&self.tints)
             .motion(self.motion)
+            .word_wrap(self.word_wrap)
             .popup(popup)
             .snippet_active(self.snippet.is_some())
             .signature(self.signature.as_ref())

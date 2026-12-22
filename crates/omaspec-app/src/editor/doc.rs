@@ -46,6 +46,8 @@ pub struct Look {
     /// The caret glides and the list of what could be written arrives;
     /// off, both stand in their place at once.
     pub motion: bool,
+    /// Long lines wrap to fit the text editor pane without altering the text.
+    pub word_wrap: bool,
     /// The headings of a long diagram stay in sight at the pane's edge
     /// (REQ-073): a sequence diagram's participants, a Gantt chart's tasks.
     pub bands: bool,
@@ -63,6 +65,7 @@ impl Look {
             font,
             marks: MarkColors::new(palette, tweaks),
             motion: true,
+            word_wrap: false,
             bands: true,
             views: crate::worker::Views::default(),
         }
@@ -281,6 +284,7 @@ impl Doc {
         let saved = editor.document().text().into_owned();
         let mut editor = editor;
         editor.set_motion(look.motion);
+        editor.set_word_wrap(look.word_wrap);
         let views = look.views;
         let mut doc = Self {
             key,
@@ -573,6 +577,7 @@ impl Doc {
     pub fn set_look(&mut self, look: &Look) {
         self.editor.set_theme(look.tokens.clone());
         self.editor.set_motion(look.motion);
+        self.editor.set_word_wrap(look.word_wrap);
         self.paper.views = look.views;
         self.tones = look.tones;
         self.marks = look.marks;

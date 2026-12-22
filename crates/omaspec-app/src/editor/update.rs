@@ -844,6 +844,7 @@ impl App {
                 self.render(key, false)
             }
             Command::Motion => self.toggle_motion(),
+            Command::WordWrap => self.toggle_word_wrap(),
             Command::KeepBands => self.toggle_bands(),
             Command::JsonLayout => self.toggle_json_layout(),
             Command::Outline => self.toggle_outline(),

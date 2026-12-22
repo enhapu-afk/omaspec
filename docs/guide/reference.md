@@ -54,6 +54,7 @@ omaspec ~/diagrams           # with that folder in the sidebar
 | Ctrl+B, Ctrl+Q | project tree on/off, quit |
 | Ctrl+Alt+arrows | move between the project, the editor and the diagram |
 | Alt+=, Alt+-, Alt+0, Alt+F | zoom the diagram, 100 %, fit |
+| Alt+Z | word wrap in the text editor on/off (*View → Word wrap* or *Settings*) |
 | click, Alt+Left | into a linked state or a tile of a map, and back out |
 | Shift+click | focus on a box and its neighbors; on paper, end it |
 | right click | a menu of the actions for what is under the pointer: in the diagram the box or the line there, in the text the caret; the arrows and Enter work in it |
@@ -530,6 +531,8 @@ The colors are the theme's; `name`, `event`, `guard` and `action` under `[syntax
 
 The caret glides to where it goes, and the list comes up rather than standing there at
 once; *Motion in the editor: on or off* in View turns both off, and stays off.
+*Word wrap* (`Alt+Z`, also in *View* and *Settings*) wraps long lines to the text pane's
+width without altering the file, and stays as left in the session.
 
 A long diagram keeps its headings in sight as it scrolls past them: a sequence
 diagram's participants stay at the top of the pane over the messages under them, each

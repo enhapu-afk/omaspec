@@ -55,6 +55,7 @@ pub mod metrics;
 pub mod motion;
 pub mod popup;
 pub mod tint;
+mod wrap;
 
 pub use code_editor::{CodeEditor, Event};
 pub use editor::{default_autoscroll_margin, Action, Editor, LineMarker, SCROLLBAR_WIDTH};

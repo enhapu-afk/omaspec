@@ -107,6 +107,7 @@ impl Command {
             | Command::Copy
             | Command::Paste
             | Command::Motion
+            | Command::WordWrap
             | Command::KeepBands
             | Command::JsonLayout
             | Command::StateTable

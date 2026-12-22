@@ -115,6 +115,7 @@ impl App {
         self.theme = ui::iced_theme(&self.theme_name, &palette);
         self.look = Look {
             motion: self.look.motion,
+            word_wrap: self.look.word_wrap,
             bands: self.look.bands,
             views: self.look.views,
             ..Look::new(&palette, &omarchy.tweaks, self.font)
