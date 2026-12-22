@@ -776,3 +776,43 @@ fn note_on_robust_row_is_refused() {
     assert!(err.refused, "expected refused error, got {err:?}");
     assert_eq!(err.line, Some(4));
 }
+
+/// REQ-236: `#Color` on `concise` and `rectangle` timing states colors the bar
+/// fill, never the label ink, across initial, quoted, unquoted, and
+/// simultaneous states.
+#[test]
+fn concise_and_rectangle_colored_bars_keep_readable_label_ink() {
+    let src = "@startuml\n\
+        concise \"Regulator\" as R\n\
+        rectangle \"Bus\" as B\n\
+        R is Init #E8F4FD\n\
+        @0\n\
+        R is \"Steady\" #E8F4FD\n\
+        B is Warm #E8F4FD\n\
+        @50\n\
+        R is Active #E8F4FD\n\
+        B is {Read,Write} #LightGreen\n\
+        @100\n\
+        R is Done\n\
+        @enduml\n";
+    let svg = crate::render(src).unwrap();
+    assert!(svg.contains("fill=\"#E8F4FD\""), "{svg}");
+    assert!(svg.contains("fill=\"#90EE90\""), "{svg}");
+
+    for label in ["Init", "Steady", "Warm", "Active", "Read", "Write", "Done"] {
+        let needle = format!(">{label}</tspan>");
+        let at = svg
+            .find(&needle)
+            .unwrap_or_else(|| panic!("missing `{label}` in {svg}"));
+        let open = svg[..at].rfind("<tspan").expect("opening tspan");
+        let tag = &svg[open..at];
+        assert!(
+            tag.contains("fill=\"#000000\""),
+            "label `{label}` should use dark state ink, got `{tag}`"
+        );
+        assert!(
+            !tag.contains("fill=\"#E8F4FD\"") && !tag.contains("fill=\"#90EE90\""),
+            "label `{label}` must not match its bar fill: `{tag}`"
+        );
+    }
+}

@@ -748,24 +748,21 @@ fn paint_row(
                     Layer::Frames,
                     (x - 4.0, y, w, h),
                     3.0,
-                    Some(mark.color.or(ks.fill).unwrap_or(skin.box_fill)),
+                    Some(mark.color.or(row.fill).or(ks.fill).unwrap_or(skin.box_fill)),
                     Some(border),
                 );
                 paint_hatch(canvas, (x - 4.0, y, w, h), border);
             }
             _ => {
-                let text = block(
-                    &mark.name,
-                    colored(state_font, mark.color),
-                    family,
-                    mark.line,
-                )?;
+                // `mark.color` tints the box fill, not the label ink (REQ-236).
+                let fill = mark.color.or(row.fill).or(ks.fill).unwrap_or(skin.box_fill);
+                let text = block(&mark.name, state_font, family, mark.line)?;
                 let y = lane.body + (body - text.height) / 2.0;
                 canvas.rect(
                     Layer::Frames,
                     (x - 4.0, y - 3.0, text.width + 8.0, text.height + 6.0),
                     3.0,
-                    Some(mark.color.or(ks.fill).unwrap_or(skin.box_fill)),
+                    Some(fill),
                     Some(Stroke::new(ks.border.unwrap_or(skin.box_border), 1.0)),
                 );
                 canvas.text(Layer::Front, &text, (x, y), Align::Left);
@@ -1135,7 +1132,8 @@ fn paint_boxes(
             StateKind::Simultaneous(items) => {
                 let n = items.len().max(1) as f32;
                 let band_h = height / n;
-                let font = colored(state_font, state.mark.color);
+                // Keep state text ink distinct from the bar fill (REQ-236).
+                let font = state_font;
                 for (i, item) in items.iter().enumerate() {
                     let by = y + i as f32 * band_h;
                     canvas.rect(
@@ -1433,7 +1431,7 @@ fn paint_analog(
         let value = state.mark.name.parse().unwrap_or(low);
         paint_mark(
             canvas,
-            state_font,
+            colored(state_font, state.mark.color),
             family,
             &state.mark,
             at(axis, state.time) + 4.0,
@@ -1484,11 +1482,10 @@ fn paint_mark(
     name: Name,
 ) -> Result<(), Declined> {
     let mut y = y;
-    let font = colored(base_font, mark.color);
     let text = match name {
         Name::None => None,
-        Name::Whole => Some(block(&mark.name, font, family, mark.line)?),
-        Name::Within(room) => fitted(&mark.name, room, font, family, mark.line)?,
+        Name::Whole => Some(block(&mark.name, base_font, family, mark.line)?),
+        Name::Within(room) => fitted(&mark.name, room, base_font, family, mark.line)?,
     };
     if let Some(text) = text {
         canvas.text(Layer::Front, &text, (x, y), Align::Center);

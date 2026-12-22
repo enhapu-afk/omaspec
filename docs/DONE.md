@@ -7275,3 +7275,9 @@ was open.
       callbacks with arguments or tooltips so `mmdr` never turns them into
       extra nodes either (`mermaid_flow.rs`, `lint.rs`, `mermaid.rs`,
       `layered/reading.rs`).
+- [x] Keep readable label ink on `#Color`-filled PlantUML `concise` and
+      `rectangle` timing bars (2026-12-22, REQ-236): `timing/draw.rs` no longer
+      tints bar label text to `mark.color` across initial states, normal bars,
+      and simultaneous `{A,B}` bands, so labels stay dark on light fills in
+      plain and `--look light` renders/plays and adapt cleanly in `--look dark`
+      via `legible::repair` (`timing/draw.rs`, `timing/tests.rs`, `legible.rs`).

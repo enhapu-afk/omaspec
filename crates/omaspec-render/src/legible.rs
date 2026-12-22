@@ -504,7 +504,7 @@ fn attribute(tag: &str, name: &str, turns: &HashMap<Color, Color>) -> String {
 mod tests {
     use super::*;
     use crate::{Config, Language, Renderer};
-    use omaspec_core::skin::{self, DARK, Pack};
+    use omaspec_core::skin::{self, DARK, LIGHT, Pack};
 
     fn drawn(source: &str) -> String {
         let mut renderer = Renderer::new(&Config {
@@ -512,6 +512,13 @@ mod tests {
             ..Config::default()
         });
         renderer.render(source, Language::PlantUml).unwrap().svg
+    }
+
+    /// `code` with Omaspec's light look laid over it.
+    fn light(code: &str) -> String {
+        let (range, text) =
+            skin::edit(code, Language::PlantUml, Some(Pack::Omarchy), &LIGHT).unwrap();
+        format!("{}{text}{}", &code[..range.start], &code[range.end..])
     }
 
     /// `code` with Omaspec's dark look laid over it.
@@ -811,6 +818,61 @@ mod tests {
                     "class {words}: contrast {:.2} < {TEXT}",
                     pair.ratio()
                 );
+            }
+        }
+    }
+
+    /// REQ-236: `concise` and `rectangle` timing bars with `#Color` keep
+    /// readable label ink across plain, light, and dark looks.
+    #[test]
+    fn concise_timing_bar_labels_stay_legible_in_plain_light_and_dark_looks() {
+        let code = concat!(
+            "@startuml\n",
+            "concise \"Regulator\" as R\n",
+            "rectangle \"Bus\" as B\n",
+            "R is Init #E8F4FD\n",
+            "@0\n",
+            "R is \"Steady\" #E8F4FD\n",
+            "B is Warm #E8F4FD\n",
+            "@50\n",
+            "R is Active #E8F4FD\n",
+            "B is {Read,Write} #LightGreen\n",
+            "@100\n",
+            "R is Done\n",
+            "@enduml\n",
+        );
+        let plain_svg = drawn(code);
+        let light_svg = drawn(&light(code));
+        let dark_svg = drawn(&dark(code));
+
+        // Plain and light looks keep the requested light bar fill with dark ink.
+        assert!(plain_svg.contains("fill=\"#E8F4FD\""), "{plain_svg}");
+        assert!(light_svg.contains("fill=\"#E8F4FD\""), "{light_svg}");
+        // Dark look turns the light fill dark so the look's light text reads.
+        assert!(!dark_svg.contains("fill=\"#E8F4FD\""), "{dark_svg}");
+
+        for (mode, svg) in [
+            ("plain", &plain_svg),
+            ("light", &light_svg),
+            ("dark", &dark_svg),
+        ] {
+            let pairs = contrast::pairs(svg).unwrap();
+            for label in ["Init", "Steady", "Warm", "Active", "Read", "Write", "Done"] {
+                let matching: Vec<_> = pairs
+                    .iter()
+                    .filter(|p| matches!(&p.kind, Kind::Text(w) if w == label))
+                    .collect();
+                assert!(
+                    !matching.is_empty(),
+                    "{mode}: expected `{label}` in contrast pairs"
+                );
+                for pair in matching {
+                    assert!(
+                        pair.ratio() >= TEXT,
+                        "{mode}: `{label}` contrast {:.2} < {TEXT} ({pair:?})",
+                        pair.ratio()
+                    );
+                }
             }
         }
     }
