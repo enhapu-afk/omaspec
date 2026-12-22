@@ -233,4 +233,51 @@ mod tests {
         lines.sort();
         assert_eq!(lines, [2, 3, 5, 6, 7]);
     }
+
+    /// REQ-233 (mermaid#9493): Mermaid state diagrams with `<hr>` variants
+    /// render natively (inside `as_mermaid`) to valid SVG with actual
+    /// horizontal `<path>` rules and export to PNG without errors.
+    #[test]
+    fn hr_in_state_diagram_renders_natively_and_exports_to_png() {
+        for (tag, expected_rules) in [
+            ("<hr>", 1usize),
+            ("<hr/>", 1),
+            ("<hr />", 1),
+            ("<hr><hr/>", 2),
+        ] {
+            let source = format!("stateDiagram-v2\n    [*] --> Still : In{tag}Out\n");
+            assert!(
+                crate::mermaid::coverage(&source).unwrap().is_none(),
+                "{tag} should draw natively"
+            );
+            let svg = crate::mermaid::render(&source).unwrap();
+            assert!(!svg.contains("<hr"), "{tag}: raw <hr> leaked into SVG");
+            assert!(
+                !svg.contains(">----<"),
+                "{tag}: must draw an SVG rule path, not literal dashes: {svg}"
+            );
+            assert!(svg.contains(">In</tspan>") && svg.contains(">Out</tspan>"));
+            assert!(!svg.contains("InOut"));
+            let mut rules = 0usize;
+            let mut rest = svg.as_str();
+            while let Some(at) = rest.find("<path d=\"M") {
+                rest = &rest[at + 10..];
+                let end = rest.find('"').unwrap();
+                if rest[..end].contains('H') {
+                    rules += 1;
+                }
+            }
+            assert_eq!(
+                rules, expected_rules,
+                "{tag}: expected {expected_rules} horizontal rule path(s) in {svg}"
+            );
+            let png = crate::export::export(
+                &svg,
+                crate::export::Format::Png,
+                &crate::export::Options::default(),
+            )
+            .unwrap_or_else(|e| panic!("{tag}: PNG export failed: {e}"));
+            assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "{tag}: valid PNG");
+        }
+    }
 }

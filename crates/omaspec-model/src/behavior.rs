@@ -219,14 +219,40 @@ fn scenario_lines(d: &sequence::Diagram) -> Vec<String> {
     lines
 }
 
-/// A label as text: line breaks as spaces, runs of spaces as one.
+/// A label as text: line breaks (`\n`, `<br>`) and horizontal rules (`<hr>`)
+/// as spaces, runs of spaces as one.
 pub(crate) fn plain(text: &str) -> String {
-    text.replace("\\n", " ")
-        .replace("<br/>", " ")
-        .replace("<br>", " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if rest.starts_with("\\n") {
+            out.push(' ');
+            rest = &rest[2..];
+            continue;
+        }
+        if c == '<'
+            && let Some(close) = rest.find('>')
+        {
+            let inner = rest[1..close].trim();
+            let name_len = inner
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric())
+                .count();
+            let after = &inner[name_len..];
+            let valid_sep = after.is_empty() || after.starts_with(['/', ' ', '\t']);
+            if valid_sep
+                && (inner[..name_len].eq_ignore_ascii_case("br")
+                    || inner[..name_len].eq_ignore_ascii_case("hr"))
+            {
+                out.push(' ');
+                rest = &rest[close + 1..];
+                continue;
+            }
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]

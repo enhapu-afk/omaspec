@@ -93,13 +93,9 @@ impl State {
 }
 
 /// A state's long name where it differs from `name`, on one line: PlantUML's
-/// `\n` and Mermaid's `<br>` as spaces, runs of spaces as one.
+/// `\n` and Mermaid's `<br>` / `<hr>` as spaces, runs of spaces as one.
 fn long_name(label: &str, name: &str) -> Option<String> {
-    let flat = label
-        .replace("\\n", " ")
-        .replace("<br/>", " ")
-        .replace("<br>", " ");
-    let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat = behavior::plain(label);
     (!flat.is_empty() && flat != name).then_some(flat)
 }
 

@@ -641,6 +641,11 @@ pub fn block(text: &str, font: Font, family: Family) -> Result<Block, String> {
             let reading = READING.get();
             let creole = reading == Reading::PlantUml;
             for piece in split_lines(line) {
+                if is_hr_line(piece) && reading != Reading::Data {
+                    counts.clear();
+                    lines.push(ruled(Rule::Single, "", font, family)?);
+                    continue;
+                }
                 if let Some((rule, title)) = rule(piece, several).filter(|_| creole) {
                     counts.clear();
                     lines.push(ruled(rule, title, font, family)?);
@@ -687,6 +692,17 @@ pub fn block(text: &str, font: Font, family: Family) -> Result<Block, String> {
     }
     flush(&mut lines, &mut rows)?;
     Ok(stack(lines))
+}
+
+/// Whether `piece` is a standalone HTML horizontal-rule tag (`<hr>`, `<hr/>`,
+/// `<hr />`, case-insensitively), used by Mermaid state labels (REQ-233).
+fn is_hr_line(piece: &str) -> bool {
+    let t = piece.trim();
+    let Some(inner) = t.strip_prefix('<').and_then(|s| s.strip_suffix('>')) else {
+        return false;
+    };
+    let inner = inner.trim().trim_end_matches('/').trim();
+    inner.eq_ignore_ascii_case("hr")
 }
 
 /// How the words drawn are read.

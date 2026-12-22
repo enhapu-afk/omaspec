@@ -1840,17 +1840,27 @@ fn paint_labels(
         }
         canvas.part(&names.edge(path, slot), |canvas| {
             let before = canvas.tie(lines.get(slot).copied());
-            canvas.text(Layer::Front, &edge.label, edge.label_at, Align::Left);
+            if edge.label.lines.iter().any(|l| l.rule.is_some()) {
+                canvas.text(
+                    Layer::Front,
+                    &edge.label,
+                    (edge.label_at.0 + edge.label.width / 2.0, edge.label_at.1),
+                    Align::Center,
+                );
+            } else {
+                canvas.text(Layer::Front, &edge.label, edge.label_at, Align::Left);
+            }
             canvas.tie(before);
         });
     }
     for (note, part) in scene.notes.iter().zip(note_parts(scene, path, names)) {
         canvas.part(&part, |canvas| {
-            canvas.text(
+            canvas.text_across(
                 Layer::Front,
                 &note.text,
                 (note.x + NOTE_PAD, note.y + NOTE_PAD),
                 Align::Left,
+                (note.x + 1.0, note.x + note.w - 1.0),
             );
         });
     }

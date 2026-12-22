@@ -7305,3 +7305,14 @@ was open.
       classes after `;`, and `omaspec-core/src/outline.rs` nests indented and
       multi-line mind map items cleanly (`source.rs`, `tree/parse.rs`,
       `outline.rs`).
+- [x] Draw `<hr>` as a horizontal dividing rule in Mermaid state diagrams
+      (2026-12-22, REQ-233, mermaid-js/mermaid#9493): `state/lower.rs` lowers
+      `<hr>`, `<hr/>`, `<hr />`, `<HR>`, and consecutive `<hr><hr/>` tags into
+      standalone `<hr>` lines (while keeping literal `----` and `&lt;hr&gt;`
+      escaped), `text.rs` renders standalone `<hr>` lines as `Rule::Single`
+      SVG `<path>` rules even under `as_mermaid`, `state/draw.rs` centers
+      transition labels containing rules and spans note rules across the note
+      box, and `omaspec-model` (`behavior.rs`, `label.rs`, `lib.rs`, `diff.rs`,
+      `convert/mod.rs`) normalizes `<hr>` variants cleanly without splitting
+      triggers on the `/` inside `<hr/>` (`text.rs`, `state/{lower,draw}.rs`,
+      `mermaid/state.rs`, `omaspec-model`).

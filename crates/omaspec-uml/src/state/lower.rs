@@ -349,10 +349,11 @@ fn looks(chart: &Chart) -> HashMap<usize, Look> {
 }
 
 /// Words as Mermaid writes them, in the engine's markup: `<br>` breaks
-/// the line, `<b>` and `<i>` (`<strong>`, `<em>`) are bold and italic,
-/// other tags go, entity codes (`#quot;`, `&amp;`, `#9829;`) are their
-/// characters, and what is markup to PlantUML (`**`, `//`, `--`, `""`,
-/// `__`, `<color>`, `[[…]]`, `\n`) is drawn as it stands.
+/// the line, `<hr>` draws a horizontal rule (`<hr>` on its own line),
+/// `<b>` and `<i>` (`<strong>`, `<em>`) are bold and italic, other tags
+/// go, entity codes (`#quot;`, `&amp;`, `#9829;`) are their characters,
+/// and what is markup to PlantUML (`**`, `//`, `--`, `""`, `__`,
+/// `<color>`, `[[…]]`, `\n`) is drawn as it stands.
 pub(crate) fn text(raw: &str, line: usize) -> Text {
     Text {
         value: markup(raw),
@@ -364,8 +365,19 @@ pub(crate) fn text(raw: &str, line: usize) -> Text {
 fn markup(raw: &str) -> String {
     let mut out = String::new();
     let mut color_tags: Vec<String> = Vec::new();
+    let mut after_hr = false;
     let mut rest = raw;
+    let flush_hr = |out: &mut String, after_hr: &mut bool| {
+        if *after_hr {
+            out.push('\n');
+            *after_hr = false;
+        }
+    };
     while let Some(c) = rest.chars().next() {
+        if after_hr && matches!(c, ' ' | '\t') {
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
         if c == '<'
             && let Some(close) = rest.find('>')
         {
@@ -384,11 +396,18 @@ fn markup(raw: &str) -> String {
                 let name = body[..name_len].to_ascii_lowercase();
                 if closing {
                     match name.as_str() {
-                        "b" | "strong" => out.push_str("**"),
-                        "i" | "em" => out.push_str("//"),
+                        "b" | "strong" => {
+                            flush_hr(&mut out, &mut after_hr);
+                            out.push_str("**");
+                        }
+                        "i" | "em" => {
+                            flush_hr(&mut out, &mut after_hr);
+                            out.push_str("//");
+                        }
                         _ => {
                             if let Some(pos) = color_tags.iter().rposition(|t| *t == name) {
                                 color_tags.remove(pos);
+                                flush_hr(&mut out, &mut after_hr);
                                 out.push_str("</color>");
                             }
                         }
@@ -396,11 +415,31 @@ fn markup(raw: &str) -> String {
                 } else {
                     let arg = after.trim_end().trim_end_matches('/').trim();
                     match name.as_str() {
-                        "br" => out.push('\n'),
-                        "b" | "strong" => out.push_str("**"),
-                        "i" | "em" => out.push_str("//"),
+                        "br" => {
+                            out.push('\n');
+                            after_hr = false;
+                        }
+                        "hr" => {
+                            while out.ends_with([' ', '\t']) {
+                                out.pop();
+                            }
+                            if !out.is_empty() && !out.ends_with('\n') {
+                                out.push('\n');
+                            }
+                            out.push_str("<hr>");
+                            after_hr = true;
+                        }
+                        "b" | "strong" => {
+                            flush_hr(&mut out, &mut after_hr);
+                            out.push_str("**");
+                        }
+                        "i" | "em" => {
+                            flush_hr(&mut out, &mut after_hr);
+                            out.push_str("//");
+                        }
                         "color" | "font" | "span" => {
                             if let Some(color) = tag_color(&name, arg) {
+                                flush_hr(&mut out, &mut after_hr);
                                 out.push_str(&format!("<color:{color}>"));
                                 color_tags.push(name);
                             }
@@ -411,6 +450,11 @@ fn markup(raw: &str) -> String {
                 rest = &rest[close + 1..];
                 continue;
             }
+        }
+        if c == '\n' {
+            after_hr = false;
+        } else {
+            flush_hr(&mut out, &mut after_hr);
         }
         if let Some((decoded, len)) = entity(rest) {
             escape(decoded, &mut out);
@@ -668,5 +712,117 @@ mod tests {
             .map(|r| r.text.as_str())
             .collect();
         assert_eq!(shown, "**a** -- //b//");
+    }
+
+    /// REQ-233 (mermaid#9493): `<hr>` and its self-closing/case variants draw
+    /// as horizontal dividing rules in Mermaid state diagrams instead of being
+    /// swallowed (`In<hr>Out` must not collapse into `InOut`).
+    #[test]
+    fn hr_draws_horizontal_rule_in_mermaid_state_labels() {
+        assert_eq!(markup("In<hr>Out"), "In\n<hr>\nOut");
+        assert_eq!(markup("In<hr/>Out"), "In\n<hr>\nOut");
+        assert_eq!(markup("In<hr />Out"), "In\n<hr>\nOut");
+        assert_eq!(markup("In<HR>Out"), "In\n<hr>\nOut");
+        assert_eq!(markup("In <hr> Out"), "In\n<hr>\nOut");
+        assert_eq!(markup("In<hr><hr/>Out"), "In\n<hr>\n<hr>\nOut");
+        assert_eq!(markup("<hr>"), "<hr>");
+        assert_eq!(markup("In<br><hr><br>Out"), "In\n<hr>\nOut");
+        assert_eq!(markup("In<hr>\nOut"), "In\n<hr>\nOut");
+        assert_eq!(markup("<b>In</b><hr><i>Out</i>"), "**In**\n<hr>\n//Out//");
+        // Literal four hyphens and escaped `&lt;hr&gt;` stay literal text.
+        assert_eq!(markup("----"), "~-~-~-~-");
+        assert_eq!(markup("&lt;hr&gt;"), "~<hr>");
+
+        let extract_tspan_y = |svg: &str, word: &str| -> f32 {
+            let needle = format!(">{word}</tspan>");
+            let pos = svg
+                .find(&needle)
+                .unwrap_or_else(|| panic!("missing `{word}` in {svg}"));
+            let tag_start = svg[..pos].rfind("<tspan ").unwrap();
+            let tag = &svg[tag_start..pos];
+            let y_at = tag.find("y=\"").unwrap() + 3;
+            let y_end = tag[y_at..].find('"').unwrap();
+            tag[y_at..y_at + y_end].parse::<f32>().unwrap()
+        };
+        let horiz_rule_ys = |svg: &str| -> Vec<f32> {
+            let mut ys = Vec::new();
+            let mut rest = svg;
+            while let Some(at) = rest.find("<path d=\"M") {
+                rest = &rest[at + 10..];
+                let end = rest.find('"').unwrap();
+                let d = &rest[..end];
+                if let Some((start, _)) = d.split_once('H')
+                    && let Some((_, y)) = start.split_once(' ')
+                    && let Ok(y) = y.parse::<f32>()
+                {
+                    ys.push(y);
+                }
+            }
+            ys
+        };
+
+        for (tag, expected_rules) in [
+            ("<hr>", 1usize),
+            ("<hr/>", 1),
+            ("<hr />", 1),
+            ("<hr><hr/>", 2),
+        ] {
+            let src = format!("stateDiagram-v2\n    [*] --> Still : In{tag}Out\n");
+            let d = lowered(&src);
+            let svg = crate::as_mermaid(|| crate::state::draw(&d)).unwrap();
+            assert!(!svg.contains("<hr"), "no raw <hr> in SVG: {svg}");
+            assert!(!svg.contains(">----<"), "no literal dashes in SVG: {svg}");
+            assert!(!svg.contains(">InOut<"), "must not swallow <hr>: {svg}");
+            let y_in = extract_tspan_y(&svg, "In");
+            let y_out = extract_tspan_y(&svg, "Out");
+            assert!(
+                y_in < y_out,
+                "{tag}: In ({y_in}) should be above Out ({y_out})"
+            );
+            let between: Vec<f32> = horiz_rule_ys(&svg)
+                .into_iter()
+                .filter(|&y| y > y_in - 2.0 && y < y_out)
+                .collect();
+            assert_eq!(
+                between.len(),
+                expected_rules,
+                "{tag}: expected {expected_rules} horizontal rules between In ({y_in}) and Out ({y_out}), got {between:?} in {svg}"
+            );
+        }
+
+        // Also works inside state labels, descriptions, and notes.
+        let all = "\
+stateDiagram-v2
+    state \"Top<hr>Bottom\" as Still
+    Still : Entry<hr/>Exit
+    note right of Still : Left<hr />Right
+    [*] --> Still : In<hr>Out
+";
+        let svg = crate::as_mermaid(|| crate::state::draw(&lowered(all))).unwrap();
+        assert!(!svg.contains("<hr"), "{svg}");
+        assert!(!svg.contains(">----<"), "{svg}");
+        for pair in [
+            ("Top", "Bottom"),
+            ("Entry", "Exit"),
+            ("Left", "Right"),
+            ("In", "Out"),
+        ] {
+            assert!(
+                svg.contains(&format!(">{}</tspan>", pair.0)),
+                "{pair:?}: {svg}"
+            );
+            assert!(
+                svg.contains(&format!(">{}</tspan>", pair.1)),
+                "{pair:?}: {svg}"
+            );
+            assert!(
+                !svg.contains(&format!(">{}{}<", pair.0, pair.1)),
+                "{pair:?} concatenated: {svg}"
+            );
+        }
+        assert!(
+            horiz_rule_ys(&svg).len() >= 4,
+            "all four <hr> dividers drawn: {svg}"
+        );
     }
 }

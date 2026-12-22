@@ -139,9 +139,51 @@ fn to_mermaid_text(text: &str) -> String {
 
 /// A Mermaid text as PlantUML writes it.
 fn to_plantuml_text(text: &str) -> String {
-    text.replace("<br/>", "\\n")
-        .replace("<br />", "\\n")
-        .replace("<br>", "\\n")
+    let mut out = String::with_capacity(text.len());
+    let mut after_hr = false;
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if after_hr && matches!(c, ' ' | '\t') {
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
+        if c == '<'
+            && let Some(close) = rest.find('>')
+        {
+            let inner = rest[1..close].trim();
+            let name_len = inner
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric())
+                .count();
+            let after = &inner[name_len..];
+            let valid_sep = after.is_empty() || after.starts_with(['/', ' ', '\t']);
+            if valid_sep && inner[..name_len].eq_ignore_ascii_case("br") {
+                out.push_str("\\n");
+                after_hr = false;
+                rest = &rest[close + 1..];
+                continue;
+            }
+            if valid_sep && inner[..name_len].eq_ignore_ascii_case("hr") {
+                while out.ends_with([' ', '\t']) {
+                    out.pop();
+                }
+                if !out.is_empty() && !out.ends_with("\\n") {
+                    out.push_str("\\n");
+                }
+                out.push_str("----");
+                after_hr = true;
+                rest = &rest[close + 1..];
+                continue;
+            }
+        }
+        if after_hr {
+            out.push_str("\\n");
+            after_hr = false;
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out
 }
 
 #[cfg(test)]
@@ -160,6 +202,9 @@ mod tests {
         let mermaid = "stateDiagram-v2\n[*] --> A\n";
         let err = convert(mermaid, Language::Mermaid, Language::Mermaid).unwrap_err();
         assert_eq!(err.reason, "The diagram is Mermaid already");
+        assert_eq!(to_plantuml_text("In<hr>Out"), "In\\n----\\nOut");
+        assert_eq!(to_plantuml_text("In<hr />Out"), "In\\n----\\nOut");
+        assert_eq!(to_plantuml_text("In<hr><hr/>Out"), "In\\n----\\n----\\nOut");
     }
 
     #[test]

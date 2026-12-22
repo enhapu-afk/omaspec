@@ -826,15 +826,10 @@ fn beats(d: &sequence::Diagram, off: usize) -> Vec<(Beat, usize)> {
     out
 }
 
-/// A label as text: line breaks (`\n`, `<br>`) as spaces, runs of spaces as
-/// one.
+/// A label as text: line breaks (`\n`, `<br>`) and rules (`<hr>`) as spaces,
+/// runs of spaces as one.
 fn plain(text: &str) -> String {
-    text.replace("\\n", " ")
-        .replace("<br/>", " ")
-        .replace("<br>", " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    crate::behavior::plain(text)
 }
 
 fn same_ends(a: &Beat, b: &Beat) -> bool {

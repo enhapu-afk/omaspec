@@ -13,15 +13,10 @@ pub struct Trigger {
 }
 
 impl Trigger {
-    /// Reads a label. Line breaks (`\n` in PlantUML, `<br>` in Mermaid)
-    /// count as spaces, and runs of spaces as one.
+    /// Reads a label. Line breaks (`\n` in PlantUML, `<br>` in Mermaid) and
+    /// horizontal rules (`<hr>`) count as spaces, and runs of spaces as one.
     pub fn parse(label: &str) -> Trigger {
-        let text = squeeze(
-            &label
-                .replace("\\n", " ")
-                .replace("<br/>", " ")
-                .replace("<br>", " "),
-        );
+        let text = crate::behavior::plain(label);
         let (head, action) = match outside(&text, '/') {
             Some(at) => (&text[..at], nonempty(&text[at + 1..])),
             None => (text.as_str(), None),
@@ -135,6 +130,14 @@ mod tests {
                 trigger(&["tick"], Some("buf[i] == 0"), Some("flush()")),
             ),
             ("go [open", trigger(&["go"], Some("open"), None)),
+            ("In<hr>Out", trigger(&["In Out"], None, None)),
+            ("In<hr/>Out", trigger(&["In Out"], None, None)),
+            ("In<hr />Out", trigger(&["In Out"], None, None)),
+            ("In<hr><hr/>Out", trigger(&["In Out"], None, None)),
+            (
+                "go [ready]<hr/>/ emit",
+                trigger(&["go"], Some("ready"), Some("emit")),
+            ),
             ("", trigger(&[], None, None)),
         ] {
             assert_eq!(Trigger::parse(label), expected, "{label}");
