@@ -436,7 +436,7 @@ indentation-aware placement for PlantUML multi-line mind map items (`*:` / `#:`
 flowchart `click … call` callbacks missing parentheses on their line (REQ-235).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
-      announcement. Both PKGBUILDs are at 1.6.0 with their checksums and
+      announcement. Both PKGBUILDs are at 1.8.0 with their checksums and
       build; they wait for an AUR account to be pushed with.
 
 ## After 1.0

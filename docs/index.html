@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Omaspec: a state diagram is a spec. So run it.</title>
-<meta name="description" content="Omaspec is a native PlantUML and Mermaid editor for Omarchy that reads your diagrams as behavior: it checks them, plays them and holds recorded traces against them. Pure Rust, one binary, offline.">
+<meta name="description" content="Omaspec is a native PlantUML and Mermaid editor for Omarchy, Linux and Windows that reads your diagrams as behavior: it checks them, plays them and holds recorded traces against them. Pure Rust, one binary, offline.">
 <meta property="og:title" content="Omaspec: a state diagram is a spec. So run it.">
 <meta property="og:description" content="PlantUML and Mermaid, understood as behavior. Native, offline, open source.">
 <meta property="og:image" content="https://raw.githubusercontent.com/enhapu-afk/omaspec/main/docs/images/social.png">
@@ -96,6 +96,7 @@ h2 { margin: 0 0 14px; color: var(--fg); font: 800 clamp(26px, 3.6vw, 40px)/1.15
 .card code { color: var(--fg); font-size: .9em; }
 
 .install { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 44px; }
+.install .box.wide { grid-column: 1 / -1; margin-top: 0; }
 .box { position: relative; border: 1px solid var(--line); border-radius: 14px; background: #0f1017; overflow: hidden; }
 .box h4 { margin: 0; padding: 14px 20px; border-bottom: 1px solid var(--line); color: var(--fg); font: 600 15px var(--mono); }
 .box pre { margin: 0; padding: 18px 20px; overflow-x: auto; font-size: 14px; line-height: 1.8; color: var(--fg); }
@@ -179,9 +180,9 @@ footer .right { margin-left: auto; }
   </nav>
 
   <header class="hero" id="top">
-    <span class="badge"><b>●</b> native · offline · open source · for Omarchy</span>
+    <span class="badge"><b>●</b> native · offline · open source · Linux &amp; Windows</span>
     <h1>A state diagram is a spec.<span class="run">So run it.<span class="cursor"></span></span></h1>
-    <p class="lead">Omaspec is a native <b>PlantUML and Mermaid</b> editor that reads your diagrams as <b>behavior</b>: it checks them while you type, plays them, and holds what a running system logged against them.</p>
+    <p class="lead">Omaspec is a native <b>PlantUML and Mermaid</b> editor for Omarchy, Linux and Windows that reads your diagrams as <b>behavior</b>: it checks them while you type, plays them, and holds what a running system logged against them.</p>
     <div class="cta">
       <a class="btn primary" href="#install">Install</a>
       <a class="btn" href="guide/omaspec-guide.pdf" download>Download the guide (PDF)</a>
@@ -211,8 +212,8 @@ footer .right { margin-left: auto; }
       <div class="words">
         <span class="kicker">Draw</span>
         <h3>It draws as you type</h3>
-        <p>Sequence, activity, state, class, component, use case, deployment, timing and Gantt diagrams, mind maps, WBS, JSON, C4, network diagrams, railroads and more, and Mermaid's flowcharts, state and sequence diagrams: all native.</p>
-        <p>A Ctrl+click in the picture jumps to its line. Drag a line or a box with Alt and the layout you made stays in the file.</p>
+        <p>Sequence, activity, state, class, component, use case, deployment, timing, Gantt, chart (<code>@startchart</code> with chronological ISO dates), mind map, WBS, JSON, YAML, C4, network diagrams, railroads and more — alongside Mermaid's flowcharts (with radial <code>elk.radial</code> layout), state (with <code>&lt;hr&gt;</code> dividers), sequence, class, ER, Gantt (<code>HH:mm</code> too), pie, GitGraph, mind map, timeline, journey, Kanban, XY, quadrant, radar, packet, treemap, Sankey, architecture, block and swimlane diagrams: all native.</p>
+        <p>A Ctrl+click in the picture jumps to its line. Drag a line or a box with Alt and the layout you made stays in the file. Toggle soft word wrap with <code>Alt+Z</code> or tune the editor in Settings (<code>Ctrl+,</code>).</p>
       </div>
       <div class="live">
         <div class="bar"><i></i><i></i><i></i><b>live</b> code becomes a picture<span>it builds itself, line by line · <a href="live/build.html">open it alone</a></span></div>
@@ -275,7 +276,7 @@ footer .right { margin-left: auto; }
       <div class="words">
         <span class="kicker">Trace</span>
         <h3>Did production follow the spec?</h3>
-        <p><code>omaspec trace run.jsonl</code> plays what a running system logged through its state machines and says where it deviated, with the time.</p>
+        <p><code>omaspec trace run.jsonl</code> checks what a running system logged against its state machines and pinpoints deviations; add <code>--follow</code> to watch a live stream in the terminal, preview or editor, pausing visibly at <code>&lt;&lt;decide&gt;&gt;</code> gates.</p>
         <p>Here a week of orders flows through the machine, each order a dot. A transition glows the more dots pass it; a dot turns red where its trace left the machine.</p>
       </div>
       <div class="live">
@@ -291,7 +292,7 @@ footer .right { margin-left: auto; }
       </figure>
       <figure>
         <div class="paper light"><img src="live/orbit.svg" alt="A state machine's life cycle on a ring" loading="lazy"></div>
-        <figcaption><b>The life cycle on a ring.</b> The way through a machine around the ring, what branches off outside, what comes back inside. Also a table of states and events: <code>omaspec orbit</code>, <code>omaspec matrix</code></figcaption>
+        <figcaption><b>The life cycle on a ring, and matrices.</b> The way through a machine around the ring (<code>omaspec orbit</code>), states × events as a table, or a flowchart's dependency matrix (DSM / N²) with framed cycle blocks: <code>omaspec matrix --scale --look</code></figcaption>
       </figure>
     </div>
   </section>
@@ -387,9 +388,10 @@ levels Maturity : none, basic, managed, leading
       <div class="bar"><i></i><i></i><i></i></div>
 <pre><span class="p">$</span> <span class="k">omaspec lint</span> door.puml               <span class="c"># findings with their lines; --fix makes the sure ones</span>
 <span class="p">$</span> <span class="k">omaspec check</span> .                      <span class="c"># a whole project for CI: lint, machines, links, pictures</span>
-<span class="p">$</span> <span class="k">omaspec trace</span> night.jsonl            <span class="c"># a recorded trace against the state machines</span>
+<span class="p">$</span> <span class="k">omaspec trace</span> night.jsonl --follow   <span class="c"># hold a recorded or live trace against the state machines</span>
 <span class="p">$</span> <span class="k">omaspec coverage</span> door.puml --traces night.jsonl   <span class="c"># what the traces take of it</span>
-<span class="p">$</span> <span class="k">omaspec diff</span> door.puml               <span class="c"># what changed in the behavior since the last commit</span>
+<span class="p">$</span> <span class="k">omaspec matrix</span> flow.mmd -o dsm.png   <span class="c"># states × events or flowchart DSM with framed cycle blocks</span>
+<span class="p">$</span> <span class="k">omaspec diff</span> . --markdown            <span class="c"># behavior diff since the last commit, ready for a PR comment</span>
 <span class="p">$</span> <span class="k">omaspec refs</span> Open                    <span class="c"># where a state or an event is used; rename changes all</span>
 <span class="p">$</span> <span class="k">omaspec convert</span> door.puml            <span class="c"># the machine in Mermaid, only if it means the same</span>
 <span class="p">$</span> <span class="k">omaspec render</span> door.puml -o door.pdf <span class="c"># SVG, PNG, PDF or a page; the source inside</span>
@@ -397,7 +399,7 @@ levels Maturity : none, basic, managed, leading
 <span class="p">$</span> <span class="k">omaspec mcp</span>                          <span class="c"># an MCP server for AI agents</span></pre>
     </div>
     <div class="cards">
-      <div class="card rise"><h4>For AI agents</h4><p><code>omaspec mcp</code> serves the command line's tools over MCP. An agent lints a diagram, holds a trace against it and gets a picture back to look at.</p></div>
+      <div class="card rise"><h4>For AI agents</h4><p><code>omaspec mcp</code> serves the command line's tools over MCP. An agent lints a diagram, follows a live trace, posts a PR behavior diff with <code>diff --markdown</code> and gets a picture back to inspect.</p></div>
       <div class="card rise"><h4>For handing on</h4><p>Exports carry their source: an SVG, PNG or PDF dropped on Omaspec opens as a diagram again. Every picture is sanitized first.</p></div>
       <div class="card rise"><h4>For Markdown</h4><p>A document's diagram blocks are drawn beside it, and exported with it.</p></div>
     </div>
@@ -411,7 +413,7 @@ levels Maturity : none, basic, managed, leading
 
   <section id="install">
     <h2>Install</h2>
-    <p class="sub">On Omarchy or any Arch Linux, from the repository. Elsewhere, the binary of the latest release or a build with Rust.</p>
+    <p class="sub">On Omarchy or Arch Linux, on Windows 10/11, from the latest release, or built from source.</p>
     <div class="install">
       <div class="box rise">
         <h4>Omarchy / Arch Linux</h4>
@@ -421,6 +423,14 @@ cd omaspec/packaging/aur/omaspec-bin
 makepkg -si</pre>
       </div>
       <div class="box rise">
+        <h4>Windows 10 / 11 (portable)</h4>
+        <button class="copy" type="button">copy</button>
+<pre># unzip omaspec-*-x86_64-windows.zip
+.\omaspec.exe
+# optional Start Menu + PATH setup:
+.\install-windows.ps1</pre>
+      </div>
+      <div class="box wide rise">
         <h4>From source</h4>
         <button class="copy" type="button">copy</button>
 <pre>git clone https://github.com/enhapu-afk/omaspec
@@ -429,7 +439,7 @@ cargo build --release -p omaspec-app</pre>
       </div>
     </div>
     <p class="note"><a href="guide/omaspec-guide.pdf" download><b>The guide as a PDF</b></a>: 54 pages, every function with examples Omaspec drew itself.</p>
-    <p class="note">Or take the binary from the <a href="https://github.com/enhapu-afk/omaspec/releases/latest">latest release</a>. Then <span class="mono">omaspec door.puml</span> opens the editor and Ctrl+Shift+E the gallery of 51 examples.</p>
+    <p class="note">Prebuilt Linux (<code>x86_64</code>, <code>aarch64</code>) and Windows (<code>x86_64</code>) archives live on the <a href="https://github.com/enhapu-afk/omaspec/releases/latest">latest release</a>. Then <span class="mono">omaspec door.puml</span> opens the editor and Ctrl+Shift+E the gallery of 51 examples.</p>
   </section>
 </div>
 
