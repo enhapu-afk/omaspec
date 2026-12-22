@@ -5,21 +5,24 @@
 //! (#3031); here both are a mistake on their line.
 //!
 //! What is read: `h-axis`, `v-axis` and `v2-axis`, each with a title in
-//! quotes, categories in brackets or a range (`0 --> 100`), and after them
-//! `spacing`, `ticks [0:"Poor", …]`, `label-top`, `label-right` and
-//! `grid`; `bar`, `line`, `area` and `scatter`, each with a name in
-//! quotes, its values (`[45, 62]`, or points `[(1, 2), (3, 4)]` for a line
-//! or a scatter on a range), a color (`#3498db`, `#red`), `v2` for the
-//! second axis, `<<class>>` for a style and `labels`; `orientation
-//! horizontal`, `stackMode grouped|stacked`, `legend
-//! left|right|top|bottom` and `annotation "text" at (x, y) <<arrow>>`.
-//! Areas stack in the order written, as PlantUML stacks them. `<style>`
-//! reaches `chartDiagram` and its `bar`, `line`, `area`, `scatter`,
-//! `axis`, `grid`, `legend` and `annotation`, and a series by its class.
-//! A series without a color takes the next of the charts' palette, which
-//! reads on a light page and on a dark one.
+//! quotes, categories in brackets (including chronological ISO dates
+//! `YYYY-MM-DD`) or a range (`0 --> 100` or `1984-01-01 --> 2025-01-01`),
+//! and after them `spacing`, `ticks [0:"Poor", …]`, `label-top`,
+//! `label-right` and `grid`; `bar`, `line`, `area` and `scatter`, each with
+//! a name in quotes, its values (`[45, 62]`, points `[(1, 2), (3, 4)]` or
+//! bulleted `* x : y` items for a line or a scatter, with numbers or ISO
+//! dates), a color (`#3498db`, `#red`), `v2` for the second axis,
+//! `<<class>>` for a style and `labels`; `orientation horizontal`,
+//! `stackMode grouped|stacked`, `legend left|right|top|bottom` and
+//! `annotation "text" at (x, y) <<arrow>>`. Areas stack in the order
+//! written, as PlantUML stacks them. `<style>` reaches `chartDiagram` and
+//! its `bar`, `line`, `area`, `scatter`, `axis`, `grid`, `legend` and
+//! `annotation`, and a series by its class. A series without a color takes
+//! the next of the charts' palette, which reads on a light page and on a
+//! dark one.
 
 mod axis;
+mod date;
 mod draw;
 mod legend;
 mod look;
@@ -60,8 +63,15 @@ pub struct Axis {
     pub title: Option<String>,
     /// `[Q1, Q2, …]`.
     pub categories: Vec<String>,
-    /// `0 --> 100`; from the values where none is written.
+    /// Chronological day positions when `categories` were all ISO dates
+    /// (`YYYY-MM-DD`); kept in the order written so `Values::Each` maps
+    /// each series item to its true date along the axis.
+    pub date_places: Vec<f64>,
+    /// `0 --> 100` (or `1984-01-01 --> 2025-01-01`); from the values where
+    /// none is written.
     pub range: Option<(f64, f64)>,
+    /// Whether this axis runs on ISO dates (days since 1970-01-01).
+    pub dates: bool,
     /// `spacing 25`: the step between two ticks.
     pub spacing: Option<f64>,
     /// `ticks [0:"Poor", 50:"Average"]`: the ticks, each with its words.

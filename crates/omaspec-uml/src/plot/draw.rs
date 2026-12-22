@@ -114,9 +114,10 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
                     .any(|s| s.v2)
                     .then(|| Scale::of(&Axis::default(), &values(true)))
             });
-    // Values too far apart give an axis no width to draw on.
+    // Values too far apart (or collapsing to zero span at huge magnitudes)
+    // give an axis no width to draw on.
     let spread = |scale: &Scale, second: bool| -> Result<(), Declined> {
-        if (scale.high - scale.low).is_finite() {
+        if scale.high > scale.low && (scale.high - scale.low).is_finite() {
             return Ok(());
         }
         let line = d
@@ -137,17 +138,35 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         .series
         .iter()
         .any(|s| matches!(s.values, Values::Points(_)));
-    let places = points.then(|| {
-        let xs: Vec<f64> = d
-            .series
-            .iter()
-            .flat_map(|s| match &s.values {
-                Values::Points(points) => points.iter().map(|p| p.0).collect(),
-                Values::Each(_) => Vec::new(),
-            })
-            .collect();
-        Scale::of(cat_axis, &xs)
+    let has_places = points || !cat_axis.date_places.is_empty() || cat_axis.dates;
+    let places = has_places.then(|| {
+        let mut xs: Vec<f64> = if !cat_axis.date_places.is_empty() {
+            cat_axis.date_places.clone()
+        } else {
+            d.series
+                .iter()
+                .flat_map(|s| match &s.values {
+                    Values::Points(points) => points.iter().map(|p| p.0).collect(),
+                    Values::Each(_) => Vec::new(),
+                })
+                .collect()
+        };
+        if cat_axis.range.is_none() {
+            xs.extend(d.annotations.iter().filter_map(|a| match a.at {
+                Place::At(x) => Some(x),
+                _ => None,
+            }));
+        }
+        Scale::of_x(cat_axis, &xs)
     });
+    if let Some(scale) = &places
+        && !(scale.high > scale.low && (scale.high - scale.low).is_finite())
+    {
+        return Err(Declined::refused(
+            cat_axis.line,
+            "these values lie too far apart for a chart to draw",
+        ));
+    }
     let count = d
         .series
         .iter()
@@ -158,6 +177,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         .max()
         .unwrap_or(0)
         .max(cat_axis.categories.len())
+        .max(cat_axis.date_places.len())
         .max(1);
     let label = |text: &str, font: Font| words(text, font, family);
     // What each axis says along it: its place (0 to 1) and its words.
@@ -190,7 +210,9 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     };
     let widest = |labels: &[(f32, Block)]| labels.iter().map(|l| l.1.width).fold(0.0, f32::max);
     let tallest = |labels: &[(f32, Block)]| labels.iter().map(|l| l.1.height).fold(0.0, f32::max);
-    // The plot's room: each category room for its words.
+    // The plot's room: each category room for its words, and enough width on
+    // continuous axes so adjacent tick labels (such as `YYYY-MM-DD`) never
+    // overlap.
     let (width, height) = if d.horizontal {
         let slot = (tallest(&category_labels) + 14.0).max(36.0);
         (PLOT_W, (slot * count as f32).max(PLOT_H))
@@ -198,7 +220,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         let slot = (widest(&category_labels) + 12.0).max(SLOT);
         ((slot * count as f32).max(PLOT_W), PLOT_H)
     } else {
-        (PLOT_W, PLOT_H)
+        (PLOT_W.max(min_tick_width(&category_labels)), PLOT_H)
     };
     let title_of = |axis: &Axis| {
         axis.title
@@ -237,7 +259,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         .filter_map(|note| {
             let c = match (&note.at, &places) {
                 (Place::Category(i), _) => Some((*i as f32 + 0.5) / count as f32),
-                (Place::At(x), Some(scale)) => Some(scale.at(*x)),
+                (Place::At(x), Some(scale)) => Some(within(scale, *x)),
                 _ => None,
             }?;
             let v = within(&primary, note.value);
@@ -326,7 +348,41 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     let place_of = |i: usize, x: Option<f64>| -> f32 {
         match (x, &places) {
             (Some(x), Some(scale)) => scale.at(x),
+            (None, Some(scale)) if i < cat_axis.date_places.len() => {
+                scale.at(cat_axis.date_places[i])
+            }
             _ => (i as f32 + 0.5) / count as f32,
+        }
+    };
+    let date_slot = places
+        .as_ref()
+        .filter(|_| !cat_axis.date_places.is_empty())
+        .map(|scale| {
+            let mut sorted: Vec<f32> = cat_axis
+                .date_places
+                .iter()
+                .map(|&day| scale.at(day))
+                .collect();
+            sorted.sort_by(f32::total_cmp);
+            let min_gap = sorted
+                .windows(2)
+                .map(|w| w[1] - w[0])
+                .filter(|&g| g > 1e-5)
+                .fold(f32::INFINITY, f32::min);
+            let raw = if min_gap.is_finite() { min_gap } else { 0.25 };
+            let max_slot = (1.0 / count.max(2) as f32).min(60.0 / width);
+            raw.clamp(4.0 / width, max_slot.max(4.0 / width))
+        });
+    let bar_span = |i: usize, lane: usize, of: usize| -> (f32, f32) {
+        if let Some(slot) = date_slot {
+            let group = (slot * look.bar_width).min(1.0);
+            let each = group / of.max(1) as f32;
+            let center = place_of(i, None);
+            let group_start = (center - group / 2.0).clamp(0.0, (1.0 - group).max(0.0));
+            let start = group_start + each * lane as f32;
+            (start, (start + each).min(1.0))
+        } else {
+            plot.lane(i, lane, of, look.bar_width)
         }
     };
     for (k, s) in drawn
@@ -364,7 +420,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         canvas.part(part(k), |canvas| {
             for (i, span) in s.spans.iter().enumerate() {
                 let from = if d.stacked { span.0 } else { scale.base() };
-                let (c0, c1) = plot.lane(i, *lane, *of, look.bar_width);
+                let (c0, c1) = bar_span(i, *lane, *of);
                 let a = pos(c0, scale.at(from).clamp(0.0, 1.0));
                 let b = pos(c1, scale.at(span.1).clamp(0.0, 1.0));
                 let rect = (
@@ -415,21 +471,30 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
                     } else {
                         0.0
                     };
+                let x = match &s.series.values {
+                    Values::Points(points) => points.get(i).map(|p| p.0),
+                    Values::Each(_) => None,
+                };
                 let c = match lanes {
                     Some((lane, of)) => {
-                        let (c0, c1) = plot.lane(i, lane, of, look.bar_width);
+                        let (c0, c1) = bar_span(i, lane, of);
                         (c0 + c1) / 2.0
                     }
-                    None => place_of(i, None),
+                    None => place_of(i, x),
                 };
                 let end = pos(c, scale.at(span.1).clamp(0.0, 1.0));
                 let block = label(&said(value), look.label_font);
+                let marker_pad = if s.series.kind == Kind::Scatter {
+                    s.style.size.unwrap_or(MARKER) / 2.0
+                } else {
+                    0.0
+                };
                 let at = if d.horizontal {
-                    (end.0 + 4.0, end.1 - block.height / 2.0)
+                    (end.0 + 4.0 + marker_pad, end.1 - block.height / 2.0)
                 } else if value < 0.0 && lanes.is_some() {
                     (end.0, end.1 + 3.0)
                 } else {
-                    (end.0, end.1 - block.height - 3.0)
+                    (end.0, end.1 - block.height - 3.0 - marker_pad)
                 };
                 let align = if d.horizontal {
                     Align::Left
@@ -544,7 +609,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     for note in &d.annotations {
         let c = match (&note.at, &places) {
             (Place::Category(i), _) => place_of(*i, None),
-            (Place::At(x), Some(scale)) => scale.at(*x),
+            (Place::At(x), Some(scale)) => within(scale, *x),
             (Place::At(_), None) | (Place::Named(_), _) => {
                 return Err(Declined::at(
                     note.line,
@@ -610,8 +675,12 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     // The legend, at its side.
     if let (Some(legend), Some(side)) = (&legend, d.legend) {
         let chart_left = x0 - widest(left_labels) - TICK - GAP - along(&left_title, d.v.label_top);
+        let tick_overhang = bottom_labels
+            .iter()
+            .map(|(at, b)| (*at * width + b.width / 2.0 - width).max(0.0))
+            .fold(0.0f32, f32::max);
         let at = match side {
-            Side::Right => (x1 + right_axis + beside + LEGEND_GAP, y0),
+            Side::Right => (x1 + right_axis.max(tick_overhang) + beside + LEGEND_GAP, y0),
             Side::Left => (chart_left - LEGEND_GAP - legend.width, y0),
             Side::Top => (
                 x0 + (width - legend.width) / 2.0,
@@ -627,6 +696,23 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     annotations.draw(&mut canvas);
     let map = canvas.place(Map::default(), MARGIN);
     Ok((canvas.finish(MARGIN, look.page), map))
+}
+
+/// Minimum plot width so adjacent continuous x-axis tick labels keep a
+/// clean gap between them (capped so extreme custom ticks cannot explode
+/// the canvas).
+fn min_tick_width(labels: &[(f32, Block)]) -> f32 {
+    let mut ordered: Vec<(f32, f32)> = labels.iter().map(|(at, b)| (*at, b.width)).collect();
+    ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut need = 0.0f32;
+    for pair in ordered.windows(2) {
+        let gap = pair[1].0 - pair[0].0;
+        if gap > 1e-4 {
+            let space = (pair[0].1 + pair[1].1) / 2.0 + 10.0;
+            need = need.max(space / gap);
+        }
+    }
+    need.min(1200.0)
 }
 
 /// The plot's categories.

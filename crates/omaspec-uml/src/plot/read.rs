@@ -4,6 +4,7 @@
 //! on their lines, which PlantUML refuses too; a line Omaspec does not
 //! read is left to the Java PlantUML.
 
+use super::date;
 use super::{Annotation, Axis, Diagram, Kind, Place, Series, Side, Values};
 use crate::common::Frame;
 use crate::source::Line;
@@ -114,9 +115,10 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
         annotations: Vec::new(),
         frame: Frame::styled(STYLE),
     };
+    let mut series_dates: Vec<Option<bool>> = Vec::new();
     let mut at = 0;
     while at < lines.len() {
-        let Line { no, text, .. } = lines[at];
+        let Line { text, .. } = lines[at];
         // `legend right` places the chart's legend; a legend block of the
         // frame's runs on to `endlegend`, before another legend opens.
         if let Some(side) = legend_side(text)
@@ -130,10 +132,9 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
             at = next;
             continue;
         }
-        statement(&mut d, text, no)?;
-        at += 1;
+        at = statement(&mut d, &mut series_dates, lines, at)?;
     }
-    check(&mut d)?;
+    check(&mut d, &series_dates)?;
     Ok(d)
 }
 
@@ -169,7 +170,13 @@ fn legend_side(text: &str) -> Option<Side> {
     words.next().is_none().then_some(side)
 }
 
-fn statement(d: &mut Diagram, text: &str, no: usize) -> Result<(), Declined> {
+fn statement(
+    d: &mut Diagram,
+    series_dates: &mut Vec<Option<bool>>,
+    lines: &[Line],
+    at: usize,
+) -> Result<usize, Declined> {
+    let Line { no, text, .. } = lines[at];
     let (word, rest) = text
         .split_once(char::is_whitespace)
         .map_or((text, ""), |(word, rest)| (word, rest.trim()));
@@ -177,15 +184,15 @@ fn statement(d: &mut Diagram, text: &str, no: usize) -> Result<(), Declined> {
     let kind = match word.as_str() {
         "h-axis" => {
             d.h = axis(rest, no)?;
-            return Ok(());
+            return Ok(at + 1);
         }
         "v-axis" => {
             d.v = axis(rest, no)?;
-            return Ok(());
+            return Ok(at + 1);
         }
         "v2-axis" => {
             d.v2 = Some(axis(rest, no)?);
-            return Ok(());
+            return Ok(at + 1);
         }
         "stackmode" => {
             d.stacked = match rest.to_ascii_lowercase().as_str() {
@@ -193,7 +200,7 @@ fn statement(d: &mut Diagram, text: &str, no: usize) -> Result<(), Declined> {
                 "grouped" => false,
                 _ => return Err(unread(text, no)),
             };
-            return Ok(());
+            return Ok(at + 1);
         }
         "orientation" => {
             d.horizontal = match rest.to_ascii_lowercase().as_str() {
@@ -201,12 +208,12 @@ fn statement(d: &mut Diagram, text: &str, no: usize) -> Result<(), Declined> {
                 "vertical" => false,
                 _ => return Err(unread(text, no)),
             };
-            return Ok(());
+            return Ok(at + 1);
         }
         "annotation" => {
             let note = annotation(rest, no)?;
             d.annotations.push(note);
-            return Ok(());
+            return Ok(at + 1);
         }
         "bar" => Kind::Bar,
         "line" => Kind::Line,
@@ -214,9 +221,10 @@ fn statement(d: &mut Diagram, text: &str, no: usize) -> Result<(), Declined> {
         "scatter" => Kind::Scatter,
         _ => return Err(unread(text, no)),
     };
-    let series = series(kind, rest, no)?;
+    let (series, is_date, next) = series(kind, rest, lines, at)?;
     d.series.push(series);
-    Ok(())
+    series_dates.push(is_date);
+    Ok(next)
 }
 
 fn unread(text: &str, no: usize) -> Declined {
@@ -300,6 +308,20 @@ fn number(text: &str, no: usize) -> Result<f64, Declined> {
     }
 }
 
+/// An x-coordinate: either an ISO calendar date `YYYY-MM-DD` (returning
+/// `(days, true)`) or a finite number (returning `(value, false)`).
+fn x_value(text: &str, no: usize) -> Result<(f64, bool), Declined> {
+    let text = text.trim();
+    match date::parse_iso(text) {
+        Ok(Some(days)) => Ok((days, true)),
+        Err(()) => Err(Declined::refused(
+            no,
+            format!("`{text}` is no calendar date"),
+        )),
+        Ok(None) => number(text, no).map(|v| (v, false)),
+    }
+}
+
 /// Text without the quotes around it.
 fn unquoted(text: &str) -> &str {
     let text = text.trim();
@@ -334,6 +356,8 @@ fn axis(rest: &str, no: usize) -> Result<Axis, Declined> {
         line: no,
         ..Axis::default()
     };
+    let mut range_dates: Option<bool> = None;
+    let mut ticks_dates: Option<bool> = None;
     let tokens = tokens(rest, no)?;
     let mut at = 0;
     let wrong = || Declined::at(no, format!("`{rest}` is no axis Omaspec reads yet"));
@@ -346,17 +370,33 @@ fn axis(rest: &str, no: usize) -> Result<Axis, Declined> {
                     .map(|item| unquoted(item).to_owned())
                     .collect();
             }
-            Token::Word(low) if tokens.get(at + 1) == Some(&Token::Word("-->")) => {
-                let Some(Token::Word(high)) = tokens.get(at + 2) else {
+            Token::Word(low_word)
+                if tokens.get(at + 1) == Some(&Token::Word("-->"))
+                    && axis.categories.is_empty()
+                    && axis.range.is_none() =>
+            {
+                let Some(Token::Word(high_word)) = tokens.get(at + 2) else {
                     return Err(wrong());
                 };
-                let (low, high) = (number(low, no)?, number(high, no)?);
-                if low >= high {
+                let (low, low_is_date) = x_value(low_word, no)?;
+                let (high, high_is_date) = x_value(high_word, no)?;
+                if low_is_date != high_is_date {
                     return Err(Declined::refused(
                         no,
                         format!(
-                            "`{low} --> {high}`: an axis runs from a lower value to a higher one"
+                            "`{low_word} --> {high_word}`: both ends of a date axis must be dates `YYYY-MM-DD`"
                         ),
+                    ));
+                }
+                if low >= high {
+                    let (a, b) = if low_is_date {
+                        (date::format_day(low), date::format_day(high))
+                    } else {
+                        (low.to_string(), high.to_string())
+                    };
+                    return Err(Declined::refused(
+                        no,
+                        format!("`{a} --> {b}`: an axis runs from a lower value to a higher one"),
                     ));
                 }
                 if !(high - low).is_finite() {
@@ -366,6 +406,7 @@ fn axis(rest: &str, no: usize) -> Result<Axis, Declined> {
                     ));
                 }
                 axis.range = Some((low, high));
+                range_dates = Some(low_is_date);
                 at += 2;
             }
             Token::Word(word) => match word.to_ascii_lowercase().as_str() {
@@ -387,7 +428,9 @@ fn axis(rest: &str, no: usize) -> Result<Axis, Declined> {
                     let Some(Token::List(list)) = tokens.get(at + 1) else {
                         return Err(wrong());
                     };
-                    axis.ticks = ticks(list, no)?;
+                    let (parsed, are_dates) = ticks(list, no)?;
+                    axis.ticks = parsed;
+                    ticks_dates = are_dates;
                     at += 1;
                 }
                 "label-top" => axis.label_top = true,
@@ -398,6 +441,24 @@ fn axis(rest: &str, no: usize) -> Result<Axis, Declined> {
             _ => return Err(wrong()),
         }
         at += 1;
+    }
+    if let (Some(r), Some(t)) = (range_dates, ticks_dates)
+        && r != t
+    {
+        return Err(Declined::refused(
+            no,
+            "an axis's ticks must match its range: both dates `YYYY-MM-DD` or both numbers",
+        ));
+    }
+    axis.dates = range_dates.or(ticks_dates).unwrap_or(false);
+    if axis.dates
+        && let Some(step) = axis.spacing
+        && step < 1.0
+    {
+        return Err(Declined::refused(
+            no,
+            format!("`spacing {step}` on a date axis must be at least 1 day"),
+        ));
     }
     if let (Some((low, high)), Some(step)) = (axis.range, axis.spacing)
         && (high - low) / step > MOST_TICKS
@@ -410,23 +471,41 @@ fn axis(rest: &str, no: usize) -> Result<Axis, Declined> {
     Ok(axis)
 }
 
-/// `[0:"Poor", 50:"Average"]`.
-fn ticks(list: &str, no: usize) -> Result<Vec<(f64, String)>, Declined> {
-    items(list)
-        .into_iter()
-        .map(|item| {
-            let (value, words) = item.split_once(':').ok_or_else(|| {
-                Declined::refused(
-                    no,
-                    format!("`{item}`: a tick is a value, `:` and its words"),
-                )
-            })?;
-            Ok((number(value, no)?, unquoted(words).to_owned()))
-        })
-        .collect()
+type ParsedTicks = (Vec<(f64, String)>, Option<bool>);
+
+/// `[0:"Poor", 50:"Average"]` or `[1984-07-20:"First", 2024-07-07:"Now"]`.
+fn ticks(list: &str, no: usize) -> Result<ParsedTicks, Declined> {
+    let mut out = Vec::new();
+    let mut is_date: Option<bool> = None;
+    for item in items(list) {
+        let (value, words) = item.split_once(':').ok_or_else(|| {
+            Declined::refused(
+                no,
+                format!("`{item}`: a tick is a value, `:` and its words"),
+            )
+        })?;
+        let (val, item_date) = x_value(unquoted(value), no)?;
+        if let Some(prev) = is_date
+            && prev != item_date
+        {
+            return Err(Declined::refused(
+                no,
+                "all ticks on an axis must be dates `YYYY-MM-DD` or all numbers, not both",
+            ));
+        }
+        is_date = Some(item_date);
+        out.push((val, unquoted(words).to_owned()));
+    }
+    Ok((out, is_date))
 }
 
-fn series(kind: Kind, rest: &str, no: usize) -> Result<Series, Declined> {
+fn series(
+    kind: Kind,
+    rest: &str,
+    lines: &[Line],
+    at: usize,
+) -> Result<(Series, Option<bool>, usize), Declined> {
+    let no = lines[at].no;
     let mut series = Series {
         kind,
         name: None,
@@ -438,11 +517,14 @@ fn series(kind: Kind, rest: &str, no: usize) -> Result<Series, Declined> {
         line: no,
     };
     let mut valued = false;
+    let mut x_dates: Option<bool> = None;
     for token in tokens(rest, no)? {
         match token {
             Token::Quoted(name) if series.name.is_none() => series.name = Some(name.to_owned()),
             Token::List(list) if !valued => {
-                series.values = values(list, no)?;
+                let (vals, is_date) = values(list, no)?;
+                series.values = vals;
+                x_dates = is_date;
                 valued = true;
             }
             Token::Color(name) => {
@@ -467,39 +549,92 @@ fn series(kind: Kind, rest: &str, no: usize) -> Result<Series, Declined> {
             }
         }
     }
+    let mut next = at + 1;
+    if !valued && matches!(kind, Kind::Scatter | Kind::Line) {
+        let mut points = Vec::new();
+        while let Some(line) = lines.get(next) {
+            let Some((x, y, item_date)) = bullet_point(line.text, line.no)? else {
+                break;
+            };
+            if let Some(prev) = x_dates
+                && prev != item_date
+            {
+                return Err(Declined::refused(
+                    line.no,
+                    "all x values must be dates `YYYY-MM-DD` or all numbers, not both",
+                ));
+            }
+            x_dates = Some(item_date);
+            points.push((x, y));
+            next += 1;
+        }
+        if !points.is_empty() {
+            series.values = Values::Points(points);
+            valued = true;
+        }
+    }
     if !valued {
         return Err(Declined::refused(
             no,
             format!("a {} needs its values in brackets", kind.keyword()),
         ));
     }
-    Ok(series)
+    Ok((series, x_dates, next))
 }
 
-/// `45, 62, 58`, or points `(1, 2), (3, 4)`.
-fn values(list: &str, no: usize) -> Result<Values, Declined> {
+/// `* 1984-07-20 : 2.07` or `* 1.5 : 3.2` under a `scatter` or `line`.
+fn bullet_point(text: &str, no: usize) -> Result<Option<(f64, f64, bool)>, Declined> {
+    let Some(rest) = text.strip_prefix('*') else {
+        return Ok(None);
+    };
+    if rest.starts_with('*') {
+        return Err(Declined::refused(
+            no,
+            format!("`{text}` is no point `* x : y`"),
+        ));
+    }
+    let Some((x, y)) = rest.split_once(':') else {
+        return Err(Declined::refused(
+            no,
+            format!("`{text}`: a point is `* x : y`"),
+        ));
+    };
+    let (x, is_date) = x_value(unquoted(x), no)?;
+    let y = number(y, no)?;
+    Ok(Some((x, y, is_date)))
+}
+
+/// `45, 62, 58`, or points `(1, 2), (3, 4)` / `(1984-07-20, 2.07)`.
+fn values(list: &str, no: usize) -> Result<(Values, Option<bool>), Declined> {
     let items = items(list);
     if items.first().is_some_and(|item| item.starts_with('(')) {
-        let points = items
-            .into_iter()
-            .map(|item| {
-                let pair = item
-                    .strip_prefix('(')
-                    .and_then(|i| i.strip_suffix(')'))
-                    .and_then(|i| i.split_once(','))
-                    .ok_or_else(|| {
-                        Declined::refused(no, format!("`{item}` is no point `(x, y)`"))
-                    })?;
-                Ok((number(pair.0, no)?, number(pair.1, no)?))
-            })
-            .collect::<Result<Vec<_>, Declined>>()?;
-        return Ok(Values::Points(points));
+        let mut points = Vec::with_capacity(items.len());
+        let mut is_date: Option<bool> = None;
+        for item in items {
+            let pair = item
+                .strip_prefix('(')
+                .and_then(|i| i.strip_suffix(')'))
+                .and_then(|i| i.split_once(','))
+                .ok_or_else(|| Declined::refused(no, format!("`{item}` is no point `(x, y)`")))?;
+            let (x, item_date) = x_value(unquoted(pair.0), no)?;
+            if let Some(prev) = is_date
+                && prev != item_date
+            {
+                return Err(Declined::refused(
+                    no,
+                    "all x values must be dates `YYYY-MM-DD` or all numbers, not both",
+                ));
+            }
+            is_date = Some(item_date);
+            points.push((x, number(pair.1, no)?));
+        }
+        return Ok((Values::Points(points), is_date));
     }
     items
         .into_iter()
         .map(|item| number(item, no))
         .collect::<Result<Vec<_>, _>>()
-        .map(Values::Each)
+        .map(|vals| (Values::Each(vals), None))
 }
 
 /// `"text" at (x, y) <<arrow>>`; `x` a category of the chart, or a number.
@@ -540,10 +675,180 @@ fn annotation(rest: &str, no: usize) -> Result<Annotation, Declined> {
     })
 }
 
-/// What the lines say together: an annotation stands at a category or a
-/// number, points stand on a range, every series gives them alike, and
-/// each lies on its axis.
-fn check(d: &mut Diagram) -> Result<(), Declined> {
+/// What the lines say together: date axes and point series agree, date
+/// categories promote to chronological positions, annotations resolve to
+/// their category, date or number, and points on an explicit range stay
+/// within it.
+fn check(d: &mut Diagram, series_dates: &[Option<bool>]) -> Result<(), Declined> {
+    if d.v.dates {
+        return Err(Declined::refused(
+            d.v.line,
+            "dates `YYYY-MM-DD` are supported on the h-axis, not on the v-axis",
+        ));
+    }
+    if let Some(v2) = &d.v2
+        && v2.dates
+    {
+        return Err(Declined::refused(
+            v2.line,
+            "dates `YYYY-MM-DD` are supported on the h-axis, not on the v2-axis",
+        ));
+    }
+    if d.horizontal && d.h.dates {
+        return Err(Declined::at(
+            d.h.line,
+            "dates on a horizontal chart are not supported yet",
+        ));
+    }
+
+    let has_points = d
+        .series
+        .iter()
+        .find(|s| matches!(s.values, Values::Points(_)));
+
+    // Validate point series first, before promoting `h-axis [dates]` categories.
+    if let Some(first) = has_points {
+        let line = first.line;
+        if d.horizontal {
+            return Err(Declined::at(
+                line,
+                "points on a horizontal chart are not supported yet",
+            ));
+        }
+        if let Some(each) = d
+            .series
+            .iter()
+            .find(|s| matches!(s.values, Values::Each(_)))
+        {
+            return Err(Declined::refused(
+                each.line,
+                "all series give points `(x, y)`, or all give values, not some of each",
+            ));
+        }
+        if let Some(bar) = d
+            .series
+            .iter()
+            .find(|s| matches!(s.kind, Kind::Bar | Kind::Area))
+        {
+            return Err(Declined::refused(
+                bar.line,
+                "points `(x, y)` are for a line or a scatter",
+            ));
+        }
+        if !d.h.categories.is_empty() {
+            return Err(Declined::refused(
+                line,
+                "points `(x, y)` stand on an h-axis with a range, not categories",
+            ));
+        }
+        let mut points_are_dates: Option<bool> = None;
+        for (series, &is_date) in d.series.iter().zip(series_dates) {
+            let Some(is_date) = is_date else { continue };
+            if let Some(prev) = points_are_dates
+                && prev != is_date
+            {
+                return Err(Declined::refused(
+                    series.line,
+                    "all series must use dates `YYYY-MM-DD` or all numbers on the h-axis, not both",
+                ));
+            }
+            points_are_dates = Some(is_date);
+        }
+        if let Some(is_date) = points_are_dates {
+            if (d.h.range.is_some() || !d.h.ticks.is_empty()) && d.h.dates != is_date {
+                let why = if is_date {
+                    "this series uses dates on a numeric h-axis"
+                } else {
+                    "this series uses numbers on a date h-axis"
+                };
+                return Err(Declined::refused(line, why));
+            }
+            if is_date {
+                d.h.dates = true;
+            }
+        }
+        if let Some((low, high)) = d.h.range {
+            for series in &d.series {
+                if let Values::Points(points) = &series.values
+                    && let Some((x, _)) = points.iter().find(|(x, _)| *x < low || *x > high)
+                {
+                    let (xs, ls, hs) = if d.h.dates {
+                        (
+                            date::format_day(*x),
+                            date::format_day(low),
+                            date::format_day(high),
+                        )
+                    } else {
+                        (x.to_string(), low.to_string(), high.to_string())
+                    };
+                    return Err(Declined::refused(
+                        series.line,
+                        format!("{xs} lies outside the h-axis, which runs from {ls} to {hs}"),
+                    ));
+                }
+            }
+        }
+    } else if !d.horizontal && !d.h.categories.is_empty() && d.h.range.is_none() {
+        // When every entry in `h-axis [...]` is shaped like an ISO date
+        // `YYYY-MM-DD`, place them chronologically on a real date scale
+        // instead of equally spaced category slots.
+        let parsed: Vec<Result<Option<f64>, ()>> =
+            d.h.categories.iter().map(|c| date::parse_iso(c)).collect();
+        let all_date_shaped = parsed.iter().all(|r| !matches!(r, Ok(None)));
+        if all_date_shaped {
+            let mut days = Vec::with_capacity(parsed.len());
+            for (cat, res) in d.h.categories.iter().zip(parsed) {
+                match res {
+                    Ok(Some(day)) => days.push(day),
+                    Err(()) => {
+                        return Err(Declined::refused(
+                            d.h.line,
+                            format!("`{cat}` is no calendar date"),
+                        ));
+                    }
+                    Ok(None) => unreachable!(),
+                }
+            }
+            for series in &d.series {
+                if let Values::Each(vals) = &series.values
+                    && vals.len() > days.len()
+                {
+                    return Err(Declined::refused(
+                        series.line,
+                        format!(
+                            "{} values given, but h-axis lists only {} dates",
+                            vals.len(),
+                            days.len()
+                        ),
+                    ));
+                }
+            }
+            if !d.h.ticks.is_empty() && !d.h.dates {
+                return Err(Declined::refused(
+                    d.h.line,
+                    "ticks on a date h-axis must use dates `YYYY-MM-DD`",
+                ));
+            }
+            d.h.dates = true;
+            d.h.date_places = days;
+            d.h.categories.clear();
+        } else if d.h.dates {
+            return Err(Declined::refused(
+                d.h.line,
+                "date ticks cannot stand on a category h-axis",
+            ));
+        }
+    }
+    if d.h.dates
+        && let Some(step) = d.h.spacing
+        && step < 1.0
+    {
+        return Err(Declined::refused(
+            d.h.line,
+            format!("`spacing {step}` on a date axis must be at least 1 day"),
+        ));
+    }
+
     let categories = if d.horizontal {
         &d.v.categories
     } else {
@@ -551,65 +856,33 @@ fn check(d: &mut Diagram) -> Result<(), Declined> {
     };
     for note in &mut d.annotations {
         if let Place::Named(x) = &note.at {
-            note.at = match categories.iter().position(|c| c == x) {
-                Some(index) => Place::Category(index),
-                None => Place::At(number(x, note.line).map_err(|_| {
-                    Declined::refused(
-                        note.line,
-                        format!("`{x}` is no category of the chart, nor a number"),
-                    )
-                })?),
-            };
-        }
-    }
-    let points = d
-        .series
-        .iter()
-        .find(|s| matches!(s.values, Values::Points(_)));
-    let Some(first) = points else {
-        return Ok(());
-    };
-    let line = first.line;
-    if d.horizontal {
-        return Err(Declined::at(
-            line,
-            "points on a horizontal chart are not supported yet",
-        ));
-    }
-    if let Some(each) = d
-        .series
-        .iter()
-        .find(|s| matches!(s.values, Values::Each(_)))
-    {
-        return Err(Declined::refused(
-            each.line,
-            "all series give points `(x, y)`, or all give values, not some of each",
-        ));
-    }
-    if let Some(bar) = d
-        .series
-        .iter()
-        .find(|s| matches!(s.kind, Kind::Bar | Kind::Area))
-    {
-        return Err(Declined::refused(
-            bar.line,
-            "points `(x, y)` are for a line or a scatter",
-        ));
-    }
-    let Some((low, high)) = d.h.range.filter(|_| d.h.categories.is_empty()) else {
-        return Err(Declined::refused(
-            line,
-            "points `(x, y)` stand on an h-axis with a range, as `h-axis 0 --> 10`",
-        ));
-    };
-    for series in &d.series {
-        if let Values::Points(points) = &series.values
-            && let Some((x, _)) = points.iter().find(|(x, _)| *x < low || *x > high)
-        {
-            return Err(Declined::refused(
-                series.line,
-                format!("{x} lies outside the h-axis, which runs from {low} to {high}"),
-            ));
+            if !d.horizontal && d.h.dates {
+                note.at = match date::parse_iso(x) {
+                    Ok(Some(day)) => Place::At(day),
+                    Err(()) => {
+                        return Err(Declined::refused(
+                            note.line,
+                            format!("`{x}` is no calendar date"),
+                        ));
+                    }
+                    Ok(None) => {
+                        return Err(Declined::refused(
+                            note.line,
+                            format!("`{x}` is no date `YYYY-MM-DD` on this date axis"),
+                        ));
+                    }
+                };
+            } else {
+                note.at = match categories.iter().position(|c| c == x) {
+                    Some(index) => Place::Category(index),
+                    None => Place::At(number(x, note.line).map_err(|_| {
+                        Declined::refused(
+                            note.line,
+                            format!("`{x}` is no category of the chart, nor a number"),
+                        )
+                    })?),
+                };
+            }
         }
     }
     Ok(())

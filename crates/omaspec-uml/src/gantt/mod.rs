@@ -7,7 +7,7 @@
 
 mod axis;
 mod closed;
-mod date;
+pub(crate) mod date;
 mod draw;
 mod locale;
 mod mermaid;

@@ -226,9 +226,10 @@ impl Picture {
                 .iter()
                 .enumerate()
                 .filter_map(|(i, raw)| {
-                    let trimmed = raw.trim_start();
+                    let trimmed = raw.trim();
                     let lower = trimmed.to_ascii_lowercase();
-                    (lower.starts_with("line ")
+                    (lower == "line"
+                        || lower.starts_with("line ")
                         || lower.starts_with("line\t")
                         || lower.starts_with("line["))
                     .then_some(i)

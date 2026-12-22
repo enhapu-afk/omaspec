@@ -2,6 +2,7 @@
 //! values, and its ticks with their words.
 
 use super::Axis;
+use super::date;
 use super::read::MOST_TICKS;
 
 /// An axis's range, and its ticks with their words.
@@ -10,16 +11,41 @@ pub(super) struct Scale {
     pub low: f64,
     pub high: f64,
     pub ticks: Vec<(f64, String)>,
+    pub dates: bool,
 }
 
 impl Scale {
-    /// The scale of `axis`, its range from `values` where none is written.
+    /// The scale of a value `axis`, its range from `values` where none is
+    /// written.
     pub fn of(axis: &Axis, values: &[f64]) -> Scale {
         let (low, high) = axis.range.unwrap_or_else(|| range_of(values));
         Scale {
             low,
             high,
             ticks: ticks(axis, low, high),
+            dates: false,
+        }
+    }
+
+    /// The scale of a continuous horizontal `axis` (dates or `(x, y)`
+    /// points), its range derived tightly from `values` where none is
+    /// written.
+    pub fn of_x(axis: &Axis, values: &[f64]) -> Scale {
+        if axis.dates {
+            let (low, high) = axis.range.unwrap_or_else(|| date::range_of(values));
+            return Scale {
+                low,
+                high,
+                ticks: date::ticks(axis, low, high),
+                dates: true,
+            };
+        }
+        let (low, high) = axis.range.unwrap_or_else(|| range_of_points(values));
+        Scale {
+            low,
+            high,
+            ticks: ticks(axis, low, high),
+            dates: false,
         }
     }
 
@@ -34,9 +60,55 @@ impl Scale {
     }
 
     /// Whether 0 lies inside the range, not at an end: a line marks it.
+    /// Never marks the Unix epoch on a date axis.
     pub fn crosses_zero(&self) -> bool {
-        self.low < 0.0 && self.high > 0.0
+        !self.dates && self.low < 0.0 && self.high > 0.0
     }
+}
+
+/// The range of numeric `(x, y)` point x-coordinates when no explicit
+/// `h-axis` range was written: nice bounds tightly enclosing `[min, max]`.
+fn range_of_points(values: &[f64]) -> (f64, f64) {
+    let Some(least) = values.iter().copied().reduce(f64::min) else {
+        return (0.0, 10.0);
+    };
+    let most = values.iter().copied().reduce(f64::max).unwrap_or(least);
+    if least >= most {
+        let pad = (least.abs() * 0.1).max(1.0);
+        let (low, high) = (least - pad, least + pad);
+        if low < high && (high - low).is_finite() {
+            return (low, high);
+        }
+        return (least, most);
+    }
+    let span = most - least;
+    if !span.is_finite() {
+        return (least, most);
+    }
+    let step = nice_step(span / 5.0);
+    if !(step.is_finite() && step > 0.0) {
+        return (least, most);
+    }
+    let low = (least / step).floor() * step;
+    let high = (most / step).ceil() * step;
+    if low < high && (high - low).is_finite() {
+        (low, high)
+    } else {
+        (least, most)
+    }
+}
+
+fn nice_step(raw: f64) -> f64 {
+    if !(raw.is_finite() && raw > 0.0) {
+        return 1.0;
+    }
+    let power = 10_f64.powf(raw.log10().floor());
+    let mantissa = raw / power;
+    let step = [1.0, 2.0, 2.5, 5.0, 10.0]
+        .into_iter()
+        .find(|s| *s >= mantissa - 1e-9)
+        .unwrap_or(10.0);
+    step * power
 }
 
 /// The range of `values` where none is written: 0 to 100 where they lie
@@ -99,15 +171,59 @@ pub(super) fn ticks(axis: &Axis, low: f64, high: f64) -> Vec<(f64, String)> {
         if value > high + step * 1e-9 || at as f64 > MOST_TICKS {
             break;
         }
-        out.push((value, said(value)));
+        out.push((value, said_step(value, step)));
     }
     out
 }
 
 /// A value as a chart writes it: no needless decimals, and 0 never as -0.
 pub(super) fn said(value: f64) -> String {
+    if !value.is_finite() || value.abs() >= 1e15 {
+        return format!("{value}");
+    }
     let said = crate::chart::said(value);
     if said == "-0" { "0".to_owned() } else { said }
+}
+
+/// Formats a tick value with enough precision for `step` so narrow ranges
+/// such as `2.06 --> 2.1` (step `0.008`), `0 --> 0.075` (step `0.015`), or
+/// `0 --> 1e-7` never round adjacent ticks to the same label.
+fn said_step(value: f64, step: f64) -> String {
+    if !step.is_finite() || step <= 0.0 {
+        return said(value);
+    }
+    if step >= 0.1 || (step >= 0.01 && (step * 100.0 - (step * 100.0).round()).abs() < 1e-6) {
+        return said(value);
+    }
+    if step < 1e-6 {
+        if value.abs() < step * 1e-6 {
+            return "0".to_owned();
+        }
+        return format!("{value:.2e}");
+    }
+    let mut decimals = (-step.log10().floor() as i32).clamp(2, 6);
+    while decimals < 6 {
+        let scaled = step * 10_f64.powi(decimals);
+        if (scaled - scaled.round()).abs() < 1e-4 {
+            break;
+        }
+        decimals += 1;
+    }
+    let factor = 10_f64.powi(decimals);
+    let rounded = (value * factor).round() / factor;
+    if !rounded.is_finite() {
+        return said(value);
+    }
+    if rounded == 0.0 {
+        return "0".to_owned();
+    }
+    let text = format!("{rounded:.*}", decimals as usize);
+    let trimmed = text.trim_end_matches('0').trim_end_matches('.');
+    if trimmed == "-0" {
+        "0".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 #[cfg(test)]

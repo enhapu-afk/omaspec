@@ -7316,3 +7316,16 @@ was open.
       `convert/mod.rs`) normalizes `<hr>` variants cleanly without splitting
       triggers on the `/` inside `<hr/>` (`text.rs`, `state/{lower,draw}.rs`,
       `mermaid/state.rs`, `omaspec-model`).
+- [x] Support chronological ISO dates (`YYYY-MM-DD`) and bulleted `* x : y`
+      lists in PlantUML `@startchart` diagrams (2026-12-22, REQ-232,
+      plantuml/plantuml#3158): `plot/{date,read,axis,draw}.rs` parse strict
+      `YYYY-MM-DD` calendar dates (reusing `gantt::date`), accept bulleted
+      `* x : y` items on `scatter` and `line` series (with or without an
+      explicit `h-axis` range), place ISO-date `h-axis [...]` lists,
+      `h-axis DATE1 --> DATE2` ranges, bracketed date points, and date
+      annotations at their true chronological spacing with calendar-aligned
+      ticks (never drawing a bogus 1970 zero line), widen continuous axes when
+      needed so date tick labels never overlap, format narrow numeric y-axis
+      ticks without duplicate rounded labels, and fix `labels` placement on
+      `(x, y)` point series (`gantt/mod.rs`, `plot/{mod,date,read,axis,draw}.rs`,
+      `editor/building/picture.rs`).
