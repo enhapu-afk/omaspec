@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.7.9: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.8.0: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,36 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.8.0
+
+- **Soft word wrap in the text editor (#8).** Toggle soft word wrap with
+  `Alt+Z`, *View → Word wrap*, *Settings* (`Ctrl+,`), or the command palette
+  (`Ctrl+Shift+P`). Long lines wrap visually at word boundaries without altering
+  the buffer, hiding horizontal scrolling while keeping selections, find
+  highlights, diagnostic squiggles, bracket colors, gutter markers, code folds,
+  popups, and visual-line navigation (`Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End`)
+  aligned; persisted in `session.json` across tabs, themes, and font changes.
+- **Chronological ISO dates & bulleted lists in PlantUML `@startchart`
+  (REQ-232).** `scatter` and `line` series now accept bulleted `* x : y` items
+  with or without an explicit `h-axis`, and `YYYY-MM-DD` dates in `h-axis [...]`,
+  `h-axis DATE1 --> DATE2`, bracketed points, bulleted items, and annotations
+  stand at their true chronological spacing with calendar-aligned ticks and
+  distinct fine y-axis labels.
+- **Horizontal rules (`<hr>`) in Mermaid state diagrams (REQ-233).** `<hr>`,
+  `<hr/>`, `<hr />`, and consecutive `<hr>` tags draw real horizontal dividing
+  rules across Mermaid state labels, descriptions, transitions, and notes
+  without breaking `omaspec diff` or Mermaid↔PlantUML `omaspec convert`
+  round-trips, while keeping literal `<hr>` untouched in PlantUML diagrams and
+  guard expressions like `[a < hr && b > c]` intact.
+- **Indented multi-line PlantUML mind maps, readable colored timing bars &
+  Mermaid `click … call` checks (REQ-225, REQ-236, REQ-235).** Multi-line
+  mind map entries (`*:` / `#:` … `;`) follow indentation levels just like
+  single-line items (keeping multi-line roots and indented children in one
+  tree); `#Color`-filled `concise` and `rectangle` timing bars keep
+  high-contrast label ink on both light and dark fills across plain, light, and
+  dark looks; and Mermaid `click A call cb` without parentheses is refused on
+  its line instead of drawing a stray `click` node.
 
 ## New in 1.7.9
 

@@ -424,7 +424,16 @@ wrapping on matrix headers and cells (REQ-224), framed coupled cycle blocks and
 empty subgraph visibility in dependency matrices (REQ-208), elimination of false
 `"Unclosed note"` lint findings and native drawing for nodes, states, and
 components named `Note` (REQ-050), and documentation of `omaspec play` automatic
-stepping preference for unvisited transitions (REQ-057).
+stepping preference for unvisited transitions (REQ-057). 1.8.0 followed on
+2026-12-22 with soft word wrap in the text editor (`Alt+Z`, *View → Word wrap*,
+and *Settings*, persisted across sessions, #8), chronological ISO-8601 dates
+(`YYYY-MM-DD`) and bulleted `* x : y` lists for `scatter` and `line` series in
+PlantUML `@startchart` diagrams (REQ-232), `<hr>` horizontal dividing rules in
+Mermaid state labels, notes, and Mermaid↔PlantUML conversions (REQ-233),
+indentation-aware placement for PlantUML multi-line mind map items (`*:` / `#:`
+… `;`, REQ-225), readable light/dark label contrast on `#Color`-filled PlantUML
+`concise` and `rectangle` timing bars (REQ-236), and refusal of Mermaid
+flowchart `click … call` callbacks missing parentheses on their line (REQ-235).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.6.0 with their checksums and
