@@ -187,7 +187,8 @@ fn relation(kind: &str, args: &[String], no: usize) -> Result<String, Declined> 
         "Flow" | "Influence" => ("", '.', ">"),
         "Realization" | "Realisation" => ("", '.', "|>"),
         "Specialization" | "Specialisation" => ("", '-', "|>"),
-        "Assignment" | "Serving" | "Triggering" | "UsedBy" => ("", '-', ">"),
+        "Assignment" => ("@", '-', ">>"),
+        "Serving" | "Triggering" | "UsedBy" => ("", '-', ">"),
         other => {
             return Err(Declined::at(
                 no,
@@ -254,6 +255,7 @@ mod tests {
             Some("rectangle \"Front office\" as g #transparent;line.dashed {".into())
         );
         for (text, line) in [
+            ("Rel_Assignment_Right(a, b)", "a @-right->> b"),
             ("Rel_Serving(a, b, \"serves\")", "a --> b : serves"),
             ("Rel_Realization_Up(a, b)", "a .up.|> b"),
             ("Rel_Access_rw(a, b, \"r/w\")", "a <..> b : r/w"),
@@ -285,8 +287,19 @@ mod tests {
         ));
         assert!(!library("!include <C4/C4_Container>"));
         // Drawn, through the structure engine.
-        let source = "@startuml\n!include <archimate/Archimate>\nBusiness_Actor(customer, \"Customer\")\nBusiness_Service(claims, \"Claims\")\nRel_Serving(claims, customer, \"serves\")\n@enduml\n";
+        let source = "@startuml\n!include <archimate/Archimate>\nBusiness_Actor(customer, \"Customer\")\nBusiness_Role(insurant, \"Insurant\")\nBusiness_Service(claims, \"Claims\")\nRel_Assignment_Right(customer, insurant)\nRel_Serving(claims, customer, \"serves\")\n@enduml\n";
         let svg = crate::render(source).unwrap_or_else(|e| panic!("{e:?}"));
         assert!(svg.contains("Customer") && svg.contains("#FFFFCC"), "{svg}");
+        // Assignment emits a filled circle polygon (32 vertices) at its start.
+        assert!(
+            svg.split("<polygon points=\"").skip(1).any(|s| s
+                .split('"')
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .count()
+                == 32),
+            "expected filled assignment dot polygon in {svg}"
+        );
     }
 }

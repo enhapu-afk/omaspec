@@ -3,8 +3,8 @@
 //! as exports and the pane lay a picture on it, unless the picture fills
 //! it with a color of its own.
 //!
-//! What lies under a text is the last shape filled before it whose box
-//! holds the middle of the text, its fill blended over what lies under it
+//! What lies under a text is the last shape filled before it whose filled
+//! path holds the middle of the text, its fill blended over what lies under it
 //! by its opacity; the paper where there is none. Gradients and patterns
 //! count as the color of their first stop, or not at all. The lines of a
 //! chart's grid ([`omaspec_uml::GRID`]) only guide the eye and are left
@@ -92,16 +92,19 @@ pub fn pairs(svg: &str) -> Result<Vec<Pair>, ExportError> {
 const WHITE: Rgb = (255, 255, 255);
 
 /// A filled shape, in the order drawn.
-struct Filled {
+struct Filled<'a> {
     rect: usvg::Rect,
+    data: &'a usvg::tiny_skia_path::Path,
+    inv: Option<usvg::Transform>,
+    even_odd: bool,
     color: Rgb,
     opacity: f32,
     /// Its gradient's id, where it is filled with one.
     gradient: Option<String>,
 }
 
-struct Walk {
-    filled: Vec<Filled>,
+struct Walk<'a> {
+    filled: Vec<Filled<'a>>,
     pairs: Vec<Pair>,
     /// The lines among `pairs` that are icons in the words.
     on_shapes: Vec<usize>,
@@ -110,10 +113,10 @@ struct Walk {
     size: (f32, f32),
 }
 
-impl Walk {
+impl<'a> Walk<'a> {
     /// The nodes of `group`; in a `grid`, lines need not stand out.
     /// `marks`: the group is (inside) a grid, an icon.
-    fn group(&mut self, group: &usvg::Group, opacity: f32, (grid, icon): (bool, bool)) {
+    fn group(&mut self, group: &'a usvg::Group, opacity: f32, (grid, icon): (bool, bool)) {
         let opacity = opacity * group.opacity().get();
         let grid = grid || group.id() == omaspec_uml::GRID;
         let icon = icon || omaspec_uml::is_icon(group.id());
@@ -127,7 +130,7 @@ impl Walk {
         }
     }
 
-    fn path(&mut self, path: &usvg::Path, opacity: f32, (grid, icon): (bool, bool)) {
+    fn path(&mut self, path: &'a usvg::Path, opacity: f32, (grid, icon): (bool, bool)) {
         if !path.is_visible() {
             return;
         }
@@ -154,6 +157,9 @@ impl Walk {
                 };
                 self.filled.push(Filled {
                     rect,
+                    data: path.data(),
+                    inv: path.abs_transform().invert(),
+                    even_odd: matches!(fill.rule(), usvg::FillRule::EvenOdd),
                     color,
                     opacity,
                     gradient,
@@ -264,7 +270,11 @@ impl Walk {
     /// over it.
     fn ground(&self, (x, y): (f32, f32)) -> (Rgb, Option<String>) {
         let layers = self.filled.iter().rev().filter(|f| {
-            f.rect.left() <= x && x <= f.rect.right() && f.rect.top() <= y && y <= f.rect.bottom()
+            f.rect.left() <= x
+                && x <= f.rect.right()
+                && f.rect.top() <= y
+                && y <= f.rect.bottom()
+                && path_contains(f.data, f.inv, f.even_odd, (x, y))
         });
         // From the top down to the first opaque one, then blended upwards.
         let (mut base, mut gradient) = (self.paper, None);
@@ -282,6 +292,99 @@ impl Walk {
             .rev()
             .fold(base, |below, f| blend(f.color, below, f.opacity));
         (color, gradient)
+    }
+}
+
+/// Whether `(x, y)` lies inside `data` after transforming into the path's
+/// local coordinates via `inv`, using the non-zero or even-odd winding rule.
+/// Prevents non-rectangular shapes (such as adjacent pie wedges) whose
+/// axis-aligned bounding boxes overlap from stealing text hit-tests.
+fn path_contains(
+    data: &usvg::tiny_skia_path::Path,
+    inv: Option<usvg::Transform>,
+    even_odd: bool,
+    (x, y): (f32, f32),
+) -> bool {
+    let Some(inv) = inv else {
+        return false;
+    };
+    let mut pt = usvg::tiny_skia_path::Point::from_xy(x, y);
+    inv.map_point(&mut pt);
+    let (px, py) = (pt.x, pt.y);
+    let mut winding: i32 = 0;
+    let mut edge = |a: (f32, f32), b: (f32, f32)| {
+        if a.1 <= py {
+            if b.1 > py && (b.0 - a.0) * (py - a.1) - (px - a.0) * (b.1 - a.1) > 0.0 {
+                winding += 1;
+            }
+        } else if b.1 <= py && (b.0 - a.0) * (py - a.1) - (px - a.0) * (b.1 - a.1) < 0.0 {
+            winding -= 1;
+        }
+    };
+    let mut start = None;
+    let mut curr = (0.0_f32, 0.0_f32);
+    const STEPS: usize = 8;
+    for seg in data.segments() {
+        match seg {
+            usvg::tiny_skia_path::PathSegment::MoveTo(p) => {
+                if let Some(s) = start {
+                    edge(curr, s);
+                }
+                curr = (p.x, p.y);
+                start = Some(curr);
+            }
+            usvg::tiny_skia_path::PathSegment::LineTo(p) => {
+                let next = (p.x, p.y);
+                edge(curr, next);
+                curr = next;
+            }
+            usvg::tiny_skia_path::PathSegment::QuadTo(p1, p2) => {
+                let p0 = curr;
+                for step in 1..=STEPS {
+                    let t = step as f32 / STEPS as f32;
+                    let u = 1.0 - t;
+                    let next = (
+                        u * u * p0.0 + 2.0 * u * t * p1.x + t * t * p2.x,
+                        u * u * p0.1 + 2.0 * u * t * p1.y + t * t * p2.y,
+                    );
+                    edge(curr, next);
+                    curr = next;
+                }
+            }
+            usvg::tiny_skia_path::PathSegment::CubicTo(p1, p2, p3) => {
+                let p0 = curr;
+                for step in 1..=STEPS {
+                    let t = step as f32 / STEPS as f32;
+                    let u = 1.0 - t;
+                    let next = (
+                        u * u * u * p0.0
+                            + 3.0 * u * u * t * p1.x
+                            + 3.0 * u * t * t * p2.x
+                            + t * t * t * p3.x,
+                        u * u * u * p0.1
+                            + 3.0 * u * u * t * p1.y
+                            + 3.0 * u * t * t * p2.y
+                            + t * t * t * p3.y,
+                    );
+                    edge(curr, next);
+                    curr = next;
+                }
+            }
+            usvg::tiny_skia_path::PathSegment::Close => {
+                if let Some(s) = start.take() {
+                    edge(curr, s);
+                    curr = s;
+                }
+            }
+        }
+    }
+    if let Some(s) = start {
+        edge(curr, s);
+    }
+    if even_odd {
+        winding % 2 != 0
+    } else {
+        winding != 0
     }
 }
 
@@ -412,5 +515,23 @@ mod tests {
         let pairs = pairs(svg).unwrap();
         assert_eq!(pairs[0].on, WHITE);
         assert!(pairs[0].ratio() < 3.0);
+    }
+
+    #[test]
+    fn adjacent_wedges_match_the_wedge_containing_the_text_not_a_neighbors_bbox() {
+        // Two right triangles sharing the diagonal from (0,100) to (100,0):
+        // their axis-aligned bounding boxes are identical, but (25,25) lies
+        // only inside the upper-left red triangle, not the lower-right green one.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <path d="M 0 0 L 100 0 L 0 100 Z" fill="#800000"/>
+            <path d="M 100 0 L 100 100 L 0 100 Z" fill="#008000"/>
+            <text x="15" y="30" font-size="12" fill="#ffffff">8%</text>
+        </svg>"##;
+        let pairs = pairs(svg).unwrap();
+        let pct = pairs
+            .iter()
+            .find(|p| p.kind == Kind::Text("8%".into()))
+            .unwrap();
+        assert_eq!(pct.on, (0x80, 0x00, 0x00));
     }
 }

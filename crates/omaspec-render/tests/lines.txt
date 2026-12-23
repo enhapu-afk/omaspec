@@ -52,7 +52,7 @@ crates/omaspec-uml/tests/structure/hidden.puml 5 0 0 0 4 0 6 560 0 9.5
 crates/omaspec-uml/tests/structure/labels.puml 3 0 0 0 0 0 4 342 0 2.8
 crates/omaspec-uml/tests/structure/lollipop.puml 4 0 0 0 0 0 0 269 0 43.6
 crates/omaspec-uml/tests/structure/object.puml 2 0 0 0 0 0 2 93 0 14.0
-crates/omaspec-uml/tests/structure/styles.puml 1 0 0 0 0 0 0 32 0 10.6
+crates/omaspec-uml/tests/structure/styles.puml 1 0 0 0 0 0 0 32 0 13.1
 crates/omaspec-uml/tests/structure/usecase.puml 2 0 0 0 0 0 0 91 0 17.3
 examples/door/door.puml 7 0 0 0 0 0 8 563 0 9.9
 examples/drone/delivery-drone.puml 72 1 0 0 5 0 87 39213 2 12.4
@@ -66,8 +66,8 @@ examples/gallery/coffee-machine.puml 15 0 0 0 0 0 10 2144 0 7.8
 examples/gallery/crossing.mmd 9 0 0 0 0 0 8 780 0 8.4
 examples/gallery/elevator.puml 25 0 0 0 0 0 24 7247 0 14.9
 examples/gallery/friday.mmd 9 0 0 0 0 0 16 1410 0 5.4
-examples/gallery/insurance.puml 7 0 0 0 0 0 2 332 0 18.5
-examples/gallery/library.puml 9 0 0 0 0 0 8 1381 0 13.9
+examples/gallery/insurance.puml 7 0 0 0 0 0 2 384 0 17.7
+examples/gallery/library.puml 9 0 0 0 0 0 8 1396 0 13.9
 examples/gallery/media-player.mmd 18 0 0 0 0 0 8 2382 0 3.3
 examples/gallery/parcel.puml 11 0 0 0 1 0 6 1131 0 12.4
 examples/gallery/pipeline.mmd 16 0 0 0 0 0 27 2850 1 8.0
@@ -81,4 +81,4 @@ examples/lifecycle.mmd 7 0 0 0 0 0 0 305 0 8.7
 examples/platform.mmd 17 1 0 0 4 0 33 5250 6 42.0
 examples/player.puml 8 0 0 0 0 0 14 1022 0 6.0
 examples/shop.mmd 6 0 0 0 0 0 4 595 0 16.8
-total 684 9 0 2 25 0 648 116001 22 897.6
+total 684 9 0 2 25 0 648 116068 22 899.3

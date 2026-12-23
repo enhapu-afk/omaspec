@@ -60,18 +60,10 @@ impl Elements<'_> {
         let text = note.text.measure_written(font, self.family)?;
         let (w, h) = note_size(&text);
         // A member's row among the members' rows: one for each member
-        // before it that draws one.
-        let row = note.member.map(|member| {
-            use crate::structure::Member;
-            let members = &group.nodes[note.target].members;
-            members[..member.min(members.len())]
-                .iter()
-                .filter(|m| match m {
-                    Member::Text { text, .. } | Member::Heading(text) => !text.value.is_empty(),
-                    Member::Rule(_) => true,
-                })
-                .count()
-        });
+        // before it that draws one, plus any automatic compartment divider.
+        let row = note
+            .member
+            .and_then(|member| super::measure::member_row(&group.nodes[note.target], member));
         Ok(Draft {
             target: note.target,
             row,
@@ -140,7 +132,7 @@ impl<'a> Nested for Elements<'a> {
         // so does a circle against the box, an interface of its own.
         let circled = [arrow.from_head, arrow.to_head]
             .iter()
-            .any(|head| matches!(head, Head::Ball | Head::Socket));
+            .any(|head| matches!(head, Head::Ball | Head::Dot | Head::Socket));
         written(&arrow.from_card)
             || written(&arrow.to_card)
             || arrow.qualifiers.iter().any(written)

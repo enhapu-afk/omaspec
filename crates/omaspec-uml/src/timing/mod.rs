@@ -55,8 +55,11 @@ pub struct Row {
     pub states: Vec<State>,
     /// A state written before any `@`, drawn in a column before the axis.
     pub initial: Option<Mark>,
-    /// Robust levels, top to bottom. From `has`, then first use.
+    /// Robust levels: top to bottom when declared with `has` (`explicit_order`),
+    /// otherwise bottom to top in first-use order (matching PlantUML).
     pub order: Vec<String>,
+    /// Whether `has` explicitly set the level order for this row.
+    pub explicit_order: bool,
     /// `(alias, display)` pairs from `has "Display" as alias`.
     pub aliases: Vec<(String, String)>,
     pub clock: Option<Clock>,

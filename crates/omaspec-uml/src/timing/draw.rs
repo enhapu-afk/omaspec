@@ -233,7 +233,8 @@ fn place(diagram: &Diagram, skin: &Skin, family: Family, top: f32) -> Result<Pla
             if widest > 0.0 || stub > 0.0 {
                 preamble = preamble.max(widest + stub + 10.0);
             }
-        } else if let Some(mark) = &row.initial
+        } else if row.kind != RowKind::Binary
+            && let Some(mark) = &row.initial
             && !matches!(mark.kind, StateKind::Hidden)
         {
             let text = block(&mark.name, state_font, family, mark.line)?;
@@ -673,20 +674,58 @@ fn paint(
             &message.label,
         );
         canvas.part(&given.unique(name), |canvas| {
+            let x0 = x_of(message.time);
+            let x1 = x_of(message.to_time);
             arrow(
                 canvas,
                 skin.strict,
                 skin.arrow,
                 skin.arrow_head,
-                (x_of(message.time), from),
-                (x_of(message.to_time), to),
+                (x0, from),
+                (x1, to),
             );
             if !message.label.is_empty() {
                 let label = block(&message.label, skin.arrow_font, family, message.line)?
                     .written_on(message.line);
-                let mid_x = (x_of(message.time) + x_of(message.to_time)) / 2.0;
-                let mid_y = (from + to) / 2.0 - label.height - 1.0;
-                canvas.text(Layer::Front, &label, (mid_x, mid_y), Align::Center);
+                let mid_x = (x0 + x1) / 2.0;
+                let mid_y = (from + to) / 2.0;
+                if (x1 - x0).abs() < 4.0 {
+                    // Vertical message arrow: place the label beside the shaft so
+                    // the arrow never strikes through its words (as in PlantUML),
+                    // and nudge clear of any horizontal waveform line it touches.
+                    let gap = 5.0;
+                    let (lx, align, box_x0, box_x1) = if mid_x + gap + label.width <= axis.right {
+                        (
+                            mid_x + gap,
+                            Align::Left,
+                            mid_x + gap,
+                            mid_x + gap + label.width,
+                        )
+                    } else {
+                        (
+                            mid_x - gap,
+                            Align::Right,
+                            mid_x - gap - label.width,
+                            mid_x - gap,
+                        )
+                    };
+                    let ly = clear_vertical_label_y(
+                        diagram,
+                        place,
+                        &axis,
+                        (box_x0, box_x1),
+                        mid_y - label.height / 2.0,
+                        label.height,
+                    );
+                    canvas.text(Layer::Front, &label, (lx, ly), align);
+                } else {
+                    canvas.text(
+                        Layer::Front,
+                        &label,
+                        (mid_x, mid_y - label.height - 1.0),
+                        Align::Center,
+                    );
+                }
             }
             Ok(())
         })?;
@@ -724,6 +763,117 @@ fn row_center(diagram: &Diagram, place: &Place, name: &str) -> f32 {
     lane.body + (lane.height - lane.constraints) / 2.0
 }
 
+fn robust_level_y(row: &Row, lane: &Lane, name: &str) -> f32 {
+    let level = if row.compact { COMPACT_LEVEL } else { LEVEL };
+    let pad = if row.compact { 2.0 } else { 4.0 };
+    let count = row.order.len();
+    let index = row.order.iter().position(|got| got == name).unwrap_or(0);
+    let slot = if row.explicit_order {
+        index
+    } else {
+        count.saturating_sub(1).saturating_sub(index)
+    };
+    lane.body + pad + (slot as f32 + 0.5) * level
+}
+
+/// Nudges a vertical message arrow's label vertically when its default midpoint
+/// would sit on top of a horizontal waveform line spanning `[box_x0, box_x1]`.
+fn clear_vertical_label_y(
+    diagram: &Diagram,
+    place: &Place,
+    axis: &Axis<'_>,
+    (box_x0, box_x1): (f32, f32),
+    wanted_y: f32,
+    height: f32,
+) -> f32 {
+    let mut lines = Vec::new();
+    for (row, lane) in diagram.rows.iter().zip(&place.lanes) {
+        if row.kind == RowKind::Robust {
+            let mut push_mark = |mark: &Mark, sx: f32, ex: f32| {
+                if ex < box_x0 || sx > box_x1 {
+                    return;
+                }
+                match &mark.kind {
+                    StateKind::Normal => lines.push(robust_level_y(row, lane, &mark.name)),
+                    StateKind::Simultaneous(items) => {
+                        for item in items {
+                            lines.push(robust_level_y(row, lane, item));
+                        }
+                    }
+                    _ => {}
+                }
+            };
+            if let Some(init) = row
+                .initial
+                .as_ref()
+                .filter(|m| !matches!(m.kind, StateKind::Hidden))
+            {
+                let sx = axis.left - INITIAL_STUB;
+                let ex = row.states.first().map_or(axis.right, |s| at(axis, s.time));
+                push_mark(init, sx, ex);
+            }
+            for (i, state) in row.states.iter().enumerate() {
+                let sx = at(axis, state.time);
+                let ex = row
+                    .states
+                    .get(i + 1)
+                    .map_or(axis.right, |next| at(axis, next.time));
+                push_mark(&state.mark, sx, ex);
+            }
+        } else if row.kind == RowKind::Binary {
+            let pad = if row.compact { 3.0 } else { 4.0 };
+            let top = lane.body + pad;
+            let bottom = lane.body + body_only(lane) - (pad + 2.0);
+            let is_high =
+                |m: &Mark| matches!(m.name.to_ascii_lowercase().as_str(), "high" | "1" | "true");
+            if let Some(init) = row
+                .initial
+                .as_ref()
+                .filter(|m| matches!(m.kind, StateKind::Normal))
+            {
+                let sx = at(axis, axis.t0);
+                let ex = row.states.first().map_or(axis.right, |s| at(axis, s.time));
+                if ex >= box_x0 && sx <= box_x1 {
+                    lines.push(if is_high(init) { top } else { bottom });
+                }
+            }
+            for (i, state) in row.states.iter().enumerate() {
+                if !matches!(state.mark.kind, StateKind::Normal) {
+                    continue;
+                }
+                let sx = at(axis, state.time);
+                let ex = row
+                    .states
+                    .get(i + 1)
+                    .map_or(axis.right, |next| at(axis, next.time));
+                if ex >= box_x0 && sx <= box_x1 {
+                    lines.push(if is_high(&state.mark) { top } else { bottom });
+                }
+            }
+        }
+    }
+    let hits = |y: f32| {
+        lines
+            .iter()
+            .any(|&hy| hy >= y - 1.5 && hy <= y + height + 1.5)
+    };
+    if !hits(wanted_y) {
+        return wanted_y;
+    }
+    let mut best = None;
+    for &hy in &lines {
+        for cand in [hy - height - 2.5, hy + 2.5] {
+            if !hits(cand) {
+                let dist = (cand - wanted_y).abs();
+                if best.is_none_or(|(_, best_d)| dist < best_d) {
+                    best = Some((cand, dist));
+                }
+            }
+        }
+    }
+    best.map_or(wanted_y, |(y, _)| y)
+}
+
 fn paint_row(
     canvas: &mut Canvas,
     skin: &Skin,
@@ -742,7 +892,7 @@ fn paint_row(
     );
     let ks = skin.row_style(row.kind);
     let state_font = ks.apply_font(skin.state);
-    if row.kind != RowKind::Robust
+    if !matches!(row.kind, RowKind::Robust | RowKind::Binary)
         && let Some(mark) = &row.initial
         && !matches!(mark.kind, StateKind::Hidden)
     {
@@ -875,10 +1025,7 @@ fn paint_robust(
     let state_font = ks.apply_font(skin.state);
     let level = if row.compact { COMPACT_LEVEL } else { LEVEL };
     let pad = if row.compact { 2.0 } else { 4.0 };
-    let y_of = |name: &str| {
-        let index = row.order.iter().position(|got| got == name).unwrap_or(0);
-        lane.body + pad + (index as f32 + 0.5) * level
-    };
+    let y_of = |name: &str| robust_level_y(row, lane, name);
     let initial = row
         .initial
         .as_ref()
@@ -1333,29 +1480,65 @@ fn paint_binary(
             "high" | "1" | "true"
         )
     };
+    let initial = row
+        .initial
+        .as_ref()
+        .filter(|mark| !matches!(mark.kind, StateKind::Hidden));
+    let start_x = at(axis, axis.t0);
+    let mid_y = (top + bottom) / 2.0;
+    let ys_of = |mark: &Mark| -> Vec<f32> {
+        match &mark.kind {
+            StateKind::Normal => vec![if high(mark) { top } else { bottom }],
+            StateKind::HighZ => vec![mid_y],
+            StateKind::Unknown | StateKind::Simultaneous(_) => vec![top, bottom],
+            StateKind::Hidden => Vec::new(),
+        }
+    };
     if row.states.is_empty() {
-        canvas.line(
-            Layer::Lifelines,
-            (at(axis, axis.t0), bottom),
-            (axis.right, bottom),
-            stroke,
-        );
+        if let Some(init) = initial {
+            let ys = ys_of(init);
+            for &y in &ys {
+                canvas.line(Layer::Lifelines, (start_x, y), (axis.right, y), stroke);
+            }
+            if matches!(init.kind, StateKind::Unknown | StateKind::Simultaneous(_)) {
+                paint_hatch(
+                    canvas,
+                    (
+                        start_x,
+                        top,
+                        (axis.right - start_x).max(1.0),
+                        (bottom - top).max(1.0),
+                    ),
+                    Stroke::new(stroke.color, 1.0),
+                );
+            }
+        } else {
+            canvas.line(
+                Layer::Lifelines,
+                (start_x, bottom),
+                (axis.right, bottom),
+                stroke,
+            );
+        }
         return Ok(());
     }
-    let all_normal = row
-        .states
-        .iter()
-        .all(|s| matches!(s.mark.kind, StateKind::Normal));
+    let all_normal = initial.is_none_or(|m| matches!(m.kind, StateKind::Normal))
+        && row
+            .states
+            .iter()
+            .all(|s| matches!(s.mark.kind, StateKind::Normal));
     if all_normal {
         let mut points = Vec::new();
-        for (index, state) in row.states.iter().enumerate() {
+        if let Some(init) = initial {
+            points.push((start_x, if high(init) { top } else { bottom }));
+        }
+        for state in &row.states {
             let x = at(axis, state.time);
             let y = if high(&state.mark) { top } else { bottom };
-            if index == 0 {
+            if let Some(&(_, previous)) = points.last() {
+                points.push((x, previous));
                 points.push((x, y));
             } else {
-                let previous = points.last().copied().unwrap_or((x, y)).1;
-                points.push((x, previous));
                 points.push((x, y));
             }
         }
@@ -1363,8 +1546,29 @@ fn paint_binary(
         points.push((axis.right, last_y));
         canvas.polyline(Layer::Lifelines, &points, stroke);
     } else {
-        let mid_y = (top + bottom) / 2.0;
         let mut prev_ys: Vec<f32> = Vec::new();
+        if let Some(init) = initial {
+            let first_x = at(axis, row.states[0].time);
+            let ys = ys_of(init);
+            if first_x > start_x {
+                for &y in &ys {
+                    canvas.line(Layer::Lifelines, (start_x, y), (first_x, y), stroke);
+                }
+                if matches!(init.kind, StateKind::Unknown | StateKind::Simultaneous(_)) {
+                    paint_hatch(
+                        canvas,
+                        (
+                            start_x,
+                            top,
+                            (first_x - start_x).max(1.0),
+                            (bottom - top).max(1.0),
+                        ),
+                        Stroke::new(stroke.color, 1.0),
+                    );
+                }
+            }
+            prev_ys = ys;
+        }
         for (index, state) in row.states.iter().enumerate() {
             let start = at(axis, state.time);
             let end = row
@@ -1372,12 +1576,7 @@ fn paint_binary(
                 .get(index + 1)
                 .map(|next| at(axis, next.time))
                 .unwrap_or(axis.right);
-            let curr_ys: Vec<f32> = match &state.mark.kind {
-                StateKind::Normal => vec![if high(&state.mark) { top } else { bottom }],
-                StateKind::HighZ => vec![mid_y],
-                StateKind::Unknown | StateKind::Simultaneous(_) => vec![top, bottom],
-                StateKind::Hidden => Vec::new(),
-            };
+            let curr_ys = ys_of(&state.mark);
             if !prev_ys.is_empty() && !curr_ys.is_empty() && prev_ys != curr_ys {
                 let low = prev_ys
                     .iter()

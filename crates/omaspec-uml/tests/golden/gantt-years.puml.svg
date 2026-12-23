@@ -1,112 +1,127 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="865" height="168" viewBox="0 0 865 168" data-omaspec="named">
+<svg xmlns="http://www.w3.org/2000/svg" width="1031" height="168" viewBox="0 0 1031 168" data-omaspec="named">
 <g transform="translate(10,10)">
 <g>
 <g id="grid">
-<line x1="111.26" y1="16" x2="111.26" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="147.76" y1="16" x2="147.76" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="184.36" y1="16" x2="184.36" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="220.86" y1="16" x2="220.86" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="257.36" y1="16" x2="257.36" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="293.86" y1="16" x2="293.86" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="330.46" y1="16" x2="330.46" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="366.96" y1="16" x2="366.96" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="403.46" y1="16" x2="403.46" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="439.96" y1="16" x2="439.96" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="476.56" y1="16" x2="476.56" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="513.06" y1="16" x2="513.06" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="549.56" y1="16" x2="549.56" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="586.06" y1="16" x2="586.06" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="622.66" y1="16" x2="622.66" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="659.16" y1="16" x2="659.16" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="695.66" y1="16" x2="695.66" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="732.16" y1="16" x2="732.16" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="768.76" y1="16" x2="768.76" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="805.26" y1="16" x2="805.26" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="841.76" y1="16" x2="841.76" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
-<line x1="111.26" y1="16" x2="841.76" y2="16" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="103.26" y1="0" x2="103.26" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="153.82" y1="0" x2="153.82" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="205.22" y1="0" x2="205.22" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="103.26" y1="0" x2="277.14" y2="0" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="103.26" y1="16" x2="277.14" y2="16" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="103.26" y1="148" x2="277.14" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="277.14" y1="16" x2="277.14" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="313.64" y1="16" x2="313.64" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="350.24" y1="16" x2="350.24" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="386.74" y1="16" x2="386.74" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="423.24" y1="16" x2="423.24" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="459.74" y1="16" x2="459.74" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="496.34" y1="16" x2="496.34" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="532.84" y1="16" x2="532.84" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="569.34" y1="16" x2="569.34" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="605.84" y1="16" x2="605.84" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="642.44" y1="16" x2="642.44" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="678.94" y1="16" x2="678.94" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="715.44" y1="16" x2="715.44" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="751.94" y1="16" x2="751.94" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="788.54" y1="16" x2="788.54" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="825.04" y1="16" x2="825.04" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="861.54" y1="16" x2="861.54" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="898.04" y1="16" x2="898.04" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="934.64" y1="16" x2="934.64" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="971.14" y1="16" x2="971.14" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="1007.64" y1="16" x2="1007.64" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+<line x1="277.14" y1="16" x2="1007.64" y2="16" fill="none" stroke="#E6E6E6" stroke-width="1"/>
 </g>
 <g class="section-Discovery" id="section-Discovery">
-<rect x="0" y="16" width="841.76" height="22" fill="#EEEEEE"/>
+<rect x="0" y="16" width="1007.64" height="22" fill="#EEEEEE"/>
 </g>
 <g class="section-2026" id="section-2026">
-<rect x="0" y="82" width="841.76" height="22" fill="#EEEEEE"/>
+<rect x="0" y="82" width="1007.64" height="22" fill="#EEEEEE"/>
 </g>
 </g>
 <g>
 <g class="milestone-First_20_plates" id="milestone-First_20_plates">
-<polygon points="117.16,41 125.16,49 117.16,57 109.16,49" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
+<polygon points="283.04,41 291.04,49 283.04,57 275.04,49" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="task-Archival_20_search" id="task-Archival_20_search">
-<rect x="439.96" y="64" width="365.3" height="14" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
-<rect x="440.96" y="65" width="363.3" height="12" fill="#5C788C"/>
+<rect x="605.84" y="64" width="365.3" height="14" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
+<rect x="606.84" y="65" width="363.3" height="12" fill="#5C788C"/>
 </g>
 <g class="task-Survey_20_images" id="task-Survey_20_images">
-<rect x="811.16" y="108" width="12.2" height="14" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
+<rect x="977.04" y="108" width="12.2" height="14" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="milestone-Report" id="milestone-Report">
-<polygon points="836.76,129 844.76,137 836.76,145 828.76,137" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
+<polygon points="1002.64,129 1010.64,137 1002.64,145 994.64,137" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="117.32" y="9.28" font-size="10" fill="#888888" textLength="24.38" lengthAdjust="spacing">2007</tspan>
+<tspan x="283.2" y="9.28" font-size="10" fill="#888888" textLength="24.38" lengthAdjust="spacing">2007</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="153.61" y="9.28" font-size="10" fill="#888888" textLength="24.91" lengthAdjust="spacing">2008</tspan>
+<tspan x="319.49" y="9.28" font-size="10" fill="#888888" textLength="24.91" lengthAdjust="spacing">2008</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="190.15" y="9.28" font-size="10" fill="#888888" textLength="24.92" lengthAdjust="spacing">2009</tspan>
+<tspan x="356.03" y="9.28" font-size="10" fill="#888888" textLength="24.92" lengthAdjust="spacing">2009</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="227.72" y="9.28" font-size="10" fill="#888888" textLength="22.79" lengthAdjust="spacing">2010</tspan>
+<tspan x="393.6" y="9.28" font-size="10" fill="#888888" textLength="22.79" lengthAdjust="spacing">2010</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="265.34" y="9.28" font-size="10" fill="#888888" textLength="20.55" lengthAdjust="spacing">2011</tspan>
+<tspan x="431.22" y="9.28" font-size="10" fill="#888888" textLength="20.55" lengthAdjust="spacing">2011</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="300.87" y="9.28" font-size="10" fill="#888888" textLength="22.58" lengthAdjust="spacing">2012</tspan>
+<tspan x="466.75" y="9.28" font-size="10" fill="#888888" textLength="22.58" lengthAdjust="spacing">2012</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="337.38" y="9.28" font-size="10" fill="#888888" textLength="22.66" lengthAdjust="spacing">2013</tspan>
+<tspan x="503.26" y="9.28" font-size="10" fill="#888888" textLength="22.66" lengthAdjust="spacing">2013</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="373.74" y="9.28" font-size="10" fill="#888888" textLength="22.94" lengthAdjust="spacing">2014</tspan>
+<tspan x="539.62" y="9.28" font-size="10" fill="#888888" textLength="22.94" lengthAdjust="spacing">2014</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="410.51" y="9.28" font-size="10" fill="#888888" textLength="22.41" lengthAdjust="spacing">2015</tspan>
+<tspan x="576.39" y="9.28" font-size="10" fill="#888888" textLength="22.41" lengthAdjust="spacing">2015</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="446.92" y="9.28" font-size="10" fill="#888888" textLength="22.68" lengthAdjust="spacing">2016</tspan>
+<tspan x="612.8" y="9.28" font-size="10" fill="#888888" textLength="22.68" lengthAdjust="spacing">2016</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="483.74" y="9.28" font-size="10" fill="#888888" textLength="22.14" lengthAdjust="spacing">2017</tspan>
+<tspan x="649.62" y="9.28" font-size="10" fill="#888888" textLength="22.14" lengthAdjust="spacing">2017</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="519.98" y="9.28" font-size="10" fill="#888888" textLength="22.67" lengthAdjust="spacing">2018</tspan>
+<tspan x="685.86" y="9.28" font-size="10" fill="#888888" textLength="22.67" lengthAdjust="spacing">2018</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="556.47" y="9.28" font-size="10" fill="#888888" textLength="22.68" lengthAdjust="spacing">2019</tspan>
+<tspan x="722.35" y="9.28" font-size="10" fill="#888888" textLength="22.68" lengthAdjust="spacing">2019</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="591.95" y="9.28" font-size="10" fill="#888888" textLength="24.82" lengthAdjust="spacing">2020</tspan>
+<tspan x="757.83" y="9.28" font-size="10" fill="#888888" textLength="24.82" lengthAdjust="spacing">2020</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="629.62" y="9.28" font-size="10" fill="#888888" textLength="22.58" lengthAdjust="spacing">2021</tspan>
+<tspan x="795.5" y="9.28" font-size="10" fill="#888888" textLength="22.58" lengthAdjust="spacing">2021</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="665.11" y="9.28" font-size="10" fill="#888888" textLength="24.61" lengthAdjust="spacing">2022</tspan>
+<tspan x="830.99" y="9.28" font-size="10" fill="#888888" textLength="24.61" lengthAdjust="spacing">2022</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="701.57" y="9.28" font-size="10" fill="#888888" textLength="24.69" lengthAdjust="spacing">2023</tspan>
+<tspan x="867.45" y="9.28" font-size="10" fill="#888888" textLength="24.69" lengthAdjust="spacing">2023</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="737.98" y="9.28" font-size="10" fill="#888888" textLength="24.97" lengthAdjust="spacing">2024</tspan>
+<tspan x="903.86" y="9.28" font-size="10" fill="#888888" textLength="24.97" lengthAdjust="spacing">2024</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="774.79" y="9.28" font-size="10" fill="#888888" textLength="24.44" lengthAdjust="spacing">2025</tspan>
+<tspan x="940.67" y="9.28" font-size="10" fill="#888888" textLength="24.44" lengthAdjust="spacing">2025</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="811.16" y="9.28" font-size="10" fill="#888888" textLength="24.71" lengthAdjust="spacing">2026</tspan>
+<tspan x="977.04" y="9.28" font-size="10" fill="#888888" textLength="24.71" lengthAdjust="spacing">2026</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="109.26" y="10.64" font-size="10" fill="#888888" textLength="22.34" lengthAdjust="spacing">Start</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="159.82" y="10.64" font-size="10" fill="#888888" textLength="18.04" lengthAdjust="spacing">End</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="211.22" y="10.64" font-size="10" fill="#888888" textLength="40.11" lengthAdjust="spacing">Duration</tspan>
 </text>
 <g class="section-Discovery">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
@@ -118,11 +133,29 @@
 <tspan x="0" y="53.5" font-size="13" fill="#000000" textLength="67.57" lengthAdjust="spacing">First plates</tspan>
 </text>
 </g>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="109.26" y="53.15" font-size="12" fill="#000000" textLength="30.35" lengthAdjust="spacing">Mar 1</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="159.82" y="53.15" font-size="12" fill="#000000" textLength="30.35" lengthAdjust="spacing">Mar 1</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="211.22" y="53.15" font-size="12" fill="#000000" textLength="38.11" lengthAdjust="spacing">0 days</tspan>
+</text>
 <g class="task-Archival_20_search">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="75.5" font-size="13" fill="#000000" textLength="95.26" lengthAdjust="spacing">Archival search</tspan>
 </text>
 </g>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="109.26" y="75.15" font-size="12" fill="#000000" textLength="28.94" lengthAdjust="spacing">Jan 1</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="159.82" y="75.15" font-size="12" fill="#000000" textLength="38.18" lengthAdjust="spacing">Dec 31</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="211.22" y="75.15" font-size="12" fill="#000000" textLength="59.93" lengthAdjust="spacing">3653 days</tspan>
+</text>
 <g class="section-2026">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="97.5" font-size="13" fill="#000000" font-weight="bold" textLength="33.58" lengthAdjust="spacing">2026</tspan>
@@ -133,11 +166,29 @@
 <tspan x="0" y="119.5" font-size="13" fill="#000000" textLength="91.01" lengthAdjust="spacing">Survey images</tspan>
 </text>
 </g>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="109.26" y="119.15" font-size="12" fill="#000000" textLength="30.35" lengthAdjust="spacing">Mar 1</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="159.82" y="119.15" font-size="12" fill="#000000" textLength="39.4" lengthAdjust="spacing">Jun 30</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="211.22" y="119.15" font-size="12" fill="#000000" textLength="50.06" lengthAdjust="spacing">122 days</tspan>
+</text>
 <g class="milestone-Report">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="141.5" font-size="13" fill="#000000" textLength="40.85" lengthAdjust="spacing">Report</tspan>
 </text>
 </g>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="109.26" y="141.15" font-size="12" fill="#000000" textLength="38.56" lengthAdjust="spacing">Nov 12</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="159.82" y="141.15" font-size="12" fill="#000000" textLength="38.56" lengthAdjust="spacing">Nov 12</tspan>
+</text>
+<text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
+<tspan x="211.22" y="141.15" font-size="12" fill="#000000" textLength="38.11" lengthAdjust="spacing">0 days</tspan>
+</text>
 </g>
 </g>
 </svg>

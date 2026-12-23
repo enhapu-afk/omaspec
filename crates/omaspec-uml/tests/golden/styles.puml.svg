@@ -16,8 +16,9 @@
 <rect x="8.95" y="109.59" width="15" height="5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 <g class="class-Order" id="class-Order">
-<rect x="150.52" y="31" width="129.14" height="70.89" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
-<line x1="150.52" y1="58.3" x2="279.66" y2="58.3" fill="none" stroke="#181818" stroke-width="0.5"/>
+<rect x="150.52" y="26" width="129.14" height="80.89" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
+<line x1="150.52" y1="53.3" x2="279.66" y2="53.3" fill="none" stroke="#181818" stroke-width="0.5"/>
+<line x1="150.52" y1="79.59" x2="279.66" y2="79.59" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
@@ -44,13 +45,13 @@
 </g>
 <g class="class-Order">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="196.11" y="49.99" font-size="14" fill="#000000" textLength="37.97" lengthAdjust="spacing">Order</tspan>
+<tspan x="196.11" y="44.99" font-size="14" fill="#000000" textLength="37.97" lengthAdjust="spacing">Order</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="162.52" y="76.29" font-size="14" fill="#000000" text-decoration="underline" textLength="74.93" lengthAdjust="spacing">+count : int</tspan>
+<tspan x="162.52" y="71.29" font-size="14" fill="#000000" text-decoration="underline" textLength="74.93" lengthAdjust="spacing">+count : int</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="162.52" y="92.58" font-size="14" fill="#000000" font-style="italic" textLength="105.14" lengthAdjust="spacing">#total() : Money</tspan>
+<tspan x="162.52" y="97.58" font-size="14" fill="#000000" font-style="italic" textLength="105.14" lengthAdjust="spacing">#total() : Money</tspan>
 </text>
 </g>
 </g>

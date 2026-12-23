@@ -145,7 +145,7 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
             ))
         })
         .collect();
-    paint_slices(&mut canvas, (diagram, &names), cx, cy, radius);
+    paint_slices(&mut canvas, (diagram, &names), family, cx, cy, radius)?;
     paint_ring(&mut canvas, &diagram.look, cx, cy, radius);
     if let Some(block) = &title {
         canvas.part("title", |canvas| {
@@ -170,10 +170,11 @@ fn title_block(diagram: &Diagram, family: Family) -> Result<Option<Block>, Decli
 fn paint_slices(
     canvas: &mut Canvas,
     (diagram, names): (&Diagram, &[String]),
+    family: Family,
     cx: f32,
     cy: f32,
     radius: f32,
-) {
+) -> Result<(), Declined> {
     let Some(max_exp) = diagram
         .slices
         .iter()
@@ -181,7 +182,7 @@ fn paint_slices(
         .map(|slice| slice.exp10)
         .max()
     else {
-        return;
+        return Ok(());
     };
     let scaled_of = |slice: &Slice| -> f64 {
         if slice.mantissa <= 0.0 || slice.value <= 0.0 {
@@ -196,7 +197,7 @@ fn paint_slices(
     };
     let total: f64 = diagram.slices.iter().map(scaled_of).sum();
     if total <= 0.0 || !total.is_finite() {
-        return;
+        return Ok(());
     }
     let mut theta = 0.0_f32;
     for (index, slice) in diagram.slices.iter().enumerate() {
@@ -204,7 +205,8 @@ fn paint_slices(
         if scaled <= 0.0 {
             continue;
         }
-        let span = ((scaled / total) * std::f64::consts::TAU) as f32;
+        let share = scaled / total;
+        let span = (share * std::f64::consts::TAU) as f32;
         if !span.is_finite() {
             continue;
         }
@@ -212,11 +214,40 @@ fn paint_slices(
             theta += span;
             continue;
         }
-        let fill = Some(fill_of(slice, index));
+        let color = fill_of(slice, index);
+        let fill = Some(color);
         let part = names.get(index).map_or("", String::as_str);
+        let pct = (share * 100.0).round() as i64;
+        let label = if pct >= 1 {
+            let size = if span < 0.45 {
+                (diagram.look.label_size - 3.5).clamp(9.5, 11.0)
+            } else {
+                (diagram.look.label_size - 2.0).clamp(10.0, 12.0)
+            };
+            let ink = if Color::WHITE.contrast(color) >= Color::BLACK.contrast(color) {
+                Color::WHITE
+            } else {
+                Color::BLACK
+            };
+            let font = Font::new(size, ink);
+            Some(
+                text::block(&format!("{pct}%"), font, family)
+                    .map_err(|reason| Declined::at(slice.line, reason))?,
+            )
+        } else {
+            None
+        };
         canvas.part(part, |canvas| {
             if span >= ALMOST_TURN {
                 canvas.ellipse(Layer::Bars, (cx, cy), (radius, radius), fill, None);
+                if let Some(lbl) = &label {
+                    canvas.text(
+                        Layer::Front,
+                        lbl,
+                        (cx, cy - lbl.height / 2.0),
+                        Align::Center,
+                    );
+                }
             } else {
                 let stroke = (diagram.look.stroke_width > 0.0)
                     .then(|| Stroke::new(diagram.look.fill_stroke, diagram.look.stroke_width));
@@ -227,10 +258,58 @@ fn paint_slices(
                     fill,
                     stroke,
                 );
+                if let Some(lbl) = &label
+                    && let Some((lx, ly)) = slice_label_pos(cx, cy, radius, theta, span, lbl)
+                {
+                    canvas.text(
+                        Layer::Front,
+                        lbl,
+                        (lx, ly - lbl.height / 2.0),
+                        Align::Center,
+                    );
+                }
             }
         });
         theta += span;
     }
+    Ok(())
+}
+
+/// Center `(x, y)` for a percentage label inside a wedge, or `None` when the
+/// wedge is too thin to hold the label without crossing its borders.
+fn slice_label_pos(
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    start: f32,
+    span: f32,
+    lbl: &Block,
+) -> Option<(f32, f32)> {
+    let mid = start + span / 2.0;
+    let sin_m = mid.sin().abs();
+    let cos_m = mid.cos().abs();
+    // Approximate half-extents of the label bounding box perpendicular to and
+    // along the wedge bisector.
+    let perp = (lbl.width * cos_m + lbl.height * sin_m) * 0.5;
+    let along = (lbl.width * sin_m + lbl.height * cos_m) * 0.5;
+    let max_r = (radius - along - 3.5).min(radius * 0.80);
+    if max_r <= along + 4.0 {
+        return None;
+    }
+    if span >= std::f32::consts::PI {
+        let r = (radius * 0.55).min(max_r);
+        return Some(point(cx, cy, r, mid));
+    }
+    let half_sin = (span / 2.0).sin();
+    let base_r = (radius * 0.62).min(max_r);
+    let r = if base_r * half_sin >= perp + 1.5 {
+        base_r
+    } else if max_r * half_sin >= perp * 0.85 {
+        max_r
+    } else {
+        return None;
+    };
+    Some(point(cx, cy, r, mid))
 }
 
 /// Clockwise from the top: `x = cx + r sin θ`, `y = cy − r cos θ`.
@@ -872,5 +951,14 @@ mod tests {
                 || !svg.contains("rx=\"88\""),
             "expected grown pie radius for 17 slices: {svg}"
         );
+    }
+
+    #[test]
+    fn slices_render_rounded_percentage_labels() {
+        let diagram = chart(include_str!("../../../examples/gallery/day.mmd"));
+        let svg = draw(&diagram).unwrap();
+        for pct in [">33%<", ">17%<", ">8%<", ">4%<"] {
+            assert!(svg.contains(pct), "missing {pct} in {svg}");
+        }
     }
 }

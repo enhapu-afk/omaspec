@@ -571,7 +571,10 @@ fn kept(group: &Group, from: &[usize], to: &[usize], link: &Link) -> [Option<usi
             here = &found.children;
             node = Some(found);
         }
-        matches!(node?.members.get(member), Some(Member::Text { .. })).then_some(member)
+        let node = node?;
+        matches!(node.members.get(member), Some(Member::Text { .. }))
+            .then(|| super::measure::member_row(node, member))
+            .flatten()
     };
     if from == to {
         return [None, None];

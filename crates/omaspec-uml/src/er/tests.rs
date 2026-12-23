@@ -244,3 +244,19 @@ erDiagram
     );
     assert!(draw(&self_fk).unwrap().contains(">reports_to<"));
 }
+
+#[test]
+fn one_or_more_crows_foot_draws_a_perpendicular_bar() {
+    let d = diagram("erDiagram\n  RECIPE ||--|{ INGREDIENT : needs\n");
+    let svg = draw(&d).unwrap();
+    // Across all layers of the relation part: 1 shaft + 2 bars for `||` + 1 bar & 3 prongs for `|{` = 7 lines.
+    let lines: usize = crate::part_groups(&svg)
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("link-"))
+        .map(|(_, group)| group.matches("<line ").count())
+        .sum();
+    assert!(
+        lines >= 7,
+        "expected crow's foot + perpendicular bar (>= 7 lines), got {lines}:\n{svg}"
+    );
+}

@@ -163,3 +163,44 @@ hide resources footbox
     let hsvg = crate::render(hidden).unwrap();
     assert!(!hsvg.contains("{Alice}"), "{hsvg}");
 }
+
+#[test]
+fn starts_at_and_happens_at_draw_deps_and_start_end_duration_table() {
+    let src = include_str!("../../../../examples/gallery/treehouse.puml");
+    let d = parse(src);
+    assert!(d.show_table);
+    let deps_count: usize = d
+        .rows
+        .iter()
+        .map(|row| match row {
+            Row::Bar(bar) => bar.deps.len(),
+            Row::Section { .. } => 0,
+        })
+        .sum();
+    // 5 `starts at` links + 1 `happens at` milestone link.
+    assert_eq!(deps_count, 6);
+    let svg = crate::render(src).unwrap();
+    for text in [
+        ">Start<",
+        ">End<",
+        ">Duration<",
+        ">May 4<",
+        ">May 6<",
+        ">3 days<",
+    ] {
+        assert!(svg.contains(text), "missing {text} in {svg}");
+    }
+    assert!(
+        svg.matches("id=\"link-").count() >= 6,
+        "expected dependency arrows in treehouse SVG"
+    );
+
+    // Mermaid Gantt keeps no Start/End/Duration table and no `after` arrows.
+    let mmd = crate::gantt::from_mermaid(
+        "gantt\n  dateFormat YYYY-MM-DD\n  A :a1, 2026-05-04, 3d\n  B :after a1, 2d\n",
+    )
+    .unwrap();
+    assert!(!mmd.show_table);
+    let msvg = crate::gantt::draw(&mmd).unwrap();
+    assert!(!msvg.contains(">Duration<"), "{msvg}");
+}

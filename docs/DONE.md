@@ -7353,3 +7353,26 @@ was open.
       examples join `examples/gallery/` and `gallery.rs` (`solar-output.puml`,
       `ev-charging.puml`, `service-mesh.mmd`, `release-train.mmd`,
       `sprint-board.mmd`, `local-first-timeline.mmd`).
+- [x] Close eight visual parity gaps across ER, ArchiMate, Timing, Gantt,
+      Class, Pie, ZenUML and YAML diagrams (2026-12-23): ER `|{`/`}|`
+      (`Card::Many`) now draws the perpendicular `1` bar behind its crow's
+      foot (`er/paint.rs`); ArchiMate `Rel_Assignment` emits `@--` with a new
+      filled `Head::Dot` circle at its start (`structure/{mod,archimate}.rs`,
+      `structure/parse/arrow.rs`, `structure/draw/{edges,open}.rs`); Timing
+      diagrams draw `binary` initial states continuously from `t0` without a
+      preamble box, stack implicit `robust` states bottom-to-top while keeping
+      explicit `has` order top-to-bottom, and place vertical message labels
+      beside their shafts and clear of horizontal waveform lines
+      (`timing/{mod,parse,draw}.rs`); PlantUML Gantt charts draw dependency
+      arrows for `starts at`/`happens at` constraints and display `Start`,
+      `End`, and `Duration` columns on dated charts (`gantt/{mod,parse,draw}.rs`);
+      UML classes without explicit separators partition attributes above a
+      solid dividing rule and methods below while preserving member note and
+      edge row anchors (`structure/draw/{measure,open,member_line}.rs`);
+      Mermaid pie charts render WCAG-contrasting rounded percentage labels
+      inside wedges (`pie.rs`); ZenUML assigns hierarchical call-stack numbers
+      (`1`, `1.1`, `1.3.1`, `1.4`) and emits the outer call's assignment
+      return even when an inner `if`/`else` branch contains a `return`
+      (`sequence/zenuml.rs`); and JSON/YAML tree arrows extend past the widest
+      card in their column before curving through the column gap
+      (`json/tree.rs`).

@@ -43,7 +43,9 @@ fn computed(text: &str) -> bool {
     {
         return true;
     }
-    // Computed Gantt calendar banners ("July 2020", "Jul") and weekday initials.
+    // Computed Gantt calendar banners ("July 2020", "Jul"), table headers
+    // ("Start", "End", "Duration"), dates ("Jul 15"), durations ("3 days"),
+    // and weekday initials.
     const MONTHS: &[&str] = &[
         "January",
         "February",
@@ -70,16 +72,27 @@ fn computed(text: &str) -> bool {
         "Dec",
     ];
     let mut parts = text.split_whitespace();
-    if let Some(first) = parts.next()
-        && MONTHS.contains(&first)
-        && parts
-            .next()
-            .is_none_or(|y| y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()))
-        && parts.next().is_none()
-    {
-        return true;
+    if let Some(first) = parts.next() {
+        let second = parts.next();
+        let third = parts.next();
+        if third.is_none()
+            && MONTHS.contains(&first)
+            && second.is_none_or(|n| {
+                matches!(n.len(), 1 | 2 | 4) && n.bytes().all(|b| b.is_ascii_digit())
+            })
+        {
+            return true;
+        }
+        if third.is_none()
+            && !first.is_empty()
+            && first.bytes().all(|b| b.is_ascii_digit())
+            && matches!(second, Some("day" | "days"))
+        {
+            return true;
+        }
     }
-    matches!(text, "Mo" | "Tu" | "We" | "Th" | "Fr" | "Sa" | "Su")
+    matches!(text, "Start" | "End" | "Duration")
+        || matches!(text, "Mo" | "Tu" | "We" | "Th" | "Fr" | "Sa" | "Su")
         || matches!(text, "M" | "T" | "W" | "F" | "S")
 }
 

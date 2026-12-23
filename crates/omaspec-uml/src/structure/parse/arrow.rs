@@ -540,6 +540,7 @@ pub(super) fn arrow_at(chars: &[(usize, char)], i: usize) -> bool {
                         | '['
                         | '('
                         | '0'
+                        | '@'
                 )
         }),
         '.' => matches!(next, Some('.' | '-' | '~' | '=' | '>')) || dotted_direction(chars, i + 1),
@@ -588,7 +589,7 @@ pub(super) fn arrow_at(chars: &[(usize, char)], i: usize) -> bool {
             };
             matches!(body, Some('-' | '.' | '~' | '='))
         }
-        '*' | '#' | '+' | '^' => matches!(next, Some('-' | '.' | '~' | '=')),
+        '*' | '#' | '+' | '^' | '@' => matches!(next, Some('-' | '.' | '~' | '=')),
         _ => false,
     }
 }
@@ -616,7 +617,7 @@ pub(super) fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -
                         || (!bracketed
                             && matches!(
                                 next,
-                                '|' | 'o' | 'O' | '*' | '+' | '#' | '^' | 'x' | 'X' | '{'
+                                '|' | 'o' | 'O' | '*' | '+' | '#' | '^' | 'x' | 'X' | '{' | '@'
                             ))
                 }) || direction_chars(chars, after).is_some()
             });
@@ -686,6 +687,7 @@ pub(super) fn consume_arrow(text: &str, chars: &[(usize, char)], mut i: usize) -
                     | '+'
                     | '^'
                     | '0'
+                    | '@'
             )
         {
             i += 1;
@@ -850,7 +852,19 @@ pub(super) fn direction_chars(chars: &[(usize, char)], i: usize) -> Option<usize
                 }
                 Some(c) => matches!(
                     c,
-                    '-' | '.' | '~' | '=' | '[' | '>' | '|' | '*' | '#' | '{' | '}' | '+' | '^'
+                    '-' | '.'
+                        | '~'
+                        | '='
+                        | '['
+                        | '>'
+                        | '|'
+                        | '*'
+                        | '#'
+                        | '{'
+                        | '}'
+                        | '+'
+                        | '^'
+                        | '@'
                 ),
                 None => false,
             };
@@ -892,6 +906,7 @@ pub(super) fn direction_full(chars: &[(usize, char)], i: usize) -> Option<usize>
                     | '{'
                     | '+'
                     | '^'
+                    | '@'
             )
         }) {
             return Some(letters.len());
@@ -950,6 +965,7 @@ pub(super) fn take_prefix(rest: &mut String, line: usize) -> Result<Head, Declin
     for (mark, head) in [
         ("0)", Head::Socket),
         ("0", Head::Ball),
+        ("@", Head::Dot),
         ("<<", Head::Wedge),
         ("}o", Head::ZeroOrMany),
         ("}O", Head::ZeroOrMany),
@@ -1005,6 +1021,7 @@ pub(super) fn take_suffix(rest: &mut String, line: usize) -> Result<Head, Declin
     for (mark, head) in [
         ("(0", Head::Socket),
         ("0", Head::Ball),
+        ("@", Head::Dot),
         (">>", Head::Wedge),
         ("o{", Head::ZeroOrMany),
         ("O{", Head::ZeroOrMany),

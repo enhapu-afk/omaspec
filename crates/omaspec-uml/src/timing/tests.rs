@@ -908,3 +908,70 @@ fn concise_draws_hexagons_while_rectangle_stays_rectangular() {
         assert!(wm.contains(state), "washing-machine missing {state}: {wm}");
     }
 }
+
+#[test]
+fn binary_initial_robust_order_and_vertical_message_labels() {
+    let ev = include_str!("../../../../examples/gallery/ev-charging.puml");
+    let diagram = timing(ev);
+    assert!(!diagram.rows[1].explicit_order);
+    let svg = crate::render(ev).unwrap();
+
+    // Binary initial state `K is low` draws a flat waveform from t0 without a "low" box.
+    assert!(
+        !svg.contains(">low</tspan>"),
+        "binary initial state should draw a waveform, not a label box: {svg}"
+    );
+
+    // Extract Y coordinate of a text tspan by exact content.
+    let y_of = |text: &str| -> f32 {
+        let needle = format!(">{text}</tspan>");
+        let at = svg
+            .find(&needle)
+            .unwrap_or_else(|| panic!("missing `{text}`"));
+        let open = svg[..at].rfind("<tspan").unwrap();
+        let tag = &svg[open..at];
+        let y_at = tag.find(" y=\"").unwrap() + 4;
+        tag[y_at..y_at + tag[y_at..].find('"').unwrap()]
+            .parse()
+            .unwrap()
+    };
+
+    // Implicit robust order stacks bottom-to-top (matching PlantUML): Offline below Balanced.
+    assert!(
+        y_of("Offline") > y_of("Balanced"),
+        "expected Offline below Balanced: Offline={}, Balanced={}",
+        y_of("Offline"),
+        y_of("Balanced")
+    );
+
+    // Explicit `has` stacks top-to-bottom (matching PlantUML).
+    let has_svg = crate::render(
+        "@startuml\nrobust \"WB\" as WB\nWB has Idle, Processing, Waiting\n@0\nWB is Idle\n@100\nWB is Waiting\n@enduml\n",
+    )
+    .unwrap();
+    let y_in = |doc: &str, text: &str| -> f32 {
+        let needle = format!(">{text}</tspan>");
+        let at = doc.find(&needle).unwrap();
+        let open = doc[..at].rfind("<tspan").unwrap();
+        let tag = &doc[open..at];
+        let y_at = tag.find(" y=\"").unwrap() + 4;
+        tag[y_at..y_at + tag[y_at..].find('"').unwrap()]
+            .parse()
+            .unwrap()
+    };
+    assert!(
+        y_in(&has_svg, "Idle") < y_in(&has_svg, "Waiting"),
+        "explicit `has` should place Idle above Waiting"
+    );
+
+    // Vertical message labels sit left-aligned beside their arrow shaft, not centered on it.
+    for msg in ["plug in", "close", "80% SoC"] {
+        let needle = format!(">{msg}</tspan>");
+        let at = svg.find(&needle).unwrap();
+        let open = svg[..at].rfind("<text ").unwrap();
+        assert!(
+            !svg[open..at].contains("text-anchor=\"middle\""),
+            "vertical message `{msg}` should sit beside its arrow, not centered on it"
+        );
+    }
+}

@@ -701,6 +701,7 @@ pub(super) fn rows_of(
         Member::Text { text, .. } => mark::titled_rule(&text.value),
     };
     let parted = el.members.iter().any(breaks);
+    let split_compartments = split_compartments(el);
     let key = |block: usize, slot: super::super::Slot| (block, (!parted).then_some(slot));
     let mut block = 0;
     let mut signed_in = Vec::new();
@@ -713,8 +714,48 @@ pub(super) fn rows_of(
             signed_in.push(key(block, *slot));
         }
     }
+    // Without explicit separators (`--`, `==`), UML classes partition
+    // attributes above a solid rule and methods below (as PlantUML does).
+    let ordered: Vec<Option<&Member>> = if split_compartments {
+        let mut out: Vec<Option<&Member>> = el
+            .members
+            .iter()
+            .filter(|m| {
+                matches!(
+                    m,
+                    Member::Text {
+                        slot: super::super::Slot::Attribute,
+                        ..
+                    }
+                )
+            })
+            .map(Some)
+            .collect();
+        out.push(None);
+        out.extend(
+            el.members
+                .iter()
+                .filter(|m| {
+                    matches!(
+                        m,
+                        Member::Text {
+                            slot: super::super::Slot::Method,
+                            ..
+                        }
+                    )
+                })
+                .map(Some),
+        );
+        out
+    } else {
+        el.members.iter().map(Some).collect()
+    };
     let mut block = 0;
-    for member in &el.members {
+    for member in ordered {
+        let Some(member) = member else {
+            rows.push(Row::Rule(Dash::Solid));
+            continue;
+        };
         if breaks(member) {
             block += 1;
         }
@@ -788,6 +829,103 @@ pub(super) fn rows_of(
         }
     }
     Ok((rows, body))
+}
+
+/// Whether `el` has no explicit separators (`--`, `==`, titled rules) and
+/// contains both attributes and methods on a class-like shape, so an
+/// automatic solid separator rule partitions attributes above methods.
+pub(super) fn split_compartments(el: &Element) -> bool {
+    let breaks = |member: &Member| match member {
+        Member::Rule(_) | Member::Heading(_) => true,
+        Member::Text { text, .. } => mark::titled_rule(&text.value),
+    };
+    !el.members.iter().any(breaks)
+        && matches!(
+            el.shape,
+            Shape::Class
+                | Shape::Abstract
+                | Shape::Interface
+                | Shape::Entity
+                | Shape::Annotation
+                | Shape::Enum
+        )
+        && el.members.iter().any(|m| {
+            matches!(
+                m,
+                Member::Text {
+                    slot: super::super::Slot::Attribute,
+                    ..
+                }
+            )
+        })
+        && el.members.iter().any(|m| {
+            matches!(
+                m,
+                Member::Text {
+                    slot: super::super::Slot::Method,
+                    ..
+                }
+            )
+        })
+}
+
+/// The row index within `node.item.rows[node.item.body..]` that draws
+/// `el.members[member]`, accounting for skipped empty members and any
+/// automatic attribute/method separator rule.
+pub(super) fn member_row(el: &Element, member: usize) -> Option<usize> {
+    if member >= el.members.len() {
+        return None;
+    }
+    let visible = |m: &Member| match m {
+        Member::Text { text, .. } | Member::Heading(text) => !text.value.is_empty(),
+        Member::Rule(_) => true,
+    };
+    let mut row = 0;
+    if split_compartments(el) {
+        for (i, m) in el.members.iter().enumerate() {
+            if matches!(
+                m,
+                Member::Text {
+                    slot: super::super::Slot::Attribute,
+                    ..
+                }
+            ) {
+                if i == member {
+                    return Some(row);
+                }
+                if visible(m) {
+                    row += 1;
+                }
+            }
+        }
+        row += 1;
+        for (i, m) in el.members.iter().enumerate() {
+            if matches!(
+                m,
+                Member::Text {
+                    slot: super::super::Slot::Method,
+                    ..
+                }
+            ) {
+                if i == member {
+                    return Some(row);
+                }
+                if visible(m) {
+                    row += 1;
+                }
+            }
+        }
+        return None;
+    }
+    for (i, m) in el.members.iter().enumerate() {
+        if i == member {
+            return Some(row);
+        }
+        if visible(m) {
+            row += 1;
+        }
+    }
+    None
 }
 
 /// The rules among a box's members (`-- Title --`) in the color of its

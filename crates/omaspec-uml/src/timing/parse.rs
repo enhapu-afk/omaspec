@@ -462,6 +462,7 @@ impl Builder {
             states: Vec::new(),
             initial: None,
             order: Vec::new(),
+            explicit_order: false,
             aliases: Vec::new(),
             clock,
             analog,
@@ -676,6 +677,7 @@ impl Builder {
         if added == 0 {
             return Err(fail(no, "`has` needs states"));
         }
+        self.rows[index].explicit_order = true;
         Ok(true)
     }
 

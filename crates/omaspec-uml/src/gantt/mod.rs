@@ -80,6 +80,8 @@ pub struct Diagram {
     pub verts: Vec<Vert>,
     /// Whether a dated daily chart draws PlantUML's month + weekday + day calendar.
     pub calendar: bool,
+    /// Whether the Start / End / Duration table columns are drawn beside the bars.
+    pub show_table: bool,
     /// Whether the bottom calendar footbox is drawn (`false` with `hide footbox` or Mermaid).
     pub show_footbox: bool,
     /// Calendar header language (`language de|ja|zh|ko|fr|es|en`).
@@ -182,6 +184,9 @@ pub struct Bar {
     /// The task this one follows with `->`. `then` does not set it, and
     /// neither does Mermaid `after`: Mermaid moves the bar and draws no arrow.
     pub link_from: Option<String>,
+    /// Dependency arrows drawn to this bar (from `->`, `starts at [X]'s …`,
+    /// and `happens at [X]'s …`). `then` and Mermaid `after` add none.
+    pub deps: Vec<Dep>,
     /// Mermaid `click … href`: a click on the bar and its name follows it.
     pub link: Option<crate::text::Link>,
     /// Assigned resources (`on {Alice:50%} {Bob}`).
@@ -198,4 +203,18 @@ pub struct Marks {
     pub done: bool,
     pub active: bool,
     pub crit: bool,
+}
+
+/// Which end of a predecessor task a dependency arrow leaves from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkEdge {
+    Start,
+    End,
+}
+
+/// A dependency arrow drawn from a predecessor task to this bar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dep {
+    pub from: String,
+    pub edge: LinkEdge,
 }

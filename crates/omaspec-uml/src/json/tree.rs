@@ -75,10 +75,10 @@ pub(super) fn paint(
 ) -> Map {
     let mut cards = Vec::new();
     build(value, Vec::new(), 0, look, fonts, family, &mut cards);
-    place(&mut cards, top);
+    let col_rights = place(&mut cards, top);
     let mut map = Map::default();
     for index in 0..cards.len() {
-        paint_card(canvas, look, &cards, index, fonts, &mut map);
+        paint_card(canvas, look, &cards, &col_rights, index, fonts, &mut map);
     }
     map
 }
@@ -179,8 +179,9 @@ fn build(
 
 /// Each card's place: the columns side by side, the cards of one in
 /// order, each centered on the row that reaches it where the card above
-/// leaves room.
-fn place(cards: &mut [Card], top: f32) {
+/// leaves room. Returns the right edge of every column so arrows clear
+/// wider sibling cards in the same column before curving.
+fn place(cards: &mut [Card], top: f32) -> Vec<f32> {
     let columns = cards.iter().map(|c| c.column + 1).max().unwrap_or(0);
     let mut widths = vec![0.0f32; columns];
     for card in cards.iter() {
@@ -188,8 +189,10 @@ fn place(cards: &mut [Card], top: f32) {
     }
     let mut x = 0.0;
     let mut lefts = Vec::with_capacity(columns);
+    let mut rights = Vec::with_capacity(columns);
     for width in &widths {
         lefts.push(x);
+        rights.push(x + width);
         x += width + COLUMN_GAP;
     }
     let mut floors = vec![f32::NEG_INFINITY; columns];
@@ -210,12 +213,14 @@ fn place(cards: &mut [Card], top: f32) {
             row_y += row.height;
         }
     }
+    rights
 }
 
 fn paint_card(
     canvas: &mut Canvas,
     look: &Look,
     cards: &[Card],
+    col_rights: &[f32],
     index: usize,
     fonts: (&Fonts, &Fonts),
     map: &mut Map,
@@ -224,12 +229,22 @@ fn paint_card(
     // it, the top card in [`TOP`], with the dots of its rows. Its arrows
     // glide on their own, so they are drawn outside it.
     let card = &cards[index];
+    let col_right = col_rights
+        .get(card.column)
+        .copied()
+        .unwrap_or(card.x + card.width);
     let arrows = canvas.part(&part_of(&card.path), |canvas| {
         paint_rows(canvas, look, card, fonts, &mut map.places)
     });
     for (from, child) in arrows {
-        map.wires
-            .push(arrow(canvas, look.line, from, card, &cards[child]));
+        map.wires.push(arrow(
+            canvas,
+            look.line,
+            from,
+            card,
+            col_right,
+            &cards[child],
+        ));
     }
 }
 
@@ -316,12 +331,20 @@ fn paint_rows(
     arrows
 }
 
-/// The dotted arrow from the dot at `from`, out of `card`, to the middle
-/// of `to`'s left edge; the arrow for the map, which a pane glides with
-/// the two cards.
-fn arrow(canvas: &mut Canvas, ink: Color, from: (f32, f32), card: &Card, to: &Card) -> Wire {
+/// The dotted arrow from the dot at `from`, horizontally clear of `card`'s
+/// entire column (`col_right`), then curving cleanly through the column gap
+/// to the middle of `to`'s left edge; the arrow for the map, which a pane
+/// glides with the two cards.
+fn arrow(
+    canvas: &mut Canvas,
+    ink: Color,
+    from: (f32, f32),
+    card: &Card,
+    col_right: f32,
+    to: &Card,
+) -> Wire {
     let end = (to.x, to.y + to.height / 2.0);
-    let out = card.x + card.width + 2.0;
+    let out = col_right.max(card.x + card.width) + 2.0;
     let tip = (end.0 - HEAD, end.1);
     let bend = (tip.0 - out) / 2.0;
     let d = format!(
@@ -485,6 +508,28 @@ mod tests {
             let to = wire.to.rect;
             assert!((last.0 - to.x).abs() < 12.0, "{last:?} {to:?}");
             assert!(last.1 > to.y && last.1 < to.y + to.h, "{last:?} {to:?}");
+        }
+    }
+
+    #[test]
+    fn arrows_clear_wider_sibling_cards_before_curving() {
+        let source = include_str!("../../../../examples/gallery/recipe.puml");
+        let (_, map) = crate::render_mapped(source, None).unwrap();
+        let steps = map
+            .places
+            .iter()
+            .find(|p| p.name == "steps" && p.frame)
+            .expect("steps card");
+        let steps_right = steps.rect.x + steps.rect.w;
+        for wire in map.wires.iter().filter(|w| w.key.from == "batter") {
+            let curve_start = wire.path[1];
+            assert!(
+                curve_start.0 > steps_right,
+                "arrow {:?} curved at x={} before clearing steps right edge {}",
+                wire.key,
+                curve_start.0,
+                steps_right
+            );
         }
     }
 }

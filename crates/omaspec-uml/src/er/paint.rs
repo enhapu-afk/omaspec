@@ -307,7 +307,7 @@ pub(super) fn foot_len(card: Option<Card>) -> f32 {
         None => 0.0,
         Some(Card::One) => 10.0,
         Some(Card::ZeroOne) => 14.0,
-        Some(Card::Many) => 14.0,
+        Some(Card::Many) => 15.0,
         Some(Card::ZeroMany) => 18.0,
     }
 }
@@ -351,8 +351,9 @@ pub(super) fn paint_foot(
             );
         }
         Card::Many => {
-            let origin = at(14.0);
-            canvas.line(Layer::Front, origin, port, stroke);
+            bar(15.0);
+            let origin = at(11.0);
+            canvas.line(Layer::Front, at(15.0), port, stroke);
             canvas.line(Layer::Front, origin, shift(port, 7.0), stroke);
             canvas.line(Layer::Front, origin, shift(port, -7.0), stroke);
         }
@@ -509,7 +510,7 @@ pub(super) fn loop_reach(slot: usize, from: Option<Card>, to: Option<Card>) -> f
         None => 0.0,
         Some(Card::One) => 7.0,
         Some(Card::ZeroOne) => 14.5,
-        Some(Card::Many) => 14.0,
+        Some(Card::Many) => 15.0,
         Some(Card::ZeroMany) => 19.5,
     };
     out.max(foot(from)).max(foot(to))

@@ -197,13 +197,16 @@ pub(super) fn head_span(head: Head) -> f32 {
         Head::Wedge => 8.0,
         // A circle against the box, and its arc around it.
         Head::Ball => 2.0 * BALL,
+        Head::Dot => 2.0 * DOT,
         Head::Socket => BALL + SOCKET,
     }
 }
 
-/// The radius of the circle a line ends in (`--0`), and of the arc around
-/// it (`--(0`), as PlantUML draws them.
+/// The radius of the circle a line ends in (`--0`), of a filled ArchiMate
+/// assignment dot (`@--`), and of the arc around an interface (`--(0`), as
+/// PlantUML draws them.
 pub(super) const BALL: f32 = 6.0;
+pub(super) const DOT: f32 = 4.5;
 pub(super) const SOCKET: f32 = 10.0;
 
 /// How wide a mark at a line's end stands across it, where lines beside
@@ -211,6 +214,7 @@ pub(super) const SOCKET: f32 = 10.0;
 pub(super) fn mark_width(head: Head) -> f32 {
     match head {
         Head::Ball => 2.0 * BALL,
+        Head::Dot => 2.0 * DOT,
         Head::Socket => 2.0 * SOCKET * std::f32::consts::FRAC_1_SQRT_2,
         _ => 0.0,
     }
@@ -382,6 +386,16 @@ pub(super) fn mark_shape(
             true,
             HeadFill::None,
         )],
+        // A filled circle against the box (ArchiMate assignment `@--`).
+        Head::Dot => {
+            let round = (0..32)
+                .map(|step| {
+                    let angle = step as f32 * std::f32::consts::TAU / 32.0;
+                    at(DOT + DOT * angle.cos(), DOT * angle.sin())
+                })
+                .collect();
+            vec![part(round, true, HeadFill::Ink)]
+        }
         // An empty circle against the box; in an arc that opens on it.
         Head::Ball | Head::Socket => {
             let round = (0..32)

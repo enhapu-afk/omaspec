@@ -567,6 +567,8 @@ pub enum Head {
     Wedge,
     /// `0`, an empty circle against the box: an interface it offers.
     Ball,
+    /// `@`, a filled circle against the box: ArchiMate assignment.
+    Dot,
     /// `(0` or `0)`, that circle in an arc: an interface plugged in.
     Socket,
     /// `|o` or `o|`, zero or one (Information Engineering).

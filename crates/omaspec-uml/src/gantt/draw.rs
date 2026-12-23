@@ -13,7 +13,7 @@
 //! rows, its name under them.
 
 use super::skin::Skin;
-use super::{Bar, Diagram, LabelColumn, Language, Row, Scale};
+use super::{Bar, Diagram, LabelColumn, Language, LinkEdge, Row, Scale};
 use super::{axis, date};
 use crate::Declined;
 use crate::annotations::Annotations;
@@ -25,7 +25,8 @@ const MARGIN: f32 = 10.0;
 const ROW: f32 = 22.0;
 const BAR: f32 = 14.0;
 const GAP: f32 = 16.0;
-const HEAD: f32 = 8.0;
+const HEAD: f32 = 5.5;
+const TABLE_PAD: f32 = 6.0;
 
 pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
     draw_mapped(diagram).map(|(svg, _)| svg)
@@ -60,11 +61,19 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
     Ok((canvas.finish(MARGIN, skin.background), map))
 }
 
+struct TableCols {
+    /// Left X of the Start, End, Duration columns.
+    x: [f32; 3],
+    /// Total table width.
+    total: f32,
+}
+
 struct Geom {
     axis_x: f32,
     label_x: f32,
     label_w: f32,
     label_align: Align,
+    table: Option<TableCols>,
     t0: i64,
     t1: i64,
     day: f32,
@@ -122,15 +131,56 @@ fn paint(
         diagram.scale.day_width() * diagram.zoom
     };
     let span_w = (t1 - t0) as f32 * day_w;
-    let (axis_x, label_x) = match diagram.label_column {
-        LabelColumn::First => (name_w + GAP, 0.0),
-        LabelColumn::Last => (0.0, span_w + GAP),
+    let table_font = Font::new((skin.label.size - 1.0).max(9.5), skin.label.color);
+    let table_widths = if diagram.show_table
+        && let Some(origin) = diagram.origin
+    {
+        let mut w = [
+            block("Start", skin.header, family, 0)?.width,
+            block("End", skin.header, family, 0)?.width,
+            block("Duration", skin.header, family, 0)?.width,
+        ];
+        for row in &diagram.rows {
+            if let Row::Bar(bar) = row
+                && bar.same_row_as.is_none()
+            {
+                let (s, e, d) = bar_table_cells(diagram, bar, origin);
+                w[0] = w[0].max(block(&s, table_font, family, bar.line)?.width);
+                w[1] = w[1].max(block(&e, table_font, family, bar.line)?.width);
+                w[2] = w[2].max(block(&d, table_font, family, bar.line)?.width);
+            }
+        }
+        let cols = [
+            w[0] + 2.0 * TABLE_PAD,
+            w[1] + 2.0 * TABLE_PAD,
+            w[2] + 2.0 * TABLE_PAD,
+        ];
+        Some(cols)
+    } else {
+        None
     };
+    let table_total = table_widths.map_or(0.0, |w| w[0] + w[1] + w[2]);
+    let (axis_x, label_x, table_x) = match diagram.label_column {
+        LabelColumn::First => {
+            if table_total > 0.0 {
+                let tx = name_w + GAP / 2.0;
+                (tx + table_total, 0.0, tx)
+            } else {
+                (name_w + GAP, 0.0, 0.0)
+            }
+        }
+        LabelColumn::Last => (table_total, table_total + span_w + GAP, 0.0),
+    };
+    let table = table_widths.map(|w| TableCols {
+        x: [table_x, table_x + w[0], table_x + w[0] + w[1]],
+        total: table_total,
+    });
     let geom = Geom {
         axis_x,
         label_x,
         label_w: name_w,
         label_align: diagram.label_align,
+        table,
         t0,
         t1,
         day: day_w,
@@ -217,6 +267,32 @@ fn paint(
     let chart_right = right.max(geom.label_x + geom.label_w);
     let grid = Stroke::new(skin.grid, 1.0);
     canvas.begin_group(Layer::Background, crate::GRID);
+    if let Some(tbl) = &geom.table {
+        let header_y = rows_top - line - 4.0;
+        let table_top = top.min(header_y);
+        for &cx in &tbl.x {
+            canvas.line(Layer::Background, (cx, table_top), (cx, bottom), grid);
+        }
+        let tbl_right = tbl.x[0] + tbl.total;
+        canvas.line(
+            Layer::Background,
+            (tbl.x[0], table_top),
+            (tbl_right, table_top),
+            grid,
+        );
+        canvas.line(
+            Layer::Background,
+            (tbl.x[0], rows_top),
+            (tbl_right, rows_top),
+            grid,
+        );
+        canvas.line(
+            Layer::Background,
+            (tbl.x[0], bottom),
+            (tbl_right, bottom),
+            grid,
+        );
+    }
     if columns.is_empty() {
         if diagram.axis.minutes {
             let origin = diagram.origin.unwrap_or(0);
@@ -250,6 +326,18 @@ fn paint(
         grid,
     );
     canvas.end_group(Layer::Background);
+    if let Some(tbl) = &geom.table {
+        let header_y = rows_top - line - 3.0;
+        for (i, title) in ["Start", "End", "Duration"].iter().enumerate() {
+            let lbl = block(title, skin.header, family, 0)?;
+            canvas.text(
+                Layer::Front,
+                &lbl,
+                (tbl.x[i] + TABLE_PAD, header_y),
+                Align::Left,
+            );
+        }
+    }
     // Each section, task, milestone, line and link named from the
     // source (docs/adr/0037), the chart drawn as a whole.
     canvas.whole();
@@ -292,6 +380,21 @@ fn paint(
                 canvas.part(&part, |canvas| {
                     paint_bar(canvas, diagram, skin, family, &geom, bar, y, row_h, shared)
                 })?;
+                if !shared
+                    && let Some(tbl) = &geom.table
+                    && let Some(origin) = diagram.origin
+                {
+                    let (s, e, d) = bar_table_cells(diagram, bar, origin);
+                    for (i, cell) in [s, e, d].iter().enumerate() {
+                        let txt = block(cell, table_font, family, bar.line)?;
+                        canvas.text(
+                            Layer::Front,
+                            &txt,
+                            (tbl.x[i] + TABLE_PAD, y + (row_h - txt.height) / 2.0),
+                            Align::Left,
+                        );
+                    }
+                }
                 if let Some(nb) = &note_blocks[index] {
                     paint_note(canvas, skin, &geom, bar, nb, y + row_h + 2.0);
                 }
@@ -348,23 +451,32 @@ fn paint(
     }
     for (index, row) in diagram.rows.iter().enumerate() {
         let Row::Bar(bar) = row else { continue };
-        let Some(pred) = bar.link_from.as_deref() else {
-            continue;
-        };
-        let Some((from_index, from)) = find_bar(diagram, pred) else {
-            continue;
-        };
-        let y0 = row_ys[from_index] + row_h / 2.0;
-        let y1 = row_ys[index] + row_h / 2.0;
-        let part = given.unique(crate::svg::link_name(&from.key, &bar.key, ""));
-        canvas.part(&part, |canvas| {
-            link(
-                canvas,
-                skin,
-                (x_of(&geom, from.end.clamp(geom.t0, geom.t1)), y0),
-                (x_of(&geom, bar.start.clamp(geom.t0, geom.t1)), y1),
-            );
-        });
+        let mut preds: Vec<(&str, LinkEdge)> =
+            bar.deps.iter().map(|d| (d.from.as_str(), d.edge)).collect();
+        if preds.is_empty()
+            && let Some(pred) = bar.link_from.as_deref()
+        {
+            preds.push((pred, LinkEdge::End));
+        }
+        for (pred, edge) in preds {
+            let Some((from_index, from)) = find_bar(diagram, pred) else {
+                continue;
+            };
+            let y0_top = row_ys[from_index];
+            let y1_top = row_ys[index];
+            let part = given.unique(crate::svg::link_name(&from.key, &bar.key, ""));
+            canvas.part(&part, |canvas| {
+                paint_dep(
+                    canvas,
+                    skin,
+                    &geom,
+                    (from, y0_top),
+                    (bar, y1_top),
+                    edge,
+                    row_h,
+                );
+            });
+        }
     }
     let mut foot_y = bottom;
     if !resource_names.is_empty() && !diagram.hide_resource_footbox {
@@ -414,7 +526,11 @@ fn paint(
         heading(
             geom.label_x,
             rows_top,
-            geom.label_w + GAP,
+            if diagram.label_column == LabelColumn::First {
+                geom.axis_x - geom.label_x
+            } else {
+                geom.label_w + GAP
+            },
             bottom - rows_top,
             crate::map::Edge::Left,
         ),
@@ -1105,27 +1221,149 @@ fn tick_text(day: i64, origin: Option<i64>) -> String {
     }
 }
 
-fn link(canvas: &mut Canvas, skin: &Skin, from: (f32, f32), to: (f32, f32)) {
-    if (from.0 - to.0).abs() < 1.0 || (from.1 - to.1).abs() < 1.0 {
-        arrow(canvas, skin, from, to);
-        return;
+fn bar_table_cells(diagram: &Diagram, bar: &Bar, origin: i64) -> (String, String, String) {
+    let fmt_day = |day: i64| {
+        let (_, m, d) = date::civil_from_days(origin.saturating_add(day));
+        format!("{} {d}", diagram.language.month_short(m))
+    };
+    if bar.milestone {
+        let day = fmt_day(bar.start);
+        return (day.clone(), day, "0 days".to_owned());
     }
-    let bend = (from.0, to.1);
-    canvas.line(Layer::Front, from, bend, skin.arrow);
-    arrow(canvas, skin, bend, to);
+    let start_str = fmt_day(bar.start);
+    let end_day = bar.end.saturating_sub(1).max(bar.start);
+    let end_str = fmt_day(end_day);
+    let open = (bar.start..bar.end)
+        .filter(|&d| {
+            diagram
+                .closed
+                .binary_search(&origin.saturating_add(d))
+                .is_err()
+        })
+        .count()
+        .max(1);
+    let dur = if open == 1 {
+        "1 day".to_owned()
+    } else {
+        format!("{open} days")
+    };
+    (start_str, end_str, dur)
 }
 
-fn arrow(canvas: &mut Canvas, skin: &Skin, from: (f32, f32), to: (f32, f32)) {
+fn paint_dep(
+    canvas: &mut Canvas,
+    skin: &Skin,
+    geom: &Geom,
+    (from, y0_top): (&Bar, f32),
+    (to, y1_top): (&Bar, f32),
+    edge: LinkEdge,
+    row_h: f32,
+) {
+    let y0 = y0_top + row_h / 2.0;
+    let y1 = y1_top + row_h / 2.0;
+    let bar_pad = (row_h - BAR) / 2.0;
+    let from_top = y0_top + bar_pad;
+    let from_bottom = from_top + BAR;
+    let from_start_x = x_of(geom, from.start.clamp(geom.t0, geom.t1));
+    let from_end_x = x_of(geom, from.end.clamp(geom.t0, geom.t1));
+    let to_x = x_of(geom, to.start.clamp(geom.t0, geom.t1));
+
+    // Same-row dependency: straight horizontal arrow.
+    if (y1 - y0).abs() < 1.0 {
+        let sx = match edge {
+            LinkEdge::Start => from_start_x,
+            LinkEdge::End => from_end_x,
+        };
+        let tx = if to.milestone { to_x - 8.0 } else { to_x };
+        if tx > sx + 2.0 {
+            draw_arrow(canvas, skin, (sx, y0), (tx, y1));
+        }
+        return;
+    }
+
+    let going_down = y1 > y0;
+    let start_y = if going_down { from_bottom } else { from_top };
+
+    // Milestone directly below/above the predecessor edge: drop straight into
+    // the top or bottom vertex of the diamond.
+    if to.milestone {
+        let anchor_x = match edge {
+            LinkEdge::Start => from_start_x,
+            LinkEdge::End => from_end_x,
+        };
+        if (to_x - anchor_x).abs() < 1.0 {
+            let tip_y = if going_down { y1 - 8.0 } else { y1 + 8.0 };
+            draw_arrow(canvas, skin, (anchor_x, start_y), (to_x, tip_y));
+            return;
+        }
+        let target_x = to_x - 8.0;
+        if target_x > anchor_x + HEAD + 2.0 {
+            canvas.line(
+                Layer::Front,
+                (anchor_x, start_y),
+                (anchor_x, y1),
+                skin.arrow,
+            );
+            draw_arrow(canvas, skin, (anchor_x, y1), (target_x, y1));
+            return;
+        }
+    }
+
+    let target_x = if to.milestone { to_x - 8.0 } else { to_x };
+    let drop_x = match edge {
+        LinkEdge::Start => {
+            if from_start_x - 8.0 >= geom.axis_x + 2.0 {
+                // Leave the left edge of `from`, step left by 8px, drop to `y1`,
+                // then point right into `to`'s left edge.
+                let x = from_start_x - 8.0;
+                canvas.line(Layer::Front, (from_start_x, y0), (x, y0), skin.arrow);
+                canvas.line(Layer::Front, (x, y0), (x, y1), skin.arrow);
+                draw_arrow(canvas, skin, (x, y1), (target_x, y1));
+                return;
+            }
+            // Predecessor starts right at the timeline's left edge: drop down
+            // inside its left margin into `to`'s top/bottom border so the line
+            // never enters the table columns.
+            let x = from_start_x + 4.0;
+            let to_edge_y = if going_down {
+                y1_top + bar_pad
+            } else {
+                y1_top + bar_pad + BAR
+            };
+            draw_arrow(canvas, skin, (x, start_y), (x, to_edge_y));
+            return;
+        }
+        LinkEdge::End => {
+            if target_x >= from_end_x + HEAD + 4.0 {
+                from_end_x
+            } else {
+                // Drop from slightly inside `from`'s trailing end (matching
+                // PlantUML), leaving room for a clean horizontal arrowhead
+                // pointing into `to`'s left edge.
+                let inset = (from_end_x - from_start_x).clamp(6.0, 8.0);
+                (from_end_x - inset)
+                    .min(target_x - HEAD - 2.0)
+                    .max(geom.axis_x + 2.0)
+            }
+        }
+    };
+    canvas.line(Layer::Front, (drop_x, start_y), (drop_x, y1), skin.arrow);
+    draw_arrow(canvas, skin, (drop_x, y1), (target_x, y1));
+}
+
+fn draw_arrow(canvas: &mut Canvas, skin: &Skin, from: (f32, f32), to: (f32, f32)) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let len = (dx * dx + dy * dy).sqrt();
     if len < 1.0 {
         return;
     }
     let (ux, uy) = (dx / len, dy / len);
-    let back = (to.0 - ux * HEAD, to.1 - uy * HEAD);
-    let start = (from.0 + ux * HEAD, from.1 + uy * HEAD);
-    canvas.line(Layer::Front, start, back, skin.arrow);
-    let (px, py) = (-uy * 3.5, ux * 3.5);
+    let head_len = HEAD.min(len);
+    let back = (to.0 - ux * head_len, to.1 - uy * head_len);
+    if len > head_len + 0.2 {
+        canvas.line(Layer::Front, from, back, skin.arrow);
+    }
+    let (px, py) = (-uy * 3.2, ux * 3.2);
     let left = (back.0 + px, back.1 + py);
     let right = (back.0 - px, back.1 - py);
     if skin.strict {

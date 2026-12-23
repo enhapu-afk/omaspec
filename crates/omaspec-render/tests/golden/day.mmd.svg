@@ -41,6 +41,36 @@
 </g>
 </g>
 <g>
+<g class="slice-Sleep">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="121.94" y="105.97" font-size="12" fill="#FFFFFF" textLength="26.62" lengthAdjust="spacing">33%</tspan>
+</text>
+</g>
+<g class="slice-Work">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="74.69" y="187.81" font-size="12" fill="#000000" textLength="26.62" lengthAdjust="spacing">33%</tspan>
+</text>
+</g>
+<g class="slice-Family_20_and_20_friends">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="21.71" y="133.25" font-size="12" fill="#000000" textLength="23.46" lengthAdjust="spacing">17%</tspan>
+</text>
+</g>
+<g class="slice-Food">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="39.81" y="94.67" font-size="12" fill="#000000" textLength="19.21" lengthAdjust="spacing">8%</tspan>
+</text>
+</g>
+<g class="slice-Reading">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="52.11" y="67.86" font-size="11" fill="#000000" textLength="17.91" lengthAdjust="spacing">4%</tspan>
+</text>
+</g>
+<g class="slice-Walks">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="69.86" y="63.11" font-size="11" fill="#FFFFFF" textLength="17.91" lengthAdjust="spacing">4%</tspan>
+</text>
+</g>
 <g class="title" id="title">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="-21.57" y="23.2" font-size="25" fill="#0F172A" font-weight="bold" textLength="219.15" lengthAdjust="spacing">Where a day goes</tspan>

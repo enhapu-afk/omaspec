@@ -35,11 +35,23 @@ enum Open {
 /// this reader takes.
 pub fn from_zenuml(source: &str) -> Option<Diagram> {
     let mut out: Vec<(usize, String)> = Vec::new();
+    let mut msg_numbers: Vec<Option<String>> = Vec::new();
+    let mut counts: Vec<usize> = vec![0];
     let mut open: Vec<Open> = Vec::new();
     let mut starter: Option<String> = None;
     let mut declared: Vec<String> = Vec::new();
     let mut saw_header = false;
     let mut front = false;
+    let next_num = |counts: &mut Vec<usize>| -> String {
+        if let Some(last) = counts.last_mut() {
+            *last += 1;
+        }
+        counts
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(".")
+    };
     for (no, raw) in source.lines().enumerate() {
         let text = strip_comment(raw).trim();
         // Mermaid's own comments, and its directives, too.
@@ -83,11 +95,17 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
                     returned,
                 } => {
                     if let Some(result) = result.filter(|_| !returned) {
+                        let num = next_num(&mut counts);
                         out.push((no, back(&callee, &caller, &result)));
+                        msg_numbers.push(Some(num));
                     }
+                    counts.pop();
                     out.push((no, format!("deactivate {callee}")));
                 }
-                Open::Fragment => out.push((no, "end".into())),
+                Open::Fragment => {
+                    counts.pop();
+                    out.push((no, "end".into()));
+                }
                 Open::Group => out.push((no, "end box".into())),
             }
             text = rest;
@@ -145,6 +163,10 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
             continue;
         }
         if let Some((kind, label)) = fragment(text) {
+            if let Some(last) = counts.last_mut() {
+                *last += 1;
+            }
+            counts.push(0);
             out.push((no, format!("{kind} {label}").trim().to_owned()));
             open.push(Open::Fragment);
             continue;
@@ -154,6 +176,10 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
                 .trim_start_matches("@return")
                 .trim_start_matches("return")
                 .trim();
+            // A `return` inside a fragment (`if`/`else`) only returns on that
+            // branch, so the enclosing call's assignment still emits its final
+            // return when the call block closes.
+            let direct = matches!(open.last(), Some(Open::Call { .. }));
             let Some(Open::Call {
                 callee,
                 caller,
@@ -166,8 +192,12 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
             else {
                 return None;
             };
-            *returned = true;
+            if direct {
+                *returned = true;
+            }
+            let num = next_num(&mut counts);
             out.push((no, back(callee, caller, value)));
+            msg_numbers.push(Some(num));
             continue;
         }
         // An async message: `A->B: text`.
@@ -176,10 +206,12 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
             && is_name(from.trim())
             && is_name(to.trim())
         {
+            let num = next_num(&mut counts);
             out.push((
                 no,
                 format!("{} ->> {} : {}", from.trim(), to.trim(), message.trim()),
             ));
+            msg_numbers.push(Some(num));
             continue;
         }
         // A call or a creation, with its result and its block.
@@ -201,9 +233,12 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
             let args = args.trim_end_matches(')');
             out.push((no, format!("create {name}")));
             let from = from.unwrap_or_else(|| "[".into());
+            let num = next_num(&mut counts);
             out.push((no, calling(&from, &name, &format!("<<create>> {args}"))));
+            msg_numbers.push(Some(num));
             if let Some(result) = &result {
                 out.push((no, back(&name, &from, result)));
+                msg_numbers.push(None);
             }
             continue;
         }
@@ -224,9 +259,12 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
             return None;
         }
         let from_name = from.unwrap_or_else(|| "[".into());
+        let num = next_num(&mut counts);
         out.push((no, calling(&from_name, &callee, &method)));
+        msg_numbers.push(Some(num));
         if block {
             out.push((no, format!("activate {callee}")));
+            counts.push(0);
             open.push(Open::Call {
                 callee,
                 caller: from_name,
@@ -235,6 +273,7 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
             });
         } else if let Some(result) = result {
             out.push((no, back(&callee, &from_name, &result)));
+            msg_numbers.push(None);
         }
     }
     if !saw_header || !open.is_empty() {
@@ -250,7 +289,16 @@ pub fn from_zenuml(source: &str) -> Option<Diagram> {
             blank_before: 0,
         })
         .collect();
-    super::parse(&lines).ok()
+    let mut diagram = super::parse(&lines).ok()?;
+    let mut nums = msg_numbers.into_iter();
+    for item in &mut diagram.items {
+        if let super::Item::Message(message) = item
+            && let Some(Some(num)) = nums.next()
+        {
+            message.number = Some(format!("<b>{num}</b>"));
+        }
+    }
+    Some(diagram)
 }
 
 /// The fragment a line opens, and what it says: `if (paid) {`.
@@ -392,9 +440,19 @@ mod tests {
         ] {
             assert!(svg.contains(words), "{words}: {svg}");
         }
-        // The `return` in the block gives the result back; its end does
-        // not again.
-        assert!(!svg.contains(">id<"), "{svg}");
+        // A `return` inside `if` only returns on that branch, so the outer
+        // call still returns its assigned `id` (numbered 1.3) on close; a
+        // direct top-level `return` suppresses the duplicate closing return.
+        assert!(svg.contains(">id<") && svg.contains("1.3"), "{svg}");
+        let direct = from_zenuml(
+            "zenuml\n  @Starter(A)\n  id = B.make() {\n    C.help()\n    return done\n  }\n",
+        )
+        .unwrap();
+        let direct_svg = super::super::draw(&direct).unwrap();
+        assert!(
+            direct_svg.contains(">done<") && !direct_svg.contains(">id<"),
+            "{direct_svg}"
+        );
         let plain =
             from_zenuml("zenuml\n  @Starter(A)\n  id = B.make() {\n    C.help()\n  }\n").unwrap();
         assert!(super::super::draw(&plain).unwrap().contains(">id<"));

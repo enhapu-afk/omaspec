@@ -99,7 +99,7 @@
 <line x1="397.49" y1="190.87" x2="397.49" y2="104.9" fill="none" stroke="#181818" stroke-width="1"/>
 <polygon points="397.49,96.9 400.99,104.9 393.99,104.9" fill="#181818" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="385.77" y="144.06" font-size="12" fill="#000000" textLength="23.44" lengthAdjust="spacing">URL</tspan>
+<tspan x="402.49" y="152.04" font-size="12" fill="#000000" textLength="23.44" lengthAdjust="spacing">URL</tspan>
 </text>
 </g>
 <g class="title" id="title">

@@ -558,6 +558,7 @@ impl Builder {
                 offset: 0,
             });
         }
+        push_dep(task, pred.clone(), super::LinkEdge::End);
         task.link_from = Some(pred);
         Ok(())
     }
@@ -618,6 +619,7 @@ impl Builder {
                         done: task.done,
                         marks: Marks::default(),
                         link_from: task.link_from.clone(),
+                        deps: task.deps.clone(),
                         link: task.link.clone(),
                         resources: task.resources.clone(),
                         same_row_as: task.same_row_as.clone(),
@@ -637,6 +639,7 @@ impl Builder {
             axis: super::Axis::default(),
             verts: Vec::new(),
             calendar,
+            show_table: origin.is_some(),
             show_footbox,
             language: self.language,
             print_between,
@@ -699,6 +702,7 @@ struct Task {
     border: Option<Color>,
     done: Option<f32>,
     link_from: Option<String>,
+    deps: Vec<super::Dep>,
     /// `links to [[url]]`.
     link: Option<crate::text::Link>,
     /// `on {Alice:50%} {Bob}`.
@@ -724,6 +728,7 @@ impl Task {
             border: None,
             done: None,
             link_from: None,
+            deps: Vec::new(),
             link: None,
             resources: Vec::new(),
             same_row_as: None,
@@ -827,12 +832,26 @@ fn set_duration(task: &mut Task, days: i64, no: usize) -> Result<(), Declined> {
     Ok(())
 }
 
+fn push_dep(task: &mut Task, from: String, edge: super::LinkEdge) {
+    let dep = super::Dep { from, edge };
+    if !task.deps.contains(&dep) {
+        task.deps.push(dep);
+    }
+}
+
 fn set_start(task: &mut Task, anchor: Anchor, no: usize) -> Result<(), Declined> {
     if task.milestone {
         return Err(fail(no, "a milestone has a duration"));
     }
     if task.start.is_some() {
         return Err(fail(no, "this task already has a start"));
+    }
+    if let Anchor::After { key, edge, .. } = &anchor {
+        let link_edge = match edge {
+            Edge::Start => super::LinkEdge::Start,
+            Edge::End => super::LinkEdge::End,
+        };
+        push_dep(task, key.clone(), link_edge);
     }
     task.start = Some(anchor);
     Ok(())
@@ -852,6 +871,13 @@ fn set_end(task: &mut Task, anchor: Anchor, no: usize) -> Result<(), Declined> {
 fn push_happens(task: &mut Task, anchor: Anchor, no: usize) -> Result<(), Declined> {
     if task.duration.is_some() || task.start.is_some() || task.end.is_some() {
         return Err(fail(no, "a milestone has a duration"));
+    }
+    if let Anchor::After { key, edge, .. } = &anchor {
+        let link_edge = match edge {
+            Edge::Start => super::LinkEdge::Start,
+            Edge::End => super::LinkEdge::End,
+        };
+        push_dep(task, key.clone(), link_edge);
     }
     task.milestone = true;
     task.happens.push(anchor);
