@@ -248,6 +248,15 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         (Some(t), true) => t.width + GAP,
         _ => 0.0,
     };
+    let note_blocks: Vec<Block> = d
+        .annotations
+        .iter()
+        .map(|note| {
+            crate::text::block(&note.text, look.note_font, family)
+                .map(|block| block.written_on(note.line))
+                .map_err(|reason| Declined::at(note.line, reason))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     // Reserve headroom above `y0` when an `<<arrow>>` annotation targets a
     // data point near the top of the plot so its label and downward arrow
     // fit cleanly below any title or top legend without flipping upward
@@ -255,8 +264,9 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     let arrow_headroom = d
         .annotations
         .iter()
-        .filter(|note| note.arrow)
-        .filter_map(|note| {
+        .zip(&note_blocks)
+        .filter(|(note, _)| note.arrow)
+        .filter_map(|(note, block)| {
             let c = match (&note.at, &places) {
                 (Place::Category(i), _) => Some((*i as f32 + 0.5) / count as f32),
                 (Place::At(x), Some(scale)) => Some(within(scale, *x)),
@@ -268,7 +278,6 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
             } else {
                 (1.0 - v) * height
             };
-            let block = label(&note.text, look.note_font);
             let needed = ARROW + block.height + 6.0;
             Some((needed - dy_from_top).max(0.0))
         })
@@ -413,6 +422,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
             canvas.polygon(Layer::Frames, &outline, Some(s.color), stroke);
         });
     }
+    let mut bar_boxes: Vec<BarBox> = Vec::new();
     let lanes = bar_lanes(d, &drawn);
     for (k, (s, lane)) in drawn.iter().zip(&lanes).enumerate() {
         let Some((lane, of)) = lane else { continue };
@@ -429,6 +439,15 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
                     (a.0 - b.0).abs(),
                     (a.1 - b.1).abs(),
                 );
+                if rect.2 > 0.0 && rect.3 > 0.0 {
+                    bar_boxes.push(BarBox {
+                        category: places.is_none().then_some(i),
+                        x: rect.0,
+                        y: rect.1,
+                        w: rect.2,
+                        h: rect.3,
+                    });
+                }
                 canvas.rect(Layer::Frames, rect, 0.0, Some(s.color), look.bar_border);
             }
         });
@@ -606,7 +625,8 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     }
 
     // The annotations, at their places.
-    for note in &d.annotations {
+    let mut note_overhang = 0.0_f32;
+    for (note, block) in d.annotations.iter().zip(&note_blocks) {
         let c = match (&note.at, &places) {
             (Place::Category(i), _) => place_of(*i, None),
             (Place::At(x), Some(scale)) => within(scale, *x),
@@ -618,26 +638,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
             }
         };
         let point = pos(c, within(&primary, note.value));
-        let block = label(&note.text, look.note_font).written_on(note.line);
-        // The words on the page's color, so they read over a bar.
-        let backed = |canvas: &mut Canvas, (x, y): (f32, f32)| {
-            let ground = look.page.unwrap_or(Color::WHITE);
-            let room = (
-                x - block.width / 2.0 - 3.0,
-                y - 1.0,
-                block.width + 6.0,
-                block.height + 2.0,
-            );
-            canvas.rect(Layer::Front, room, 3.0, Some(ground), None);
-            canvas.text(Layer::Front, &block, (x, y), Align::Center);
-        };
-        let pad_x = block.width / 2.0 + 4.0;
-        let label_x = if width > pad_x * 2.0 {
-            point.0.clamp(x0 + pad_x, x1 - pad_x)
-        } else {
-            point.0
-        };
-        if note.arrow {
+        let text_y = if note.arrow {
             // Always place above the data point with the arrow pointing down
             // toward it (`arrow_headroom` guarantees room above `y0` even at
             // peak values, REQ-202 / REQ-203).
@@ -659,17 +660,70 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
                 Some(look.note_line),
                 None,
             );
-            let text_y = tail_y - block.height - 2.0;
-            backed(&mut canvas, (label_x, text_y));
+            tail_y - block.height - 2.0
         } else {
             let above_y = point.1 - block.height - 4.0;
-            let text_y = if above_y >= y0 + 1.0 {
+            if above_y >= y0 + 1.0 {
                 above_y
             } else {
                 (point.1 + 4.0).min((y1 - block.height - 2.0).max(y0 + 1.0))
-            };
-            backed(&mut canvas, (label_x, text_y));
-        }
+            }
+        };
+        let half_w = block.width / 2.0 + 3.0;
+        let box_y = (text_y - 1.0, text_y + block.height + 1.0);
+        // Always stay clear of the left y-axis at `x0`. Only clamp against
+        // `x1` when a right axis (`v2`) or a right-end `h-axis` title stands
+        // there; otherwise leave the right edge open (matching PlantUML) so an
+        // edge annotation is not pushed left into a neighboring bar (REQ-237).
+        let min_cx = x0 + half_w + 1.0;
+        let max_cx = if second.is_some() {
+            Some(x1 - half_w - 1.0)
+        } else if d.h.label_right
+            && let Some(bt) = &bottom_title
+            && box_y.1 > y1 - bt.height / 2.0 - 2.0
+        {
+            Some(x1 + GAP - half_w - 2.0)
+        } else {
+            None
+        };
+        let initial_x = match max_cx {
+            Some(max) if min_cx <= max => point.0.clamp(min_cx, max),
+            Some(_) => point.0,
+            None => point.0.max(min_cx),
+        };
+        let label_x = if d.horizontal {
+            initial_x
+        } else {
+            let neighbors: Vec<&BarBox> = bar_boxes
+                .iter()
+                .filter(|b| {
+                    let own = match note.at {
+                        Place::Category(cat) => b.category == Some(cat),
+                        _ => b.x - 0.5 <= point.0 && point.0 <= b.x + b.w + 0.5,
+                    };
+                    !own && b.y < box_y.1 + 1.0 && b.y + b.h > box_y.0 - 1.0
+                })
+                .collect();
+            avoid_neighbor_bars(
+                initial_x,
+                point.0,
+                half_w,
+                (min_cx, max_cx),
+                note.arrow,
+                &neighbors,
+            )
+        };
+        note_overhang = note_overhang.max((label_x + half_w - x1).max(0.0));
+        // The words on the page's color, so they read over a bar or grid line.
+        let ground = look.page.unwrap_or(Color::WHITE);
+        let room = (
+            label_x - half_w,
+            box_y.0,
+            block.width + 6.0,
+            block.height + 2.0,
+        );
+        canvas.rect(Layer::Front, room, 3.0, Some(ground), None);
+        canvas.text(Layer::Front, block, (label_x, text_y), Align::Center);
     }
 
     // The legend, at its side.
@@ -680,7 +734,10 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
             .map(|(at, b)| (*at * width + b.width / 2.0 - width).max(0.0))
             .fold(0.0f32, f32::max);
         let at = match side {
-            Side::Right => (x1 + right_axis.max(tick_overhang) + beside + LEGEND_GAP, y0),
+            Side::Right => (
+                x1 + right_axis.max(tick_overhang).max(note_overhang) + beside + LEGEND_GAP,
+                y0,
+            ),
             Side::Left => (chart_left - LEGEND_GAP - legend.width, y0),
             Side::Top => (
                 x0 + (width - legend.width) / 2.0,
@@ -696,6 +753,95 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     annotations.draw(&mut canvas);
     let map = canvas.place(Map::default(), MARGIN);
     Ok((canvas.finish(MARGIN, look.page), map))
+}
+
+/// A non-empty drawn bar rectangle, tagged with its category index on category
+/// charts so an annotation placed on its own category's bar is not treated as
+/// colliding with a neighboring bar.
+struct BarBox {
+    category: Option<usize>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+/// Nudges an annotation's horizontal center `cx` clear of vertically
+/// overlapping neighboring bars while respecting hard axis walls and keeping
+/// `anchor_x` inside the annotation box (REQ-237).
+fn avoid_neighbor_bars(
+    cx: f32,
+    anchor_x: f32,
+    half_w: f32,
+    walls: (f32, Option<f32>),
+    arrow: bool,
+    neighbors: &[&BarBox],
+) -> f32 {
+    if neighbors.is_empty() {
+        return cx;
+    }
+    let overlap = |x: f32, margin: f32| -> f32 {
+        neighbors
+            .iter()
+            .map(|b| {
+                let lo = (x - half_w).max(b.x - margin);
+                let hi = (x + half_w).min(b.x + b.w + margin);
+                (hi - lo).max(0.0)
+            })
+            .sum()
+    };
+    if overlap(cx, 2.0) == 0.0 {
+        return cx;
+    }
+    let reach = if arrow {
+        (half_w - 4.0).max(0.0)
+    } else {
+        half_w
+    };
+    let lo = walls.0.max(anchor_x - reach);
+    let hi = walls
+        .1
+        .map_or(anchor_x + reach, |max| max.min(anchor_x + reach));
+    if lo > hi {
+        return cx;
+    }
+    for margin in [4.0_f32, 1.0, 0.0] {
+        let mut best: Option<(f32, f32)> = None;
+        let mut consider = |cand: f32| {
+            if cand >= lo && cand <= hi && overlap(cand, margin) == 0.0 {
+                let dist = (cand - anchor_x).abs();
+                if best.is_none_or(|(_, d)| dist < d) {
+                    best = Some((cand, dist));
+                }
+            }
+        };
+        consider(lo);
+        consider(hi);
+        for b in neighbors {
+            consider(b.x + b.w + margin + half_w);
+            consider(b.x - margin - half_w);
+        }
+        if let Some((cand, _)) = best {
+            return cand;
+        }
+    }
+    let mut best = cx.clamp(lo, hi);
+    let mut best_key = (overlap(best, 0.0), (best - anchor_x).abs());
+    let mut consider = |cand: f32| {
+        let cand = cand.clamp(lo, hi);
+        let key = (overlap(cand, 0.0), (cand - anchor_x).abs());
+        if key.0 < best_key.0 - 1e-3 || ((key.0 - best_key.0).abs() <= 1e-3 && key.1 < best_key.1) {
+            best = cand;
+            best_key = key;
+        }
+    };
+    consider(lo);
+    consider(hi);
+    for b in neighbors {
+        consider(b.x + b.w + half_w);
+        consider(b.x - half_w);
+    }
+    best
 }
 
 /// Minimum plot width so adjacent continuous x-axis tick labels keep a
@@ -1098,5 +1244,176 @@ mod tests {
                 "arrow {idx} must point DOWNWARD toward data point (never upward): {poly:?}"
             );
         }
+    }
+
+    /// REQ-238: `\n` in `@startchart` annotations creates real multi-line
+    /// breaks, `\\n` stays literal `\n`, Creole markup renders, and multi-line
+    /// `<<arrow>>` annotations at peak values reserve headroom below the title.
+    #[test]
+    fn annotation_supports_newline_escapes_and_creole() {
+        let tspan_y = |drawn: &str, text: &str| -> f32 {
+            let needle = format!(">{text}</tspan>");
+            let end = drawn.find(&needle).unwrap_or_else(|| {
+                panic!("missing {needle} in:\n{drawn}");
+            });
+            let open = drawn[..end].rfind("<tspan ").unwrap();
+            let tag = &drawn[open..end];
+            let s = tag.find("y=\"").unwrap() + 3;
+            let e = tag[s..].find('"').unwrap() + s;
+            tag[s..e].parse().unwrap()
+        };
+
+        let multi = svg("title AI Coding Plan Tiers ($/month, excl. tax)\n\
+             h-axis [Free, Pro, Max, \"My wallet\"]\n\
+             v-axis 0 --> 90 spacing 15\n\
+             bar [0, 14.99, 74.99, 0] labels\n\
+             annotation \"please sell\\na kidney\" at (\"My wallet\", 12)");
+        assert!(
+            !multi.contains("sell\\na"),
+            "escaped \\n must split lines instead of rendering literally:\n{multi}"
+        );
+        let y1 = tspan_y(&multi, "please sell");
+        let y2 = tspan_y(&multi, "a kidney");
+        assert!(
+            y2 > y1 + 8.0,
+            "second line (y={y2}) must sit below first line (y={y1})"
+        );
+
+        let escaped = svg("h-axis [A, B]\n\
+             bar [10, 20]\n\
+             annotation \"keep\\\\nliteral\" at (B, 15)");
+        assert!(
+            escaped.contains(">keep\\nliteral</tspan>"),
+            "double backslash \\\\n must render as literal \\n:\n{escaped}"
+        );
+
+        let creole = svg("h-axis [A, B]\n\
+             bar [10, 20]\n\
+             annotation \"**bold** //it//\\n<color:#FF0000>red</color>\" at (B, 15)");
+        assert!(creole.contains("font-weight=\"bold\""), "{creole}");
+        assert!(creole.contains("font-style=\"italic\""), "{creole}");
+        assert!(creole.contains("fill=\"#FF0000\""), "{creole}");
+        assert!(tspan_y(&creole, "red") > tspan_y(&creole, "bold") + 8.0);
+
+        let arrow_peak = svg("title Peak Report\n\
+             h-axis [A, B]\n\
+             v-axis 0 --> 50\n\
+             bar [10, 50]\n\
+             annotation \"Line one\\nLine two\\nLine three\" at (B, 50) <<arrow>>");
+        let title_y = tspan_y(&arrow_peak, "Peak Report");
+        let line1_y = tspan_y(&arrow_peak, "Line one");
+        let line3_y = tspan_y(&arrow_peak, "Line three");
+        assert!(
+            line1_y > title_y + 10.0,
+            "multi-line peak <<arrow>> top line (y={line1_y}) must stay below title (y={title_y})"
+        );
+        assert!(line3_y > line1_y + 16.0);
+    }
+
+    /// REQ-237: an `@startchart` annotation avoids overlapping neighboring
+    /// bars (no white notch cut into an adjacent bar), while an annotation
+    /// placed on its own bar stays centered on it, right-side legends clear
+    /// overhanging annotations, and `v2` right axes remain respected.
+    #[test]
+    fn annotation_clears_neighboring_bars_and_respects_axes() {
+        // Exact Studio Repro 1 (large font + purple bar) and an even wider label.
+        for label in ["sell a kidney?", "maybe sell a kidney today?"] {
+            let drawn = svg(&format!(
+                "skinparam defaultFontSize 18\n\
+                 title AI Coding Plan Tiers ($/month, excl. tax)\n\
+                 h-axis [Free, Pro, Max, \"My wallet\"]\n\
+                 v-axis 0 --> 90 spacing 15\n\
+                 bar [0, 14.99, 74.99, 0] #6C5CE7 labels\n\
+                 annotation \"{label}\" at (\"My wallet\", 12)"
+            ));
+            let bars = rects(&drawn, "#6C5CE7");
+            let max_bar = bars
+                .iter()
+                .max_by(|a, b| a[3].total_cmp(&b[3]))
+                .expect("max bar");
+            let whites = rects(&drawn, "#FFFFFF");
+            let note_box = whites.last().expect("annotation backing rect");
+            assert!(
+                note_box[0] >= max_bar[0] + max_bar[2] + 1.5,
+                "`{label}`: annotation box {note_box:?} overlaps Max bar {max_bar:?}"
+            );
+        }
+
+        // Middle category with tall neighbor on the right nudges left into open space.
+        let mid = svg("skinparam defaultFontSize 18\n\
+             h-axis [Free, Pro, Max, \"My wallet\"]\n\
+             v-axis 0 --> 90 spacing 15\n\
+             bar [0, 0, 74.99, 0] #6C5CE7\n\
+             annotation \"very cheap tier here\" at (Pro, 12)");
+        let max_bar = rects(&mid, "#6C5CE7")
+            .into_iter()
+            .max_by(|a, b| a[3].total_cmp(&b[3]))
+            .unwrap();
+        let note_box = *rects(&mid, "#FFFFFF").last().unwrap();
+        assert!(
+            note_box[0] + note_box[2] <= max_bar[0] - 1.5,
+            "middle annotation {note_box:?} must clear right neighbor Max bar {max_bar:?}"
+        );
+
+        // Annotation placed on its own bar stays centered on that bar.
+        let own = svg("h-axis [Free, Pro, Max]\n\
+             v-axis 0 --> 90\n\
+             bar [0, 15, 75] #6C5CE7\n\
+             annotation \"Popular\" at (Max, 40)");
+        let max_bar = rects(&own, "#6C5CE7")
+            .into_iter()
+            .max_by(|a, b| a[3].total_cmp(&b[3]))
+            .unwrap();
+        let note_box = *rects(&own, "#FFFFFF").last().unwrap();
+        let bar_mid = max_bar[0] + max_bar[2] / 2.0;
+        let note_mid = note_box[0] + note_box[2] / 2.0;
+        assert!(
+            (note_mid - bar_mid).abs() < 2.0,
+            "annotation on its own bar must stay centered: bar_mid={bar_mid}, note_mid={note_mid}"
+        );
+
+        // Right legend moves clear of an overhanging annotation.
+        let with_legend = svg("skinparam defaultFontSize 18\n\
+             h-axis [Free, Pro, Max, \"My wallet\"]\n\
+             v-axis 0 --> 90\n\
+             bar \"Price\" [0, 15, 75, 0] #6C5CE7\n\
+             annotation \"maybe sell a kidney today?\" at (\"My wallet\", 12)\n\
+             legend right");
+        let note_box = *rects(&with_legend, "#FFFFFF").last().unwrap();
+        let legend_swatch = rects(&with_legend, "#6C5CE7")
+            .into_iter()
+            .max_by(|a, b| a[0].total_cmp(&b[0]))
+            .unwrap();
+        assert!(
+            legend_swatch[0] >= note_box[0] + note_box[2] + 4.0,
+            "right legend swatch {legend_swatch:?} overlaps overhanging annotation {note_box:?}"
+        );
+
+        // With a v2 right axis, edge annotations stay left of the v2 axis line.
+        let with_v2 = svg("skinparam defaultFontSize 18\n\
+             h-axis [Free, Pro, Max, \"My wallet\"]\n\
+             v-axis 0 --> 90\n\
+             v2-axis 0 --> 10\n\
+             bar [0, 15, 75, 0] #6C5CE7\n\
+             line [1, 2, 3, 4] v2\n\
+             annotation \"sell a kidney?\" at (\"My wallet\", 12)");
+        let note_box = *rects(&with_v2, "#FFFFFF").last().unwrap();
+        // Rightmost vertical axis line is the v2 axis at x1.
+        let v2_x = with_v2
+            .split("<line ")
+            .skip(1)
+            .filter_map(|tag| {
+                let num = |k: &str| -> Option<f32> {
+                    let at = tag.find(&format!("{k}=\""))? + k.len() + 2;
+                    tag[at..].split('"').next()?.parse().ok()
+                };
+                let (x1, y1, x2, y2) = (num("x1")?, num("y1")?, num("x2")?, num("y2")?);
+                ((x1 - x2).abs() < 0.1 && (y2 - y1).abs() > 100.0).then_some(x1)
+            })
+            .fold(0.0_f32, f32::max);
+        assert!(
+            note_box[0] + note_box[2] <= v2_x - 0.5,
+            "annotation {note_box:?} must stay left of v2 axis at x={v2_x}"
+        );
     }
 }

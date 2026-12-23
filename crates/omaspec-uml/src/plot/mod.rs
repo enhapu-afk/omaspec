@@ -14,7 +14,8 @@
 //! dates), a color (`#3498db`, `#red`), `v2` for the second axis,
 //! `<<class>>` for a style and `labels`; `orientation horizontal`,
 //! `stackMode grouped|stacked`, `legend left|right|top|bottom` and
-//! `annotation "text" at (x, y) <<arrow>>`. Areas stack in the order
+//! `annotation "text" at (x, y) <<arrow>>` (with `\n` line breaks and Creole
+//! inline markup). Areas stack in the order
 //! written, as PlantUML stacks them. `<style>` reaches `chartDiagram` and
 //! its `bar`, `line`, `area`, `scatter`, `axis`, `grid`, `legend` and
 //! `annotation`, and a series by its class. A series without a color takes

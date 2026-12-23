@@ -7329,3 +7329,14 @@ was open.
       ticks without duplicate rounded labels, and fix `labels` placement on
       `(x, y)` point series (`gantt/mod.rs`, `plot/{mod,date,read,axis,draw}.rs`,
       `editor/building/picture.rs`).
+- [x] Support `\n` line breaks and Creole markup in PlantUML `@startchart`
+      annotations, and keep annotations clear of neighboring bars (2026-12-23,
+      REQ-238, REQ-237): `plot/draw.rs` now measures and draws `@startchart`
+      annotations through `text::block` (so `\n` creates real multi-line
+      breaks, `\\n` stays literal `\n`, inline Creole markup works, and
+      multi-line `<<arrow>>` annotations reserve full headroom below titles);
+      annotations no longer clamp against the right plot edge `x1` unless a
+      `v2` right axis or right-end `h-axis` title stands there, nudge clear of
+      vertically overlapping neighboring bars while staying anchored to their
+      own category/point (and centered when placed on their own bar), and pass
+      any right overhang to `legend right` placement (`plot/{mod,draw}.rs`).
