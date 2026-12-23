@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1182" height="335" viewBox="0 0 1182 335" data-omaspec="named">
+<rect x="0" y="0" width="1182" height="335" fill="#FFFFFF"/>
+<g transform="translate(10,10)">
+<g>
+<g class="period-1990s">
+<line x1="75" y1="142.37" x2="75" y2="280.96" fill="none" stroke="#0F172A" stroke-width="2" stroke-dasharray="5,5"/>
+</g>
+<g class="period-2005">
+<line x1="275" y1="142.37" x2="275" y2="280.96" fill="none" stroke="#0F172A" stroke-width="2" stroke-dasharray="5,5"/>
+</g>
+<g class="period-2009">
+<line x1="475" y1="142.37" x2="475" y2="280.96" fill="none" stroke="#0F172A" stroke-width="2" stroke-dasharray="5,5"/>
+</g>
+<g class="period-2014">
+<line x1="675" y1="142.37" x2="675" y2="280.96" fill="none" stroke="#0F172A" stroke-width="2" stroke-dasharray="5,5"/>
+</g>
+<g class="period-2024">
+<line x1="875" y1="142.37" x2="875" y2="280.96" fill="none" stroke="#0F172A" stroke-width="2" stroke-dasharray="5,5"/>
+</g>
+<g class="period-2026">
+<line x1="1075" y1="142.37" x2="1075" y2="280.96" fill="none" stroke="#0F172A" stroke-width="2" stroke-dasharray="5,5"/>
+</g>
+</g>
+<g>
+<g class="section-Foundations" id="section-Foundations">
+<rect x="0" y="32.37" width="350" height="44" rx="5" ry="5" fill="#ECF0F4"/>
+</g>
+<g class="period-1990s" id="period-1990s">
+<rect x="0" y="92.37" width="150" height="50" rx="5" ry="5" fill="#ECF0F4"/>
+</g>
+<g class="event-Plain_20_text" id="event-Plain_20_text">
+<rect x="0" y="170.37" width="150" height="40" rx="5" ry="5" fill="#F0F3F6"/>
+</g>
+<g class="event-Version_20_control" id="event-Version_20_control">
+<rect x="0" y="220.37" width="150" height="40" rx="5" ry="5" fill="#F0F3F6"/>
+</g>
+<g class="period-2005" id="period-2005">
+<rect x="200" y="92.37" width="150" height="50" rx="5" ry="5" fill="#ECF0F4"/>
+</g>
+<g class="event-Git" id="event-Git">
+<rect x="200" y="170.37" width="150" height="40" rx="5" ry="5" fill="#F0F3F6"/>
+</g>
+<g class="event-Distributed_20_history" id="event-Distributed_20_history">
+<rect x="200" y="220.37" width="150" height="40" rx="5" ry="5" fill="#F0F3F6"/>
+</g>
+<g class="section-Diagrams_20_as_20_code" id="section-Diagrams_20_as_20_code">
+<rect x="400" y="32.37" width="350" height="44" rx="5" ry="5" fill="#D3DBE5"/>
+</g>
+<g class="period-2009" id="period-2009">
+<rect x="400" y="92.37" width="150" height="50" rx="5" ry="5" fill="#D3DBE5"/>
+</g>
+<g class="event-PlantUML" id="event-PlantUML">
+<rect x="400" y="170.37" width="150" height="40" rx="5" ry="5" fill="#DCE2EA"/>
+</g>
+<g class="event-UML_20_from_20_text" id="event-UML_20_from_20_text">
+<rect x="400" y="220.37" width="150" height="40" rx="5" ry="5" fill="#DCE2EA"/>
+</g>
+<g class="period-2014" id="period-2014">
+<rect x="600" y="92.37" width="150" height="50" rx="5" ry="5" fill="#D3DBE5"/>
+</g>
+<g class="event-Mermaid" id="event-Mermaid">
+<rect x="600" y="170.37" width="150" height="40" rx="5" ry="5" fill="#DCE2EA"/>
+</g>
+<g class="event-Markdown_20_diagrams" id="event-Markdown_20_diagrams">
+<rect x="600" y="220.37" width="150" height="48.59" rx="5" ry="5" fill="#DCE2EA"/>
+</g>
+<g class="section-Native_20_desktop" id="section-Native_20_desktop">
+<rect x="800" y="32.37" width="350" height="44" rx="5" ry="5" fill="#E3E7ED"/>
+</g>
+<g class="period-2024" id="period-2024">
+<rect x="800" y="92.37" width="150" height="50" rx="5" ry="5" fill="#E3E7ED"/>
+</g>
+<g class="event-Offline_20_engines" id="event-Offline_20_engines">
+<rect x="800" y="170.37" width="150" height="40" rx="5" ry="5" fill="#E9ECF1"/>
+</g>
+<g class="event-Instant_20_previews" id="event-Instant_20_previews">
+<rect x="800" y="220.37" width="150" height="40" rx="5" ry="5" fill="#E9ECF1"/>
+</g>
+<g class="period-2026" id="period-2026">
+<rect x="1000" y="92.37" width="150" height="50" rx="5" ry="5" fill="#E3E7ED"/>
+</g>
+<g class="event-Live_20_traces" id="event-Live_20_traces">
+<rect x="1000" y="170.37" width="150" height="40" rx="5" ry="5" fill="#E9ECF1"/>
+</g>
+<g class="event-Playable_20_specs" id="event-Playable_20_specs">
+<rect x="1000" y="220.37" width="150" height="40" rx="5" ry="5" fill="#E9ECF1"/>
+</g>
+</g>
+<g>
+<g class="section-Foundations">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="134.16" y="59.21" font-size="14" fill="#000000" textLength="81.68" lengthAdjust="spacing">Foundations</tspan>
+</text>
+</g>
+<g class="period-1990s">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="55.36" y="122.21" font-size="14" fill="#000000" textLength="39.28" lengthAdjust="spacing">1990s</tspan>
+</text>
+</g>
+<g class="event-Plain_20_text">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="44.62" y="195.21" font-size="14" fill="#000000" textLength="60.76" lengthAdjust="spacing">Plain text</tspan>
+</text>
+</g>
+<g class="event-Version_20_control">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="24.61" y="245.21" font-size="14" fill="#000000" textLength="100.77" lengthAdjust="spacing">Version control</tspan>
+</text>
+</g>
+<g class="period-2005">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="257.74" y="122.21" font-size="14" fill="#000000" textLength="34.51" lengthAdjust="spacing">2005</tspan>
+</text>
+</g>
+<g class="event-Git">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="265.8" y="195.21" font-size="14" fill="#000000" textLength="18.41" lengthAdjust="spacing">Git</tspan>
+</text>
+</g>
+<g class="event-Distributed_20_history">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="214.32" y="245.21" font-size="14" fill="#000000" textLength="121.37" lengthAdjust="spacing">Distributed history</tspan>
+</text>
+</g>
+<g class="section-Diagrams_20_as_20_code">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="515.51" y="59.21" font-size="14" fill="#000000" textLength="118.99" lengthAdjust="spacing">Diagrams as code</tspan>
+</text>
+</g>
+<g class="period-2009">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="457.56" y="122.21" font-size="14" fill="#000000" textLength="34.89" lengthAdjust="spacing">2009</tspan>
+</text>
+</g>
+<g class="event-PlantUML">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="442.99" y="195.21" font-size="14" fill="#000000" textLength="64.02" lengthAdjust="spacing">PlantUML</tspan>
+</text>
+</g>
+<g class="event-UML_20_from_20_text">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="427.55" y="245.21" font-size="14" fill="#000000" textLength="94.91" lengthAdjust="spacing">UML from text</tspan>
+</text>
+</g>
+<g class="period-2014">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="658.94" y="122.21" font-size="14" fill="#000000" textLength="32.12" lengthAdjust="spacing">2014</tspan>
+</text>
+</g>
+<g class="event-Mermaid">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="645.92" y="195.21" font-size="14" fill="#000000" textLength="58.16" lengthAdjust="spacing">Mermaid</tspan>
+</text>
+</g>
+<g class="event-Markdown_20_diagrams">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="639.92" y="241.36" font-size="14" fill="#000000" textLength="70.15" lengthAdjust="spacing">Markdown</tspan>
+<tspan x="644.4" y="257.66" font-size="14" fill="#000000" textLength="61.19" lengthAdjust="spacing">diagrams</tspan>
+</text>
+</g>
+<g class="section-Native_20_desktop">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="925.15" y="59.21" font-size="14" fill="#000000" textLength="99.69" lengthAdjust="spacing">Native desktop</tspan>
+</text>
+</g>
+<g class="period-2024">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="857.52" y="122.21" font-size="14" fill="#000000" textLength="34.96" lengthAdjust="spacing">2024</tspan>
+</text>
+</g>
+<g class="event-Offline_20_engines">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="824.78" y="195.21" font-size="14" fill="#000000" textLength="100.45" lengthAdjust="spacing">Offline engines</tspan>
+</text>
+</g>
+<g class="event-Instant_20_previews">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="820.54" y="245.21" font-size="14" fill="#000000" textLength="108.92" lengthAdjust="spacing">Instant previews</tspan>
+</text>
+</g>
+<g class="period-2026">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="1057.7" y="122.21" font-size="14" fill="#000000" textLength="34.59" lengthAdjust="spacing">2026</tspan>
+</text>
+</g>
+<g class="event-Live_20_traces">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="1038.74" y="195.21" font-size="14" fill="#000000" textLength="72.52" lengthAdjust="spacing">Live traces</tspan>
+</text>
+</g>
+<g class="event-Playable_20_specs">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="1025.25" y="245.21" font-size="14" fill="#000000" textLength="99.5" lengthAdjust="spacing">Playable specs</tspan>
+</text>
+</g>
+<line x1="0" y1="308.96" x2="1150" y2="308.96" fill="none" stroke="#0F172A" stroke-width="4"/>
+<polygon points="1162,308.96 1150,302.96 1150,314.96" fill="#0F172A"/>
+<g class="title" id="title">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
+<tspan x="449.64" y="16.24" font-size="17.5" fill="#0F172A" font-weight="bold" textLength="250.72" lengthAdjust="spacing">Milestones of local-first tools</tspan>
+</text>
+</g>
+</g>
+</g>
+</svg>

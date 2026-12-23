@@ -317,6 +317,8 @@ pub enum Command {
     PreviousGroup,
     /// Opens the Help Omaspec folder and its menu diagram.
     OpenHelp,
+    /// Copies the Omaspec version string to the clipboard.
+    CopyVersion,
     /// Back to the folder before Help Omaspec.
     LeaveHelp,
     /// Back out of a diagram a link was followed into.

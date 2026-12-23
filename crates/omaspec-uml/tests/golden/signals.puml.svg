@@ -22,9 +22,10 @@
 </g>
 <g>
 <g class="concise-db" id="concise-db">
-<rect x="62.67" y="182.94" width="50" height="28" rx="4" ry="4" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
-<rect x="112.67" y="182.94" width="50" height="28" rx="4" ry="4" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
-<rect x="162.67" y="182.94" width="50" height="28" rx="4" ry="4" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
+<polygon points="72.67,182.94 102.67,182.94 112.67,196.94 102.67,210.94 72.67,210.94 62.67,196.94" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
+<polygon points="122.67,182.94 152.67,182.94 162.67,196.94 152.67,210.94 122.67,210.94 112.67,196.94" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
+<polygon points="172.67,182.94 212.67,182.94 212.67,210.94 172.67,210.94 162.67,196.94" fill="#F1F1F1"/>
+<polyline points="212.67,182.94 172.67,182.94 162.67,196.94 172.67,210.94 212.67,210.94" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
@@ -66,7 +67,7 @@
 <tspan x="122.69" y="202.07" font-size="12" fill="#000000" textLength="29.98" lengthAdjust="spacing">0xA0</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="173.53" y="202.07" font-size="12" fill="#000000" textLength="28.28" lengthAdjust="spacing">0xFF</tspan>
+<tspan x="175.67" y="202.07" font-size="12" fill="#000000" textLength="28.28" lengthAdjust="spacing">0xFF</tspan>
 </text>
 </g>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">

@@ -67,7 +67,7 @@ fn lanes(theme: &Theme) -> Option<[Color; 8]> {
     for (index, slot) in lanes.iter_mut().enumerate() {
         // 137.5°, the golden angle: no two of eight lanes come close.
         let turned = (hue + index as f32 * 137.5) % 360.0;
-        *slot = rgb(turned, saturation, lightness).legible_on(paper, ink, 2.2);
+        *slot = rgb(turned, saturation, lightness).legible_on(paper, ink, 3.0);
     }
     Some(lanes)
 }

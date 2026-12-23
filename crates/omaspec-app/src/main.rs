@@ -55,6 +55,9 @@ use omaspec_render::export::Format;
 /// `build.rs`).
 pub(crate) const VERSION: &str = env!("OMASPEC_VERSION");
 
+/// Human-readable version label for menus, settings and clipboard.
+pub(crate) const ABOUT_VERSION: &str = concat!("Omaspec ", env!("OMASPEC_VERSION"));
+
 /// Native PlantUML and Mermaid editor for Omarchy.
 ///
 /// Without a command, opens the editor: the last session, plus the given

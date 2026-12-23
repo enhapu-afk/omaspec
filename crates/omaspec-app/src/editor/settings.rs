@@ -123,10 +123,14 @@ impl App {
                     .font(self.font)
                     .size(ui::TYPE_TITLE)
                     .color(ui::color(p.bright_foreground)),
-                text(format!("Active theme: {}", self.theme_name))
-                    .font(self.font)
-                    .size(ui::TYPE_SMALL)
-                    .color(ui::color(ui::quiet(p))),
+                text(format!(
+                    "{} · Active theme: {}",
+                    crate::ABOUT_VERSION,
+                    self.theme_name
+                ))
+                .font(self.font)
+                .size(ui::TYPE_SMALL)
+                .color(ui::color(ui::quiet(p))),
             ]
             .spacing(2),
             Space::new().width(Length::Fill),

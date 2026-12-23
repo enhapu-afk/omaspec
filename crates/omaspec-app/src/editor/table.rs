@@ -165,6 +165,14 @@ pub const TABLE: &[Entry] = &[
     cmd("Open Help Omaspec", "", Command::OpenHelp)
         .menu(Help)
         .short("Help Omaspec"),
+    cmd(
+        concat!("Copy version: Omaspec ", env!("OMASPEC_VERSION")),
+        "",
+        Command::CopyVersion,
+    )
+    .menu(Help)
+    .short(crate::ABOUT_VERSION)
+    .gap(),
     cmd("Back out of the linked diagram", "Alt+Left", Command::Back)
         .menu(Diagram)
         .gap()
@@ -866,5 +874,9 @@ mod tests {
         }
         assert!(entry(Command::SaveAs).unwrap().menu_label().ends_with('…'));
         assert_eq!(entry(Command::Save).unwrap().menu_label(), "Save");
+        let version = entry(Command::CopyVersion).expect("Help has CopyVersion");
+        assert_eq!(version.menu, Some(Menu::Help));
+        assert_eq!(version.menu_label(), crate::ABOUT_VERSION);
+        assert!(version.gap, "a line before the version entry in Help");
     }
 }

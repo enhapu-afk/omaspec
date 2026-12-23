@@ -410,7 +410,10 @@ fn a_box_too_narrow_for_its_name_widens_the_axis_or_shortens_the_name() {
     for whole in [">Created<", ">Authorizing<", ">Paid<", ">Captured<"] {
         assert!(svg.contains(whole), "{whole}");
     }
-    assert!(svg.contains(">Waiting for…<"), "{svg}");
+    assert!(
+        svg.contains(">Waiting f…<") && !svg.contains(">Waiting for payment<"),
+        "{svg}"
+    );
     let scaled = crate::render(
         "@startuml\nscale 100 as 50 pixels\nconcise \"Order\" as O\n@0\nO is Created\n@10\nO is \"Waiting for payment\"\n@14\nO is Paid\n@100\nO is Shipped\n@enduml\n",
     )
@@ -839,5 +842,69 @@ fn concise_and_rectangle_colored_bars_keep_readable_label_ink() {
             tag.contains("fill=\"#FFFFFF\""),
             "dark-filled bar label `{label}` should use white ink, got `{tag}`"
         );
+    }
+}
+
+/// `concise` timing rows draw PlantUML hexagons (pointed transitions, open-left
+/// initial state, open-right trailing state), while `rectangle` rows stay
+/// rectangular.
+#[test]
+fn concise_draws_hexagons_while_rectangle_stays_rectangular() {
+    let src = "@startuml\n\
+        concise \"Web User\" as WU\n\
+        rectangle \"Server\" as S\n\
+        WU is Init\n\
+        @0\n\
+        WU is Waiting\n\
+        S is Ready\n\
+        @50\n\
+        WU is {?}\n\
+        S is Busy\n\
+        @100\n\
+        WU is Done\n\
+        @enduml\n";
+    let svg = crate::render(src).unwrap();
+    assert!(!svg.contains("NaN") && !svg.contains("inf"), "{svg}");
+
+    // Extract the `concise-WU` and `rectangle-S` groups.
+    let group = |id: &str| -> &str {
+        let marker = format!("id=\"{id}\"");
+        let start = svg.find(&marker).unwrap_or_else(|| panic!("missing {id}"));
+        let end = svg[start..].find("</g>").unwrap() + start;
+        &svg[start..end]
+    };
+    let wu = group("concise-WU");
+    let srv = group("rectangle-S");
+
+    let poly_vertex_counts: Vec<usize> = wu
+        .split("<polygon points=\"")
+        .skip(1)
+        .map(|s| s.split('"').next().unwrap().split_whitespace().count())
+        .collect();
+    // Initial (5-pt open-left), Waiting (6-pt hex), {?} (6-pt hex), Done (5-pt open-right).
+    assert_eq!(poly_vertex_counts, [5, 6, 6, 5], "WU polygons: {wu}");
+    assert!(
+        !wu.contains("<rect "),
+        "concise row should draw hexagons, not rects: {wu}"
+    );
+    assert!(
+        srv.contains("<rect ") && !srv.contains("<polygon "),
+        "rectangle row must keep rectangular bars: {srv}"
+    );
+
+    // Unscaled concise diagrams widen enough so short-span hexagon labels fit whole.
+    let wm = crate::render(include_str!(
+        "../../../../examples/gallery/washing-machine.puml"
+    ))
+    .unwrap();
+    for state in [
+        ">Idle<",
+        ">Empty<",
+        ">Filling<",
+        ">Wash<",
+        ">Rinse<",
+        ">Spin<",
+    ] {
+        assert!(wm.contains(state), "washing-machine missing {state}: {wm}");
     }
 }

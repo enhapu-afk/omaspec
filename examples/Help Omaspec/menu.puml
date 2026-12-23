@@ -52,6 +52,8 @@ partition Tabs {
 }
 partition View {
   :Show or hide the project tree;
+  :Toggle soft word wrap with Alt+Z;
+  :Open Settings with Ctrl+,;
   :Move between the areas;
   :Detach the diagram, or bring it back;
   :Zoom, fit, or quit;

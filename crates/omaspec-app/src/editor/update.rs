@@ -861,6 +861,10 @@ impl App {
                 self.reveal_chosen()
             }
             Command::OpenHelp => self.open_help(),
+            Command::CopyVersion => {
+                self.notice = Some(format!("Copied {}", crate::ABOUT_VERSION));
+                iced::clipboard::write(crate::ABOUT_VERSION.to_owned())
+            }
             Command::LeaveHelp => self.leave_help(),
             Command::Back => self.back(),
             Command::Detach => match self.detached {

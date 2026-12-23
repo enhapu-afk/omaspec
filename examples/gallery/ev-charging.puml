@@ -1,0 +1,47 @@
+@startuml
+' A timing diagram playable with F5: concise hexagons, robust levels,
+' binary switch, clock, analog curve, colors, highlights and constraints.
+title EV fast charging session
+concise "Charger" as C
+robust "BMS" as B
+binary "Contactor" as K
+clock "Pilot PWM" as P with period 10
+analog "Power (kW)" between 0 and 150 as W
+
+C is Unplugged
+B is Offline
+K is low
+
+@0
+C is Handshake #DCEEFB
+B is Handshake
+W is 0
+C -> B : plug in
+
+@10
+C is Precharge #FFF3C4
+B is Precharge
+K is high
+W is 20
+B -> K : close
+
+@15
+C is "Fast charge" #D5F5E3
+B is Charging
+W is 150
+
+@45
+C is Tapering #FFF3C4
+B is Balanced
+W is 45
+B -> C : 80% SoC
+
+@60
+C is Complete #E8DAEF
+B is Offline
+K is low
+W is 0
+
+highlight 15 to 45 #E8F8F5 : Peak 150 kW
+@15 <-> @45 : {30 min}
+@enduml

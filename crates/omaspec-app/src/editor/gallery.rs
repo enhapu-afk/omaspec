@@ -1308,13 +1308,13 @@ mod tests {
         for example in EXAMPLES {
             let thumb = thumbnail(example.text, example.language(), 544, 340, 2.0)
                 .unwrap_or_else(|e| panic!("{}: {e}", example.file));
-            let kind = omaspec_core::classify(example.text, example.language()).kind;
+            let info = omaspec_core::classify(example.text, example.language());
             let plays = matches!(
-                kind,
+                info.kind,
                 omaspec_core::Kind::State
                     | omaspec_core::Kind::Sequence
                     | omaspec_core::Kind::Timing
-            );
+            ) || info.name == "Git graph";
             assert_eq!(thumb.playable, plays, "{}", example.file);
         }
     }

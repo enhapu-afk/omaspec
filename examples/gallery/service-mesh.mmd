@@ -1,0 +1,34 @@
+---
+title: Service mesh around the gateway
+config:
+  layout: elk.radial
+---
+flowchart TD
+  Gateway((API Gateway))
+  Auth[Auth Service]
+  Billing[Billing]
+  Search[Search]
+  SessionDB[(Sessions)]
+  Ledger[(Ledger)]
+  Index[(Index)]
+
+  subgraph Core [Order Core]
+    Orders[Orders]
+    Inventory[Inventory]
+    Orders --> Inventory
+  end
+
+  subgraph Edge [Edge Cache]
+    CDN[CDN]
+    RateLimit[Rate Limit]
+    CDN --> RateLimit
+  end
+
+  Gateway --> Auth
+  Gateway --> Billing
+  Gateway --> Search
+  Gateway --> Orders
+  Gateway --> CDN
+  Auth --> SessionDB
+  Billing --> Ledger
+  Search --> Index

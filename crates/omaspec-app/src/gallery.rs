@@ -195,6 +195,13 @@ pub static EXAMPLES: &[Example] = &[
         "Timing: a program, a lock, the drum's speed."
     ),
     example!(
+        "ev-charging.puml",
+        Behavior,
+        "EV fast charging",
+        "Playable timing: concise hexagons, robust states, clock, analog curve and highlight.",
+        true
+    ),
+    example!(
         "search-box.mmd",
         Behavior,
         "A search box",
@@ -326,6 +333,12 @@ pub static EXAMPLES: &[Example] = &[
         "A PlantUML chart: bars stacked by what sold, the margin on a second axis."
     ),
     example!(
+        "solar-output.puml",
+        Data,
+        "Rooftop solar, by season",
+        "A PlantUML chart over ISO dates: bulleted line and scatter series with multi-line Creole annotations."
+    ),
+    example!(
         "json-grammar.puml",
         Data,
         "JSON, rule by rule",
@@ -376,6 +389,13 @@ pub static EXAMPLES: &[Example] = &[
         true
     ),
     example!(
+        "service-mesh.mmd",
+        Structure,
+        "A radial service hub",
+        "Mermaid radial layout (elk.radial): rings around a gateway with clustered subgraphs.",
+        true
+    ),
+    example!(
         "garden.puml",
         Plans,
         "A garden year",
@@ -411,6 +431,24 @@ pub static EXAMPLES: &[Example] = &[
         "Launching an app",
         "Three phases, overlaps, progress, milestones.",
         true
+    ),
+    example!(
+        "release-train.mmd",
+        Plans,
+        "A release train",
+        "A Mermaid git graph: branches, merges, a cherry-picked hotfix and release tags."
+    ),
+    example!(
+        "sprint-board.mmd",
+        Plans,
+        "A sprint board",
+        "A Mermaid kanban board: columns, assignees, tickets and priorities."
+    ),
+    example!(
+        "local-first-timeline.mmd",
+        Plans,
+        "Milestones of local-first tools",
+        "A Mermaid timeline: sections, periods and milestones."
     ),
     example!(
         "settings.puml",

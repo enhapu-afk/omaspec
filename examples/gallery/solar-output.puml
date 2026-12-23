@@ -1,0 +1,27 @@
+@startchart
+' A PlantUML chart over chronological ISO dates: bulleted line and scatter
+' series with multi-line Creole annotations.
+title Rooftop solar output (kWh/day)
+h-axis "2025" 2025-01-15 --> 2025-12-15
+v-axis "kWh / day" 0 --> 45 spacing 10 grid
+line "Monthly mean" #3E7CB1
+  * 2025-01-15 : 6.2
+  * 2025-02-15 : 11.4
+  * 2025-03-15 : 19.8
+  * 2025-04-15 : 27.5
+  * 2025-05-15 : 33.1
+  * 2025-06-15 : 37.4
+  * 2025-07-15 : 35.8
+  * 2025-08-15 : 31.2
+  * 2025-09-15 : 22.9
+  * 2025-10-15 : 13.7
+  * 2025-11-15 : 7.5
+  * 2025-12-15 : 5.1
+scatter "Best day" #D9731A
+  * 2025-03-21 : 28.4
+  * 2025-06-21 : 42.6
+  * 2025-09-22 : 30.1
+annotation "**Summer solstice**\n<color:#A64B00>42.6 kWh record</color>" at (2025-06-21, 42.6) <<arrow>>
+annotation "Winter low\n//5.1 kWh//" at (2025-12-15, 5.1) <<arrow>>
+legend bottom
+@endchart

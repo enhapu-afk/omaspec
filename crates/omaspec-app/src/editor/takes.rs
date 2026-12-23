@@ -178,6 +178,7 @@ impl Command {
             | Command::NextGroup
             | Command::PreviousGroup
             | Command::OpenHelp
+            | Command::CopyVersion
             | Command::LeaveHelp
             | Command::Quit
             | Command::Cancel

@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="702" height="814" viewBox="0 0 702 814" data-omaspec="parts">
+<rect x="0" y="0" width="702" height="814" fill="#FFFFFF"/>
+<g transform="translate(10,40.37)">
+<g>
+<g class="node-Gateway" id="node-Gateway">
+<ellipse cx="220.82" cy="384.11" rx="49.05" ry="49.05" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="node-Auth" id="node-Auth">
+<rect x="280.82" y="181.78" width="116.55" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="node-Billing" id="node-Billing">
+<rect x="403.61" y="377.59" width="71.56" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="node-Search" id="node-Search">
+<rect x="302.32" y="548.5" width="78.55" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="node-SessionDB" id="node-SessionDB">
+<path d="M403.34,10.56 A45.69,10.56 0 0 1 494.73,10.56 L494.73,46.85 A45.69,10.56 0 0 1 403.34,46.85 Z" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+<path d="M403.34,10.56 A45.69,10.56 0 0 0 494.73,10.56" fill="none" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="node-Ledger" id="node-Ledger">
+<path d="M603.26,388.4 A39.32,9.65 0 0 1 681.91,388.4 L681.91,424.7 A39.32,9.65 0 0 1 603.26,424.7 Z" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+<path d="M603.26,388.4 A39.32,9.65 0 0 0 681.91,388.4" fill="none" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="node-Index" id="node-Index">
+<path d="M419.67,718.2 A34.21,8.84 0 0 1 488.08,718.2 L488.08,754.49 A34.21,8.84 0 0 1 419.67,754.49 Z" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+<path d="M419.67,718.2 A34.21,8.84 0 0 0 488.08,718.2" fill="none" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="subgraph-Core" id="subgraph-Core">
+<rect x="23.57" y="477.54" width="118.45" height="152.89" rx="4" ry="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+</g>
+<g class="node-Orders" id="node-Orders">
+<rect x="44.11" y="513.84" width="77.36" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="node-Inventory" id="node-Inventory">
+<rect x="35.57" y="582.13" width="94.45" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="subgraph-Edge" id="subgraph-Edge">
+<rect x="0" y="158.59" width="121.09" height="152.89" rx="4" ry="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+</g>
+<g class="node-CDN" id="node-CDN">
+<rect x="29.11" y="194.89" width="62.87" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+</g>
+<g class="node-RateLimit" id="node-RateLimit">
+<rect x="12" y="263.19" width="97.09" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+</g>
+</g>
+<g id="lines">
+<g class="link-Gateway-Auth" id="link-Gateway-Auth">
+<polyline points="247.27,342.91 322.03,226.49" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Gateway-Billing" id="link-Gateway-Billing">
+<polyline points="269.7,386.71 393.63,393.3" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Gateway-Search" id="link-Gateway-Search">
+<polyline points="247.83,424.93 324.07,540.16" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Gateway-Orders" id="link-Gateway-Orders">
+<path d="M220.82,433.16 L220.82,475.84 C220.82,502.35 199.33,523.84 172.82,523.84 L131.47,523.84" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Gateway-CDN" id="link-Gateway-CDN">
+<path d="M220.82,335.05 L220.82,269.19 C220.82,242.68 199.33,221.19 172.82,221.19 L101.98,221.19" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Auth-SessionDB" id="link-Auth-SessionDB">
+<polyline points="350.74,181.78 425.74,64.98" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Billing-Ledger" id="link-Billing-Ledger">
+<polyline points="475.18,397.64 593.27,403.93" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Search-Index" id="link-Search-Index">
+<polyline points="353.61,584.8 431.28,702.2" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Orders-Inventory" id="link-Orders-Inventory">
+<polyline points="82.79,550.13 82.79,572.13" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-CDN-RateLimit" id="link-CDN-RateLimit">
+<polyline points="60.54,231.19 60.54,253.19" fill="none" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Gateway-Auth">
+<polygon points="325.4,228.65 327.44,218.07 318.67,224.33 324.19,223.12" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Gateway-Billing">
+<polygon points="393.41,397.3 403.61,393.83 393.84,389.31 397.62,393.51" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Gateway-Search">
+<polygon points="320.74,542.37 329.59,548.5 327.41,537.95 326.28,543.5" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Gateway-Orders">
+<polygon points="131.47,519.84 121.47,523.84 131.47,527.84 127.47,523.84" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Gateway-CDN">
+<polygon points="101.98,217.19 91.98,221.19 101.98,225.19 97.98,221.19" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Auth-SessionDB">
+<polygon points="429.11,67.14 431.14,56.56 422.38,62.82 427.9,61.61" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Billing-Ledger">
+<polygon points="593.06,407.92 603.26,404.46 593.49,399.93 597.27,404.14" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Search-Index">
+<polygon points="427.95,704.4 436.8,710.54 434.62,699.99 433.49,705.53" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-Orders-Inventory">
+<polygon points="78.79,572.13 82.79,582.13 86.79,572.13 82.79,576.13" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+<g class="link-CDN-RateLimit">
+<polygon points="56.54,253.19 60.54,263.19 64.54,253.19 60.54,257.19" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+</g>
+</g>
+<g>
+<g class="node-Gateway">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="178.55" y="388.95" font-size="14" fill="#0F172A" textLength="84.55" lengthAdjust="spacing">API Gateway</tspan>
+</text>
+</g>
+<g class="node-Auth">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="296.82" y="204.77" font-size="14" fill="#0F172A" textLength="84.55" lengthAdjust="spacing">Auth Service</tspan>
+</text>
+</g>
+<g class="node-Billing">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="419.61" y="400.58" font-size="14" fill="#0F172A" textLength="39.56" lengthAdjust="spacing">Billing</tspan>
+</text>
+</g>
+<g class="node-Search">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="318.32" y="571.49" font-size="14" fill="#0F172A" textLength="46.55" lengthAdjust="spacing">Search</tspan>
+</text>
+</g>
+<g class="node-SessionDB">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="419.34" y="44.11" font-size="14" fill="#0F172A" textLength="59.39" lengthAdjust="spacing">Sessions</tspan>
+</text>
+</g>
+<g class="node-Ledger">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="619.26" y="421.05" font-size="14" fill="#0F172A" textLength="46.65" lengthAdjust="spacing">Ledger</tspan>
+</text>
+</g>
+<g class="node-Index">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="435.67" y="750.03" font-size="14" fill="#0F172A" textLength="36.41" lengthAdjust="spacing">Index</tspan>
+</text>
+</g>
+<g class="subgraph-Core">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="45.82" y="502.53" font-size="14" fill="#0F172A" textLength="73.95" lengthAdjust="spacing">Order Core</tspan>
+</text>
+</g>
+<g class="node-Orders">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="60.11" y="536.83" font-size="14" fill="#0F172A" textLength="45.36" lengthAdjust="spacing">Orders</tspan>
+</text>
+</g>
+<g class="node-Inventory">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="51.57" y="605.12" font-size="14" fill="#0F172A" textLength="62.45" lengthAdjust="spacing">Inventory</tspan>
+</text>
+</g>
+<g class="subgraph-Edge">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="20.45" y="183.59" font-size="14" fill="#0F172A" textLength="80.18" lengthAdjust="spacing">Edge Cache</tspan>
+</text>
+</g>
+<g class="node-CDN">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="45.11" y="217.88" font-size="14" fill="#0F172A" textLength="30.87" lengthAdjust="spacing">CDN</tspan>
+</text>
+</g>
+<g class="node-RateLimit">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="28" y="286.18" font-size="14" fill="#0F172A" textLength="65.09" lengthAdjust="spacing">Rate Limit</tspan>
+</text>
+</g>
+<g class="title" id="title">
+<text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
+<tspan x="195.5" y="-14.13" font-size="17.5" fill="#0F172A" font-weight="bold" textLength="290.9" lengthAdjust="spacing">Service mesh around the gateway</tspan>
+</text>
+</g>
+</g>
+</g>
+</svg>

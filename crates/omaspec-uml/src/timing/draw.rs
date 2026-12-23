@@ -237,7 +237,12 @@ fn place(diagram: &Diagram, skin: &Skin, family: Family, top: f32) -> Result<Pla
             && !matches!(mark.kind, StateKind::Hidden)
         {
             let text = block(&mark.name, state_font, family, mark.line)?;
-            preamble = preamble.max(text.width + 16.0);
+            let pad = if row.kind == RowKind::Concise {
+                24.0
+            } else {
+                16.0
+            };
+            preamble = preamble.max(text.width + pad);
         }
         if row.kind == RowKind::Analog
             && let Some(mult) = row.ticks
@@ -316,21 +321,34 @@ fn names_fit(diagram: &Diagram, skin: &Skin, family: Family, t1: f64) -> Result<
             continue;
         }
         let font = skin.row_style(row.kind).apply_font(skin.state);
+        let pad = if row.compact { 2.0 } else { 4.0 };
+        let bar_h = (body_height(row) - 2.0 * pad).max(1.0);
         for (index, state) in row.states.iter().enumerate() {
             let end = row.states.get(index + 1).map_or(t1, |next| next.time);
             let span = end - state.time;
             if span <= 0.0 {
                 continue;
             }
+            let is_last = index + 1 == row.states.len();
+            let bevel = |h: f32| -> f32 {
+                if row.kind != RowKind::Concise {
+                    return 0.0;
+                }
+                let tip = (h / 2.0).min(10.0) * (font.size / h).min(1.0);
+                if is_last { tip } else { 2.0 * tip }
+            };
             match &state.mark.kind {
                 StateKind::Normal if !state.mark.name.is_empty() => {
                     let name = block(&state.mark.name, font, family, state.mark.line)?;
-                    px = px.max(f64::from(name.width + 2.0 * NAME_AIR) / span);
+                    px = px.max(f64::from(name.width + bevel(bar_h) + 2.0 * NAME_AIR + 1.0) / span);
                 }
                 StateKind::Simultaneous(items) => {
+                    let band_h = bar_h / items.len().max(1) as f32;
                     for item in items {
                         let name = block(item, font, family, state.mark.line)?;
-                        px = px.max(f64::from(name.width + 2.0 * NAME_AIR) / span);
+                        px = px.max(
+                            f64::from(name.width + bevel(band_h) + 2.0 * NAME_AIR + 1.0) / span,
+                        );
                     }
                 }
                 _ => {}
@@ -740,33 +758,84 @@ fn paint_row(
                 );
             }
             StateKind::Unknown => {
-                let w = (axis.left - x).max(16.0);
-                let h = (state_font.size + 6.0).min(body - 2.0);
-                let y = lane.body + (body - h) / 2.0;
-                let border = Stroke::new(ks.border.unwrap_or(skin.box_border), 1.0);
-                canvas.rect(
-                    Layer::Frames,
-                    (x - 4.0, y, w, h),
-                    3.0,
-                    Some(mark.color.or(row.fill).or(ks.fill).unwrap_or(skin.box_fill)),
-                    Some(border),
-                );
-                paint_hatch(canvas, (x - 4.0, y, w, h), border);
+                let border = Stroke {
+                    color: ks.border.unwrap_or(skin.box_border),
+                    width: ks.width.unwrap_or(1.0),
+                    dash: ks.dash,
+                };
+                let fill = mark.color.or(row.fill).or(ks.fill).unwrap_or(skin.box_fill);
+                if row.kind == RowKind::Concise {
+                    let pad = if row.compact { 2.0 } else { 4.0 };
+                    let y = lane.body + pad;
+                    let h = (body - 2.0 * pad).max(1.0);
+                    let start = x - 4.0;
+                    let end = row
+                        .states
+                        .first()
+                        .map_or(axis.left, |s| at(axis, s.time).max(axis.left));
+                    let w = (end - start).max(16.0);
+                    let tips =
+                        paint_concise_hex(canvas, (start, y, w, h), true, false, fill, border);
+                    paint_hatch_hex(
+                        canvas,
+                        (start, y, w, h),
+                        tips,
+                        Stroke::new(border.color, 1.0),
+                    );
+                } else {
+                    let w = (axis.left - x).max(16.0);
+                    let h = (state_font.size + 6.0).min(body - 2.0);
+                    let y = lane.body + (body - h) / 2.0;
+                    canvas.rect(
+                        Layer::Frames,
+                        (x - 4.0, y, w, h),
+                        3.0,
+                        Some(fill),
+                        Some(border),
+                    );
+                    paint_hatch(canvas, (x - 4.0, y, w, h), border);
+                }
             }
             _ => {
                 // `mark.color` tints the box fill, not the label ink (REQ-236).
                 let fill = mark.color.or(row.fill).or(ks.fill).unwrap_or(skin.box_fill);
                 let font = bar_font(state_font, fill, skin);
                 let text = block(&mark.name, font, family, mark.line)?;
-                let y = lane.body + (body - text.height) / 2.0;
-                canvas.rect(
-                    Layer::Frames,
-                    (x - 4.0, y - 3.0, text.width + 8.0, text.height + 6.0),
-                    3.0,
-                    Some(fill),
-                    Some(Stroke::new(ks.border.unwrap_or(skin.box_border), 1.0)),
-                );
-                canvas.text(Layer::Front, &text, (x, y), Align::Left);
+                let border = Stroke {
+                    color: ks.border.unwrap_or(skin.box_border),
+                    width: ks.width.unwrap_or(1.0),
+                    dash: ks.dash,
+                };
+                if row.kind == RowKind::Concise {
+                    let pad = if row.compact { 2.0 } else { 4.0 };
+                    let y = lane.body + pad;
+                    let h = (body - 2.0 * pad).max(1.0);
+                    let start = x - 4.0;
+                    let end = row
+                        .states
+                        .first()
+                        .map_or(axis.left, |s| at(axis, s.time).max(axis.left));
+                    let w = (end - start).max(text.width + 16.0);
+                    let (_, rt) =
+                        paint_concise_hex(canvas, (start, y, w, h), true, false, fill, border);
+                    let ty = y + (h - text.height) / 2.0;
+                    canvas.text(
+                        Layer::Front,
+                        &text,
+                        (start + (w - rt) / 2.0, ty),
+                        Align::Center,
+                    );
+                } else {
+                    let y = lane.body + (body - text.height) / 2.0;
+                    canvas.rect(
+                        Layer::Frames,
+                        (x - 4.0, y - 3.0, text.width + 8.0, text.height + 6.0),
+                        3.0,
+                        Some(fill),
+                        Some(border),
+                    );
+                    canvas.text(Layer::Front, &text, (x, y), Align::Left);
+                }
             }
         }
     }
@@ -1046,13 +1115,8 @@ fn paint_boxes(
 ) -> Result<(), Declined> {
     let ks = skin.row_style(row.kind);
     let state_font = ks.apply_font(skin.state);
-    let radius = ks.round.unwrap_or_else(|| {
-        if row.kind == RowKind::Rectangle {
-            skin.round
-        } else {
-            skin.round.max(4.0)
-        }
-    });
+    let is_hex = row.kind == RowKind::Concise;
+    let radius = ks.round.unwrap_or(skin.round);
     let default_fill = ks.fill.unwrap_or(skin.box_fill);
     let border_stroke = Stroke {
         color: ks.border.unwrap_or(skin.box_border),
@@ -1064,6 +1128,7 @@ fn paint_boxes(
     let height = (body_only(lane) - 2.0 * pad).max(1.0);
     for (index, state) in row.states.iter().enumerate() {
         let start = at(axis, state.time);
+        let is_last = index + 1 == row.states.len();
         let end = row
             .states
             .get(index + 1)
@@ -1106,26 +1171,46 @@ fn paint_boxes(
                 }
             }
             StateKind::Unknown => {
-                canvas.rect(
-                    Layer::Frames,
-                    (start, y, w, height),
-                    radius,
-                    Some(fill),
-                    Some(border_stroke),
-                );
-                paint_hatch(
-                    canvas,
-                    (start, y, w, height),
-                    Stroke::new(border_stroke.color, 1.0),
-                );
+                let (lt, rt) = if is_hex {
+                    let tips = paint_concise_hex(
+                        canvas,
+                        (start, y, w, height),
+                        false,
+                        is_last,
+                        fill,
+                        border_stroke,
+                    );
+                    paint_hatch_hex(
+                        canvas,
+                        (start, y, w, height),
+                        tips,
+                        Stroke::new(border_stroke.color, 1.0),
+                    );
+                    tips
+                } else {
+                    canvas.rect(
+                        Layer::Frames,
+                        (start, y, w, height),
+                        radius,
+                        Some(fill),
+                        Some(border_stroke),
+                    );
+                    paint_hatch(
+                        canvas,
+                        (start, y, w, height),
+                        Stroke::new(border_stroke.color, 1.0),
+                    );
+                    (0.0, 0.0)
+                };
                 if state.mark.note.is_some() {
                     let font = bar_font(state_font, fill, skin);
+                    let cx = start + lt + (w - lt - rt) / 2.0;
                     paint_mark(
                         canvas,
                         font,
                         family,
                         &state.mark,
-                        (start + end) / 2.0,
+                        cx,
                         y + (height - font.size) / 2.0,
                         Name::None,
                     )?;
@@ -1138,46 +1223,73 @@ fn paint_boxes(
                 let font = bar_font(state_font, fill, skin);
                 for (i, item) in items.iter().enumerate() {
                     let by = y + i as f32 * band_h;
-                    canvas.rect(
-                        Layer::Frames,
-                        (start, by, w, band_h.max(1.0)),
-                        radius.min(band_h / 3.0),
-                        Some(fill),
-                        Some(border_stroke),
-                    );
-                    if let Some(lbl) = fitted(
-                        item,
-                        end - start - 2.0 * NAME_AIR,
-                        font,
-                        family,
-                        state.mark.line,
-                    )? {
+                    let bh = band_h.max(1.0);
+                    let (lt, rt) = if is_hex {
+                        paint_concise_hex(
+                            canvas,
+                            (start, by, w, bh),
+                            false,
+                            is_last,
+                            fill,
+                            border_stroke,
+                        )
+                    } else {
+                        canvas.rect(
+                            Layer::Frames,
+                            (start, by, w, bh),
+                            radius.min(band_h / 3.0),
+                            Some(fill),
+                            Some(border_stroke),
+                        );
+                        (0.0, 0.0)
+                    };
+                    let wall_lt = lt * (font.size / bh).min(1.0);
+                    let wall_rt = rt * (font.size / bh).min(1.0);
+                    let room = (end - start) - wall_lt - wall_rt - 2.0 * NAME_AIR;
+                    if let Some(lbl) = fitted(item, room, font, family, state.mark.line)? {
+                        let cx = start + wall_lt + (w - wall_lt - wall_rt) / 2.0;
                         canvas.text(
                             Layer::Front,
                             &lbl,
-                            ((start + end) / 2.0, by + (band_h - lbl.height) / 2.0),
+                            (cx, by + (band_h - lbl.height) / 2.0),
                             Align::Center,
                         );
                     }
                 }
             }
             StateKind::Normal => {
-                canvas.rect(
-                    Layer::Frames,
-                    (start, y, w, height),
-                    radius,
-                    Some(fill),
-                    Some(border_stroke),
-                );
+                let (lt, rt) = if is_hex {
+                    paint_concise_hex(
+                        canvas,
+                        (start, y, w, height),
+                        false,
+                        is_last,
+                        fill,
+                        border_stroke,
+                    )
+                } else {
+                    canvas.rect(
+                        Layer::Frames,
+                        (start, y, w, height),
+                        radius,
+                        Some(fill),
+                        Some(border_stroke),
+                    );
+                    (0.0, 0.0)
+                };
                 let font = bar_font(state_font, fill, skin);
+                let wall_lt = lt * (font.size / height).min(1.0);
+                let wall_rt = rt * (font.size / height).min(1.0);
+                let cx = start + wall_lt + (w - wall_lt - wall_rt) / 2.0;
+                let room = (end - start) - wall_lt - wall_rt - 2.0 * NAME_AIR;
                 paint_mark(
                     canvas,
                     font,
                     family,
                     &state.mark,
-                    (start + end) / 2.0,
+                    cx,
                     y + (height - font.size) / 2.0,
-                    Name::Within(end - start - 2.0 * NAME_AIR),
+                    Name::Within(room),
                 )?;
             }
         }
@@ -1465,19 +1577,135 @@ fn paint_analog(
 /// Diagonal hatch strokes inside `(x, y, w, h)` for unknown (`{?}`) or
 /// superimposed waveforms.
 fn paint_hatch(canvas: &mut Canvas, (x, y, w, h): (f32, f32, f32, f32), stroke: Stroke) {
+    paint_hatch_hex(canvas, (x, y, w, h), (0.0, 0.0), stroke);
+}
+
+/// Horizontal bevel insets `(left, right)` for a PlantUML `concise` hexagon.
+fn hex_tip(height: f32, width: f32, open_left: bool, open_right: bool) -> (f32, f32) {
+    let base = (height / 2.0).min(10.0);
+    match (open_left, open_right) {
+        (true, true) => (0.0, 0.0),
+        (true, false) => (0.0, base.min(width)),
+        (false, true) => (base.min(width), 0.0),
+        (false, false) => {
+            let t = base.min(width / 2.0);
+            (t, t)
+        }
+    }
+}
+
+/// Draws a PlantUML `concise` hexagon segment (closed on both ends, open on
+/// the left for an initial state, or open on the right for the trailing state),
+/// returning its horizontal bevel insets `(left, right)`.
+fn paint_concise_hex(
+    canvas: &mut Canvas,
+    (x, y, w, h): (f32, f32, f32, f32),
+    open_left: bool,
+    open_right: bool,
+    fill: Color,
+    border: Stroke,
+) -> (f32, f32) {
+    let (lt, rt) = hex_tip(h, w, open_left, open_right);
+    let mid_y = y + h / 2.0;
+    let right = x + w;
+    let bottom = y + h;
+    match (open_left, open_right) {
+        (false, false) => {
+            let pts = [
+                (x + lt, y),
+                (right - rt, y),
+                (right, mid_y),
+                (right - rt, bottom),
+                (x + lt, bottom),
+                (x, mid_y),
+            ];
+            canvas.polygon(Layer::Frames, &pts, Some(fill), Some(border));
+        }
+        (false, true) => {
+            let fill_pts = [
+                (x + lt, y),
+                (right, y),
+                (right, bottom),
+                (x + lt, bottom),
+                (x, mid_y),
+            ];
+            canvas.polygon(Layer::Frames, &fill_pts, Some(fill), None);
+            let stroke_pts = [
+                (right, y),
+                (x + lt, y),
+                (x, mid_y),
+                (x + lt, bottom),
+                (right, bottom),
+            ];
+            canvas.polyline(Layer::Frames, &stroke_pts, border);
+        }
+        (true, false) => {
+            let fill_pts = [
+                (x, y),
+                (right - rt, y),
+                (right, mid_y),
+                (right - rt, bottom),
+                (x, bottom),
+            ];
+            canvas.polygon(Layer::Frames, &fill_pts, Some(fill), None);
+            let stroke_pts = [
+                (x, y),
+                (right - rt, y),
+                (right, mid_y),
+                (right - rt, bottom),
+                (x, bottom),
+            ];
+            canvas.polyline(Layer::Frames, &stroke_pts, border);
+        }
+        (true, true) => {
+            canvas.rect(Layer::Frames, (x, y, w, h), 0.0, Some(fill), None);
+            canvas.line(Layer::Frames, (x, y), (right, y), border);
+            canvas.line(Layer::Frames, (x, bottom), (right, bottom), border);
+        }
+    }
+    (lt, rt)
+}
+
+/// Diagonal hatch strokes clipped to the hexagon `(x, y, w, h)` with bevel
+/// insets `(lt, rt)`.
+fn paint_hatch_hex(
+    canvas: &mut Canvas,
+    (x, y, w, h): (f32, f32, f32, f32),
+    (lt, rt): (f32, f32),
+    stroke: Stroke,
+) {
     if w <= 1.0 || h <= 1.0 {
         return;
     }
+    let half = h / 2.0;
+    let clip = |lo: &mut f32, hi: &mut f32, coef: f32, rhs: f32| {
+        if coef > 1e-6 {
+            *lo = lo.max(rhs / coef);
+        } else if coef < -1e-6 {
+            *hi = hi.min(rhs / coef);
+        } else if rhs > 0.0 {
+            *lo = 1.0;
+            *hi = 0.0;
+        }
+    };
     let step = 8.0;
     let mut d = step;
     while d < w + h - 0.5 {
-        let dx0 = (d - h).max(0.0);
-        let dx1 = d.min(w);
-        if dx1 > dx0 + 0.5 {
+        let mut v_lo = (d - w).max(0.0);
+        let mut v_hi = d.min(h);
+        if lt > 0.0 {
+            clip(&mut v_lo, &mut v_hi, lt - half, half * (lt - d));
+            clip(&mut v_lo, &mut v_hi, -(half + lt), -half * (d + lt));
+        }
+        if rt > 0.0 {
+            clip(&mut v_lo, &mut v_hi, half + rt, half * (d - w + rt));
+            clip(&mut v_lo, &mut v_hi, half - rt, half * (d - w - rt));
+        }
+        if v_hi > v_lo + 0.5 {
             canvas.line(
                 Layer::Frames,
-                (x + dx0, y + d - dx0),
-                (x + dx1, y + d - dx1),
+                (x + d - v_hi, y + v_hi),
+                (x + d - v_lo, y + v_lo),
                 stroke,
             );
         }

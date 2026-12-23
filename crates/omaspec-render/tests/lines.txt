@@ -72,6 +72,7 @@ examples/gallery/media-player.mmd 18 0 0 0 0 0 8 2382 0 3.3
 examples/gallery/parcel.puml 11 0 0 0 1 0 6 1131 0 12.4
 examples/gallery/pipeline.mmd 16 0 0 0 0 0 27 2850 1 8.0
 examples/gallery/repair-shop.mmd 8 0 0 0 0 0 8 1362 0 1.2
+examples/gallery/service-mesh.mmd 10 0 0 0 0 0 2 1355 0 0.0
 examples/gallery/smart-home.puml 6 0 0 0 0 0 18 1865 0 11.4
 examples/gallery/tea.puml 9 0 0 0 0 0 4 546 0 -
 examples/gallery/ticket-machine.puml 5 0 0 0 0 0 8 536 0 16.5
@@ -80,4 +81,4 @@ examples/lifecycle.mmd 7 0 0 0 0 0 0 305 0 8.7
 examples/platform.mmd 17 1 0 0 4 0 33 5250 6 42.0
 examples/player.puml 8 0 0 0 0 0 14 1022 0 6.0
 examples/shop.mmd 6 0 0 0 0 0 4 595 0 16.8
-total 674 9 0 2 25 0 646 114646 22 897.6
+total 684 9 0 2 25 0 648 116001 22 897.6

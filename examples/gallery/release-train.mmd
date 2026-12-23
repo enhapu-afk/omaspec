@@ -1,0 +1,20 @@
+---
+title: Release train
+---
+gitGraph
+  commit id: "init"
+  commit id: "parser"
+  branch develop
+  commit id: "renderer"
+  branch feature/wrap
+  commit id: "word-wrap"
+  commit id: "tests" type: HIGHLIGHT
+  checkout develop
+  merge feature/wrap
+  checkout main
+  commit id: "hotfix" type: REVERSE tag: "v1.0.1"
+  checkout develop
+  cherry-pick id: "hotfix"
+  commit id: "polish"
+  checkout main
+  merge develop tag: "v1.1.0"

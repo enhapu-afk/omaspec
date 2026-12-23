@@ -7340,3 +7340,16 @@ was open.
       vertically overlapping neighboring bars while staying anchored to their
       own category/point (and centered when placed on their own bar), and pass
       any right overhang to `legend right` placement (`plot/{mod,draw}.rs`).
+- [x] Draw PlantUML `concise` timing slots as hexagons, display Omaspec's
+      version in Help and Settings, and expand the example gallery
+      (2026-12-23): `timing/draw.rs` renders `concise` timing states as
+      PlantUML hexagons (open-left initial state, closed 6-vertex middle
+      transitions meeting tip-to-tip, open-right trailing state, and
+      hexagon-clipped `{?}` hatching, with bevel-aware label fitting) while
+      keeping `rectangle` rows rectangular; `menu.rs`/`table.rs`/`settings.rs`
+      expose `Omaspec <version>` in the *Help* menu (click to copy, also
+      searchable via `Ctrl+Shift+P`) and in the *Settings* header, refreshing
+      `Help Omaspec/menu.puml` with `Alt+Z` and `Ctrl+,`; and six new showcase
+      examples join `examples/gallery/` and `gallery.rs` (`solar-output.puml`,
+      `ev-charging.puml`, `service-mesh.mmd`, `release-train.mmd`,
+      `sprint-board.mmd`, `local-first-timeline.mmd`).

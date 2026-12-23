@@ -777,22 +777,31 @@ fn paint(canvas: &mut Canvas, diagram: &Diagram, plan: &Plan, names: &[Block], w
     let paper = look.background.unwrap_or(Color::WHITE);
     let across = plan.direction == Direction::Across;
 
-    // Each lane: a faint line under its commits, and its name before it;
+    // Each lane: a faint guide rail under its commits, and its name before it;
     // neither where the branches are not shown.
     let shown = if diagram.settings.show_branches {
         names
     } else {
         &[]
     };
-    for (lane, name) in shown.iter().enumerate() {
-        let branch = &diagram.branches[lane];
-        canvas.part_on(&branch_parts[lane], branch.line, |canvas| {
+    if !shown.is_empty() {
+        canvas.begin_group(Layer::Background, crate::svg::GRID);
+        for (lane, _) in shown.iter().enumerate() {
             let color = lane_color(look, lane);
             let l = plan.lanes[lane];
             let from = plan.page(plan.start - plan.lead, l);
             let to = plan.page(plan.end + plan.step / 2.0, l);
             let faint = Stroke::new(color.mix(paper, 0.55), 1.5).dashed(3.0, 4.0);
             canvas.line(Layer::Background, from, to, faint);
+        }
+        canvas.end_group(Layer::Background);
+    }
+    for (lane, name) in shown.iter().enumerate() {
+        let branch = &diagram.branches[lane];
+        canvas.part_on(&branch_parts[lane], branch.line, |canvas| {
+            let color = lane_color(look, lane);
+            let l = plan.lanes[lane];
+            let from = plan.page(plan.start - plan.lead, l);
             let (x, y, w, h) = plate_at(plan, name, look, from);
             canvas.card(Layer::Bars, (x, y, w, h), 4.0, color);
             canvas.text(
@@ -836,7 +845,11 @@ fn paint(canvas: &mut Canvas, diagram: &Diagram, plan: &Plan, names: &[Block], w
                     // lane's own line.
                     let picked = &diagram.commits[source];
                     let there = plan.at(source, picked.branch);
-                    let stroke = Stroke::new(look.ink.mix(paper, 0.35), 1.5).dashed(4.0, 4.0);
+                    let stroke = Stroke::new(
+                        look.ink.mix(paper, 0.35).legible_on(paper, look.ink, 3.0),
+                        1.5,
+                    )
+                    .dashed(4.0, 4.0);
                     canvas.line(Layer::Frames, there, here, stroke);
                 }
                 None => {}
@@ -1335,9 +1348,30 @@ fn mark(canvas: &mut Canvas, commit: &Commit, (x, y): (f32, f32), color: Color, 
         (None, Kind::Reverse) => {
             canvas.ellipse(Layer::Bars, (x, y), (RADIUS, RADIUS), Some(color), None);
             let arm = RADIUS * 0.45;
-            let cross = Stroke::new(paper, 2.0);
-            canvas.line(Layer::Bars, (x - arm, y - arm), (x + arm, y + arm), cross);
-            canvas.line(Layer::Bars, (x - arm, y + arm), (x + arm, y - arm), cross);
+            let d = 0.71;
+            let cross = on_fill(color);
+            canvas.polygon(
+                Layer::Bars,
+                &[
+                    (x - arm - d, y - arm + d),
+                    (x - arm + d, y - arm - d),
+                    (x + arm + d, y + arm - d),
+                    (x + arm - d, y + arm + d),
+                ],
+                Some(cross),
+                None,
+            );
+            canvas.polygon(
+                Layer::Bars,
+                &[
+                    (x - arm - d, y + arm - d),
+                    (x - arm + d, y + arm + d),
+                    (x + arm + d, y - arm + d),
+                    (x + arm - d, y - arm - d),
+                ],
+                Some(cross),
+                None,
+            );
         }
         (None, Kind::Normal) => {
             canvas.ellipse(Layer::Bars, (x, y), (RADIUS, RADIUS), Some(color), None);
@@ -1348,12 +1382,13 @@ fn mark(canvas: &mut Canvas, commit: &Commit, (x, y): (f32, f32), color: Color, 
 /// A tag: its words on a plate with a border, the corner at `(x, y)`.
 fn label(canvas: &mut Canvas, words: &Block, (x, y): (f32, f32), look: &Look, paper: Color) {
     let plate = look.ink.mix(paper, 0.88);
+    let border = look.ink.mix(paper, 0.5).legible_on(paper, look.ink, 3.0);
     canvas.rect(
         Layer::Bars,
         (x - 6.0, y - 3.0, words.width + 12.0, words.height + 6.0),
         3.0,
         Some(plate),
-        Some(Stroke::new(look.ink.mix(paper, 0.5), 1.0)),
+        Some(Stroke::new(border, 1.0)),
     );
     canvas.text(Layer::Front, words, (x, y), Align::Left);
 }
@@ -1362,9 +1397,9 @@ fn lane_color(look: &Look, lane: usize) -> Color {
     look.lanes[lane % look.lanes.len()]
 }
 
-/// Black on a light fill, white on a dark one.
+/// Black or white on `fill`, whichever gives higher WCAG contrast (always >= 4.58:1).
 fn on_fill(fill: Color) -> Color {
-    if fill.is_dark() {
+    if Color::WHITE.contrast(fill) >= Color::BLACK.contrast(fill) {
         Color::WHITE
     } else {
         Color::BLACK

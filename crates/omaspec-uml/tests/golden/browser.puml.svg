@@ -17,8 +17,10 @@
 </g>
 <g>
 <g class="concise-U" id="concise-U">
-<rect x="103.54" y="188.89" width="43.56" height="19.97" rx="3" ry="3" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
-<rect x="188.8" y="184.87" width="480" height="28" rx="4" ry="4" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
+<polygon points="103.54,184.87 178.8,184.87 188.8,198.87 178.8,212.87 103.54,212.87" fill="#F1F1F1"/>
+<polyline points="103.54,184.87 178.8,184.87 188.8,198.87 178.8,212.87 103.54,212.87" fill="none" stroke="#181818" stroke-width="1"/>
+<polygon points="198.8,184.87 668.8,184.87 668.8,212.87 198.8,212.87 188.8,198.87" fill="#F1F1F1"/>
+<polyline points="668.8,184.87 198.8,184.87 188.8,198.87 198.8,212.87 668.8,212.87" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="note-concise-U-top-1" id="note-concise-U-top-1">
 <rect x="0" y="153.9" width="44.44" height="19.97" rx="2" ry="2" fill="#FEFFDD" stroke="#181818" stroke-width="1"/>
@@ -52,10 +54,10 @@
 <tspan x="0" y="203.72" font-size="14" fill="#000000" textLength="31.23" lengthAdjust="spacing">User</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="107.54" y="203.02" font-size="12" fill="#000000" textLength="35.56" lengthAdjust="spacing">Ready</tspan>
+<tspan x="123.39" y="203.02" font-size="12" fill="#000000" textLength="35.56" lengthAdjust="spacing">Ready</tspan>
 </text>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
-<tspan x="406.12" y="204.01" font-size="12" fill="#000000" textLength="45.36" lengthAdjust="spacing">Clicking</tspan>
+<tspan x="408.26" y="204.01" font-size="12" fill="#000000" textLength="45.36" lengthAdjust="spacing">Clicking</tspan>
 </text>
 </g>
 <g class="note-concise-U-top-1">
