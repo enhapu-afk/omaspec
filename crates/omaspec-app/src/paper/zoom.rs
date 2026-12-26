@@ -256,7 +256,11 @@ impl Paper {
     /// How much wider than high the diagram is; none while there is none.
     pub fn shape(&self) -> Option<f32> {
         let size = self.diagram.as_ref()?.size;
-        (size.height > 0.0).then(|| size.width / size.height)
+        if size.height > 0.0 {
+            Some(size.width / size.height)
+        } else {
+            None
+        }
     }
 
     /// Rasterizes what the view needs sharp, after `delay` (see

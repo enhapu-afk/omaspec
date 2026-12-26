@@ -229,7 +229,7 @@ fn finest(format: &str) -> u32 {
         }
         let days = match next {
             Some('d' | 'e' | 'j' | 'a' | 'A' | 'u' | 'w' | 'H' | 'I' | 'M' | 'S' | 'L' | 'p') => 1,
-            Some('U' | 'W' | 'V') => 7,
+            Some('U'..='W') => 7,
             Some('b' | 'B' | 'm') => 30,
             _ => continue,
         };

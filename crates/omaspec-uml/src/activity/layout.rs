@@ -613,11 +613,8 @@ impl Layout<'_> {
     /// `conditionStyle diamond`: the words of a test above its diamond,
     /// right of the line in at `x`.
     pub(super) fn test_words(&self, text: Block, x: f32, lane: usize) -> Option<Shape> {
-        (!text.is_empty()).then(|| Shape::Test {
-            at: (x + 6.0, -text.height - 2.0),
-            text,
-            lane,
-        })
+        let at = (x + 6.0, -text.height - 2.0);
+        (!text.is_empty()).then_some(Shape::Test { at, text, lane })
     }
 
     /// A diamond with its test in it, as `conditionStyle` says; a row of

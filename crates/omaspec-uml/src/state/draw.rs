@@ -791,7 +791,11 @@ fn line_after(points: &[(f32, f32)], at: (f32, f32), room: (f32, f32)) -> bool {
         .find_map(|run| {
             let ((x0, y0), (x1, y1)) = (run[0], run[1]);
             let (low, high) = (y0.min(y1), y0.max(y1));
-            (low <= y && y <= high && high > low).then(|| x0 + (x1 - x0) * (y - y0) / (y1 - y0))
+            if low <= y && y <= high && high > low {
+                Some(x0 + (x1 - x0) * (y - y0) / (y1 - y0))
+            } else {
+                None
+            }
         })
         .is_some_and(|x| x >= at.0 + room.0 / 2.0)
 }
