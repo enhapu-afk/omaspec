@@ -175,12 +175,13 @@ impl Parser {
         }
         let place = self.place();
         for raw in [&rel.from, &rel.to] {
-            if let Some((a, b)) = raw.pair() {
-                self.mentions
-                    .push(crate::Mention::used(a, line).within(&place));
-                self.mentions
-                    .push(crate::Mention::used(b, line).within(&place));
-            } else if !(raw.shape == Some(Shape::Lollipop) && raw.key.contains("()"))
+            // Pairs like `(Buy, Pay)` may turn out to be either an association
+            // class pair or a single use case; `Parser::finish` records their
+            // mentions once every declared element is known.
+            if raw.pair().is_some() {
+                continue;
+            }
+            if !(raw.shape == Some(Shape::Lollipop) && raw.key.contains("()"))
                 && !raw.key.starts_with(UNNAMED)
             {
                 self.mentions

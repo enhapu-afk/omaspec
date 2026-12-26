@@ -130,6 +130,62 @@ pub(super) fn renamed(line: &str, name: &str, with: &str) -> Option<String> {
         .then(|| format!("{}{with}{}", &line[..first], &line[first + name.len()..]))
 }
 
+/// Like [`renamed`], but refuses to splice a replacement containing whitespace
+/// or syntax delimiters into an unquoted/unbracketed identifier position.
+pub(super) fn safe_renamed(line: &str, name: &str, with: &str) -> Option<String> {
+    let needs_delims = with.chars().any(|c| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\''
+                    | '`'
+                    | '['
+                    | ']'
+                    | '('
+                    | ')'
+                    | '{'
+                    | '}'
+                    | ':'
+                    | ';'
+                    | ','
+                    | '<'
+                    | '>'
+                    | '#'
+                    | '@'
+            )
+    });
+    if !needs_delims {
+        return renamed(line, name, with);
+    }
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let mut at = line.match_indices(name).filter(|&(i, _)| {
+        !word(line[..i].chars().next_back()) && !word(line[i + name.len()..].chars().next())
+    });
+    let (first, _) = at.next()?;
+    if at.next().is_some() {
+        return None;
+    }
+    let before = line[..first].chars().next_back();
+    let after = line[first + name.len()..].chars().next();
+    let enclosed = matches!(
+        (before, after),
+        (Some('"'), Some('"'))
+            | (Some('\''), Some('\''))
+            | (Some('`'), Some('`'))
+            | (Some('['), Some(']'))
+            | (Some('('), Some(')'))
+            | (Some(':'), Some(':'))
+    );
+    if !enclosed || after.is_some_and(|close| with.contains(close)) {
+        return None;
+    }
+    Some(format!(
+        "{}{with}{}",
+        &line[..first],
+        &line[first + name.len()..]
+    ))
+}
+
 /// Where a block opened on `row` is closed by a fix: before the `@end…`
 /// that ends its diagram, or the `@start…` of the next one where its own
 /// end is missing, else after the last line, where PlantUML and Mermaid

@@ -40,6 +40,23 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
     read(source).ok()
 }
 
+/// Declarations and uses collected from a Mermaid `classDiagram`, even when
+/// a `note`, `style` or `cssClass` names an unknown class that causes
+/// [`from_mermaid`] to decline. Returns `None` if `source` is not a
+/// `classDiagram` or stops before the body can be read.
+pub fn mermaid_mentions(source: &str) -> Option<Vec<crate::Mention>> {
+    let src = scan(source);
+    let (first, rest) = src.lines.split_first()?;
+    let _header = header_rest(&first.1)?;
+    let mut parser = Parser::new(src.title, Direction::Down);
+    for (line, text) in rest {
+        if parser.line(*line, text).is_err() {
+            return None;
+        }
+    }
+    Some(parser.names)
+}
+
 /// The first construct [`from_mermaid`] refuses by name, and its line.
 /// A source that is not a class diagram, and one it accepts, are `None`.
 pub fn mermaid_refusal(source: &str) -> Option<(usize, &'static str)> {
@@ -342,6 +359,7 @@ impl Parser {
             },
             mermaid: true,
             names: self.names,
+            page_names: Vec::new(),
         })
     }
 

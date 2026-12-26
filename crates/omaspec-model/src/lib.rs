@@ -427,9 +427,38 @@ fn unsaid(lint: &[Finding], checked: Vec<Finding>, read: bool) -> Vec<Finding> {
         .filter(|f| f.severity >= Severity::Warning)
         .map(|f| f.line)
         .collect();
+    let undeclared_lines: std::collections::HashSet<usize> = lint
+        .iter()
+        .filter(|f| f.code == "undeclared-node")
+        .map(|f| f.line)
+        .collect();
+    let undeclared_names: std::collections::HashSet<&str> = lint
+        .iter()
+        .filter(|f| f.code == "undeclared-node")
+        .filter_map(|f| f.message.strip_prefix('`')?.split('`').next())
+        .collect();
     checked
         .into_iter()
-        .filter(|f| !lint_said.contains(&said(f)) && (read || !named.contains(&f.line)))
+        .filter(|f| {
+            if lint_said.contains(&said(f)) || (!read && named.contains(&f.line)) {
+                return false;
+            }
+            if matches!(f.code, "dead-end" | "unreachable-state") {
+                if undeclared_lines.contains(&f.line) {
+                    return false;
+                }
+                if let Some(state) = f
+                    .message
+                    .strip_prefix("Nothing leaves ")
+                    .and_then(|rest| rest.split(['.', ' ']).next())
+                    .or_else(|| f.message.split_whitespace().next())
+                    && undeclared_names.contains(state)
+                {
+                    return false;
+                }
+            }
+            true
+        })
         .collect()
 }
 

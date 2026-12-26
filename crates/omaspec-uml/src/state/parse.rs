@@ -334,7 +334,18 @@ impl Parser {
             None if !decl.labeled && decl.key.contains('.') => {
                 let path = self.dotted(&decl.key, decl.line)?;
                 self.not_a_note(&path, decl.line)?;
-                let last = decl.key.rsplit('.').next().unwrap_or_default().to_owned();
+                let mut cur_place = self.place.clone();
+                let parts: Vec<&str> = decl.key.split('.').collect();
+                for (i, seg) in parts.iter().enumerate() {
+                    if !seg.is_empty() {
+                        self.written
+                            .push(crate::Mention::declared(seg, seg, decl.line).within(&cur_place));
+                        if i + 1 < parts.len() {
+                            cur_place.push(((*seg).to_owned(), 0));
+                        }
+                    }
+                }
+                let last = parts.last().copied().unwrap_or_default().to_owned();
                 decl.label.clone_from(&last);
                 decl.key = last;
                 path
@@ -439,7 +450,15 @@ impl Parser {
 
     fn arrow(&mut self, raw: RawArrow, line: usize) -> Result<(), Declined> {
         for name in [&raw.from, &raw.to] {
-            if name != "[*]" && history(name).is_none() {
+            if name == "[*]" {
+                continue;
+            }
+            if let Some((owner, _)) = history(name) {
+                if !owner.is_empty() {
+                    self.written
+                        .push(crate::Mention::used(owner, line).within(&self.place));
+                }
+            } else {
                 self.written
                     .push(crate::Mention::used(name, line).within(&self.place));
             }

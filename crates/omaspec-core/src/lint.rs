@@ -124,7 +124,7 @@ impl Finding {
 }
 
 pub use fix::{Fix, fix_all};
-use fix::{closed, diagram_end, kind_meant, nested, renamed};
+use fix::{closed, diagram_end, kind_meant, nested};
 pub use rules::{Fixes, RULES, Rule, rule_of, share};
 pub use task::{Expected, Happened, Offer, Place, Task};
 
@@ -231,22 +231,38 @@ pub fn lint_with(code: &str, lang: Language, options: Options) -> Vec<Finding> {
             if options.require_declared {
                 let flow_mentions = undeclared::flowchart_mentions(body, offset);
                 if !flow_mentions.is_empty() {
+                    let before = findings.len();
                     undeclared::check(&flow_mentions, &lines, false, &mut findings);
+                    let refused_lines: HashSet<usize> = findings[..before]
+                        .iter()
+                        .filter(|f| f.code == "refused" && f.severity >= Severity::Error)
+                        .map(|f| f.line)
+                        .collect();
+                    if !refused_lines.is_empty() {
+                        let mut kept = findings.split_off(before);
+                        kept.retain(|f| !refused_lines.contains(&f.line));
+                        findings.extend(kept);
+                    }
                 }
             }
             // The engine's reader says where each name is written; the
             // lines are read by pattern where it declines.
+            let body_lines: Vec<&str> = body.split('\n').collect();
+            let head_kind = crate::mermaid_head::head_line(&body_lines)
+                .and_then(|at| crate::mermaid_head::kind_of(body_lines[at]));
             match kind {
                 Kind::Sequence => {
-                    let names = omaspec_uml::sequence::from_mermaid(body).map_or_else(
-                        || written::mermaid_sequence(&rows),
-                        |mut d| {
-                            for m in &mut d.names {
-                                m.line += offset;
-                            }
-                            d.names
-                        },
-                    );
+                    let names = omaspec_uml::sequence::from_mermaid(body)
+                        .or_else(|| omaspec_uml::sequence::from_zenuml(body))
+                        .map_or_else(
+                            || written::mermaid_sequence(&rows),
+                            |mut d| {
+                                for m in &mut d.names {
+                                    m.line += offset;
+                                }
+                                d.names
+                            },
+                        );
                     sequence(&names, &lines, options.require_declared, &mut findings);
                 }
                 Kind::State => {
@@ -256,6 +272,7 @@ pub fn lint_with(code: &str, lang: Language, options: Options) -> Vec<Finding> {
                                 &rows,
                                 re!(r"^([\w.]+|\[\*\])\s*-->\s*([\w.]+|\[\*\])"),
                                 re!(r#"^state\s+(?:"[^"]*"\s+as\s+)?([\w.]+)"#),
+                                true,
                             )
                         },
                         |chart| chart.names,
@@ -269,17 +286,29 @@ pub fn lint_with(code: &str, lang: Language, options: Options) -> Vec<Finding> {
                     namesakes::namesakes(&names, &mut findings);
                 }
                 Kind::Structure if options.require_declared => {
-                    if let Some(mut d) = omaspec_uml::structure::from_mermaid(body) {
-                        for m in &mut d.names {
-                            m.line += offset;
-                        }
-                        undeclared::check(&d.names, &lines, false, &mut findings);
-                    } else if let Some(mut d) = omaspec_uml::er::from_mermaid(body) {
-                        for m in &mut d.names {
-                            m.line += offset;
-                        }
-                        undeclared::check(&d.names, &lines, false, &mut findings);
-                    }
+                    mermaid_structure_undeclared(
+                        body,
+                        offset,
+                        head_kind,
+                        &rows,
+                        &lines,
+                        &mut findings,
+                    );
+                }
+                _ if options.require_declared
+                    && matches!(
+                        head_kind,
+                        Some("classdiagram" | "erdiagram" | "requirementdiagram")
+                    ) =>
+                {
+                    mermaid_structure_undeclared(
+                        body,
+                        offset,
+                        head_kind,
+                        &rows,
+                        &lines,
+                        &mut findings,
+                    );
                 }
                 _ => {}
             }
@@ -289,10 +318,24 @@ pub fn lint_with(code: &str, lang: Language, options: Options) -> Vec<Finding> {
         // them ([`drawing`] has it, where the preprocessor has run).
         Language::PlantUml if lines.iter().any(|l| l.trim_start().starts_with('!')) => {
             if options.require_declared
-                && only_builtin_directives(&lines)
-                && let Ok(omaspec_uml::Diagram::Structure(d)) = omaspec_uml::parse(&code)
+                && only_builtin_directives(&code)
+                && let Ok(parsed) = omaspec_uml::parse(&code)
             {
-                undeclared::check(&d.names, &lines, false, &mut findings);
+                match &parsed {
+                    omaspec_uml::Diagram::Structure(d) => {
+                        check_structure_pages(d, &lines, &mut findings);
+                    }
+                    omaspec_uml::Diagram::State(d) => {
+                        undeclared::check(&d.names, &lines, false, &mut findings);
+                    }
+                    omaspec_uml::Diagram::Sequence(d) => {
+                        sequence(&d.names, &lines, true, &mut findings);
+                    }
+                    omaspec_uml::Diagram::Flow(d) => {
+                        undeclared::check(&d.names, &lines, true, &mut findings);
+                    }
+                    _ => {}
+                }
             }
         }
         Language::PlantUml => {
@@ -313,21 +356,91 @@ pub fn lint_with(code: &str, lang: Language, options: Options) -> Vec<Finding> {
     findings
 }
 
-/// Whether every `!` directive in `lines` is a built-in library include
-/// (`<C4/...>`, `<archimate/...>`) or `!pragma` that leaves source lines
-/// unexpanded so undeclared-node line numbers stay exact.
-fn only_builtin_directives(lines: &[&str]) -> bool {
+fn mermaid_structure_undeclared(
+    body: &str,
+    offset: usize,
+    head_kind: Option<&str>,
+    rows: &[Row],
+    lines: &[&str],
+    findings: &mut Vec<Finding>,
+) {
+    let shift = |mut names: Vec<omaspec_uml::Mention>| {
+        for m in &mut names {
+            m.line += offset;
+        }
+        names
+    };
+    match head_kind {
+        Some("classdiagram") => {
+            let names = omaspec_uml::structure::mermaid_mentions(body)
+                .map(shift)
+                .unwrap_or_else(|| written::mermaid_class(rows));
+            undeclared::check(&names, lines, false, findings);
+        }
+        Some("erdiagram") => {
+            let names = omaspec_uml::er::from_mermaid(body)
+                .map(|d| shift(d.names))
+                .unwrap_or_else(|| written::mermaid_er(rows));
+            undeclared::check(&names, lines, false, findings);
+        }
+        Some("requirementdiagram") => {
+            if let Some(d) = omaspec_uml::structure::requirement::from_mermaid(body) {
+                let names = shift(d.names);
+                undeclared::check(&names, lines, false, findings);
+            }
+        }
+        _ => {
+            if let Some(names) = omaspec_uml::structure::mermaid_mentions(body).map(shift) {
+                undeclared::check(&names, lines, false, findings);
+            } else if let Some(d) = omaspec_uml::er::from_mermaid(body) {
+                let names = shift(d.names);
+                undeclared::check(&names, lines, false, findings);
+            }
+        }
+    }
+}
+
+fn check_structure_pages(
+    d: &omaspec_uml::structure::Diagram,
+    lines: &[&str],
+    findings: &mut Vec<Finding>,
+) {
+    undeclared::check(&d.names, lines, false, findings);
+    for page in &d.page_names {
+        undeclared::check(page, lines, false, findings);
+    }
+}
+
+/// Whether every `!` directive in `code` (outside comments and notes) is a
+/// built-in library include (C4 / ArchiMate, `<...>` or URL) or `!pragma`
+/// that leaves source lines unexpanded so undeclared-node line numbers stay
+/// exact.
+fn only_builtin_directives(code: &str) -> bool {
+    let lines = match element_lines(code) {
+        Some(lines) => lines,
+        None => return false,
+    };
     lines
         .iter()
-        .map(|l| l.trim_start())
+        .map(|l| l.text.trim_start())
         .filter(|l| l.starts_with('!'))
         .all(|l| {
             let low = l.to_ascii_lowercase();
-            low.starts_with("!pragma")
-                || ((low.starts_with("!include ")
-                    || low.starts_with("!include\t")
-                    || low.starts_with("!includeurl "))
-                    && (low.contains("<c4/") || low.contains("<archimate/")))
+            if low.starts_with("!pragma") {
+                return true;
+            }
+            let target = low
+                .strip_prefix("!includeurl")
+                .or_else(|| low.strip_prefix("!include"))
+                .filter(|r| r.starts_with(char::is_whitespace))
+                .map(str::trim);
+            target.is_some_and(|t| {
+                t.contains("<c4/")
+                    || t.contains("<archimate/")
+                    || t.contains("c4_")
+                    || t.contains("c4-plantuml")
+                    || t.contains("archimate")
+            })
         })
 }
 
@@ -414,9 +527,10 @@ fn plantuml_names(
                     by_pattern = written::states(
                         &rows(),
                         re!(
-                            r#"^("[^"]+"|[\w.]+|\[\*\])\s*-[-\w\[\],#]*>\s*("[^"]+"|[\w.]+|\[\*\])"#
+                            r#"^("[^"]+"|[\w.]+|\[\*\])\s*(?:-[-\w\[\],#]*>|<-+[-\w\[\],#]*)\s*("[^"]+"|[\w.]+|\[\*\])"#
                         ),
                         re!(r#"(?i)^state\s+(?:"[^"]*"\s+as\s+)?([\w.]+)"#),
+                        false,
                     );
                     &by_pattern
                 }
@@ -430,18 +544,15 @@ fn plantuml_names(
             namesakes::namesakes(names, findings);
         }
         (Kind::Structure, read) if options.require_declared => {
-            let by_pattern;
-            let names = match read {
-                Some(omaspec_uml::Diagram::Structure(d)) => &d.names,
-                _ => {
-                    by_pattern = written::plantuml_structure(&rows());
-                    &by_pattern
-                }
-            };
-            undeclared::check(names, &lines, false, findings);
+            if let Some(omaspec_uml::Diagram::Structure(d)) = read {
+                check_structure_pages(d, &lines, findings);
+            } else {
+                let by_pattern = written::plantuml_structure(&rows());
+                undeclared::check(&by_pattern, &lines, false, findings);
+            }
         }
         (_, Some(omaspec_uml::Diagram::Structure(d))) if options.require_declared => {
-            undeclared::check(&d.names, &lines, false, findings);
+            check_structure_pages(d, &lines, findings);
         }
         (_, Some(omaspec_uml::Diagram::Flow(d))) if options.require_declared => {
             undeclared::check(&d.names, &lines, true, findings);
@@ -1019,7 +1130,7 @@ fn sequence(
         let suggestion = if decls.is_empty() {
             None
         } else {
-            near.of(name)
+            near.unique_of(name)
         };
         if !require_declared && suggestion.is_none() {
             continue;
@@ -1032,7 +1143,7 @@ fn sequence(
                 ),
                 lines
                     .get(m.line)
-                    .and_then(|line| renamed(line, name, near))
+                    .and_then(|line| fix::safe_renamed(line, name, near))
                     .map(|line| Fix::replace(format!("Write {near} for {name}"), m.line, line)),
             ),
             None => (

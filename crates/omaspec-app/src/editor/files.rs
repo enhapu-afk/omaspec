@@ -358,10 +358,32 @@ impl App {
             return;
         };
         let name = path.display().to_string();
-        self.notice = Some(match doc.save(path) {
+        let saved = doc.save(path);
+        self.notice = Some(match &saved {
             Ok(()) => format!("saved {name}"),
             Err(err) => format!("not saved: {err:#}"),
         });
+        if saved.is_ok()
+            && path
+                .file_name()
+                .is_some_and(|n| n == omaspec_core::project::FILE)
+            && let Some(root) = path.parent()
+        {
+            let lint_options = crate::project::lint_options(root);
+            for open in &mut self.docs {
+                let in_project = open
+                    .path
+                    .as_deref()
+                    .and_then(|p| omaspec_render::Place::of(p, None))
+                    .is_some_and(|place| crate::files::same_path(&place.root, root));
+                if in_project && open.lint_options != lint_options {
+                    open.lint_options = lint_options;
+                    open.analyze();
+                }
+            }
+            self.forget_themed_atlases();
+            self.rerender_all();
+        }
         self.keep_session();
     }
 

@@ -951,6 +951,13 @@ impl Doc {
         self.changes.clear();
         self.show_marks();
         self.path = Some(path.to_owned());
+        let lint_options = omaspec_render::Place::of(path, None)
+            .map(|place| crate::project::lint_options(&place.root))
+            .unwrap_or_default();
+        if self.lint_options != lint_options {
+            self.lint_options = lint_options;
+            self.analyze();
+        }
         Ok(())
     }
 

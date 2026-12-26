@@ -4707,6 +4707,23 @@ fn req_241_require_declared_cli_project_and_fix() {
         stdout(&out)
     );
 
+    // Checking a subdirectory honours `[lint] require-declared = true` from the
+    // parent `omaspec-project.toml`.
+    let sub = dir.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(
+        sub.join("nested.mmd"),
+        "flowchart TD\n  A[One]\n  A --> Ghost\n",
+    )
+    .unwrap();
+    let out = omaspec(&["check", "--strict", "--json", sub.to_str().unwrap()]);
+    assert!(!out.status.success(), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains(r#""code": "undeclared-node""#),
+        "{}",
+        stdout(&out)
+    );
+
     let _ = fs::remove_dir_all(&dir);
 }
 

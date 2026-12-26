@@ -4,9 +4,10 @@
 //! project's map is made from its diagrams and written nowhere
 //! (`docs/adr/0026-the-map-is-made.md`).
 //!
-//! The file is a small part of TOML: comments, `name` as a string, and a
-//! `[look]` table ([`Look`]) of strings. Anything else is an error that
-//! names its line, so a typo does not go unnoticed.
+//! The file is a small part of TOML: comments, `name` as a string, a
+//! `[look]` table ([`Look`]) of strings, and a `[lint]` table ([`Lint`]) for
+//! optional lint rules. Anything else is an error that names its line, so a
+//! typo does not go unnoticed.
 //!
 //! The diagrams of a project find each other by name ([`names`], [`key`]):
 //! a participant its state machine, a state the diagram it opens

@@ -294,3 +294,48 @@ fn the_rules_say_which_carry_a_fix() {
         );
     }
 }
+
+/// Under `--require-declared`, an undeclared typo or unknown target state must
+/// not ALSO receive a `dead-end` or `unreachable-state` autofix that would
+/// mutate the typoed state (adding `Paused --> [*]` or `B_typo --> [*]`).
+#[test]
+fn require_declared_state_machine_does_not_collide_with_dead_end_autofix() {
+    let text = concat!(
+        "@startuml\n",
+        "state Idle\n",
+        "state Paused\n",
+        "[*] --> Idle\n",
+        "Idle --> Pausd : pause\n",
+        "Paused --> Idle : resume\n",
+        "Idle --> B_typo : oops\n",
+        "@enduml\n",
+    );
+    let found = findings_for(text, Language::PlantUml, true);
+    let codes: Vec<(usize, &str)> = found.iter().map(|f| (f.line, f.code)).collect();
+    assert_eq!(
+        codes,
+        [
+            (2, "unreachable-state"),
+            (4, "undeclared-node"),
+            (6, "undeclared-node"),
+        ],
+        "{found:#?}"
+    );
+    assert!(
+        !found.iter().any(|f| f.code == "dead-end"),
+        "undeclared targets must not get dead-end autofixes: {found:#?}"
+    );
+    let (fixed, made) = fix_all(text, &found);
+    assert_eq!(made, 1, "{fixed}");
+    assert!(fixed.contains("Idle --> Paused : pause"), "{fixed}");
+    assert!(
+        !fixed.contains("--> [*]"),
+        "must not inject end transitions: {fixed}"
+    );
+    let after = findings_for(&fixed, Language::PlantUml, true);
+    assert_eq!(
+        after.iter().map(|f| (f.line, f.code)).collect::<Vec<_>>(),
+        [(6, "undeclared-node")],
+        "{after:#?}"
+    );
+}

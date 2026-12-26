@@ -417,6 +417,17 @@ impl Reader {
             node.text_color = style.text;
             node.border_dash = style.dash;
         }
+        let mut names =
+            Vec::with_capacity(self.nodes.len() + self.classes.len() + self.styles.len());
+        for node in &self.nodes {
+            names.push(crate::Mention::declared(&node.key, "", node.line));
+        }
+        for (target, _, line) in &self.classes {
+            names.push(crate::Mention::used(target, *line));
+        }
+        for (target, _, line) in &self.styles {
+            names.push(crate::Mention::used(target, *line));
+        }
         Ok(Diagram {
             root: Group {
                 nodes: self.nodes,
@@ -430,7 +441,8 @@ impl Reader {
                 ..Frame::default()
             },
             mermaid: true,
-            names: Vec::new(),
+            names,
+            page_names: Vec::new(),
         })
     }
 }

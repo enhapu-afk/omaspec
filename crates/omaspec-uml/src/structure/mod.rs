@@ -28,7 +28,7 @@ mod table;
 pub use crate::common::{Frame, Skinparam, Text};
 pub(crate) use draw::{ACTOR_FIGURE, paint_outline, words_area};
 pub use draw::{draw, draw_mapped, label_by_hand};
-pub use mermaid::{from_mermaid, mermaid_refusal};
+pub use mermaid::{from_mermaid, mermaid_mentions, mermaid_refusal};
 pub use parse::{is_structure, parse};
 pub use table::draw_table;
 
@@ -50,8 +50,12 @@ pub struct Diagram {
     /// Mermaid wrote it: its names are drawn as Mermaid draws them.
     pub mermaid: bool,
     /// Each element's name where a line declares or uses it, in the order
-    /// written (for lint rules about names).
+    /// written (for lint rules about names). For multi-page diagrams split by
+    /// `newpage`, this holds the first page's mentions and [`Self::page_names`]
+    /// holds each additional page's mentions separately.
     pub names: Vec<crate::Mention>,
+    /// Mentions for each additional page in [`Self::more_pages`].
+    pub page_names: Vec<Vec<crate::Mention>>,
 }
 
 /// The elements and lines written directly inside one package, node or

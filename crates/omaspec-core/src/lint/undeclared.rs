@@ -14,11 +14,11 @@ use std::collections::{HashMap, HashSet};
 
 use omaspec_uml::Mention;
 
-use super::fix::renamed;
+use super::fix::safe_renamed;
 use super::{Finding, Near, Severity};
 use crate::lint::Fix;
 use crate::mermaid_flow::{carried, links, statements};
-use crate::mermaid_head::{Head, head_line, head_of, kind_of};
+use crate::mermaid_head::{Head, head_in, head_line, kind_of};
 
 /// Reports every name in `mentions` that is used without being explicitly
 /// declared, offering a suggestion and autofix when one declared name is
@@ -37,34 +37,38 @@ pub(super) fn check(
         return check_scoped(mentions, lines, findings);
     }
     let mut declared: HashSet<String> = HashSet::new();
-    let mut keys: Vec<&str> = Vec::new();
-    let mut seen_keys: HashSet<&str> = HashSet::new();
+    let mut keys: Vec<String> = Vec::new();
+    let mut seen_keys: HashSet<String> = HashSet::new();
+    let mut qualified_keys: Vec<String> = Vec::new();
+    let mut seen_qualified: HashSet<String> = HashSet::new();
     for m in mentions.iter().filter(|m| m.declares) {
         if m.name.is_empty() || m.name == "[*]" {
             continue;
         }
         declared.insert(m.name.clone());
-        if seen_keys.insert(m.name.as_str()) {
-            keys.push(m.name.as_str());
-        }
-        if !m.shown.is_empty() {
-            declared.insert(m.shown.clone());
+        if seen_keys.insert(m.name.clone()) {
+            keys.push(m.name.clone());
         }
         if !m.place.is_empty() {
-            for start in 0..m.place.len() {
-                for sep in [".", "::"] {
-                    let mut qualified = String::new();
-                    for (seg, _) in &m.place[start..] {
-                        qualified.push_str(seg);
-                        qualified.push_str(sep);
-                    }
-                    qualified.push_str(&m.name);
-                    declared.insert(qualified);
+            for sep in [".", "::", "/"] {
+                let mut qualified = String::new();
+                for (seg, _) in &m.place {
+                    qualified.push_str(seg);
+                    qualified.push_str(sep);
+                }
+                qualified.push_str(&m.name);
+                declared.insert(qualified.clone());
+                if seen_qualified.insert(qualified.clone()) {
+                    qualified_keys.push(qualified);
                 }
             }
         }
     }
-    let near = Near::new(&keys);
+    let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let near = Near::new(&key_refs);
+    let mut all_qualified_refs: Vec<&str> = key_refs.clone();
+    all_qualified_refs.extend(qualified_keys.iter().map(String::as_str));
+    let near_qualified = Near::new(&all_qualified_refs);
     let mut warned: HashSet<String> = HashSet::new();
     for m in mentions.iter().filter(|m| !m.declares) {
         let name = m.name.as_str();
@@ -74,7 +78,12 @@ pub(super) fn check(
         if !warned.insert(name.to_owned()) {
             continue;
         }
-        push_finding(name, m.line, &near, lines, findings);
+        let lookup_near = if name.contains('.') || name.contains("::") || name.contains('/') {
+            &near_qualified
+        } else {
+            &near
+        };
+        push_finding(name, m.line, lookup_near, lines, findings);
     }
     warned
 }
@@ -111,6 +120,16 @@ fn check_scoped(
             continue;
         }
         let scope = m.place.as_slice();
+        // If this mention is inside a block's port scope (`[parent..., (block, 0)]`)
+        // and `block` itself is not declared in `parent`, don't double-report its
+        // port as undeclared; `block` itself is already reported in `parent`.
+        if let Some(((owner, _), parent)) = scope.split_last()
+            && !declared
+                .get(parent)
+                .is_some_and(|set| set.contains(owner.as_str()))
+        {
+            continue;
+        }
         if declared.get(scope).is_some_and(|set| set.contains(name)) {
             continue;
         }
@@ -124,13 +143,27 @@ fn check_scoped(
     reported
 }
 
+fn strip_leading_sep(name: &str) -> Option<(&str, &str)> {
+    for sep in ["::", ".", "/"] {
+        if let Some(rest) = name.strip_prefix(sep)
+            && !rest.is_empty()
+        {
+            return Some((sep, rest));
+        }
+    }
+    None
+}
+
 fn is_declared(name: &str, place: &[(String, usize)], declared: &HashSet<String>) -> bool {
+    if let Some((_, root_name)) = strip_leading_sep(name) {
+        return declared.contains(root_name);
+    }
     if declared.contains(name) {
         return true;
     }
     if !place.is_empty() {
         for start in 0..place.len() {
-            for sep in [".", "::"] {
+            for sep in [".", "::", "/"] {
                 let mut qualified = String::new();
                 for (seg, _) in &place[start..] {
                     qualified.push_str(seg);
@@ -153,15 +186,24 @@ fn push_finding(
     lines: &[&str],
     findings: &mut Vec<Finding>,
 ) {
-    let suggestion = near.unique_of(name);
+    let (prefix, probe) = match strip_leading_sep(name) {
+        Some((sep, rest)) => (sep, rest),
+        None => ("", name),
+    };
+    let suggestion = near.unique_of(probe);
     let (message, fix) = match suggestion {
-        Some(meant) => (
-            format!("`{name}` is not declared. Did you mean `{meant}`?"),
-            lines
-                .get(line)
-                .and_then(|raw| renamed(raw, name, meant))
-                .map(|with| Fix::replace(format!("Write {meant} for {name}"), line, with)),
-        ),
+        Some(meant) => {
+            let replacement = format!("{prefix}{meant}");
+            (
+                format!("`{name}` is not declared. Did you mean `{replacement}`?"),
+                lines
+                    .get(line)
+                    .and_then(|raw| safe_renamed(raw, name, &replacement))
+                    .map(|with| {
+                        Fix::replace(format!("Write {replacement} for {name}"), line, with)
+                    }),
+            )
+        }
         None => (format!("`{name}` is not declared."), None),
     };
     findings.push(Finding::new("undeclared-node", line, Severity::Warning, message).with(fix));
@@ -177,7 +219,7 @@ pub(super) fn flowchart_mentions(body: &str, offset: usize) -> Vec<Mention> {
     let headed = match kind_of(lines[head]) {
         Some("flowchart" | "graph" | "swimlane") => true,
         Some(_) => return Vec::new(),
-        None if head_of(lines[head]) == Head::Flowchart => false,
+        None if head_in(&lines, head) == Head::Flowchart => false,
         None => return Vec::new(),
     };
 
@@ -271,62 +313,95 @@ fn collect_statement(stmt: &str, base_line: usize, out: &mut Vec<Mention>) {
     let trim_offset = stmt.len() - stmt.trim_start().len();
     let stmt_line = base_line + line_breaks(&stmt[..trim_offset]);
 
+    // Recognize Mermaid keyword directives BEFORE checking `links(stmt)`, so
+    // dashes in titles/subgraph names/classDef names (`subgraph Foo -- Bar`,
+    // `classDef my--style fill:#fff`) are not misread as edges, while still
+    // letting keyword-named nodes (`style --> A`, `style:::hot`) pass through.
+    if let Some(rest) = keyword_rest(trimmed, "subgraph") {
+        if let Some(id) = subgraph_id(rest) {
+            out.push(Mention::declared(id, "", stmt_line));
+        }
+        return;
+    }
+    if trimmed == "end"
+        || keyword_rest(trimmed, "direction").is_some()
+        || keyword_rest(trimmed, "classDef").is_some()
+        || keyword_rest(trimmed, "linkStyle").is_some()
+        || keyword_rest(trimmed, "title").is_some()
+        || colon_keyword(trimmed, "accTitle")
+        || colon_keyword(trimmed, "accDescr")
+    {
+        return;
+    }
+    if let Some(rest) = keyword_rest(trimmed, "class")
+        && links(trimmed).is_empty()
+    {
+        collect_class_refs(rest, stmt_line, out);
+        return;
+    }
+    if let Some(rest) = keyword_rest(trimmed, "style")
+        && links(trimmed).is_empty()
+    {
+        collect_style_refs(rest, stmt_line, out);
+        return;
+    }
+    if let Some(rest) = keyword_rest(trimmed, "click")
+        && links(trimmed).is_empty()
+    {
+        if let Some(id) = rest.split_whitespace().next()
+            && !id.is_empty()
+        {
+            out.push(Mention::used(id, stmt_line));
+        }
+        return;
+    }
+
     let link_spans = links(stmt);
     if !link_spans.is_empty() {
         collect_edge_statement(stmt, base_line, &link_spans, out);
         return;
     }
 
-    let first_word = trimmed
-        .split(|c: char| c.is_whitespace() || c == ':')
-        .next()
-        .unwrap_or("");
-    match first_word {
-        "subgraph" => {
-            if let Some(rest) = trimmed.strip_prefix("subgraph")
-                && rest.starts_with(char::is_whitespace)
-                && let Some(id) = subgraph_id(rest)
-            {
-                out.push(Mention::declared(id, "", stmt_line));
-            }
+    for (seg_start, seg_end) in split_amps(stmt) {
+        let piece = &stmt[seg_start..seg_end];
+        if let Some(node) = parse_flow_node(piece) {
+            let line = base_line + line_breaks(&stmt[..seg_start + node.offset]);
+            out.push(Mention::declared(node.id, "", line));
         }
-        "end" | "direction" | "classDef" | "linkStyle" | "accTitle" | "accDescr" | "title" => {}
-        "class" => {
-            if let Some(rest) = trimmed.strip_prefix("class")
-                && rest.starts_with(char::is_whitespace)
-            {
-                collect_class_refs(rest, stmt_line, out);
+    }
+}
+
+/// Returns the text after `keyword` if `trimmed` begins with `keyword`
+/// followed by whitespace (not `:::`, not a link like `style --> A` when
+/// checked alongside `links`).
+fn keyword_rest<'a>(trimmed: &'a str, keyword: &str) -> Option<&'a str> {
+    let rest = trimmed.strip_prefix(keyword)?;
+    rest.starts_with(char::is_whitespace).then_some(rest)
+}
+
+fn colon_keyword(trimmed: &str, keyword: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix(keyword) else {
+        return false;
+    };
+    !rest.starts_with(":::")
+        && (rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == ':'))
+}
+
+fn collect_style_refs(rest: &str, line: usize, out: &mut Vec<Mention>) {
+    // `style node1, node2 fill:#fff,stroke:#333` — IDs precede the first CSS
+    // property token containing `:`.
+    let mut ids_end = rest.len();
+    for (idx, part) in rest.split_whitespace().enumerate() {
+        if idx > 0 && part.contains(':') {
+            if let Some(pos) = rest.find(part) {
+                ids_end = pos;
             }
+            break;
         }
-        "style" => {
-            if let Some(rest) = trimmed.strip_prefix("style")
-                && rest.starts_with(char::is_whitespace)
-                && let Some(ids) = rest.split_whitespace().next()
-            {
-                for id in ids.split(',').map(str::trim) {
-                    if !id.is_empty() && id != "default" {
-                        out.push(Mention::used(id, stmt_line));
-                    }
-                }
-            }
-        }
-        "click" => {
-            if let Some(rest) = trimmed.strip_prefix("click")
-                && rest.starts_with(char::is_whitespace)
-                && let Some(id) = rest.split_whitespace().next()
-                && !id.is_empty()
-            {
-                out.push(Mention::used(id, stmt_line));
-            }
-        }
-        _ => {
-            for (seg_start, seg_end) in split_amps(stmt) {
-                let piece = &stmt[seg_start..seg_end];
-                if let Some(node) = parse_flow_node(piece) {
-                    let line = base_line + line_breaks(&stmt[..seg_start + node.offset]);
-                    out.push(Mention::declared(node.id, "", line));
-                }
-            }
+    }
+    for id in rest[..ids_end].split(',').map(str::trim) {
+        if !id.is_empty() && id != "default" && !id.contains(':') {
+            out.push(Mention::used(id, line));
         }
     }
 }
@@ -377,8 +452,10 @@ fn strip_trailing_edge_id(segment: &str) -> Option<(&str, &str, usize)> {
     let without_at = trimmed_end.strip_suffix('@')?;
     // Ensure the `@` is not preceded by whitespace or inside brackets/quotes.
     let token_start = without_at
-        .rfind(|c: char| c.is_whitespace() || matches!(c, ']' | ')' | '}' | '"'))
-        .map_or(0, |at| at + 1);
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| c.is_whitespace() || matches!(c, ']' | ')' | '}' | '"'))
+        .map_or(0, |(at, c)| at + c.len_utf8());
     let edge_id = &without_at[token_start..];
     if edge_id.is_empty()
         || !edge_id
@@ -397,13 +474,33 @@ fn strip_trailing_edge_id(segment: &str) -> Option<(&str, &str, usize)> {
 
 fn collect_class_refs(rest: &str, line: usize, out: &mut Vec<Mention>) {
     let rest = rest.trim();
-    // `class nodeId1,nodeId2 className` — last whitespace-delimited token is className.
-    let Some(split_at) = rest.rfind(char::is_whitespace) else {
-        return;
-    };
-    let ids = rest[..split_at].trim();
-    for id in ids.split(',') {
-        let id = id.trim();
+    // `class nodeId1, nodeId2 className1, className2` — read comma-separated
+    // node IDs from the left until a whitespace boundary that is neither
+    // preceded nor followed by `,`.
+    let mut ids = Vec::new();
+    let mut cur = rest;
+    loop {
+        cur = cur.trim_start();
+        let end = cur
+            .find(|c: char| c.is_whitespace() || c == ',')
+            .unwrap_or(cur.len());
+        let tok = &cur[..end];
+        if tok.is_empty() {
+            break;
+        }
+        let after = cur[end..].trim_start();
+        if let Some(next) = after.strip_prefix(',') {
+            ids.push(tok);
+            cur = next;
+        } else {
+            // Only emit if a class name actually follows `tok`.
+            if !after.is_empty() {
+                ids.push(tok);
+            }
+            break;
+        }
+    }
+    for id in ids {
         if !id.is_empty() {
             out.push(Mention::used(id, line));
         }
@@ -736,5 +833,176 @@ class Dog extends Animl
         let found = undeclared(flow, PlantUml);
         assert_eq!(found.len(), 1, "{found:#?}");
         assert!(found[0].message.contains("`Fltr`"), "{found:#?}");
+    }
+
+    #[test]
+    fn review_edge_cases_utf8_autofix_labels_scopes_and_fallbacks() {
+        // 1. UTF-8 non-breaking space before `e1@-->` must not panic.
+        let nbsp = "flowchart TD\n  A[Start]\n  B[End]\n  A\u{00a0}e1@--> B\n";
+        assert!(undeclared(nbsp, Mermaid).is_empty());
+
+        // 2. Spaced declared names suggest without emitting an unsafe unquoted autofix,
+        //    whereas quoted typos keep a safe autofix.
+        let spaced_comp = "@startuml\ncomponent \"API Gateway\"\ncomponent Client\nClient --> API_Gatewy\n@enduml\n";
+        let found = undeclared(spaced_comp, PlantUml);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(
+            found[0].fix.is_none(),
+            "must not splice unquoted spaces: {found:#?}"
+        );
+
+        let quoted_typo = "@startuml\ncomponent \"API Gateway\"\ncomponent Client\nClient --> \"API Gatewy\"\n@enduml\n";
+        let found = undeclared(quoted_typo, PlantUml);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(
+            found[0].fix.is_some(),
+            "quoted typo should autofix: {found:#?}"
+        );
+        let (fixed, made) = fix_all(quoted_typo, &found);
+        assert_eq!(made, 1);
+        assert!(fixed.contains("Client --> \"API Gateway\""), "{fixed}");
+
+        // 3. Display labels (`m.shown`) do NOT suppress undeclared-node findings.
+        let shown_state = "@startuml\nstate \"Running\" as Run\n[*] --> Running\n@enduml\n";
+        let found = undeclared(shown_state, PlantUml);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`Running`"), "{found:#?}");
+
+        let shown_class = "classDiagram\n  class A[\"Billing\"]\n  A --> Billing\n";
+        let found = undeclared(shown_class, Mermaid);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`Billing`"), "{found:#?}");
+
+        let shown_er = "erDiagram\n  CUSTOMER[\"Client\"] {\n    string id\n  }\n  CUSTOMER ||--o{ Client : has\n";
+        let found = undeclared(shown_er, Mermaid);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`Client`"), "{found:#?}");
+
+        // 4. Mermaid classDiagram style/cssClass/note for unknown class & declined constructs & header casing.
+        let mclass_refs = "ClassDiagram\n  class Order\n  style Ghost fill:#fff\n  cssClass Phantom hot\n  note for Missing \"hi\"\n";
+        let found = undeclared(mclass_refs, Mermaid);
+        assert_eq!(found.len(), 3, "{found:#?}");
+
+        let mclass_declined = "classDiagram\n  direction RL\n  class Order\n  Order --> Ghost\n";
+        let found = undeclared(mclass_declined, Mermaid);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`Ghost`"), "{found:#?}");
+
+        let mer_declined = "erDiagram\n  classDef hot fill:#f00\n  CUSTOMER {\n    string id\n  }\n  CUSTOMER ||--o{ GHOST : places\n";
+        let found = undeclared(mer_declined, Mermaid);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`GHOST`"), "{found:#?}");
+
+        // 5. PlantUML fallback (`written::plantuml_structure`) with arrow-before-decl,
+        //    `"as"` inside quoted name, package nesting, and `extends`.
+        let fallback = "@startuml\nskin rose\npackage net {\n  class Socket\n}\ncomponent \"Deploy as Service\" as svc\nNode --> Ghost\nsvc --> net.Socket\nclass Sub extends MissingBase\n@enduml\n";
+        assert!(omaspec_uml::parse(fallback).is_err());
+        let found = undeclared(fallback, PlantUml);
+        let msgs: Vec<&str> = found.iter().map(|f| f.message.as_str()).collect();
+        assert!(msgs.iter().any(|m| m.contains("`Node`")), "{msgs:#?}");
+        assert!(msgs.iter().any(|m| m.contains("`Ghost`")), "{msgs:#?}");
+        assert!(
+            msgs.iter().any(|m| m.contains("`MissingBase`")),
+            "{msgs:#?}"
+        );
+        assert!(!msgs.iter().any(|m| m.contains("`svc`")), "{msgs:#?}");
+        assert!(!msgs.iter().any(|m| m.contains("net.Socket")), "{msgs:#?}");
+
+        // 6. Root-anchored `.Base`, suffix path `b.C` rejected, qualified typo suggests `net.Socket`.
+        let root_ref = "@startuml\nclass Base\npackage inner {\n  class Child\n  Child --|> .Base\n}\n@enduml\n";
+        assert!(
+            undeclared(root_ref, PlantUml).is_empty(),
+            "{:?}",
+            undeclared(root_ref, PlantUml)
+        );
+
+        let suffix =
+            "@startuml\nnamespace a.b {\n  class C\n}\nclass Client\nClient --> b.C\n@enduml\n";
+        let found = undeclared(suffix, PlantUml);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`b.C`"), "{found:#?}");
+
+        let qual_typo = "@startuml\npackage net {\n  class Socket\n}\nclass Client\nClient --> net.Sockt\n@enduml\n";
+        let found = undeclared(qual_typo, PlantUml);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`net.Socket`"), "{found:#?}");
+
+        // 7. Sequence tie emits no wrong autofix; ZenUML annotations produce no false positives.
+        let seq_tie = "@startuml\nparticipant ServiceA\nparticipant ServiceB\nServiceA -> ServiceC : ping\n@enduml\n";
+        let found = undeclared(seq_tie, PlantUml);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(
+            found[0].fix.is_none(),
+            "tied sequence suggestion must not autofix: {found:#?}"
+        );
+
+        let zenuml = "zenuml\n  @Actor Client\n  @Database Orders\n  Client->Orders: create()\n";
+        assert!(
+            undeclared(zenuml, Mermaid).is_empty(),
+            "{:?}",
+            undeclared(zenuml, Mermaid)
+        );
+
+        // 8. `!pragma` on state/sequence/flow and `!includeurl` for C4 are not silently skipped.
+        let pragma_state =
+            "@startuml\n!pragma layout smetana\nstate A\n[*] --> A\nA --> Ghost\n@enduml\n";
+        assert_eq!(undeclared(pragma_state, PlantUml).len(), 1);
+        let pragma_seq =
+            "@startuml\n!pragma teoz true\nparticipant Alice\nAlice -> Ghost : hi\n@enduml\n";
+        assert_eq!(undeclared(pragma_seq, PlantUml).len(), 1);
+        let c4_url = "@startuml\n!includeurl https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml\nPerson(u, \"User\")\nRel(u, ghost, \"calls\")\n@enduml\n";
+        assert_eq!(undeclared(c4_url, PlantUml).len(), 1);
+
+        // 9. Flowchart keywords-before-links, `style A, Ghost`, `class A, B hot, bold`,
+        //    and standalone `style:::hot` declaring a node named `style`.
+        let kw_flow = "flowchart TD\n  subgraph Foo -- Bar\n    A[One]\n    B[Two]\n  end\n  classDef my--style fill:#eee\n  style A, Ghost fill:#fff\n  class A, B hot, bold\n  style:::hot\n  style --> A\n";
+        let found = undeclared(kw_flow, Mermaid);
+        let msgs: Vec<&str> = found.iter().map(|f| f.message.as_str()).collect();
+        assert_eq!(msgs.len(), 1, "{msgs:#?}");
+        assert!(msgs[0].contains("`Ghost`"), "{msgs:#?}");
+
+        // SysML `package Vehicle-System` is not treated as a flowchart.
+        let sysml = "package Vehicle-System {\n  part engine;\n}\n";
+        assert!(undeclared(sysml, Mermaid).is_empty());
+
+        // 10. PlantUML use case `(Buy, Pay)` pair is not flagged.
+        let pair_uc = "@startuml\n(Buy, Pay)\nactor User\nUser --> (Buy, Pay)\n@enduml\n";
+        assert!(
+            undeclared(pair_uc, PlantUml).is_empty(),
+            "{:?}",
+            undeclared(pair_uc, PlantUml)
+        );
+
+        // 11. PlantUML state `Actve[H]` and dotted `state A.B`.
+        let hist = "@startuml\nstate Active {\n  state Working\n  [*] --> Working\n}\nstate Idle\n[*] --> Idle\nIdle --> Actve[H]\n@enduml\n";
+        let found = undeclared(hist, PlantUml);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`Actve`"), "{found:#?}");
+
+        let dotted_state = "@startuml\nstate A.B\n[*] --> A.B\n@enduml\n";
+        assert!(
+            undeclared(dotted_state, PlantUml).is_empty(),
+            "{:?}",
+            undeclared(dotted_state, PlantUml)
+        );
+
+        // 12. `@startflow` undeclared port is flagged, while missing block only flags the block once.
+        let flow_port = "@startflow\nblock Sensor {\n  out voltage\n}\nblock Filter {\n  in a\n}\nSensor.voltge -> Filter.a\n@endflow\n";
+        let found = undeclared(flow_port, PlantUml);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`voltge`"), "{found:#?}");
+        assert!(found[0].message.contains("`voltage`"), "{found:#?}");
+
+        // 13. `newpage` isolates pages so a declaration on page 1 does not hide an undeclared node on page 2.
+        let multipage = "@startuml\nclass Foo\nnewpage\nclass Bar\nBar --> Foo\n@enduml\n";
+        let found = undeclared(multipage, PlantUml);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`Foo`"), "{found:#?}");
+
+        // 14. Mermaid `requirementDiagram` catches undeclared style target.
+        let req = "requirementDiagram\n  requirement r1 {\n    id: 1\n    text: ok\n  }\n  style nobody fill:#f00\n";
+        let found = undeclared(req, Mermaid);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`nobody`"), "{found:#?}");
     }
 }

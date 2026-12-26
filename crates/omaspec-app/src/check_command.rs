@@ -40,12 +40,13 @@ struct Picture {
 /// file within it, the zero-based line, and the finding. The same as the
 /// first half of [`check`], for the editor's *Check the project*.
 pub fn findings(dir: &Path) -> Result<Vec<(String, omaspec_core::lint::Finding)>> {
+    let project = omaspec_render::project_root(dir).unwrap_or_else(|| dir.to_path_buf());
     let mut projects = Projects::default();
     let mut out = Vec::new();
     for relative in &crate::editor::folder::scan(dir) {
         let input = read_input(Some(&dir.join(relative)))?;
         let file = crate::specs::file_name(relative);
-        for finding in projects.findings(&input, None, Some(dir)) {
+        for finding in projects.findings(&input, None, Some(&project)) {
             out.push((file.clone(), finding));
         }
     }
@@ -66,13 +67,14 @@ pub fn check(
     let found = crate::editor::folder::scan(dir);
     anyhow::ensure!(!found.is_empty(), "{}: no diagrams in it", dir.display());
 
+    let project = omaspec_render::project_root(dir).unwrap_or_else(|| dir.to_path_buf());
     let options = omaspec_core::lint::Options { require_declared };
     let mut projects = Projects::default();
     let mut items = Vec::new();
     for relative in &found {
         let input = read_input(Some(&dir.join(relative)))?;
         let file = crate::specs::file_name(relative);
-        for finding in projects.findings_with(&input, None, Some(dir), options) {
+        for finding in projects.findings_with(&input, None, Some(&project), options) {
             let external_only =
                 omaspec_core::lint::only_java(&finding) || omaspec_core::lint::only_mmdr(&finding);
             items.push(Item {

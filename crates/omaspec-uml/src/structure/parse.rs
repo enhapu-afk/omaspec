@@ -121,7 +121,7 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
                 None => first = Some(finished),
                 Some(d) => {
                     d.frame.skinparams = finished.frame.skinparams;
-                    d.names.extend(finished.names);
+                    d.page_names.push(finished.names);
                     more_pages.push(finished.root);
                 }
             }
@@ -142,7 +142,7 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
             if d.frame.footer.is_none() {
                 d.frame.footer = last.frame.footer;
             }
-            d.names.extend(last.names);
+            d.page_names.push(last.names);
             more_pages.push(last.root);
             d.more_pages = more_pages;
             d.frame.pages = 1 + d.more_pages.len();
@@ -461,6 +461,20 @@ impl Parser {
         let mut resolved = Vec::with_capacity(pending.len());
         let mut associations = Vec::new();
         for (item, pair) in pending.into_iter().zip(pairs) {
+            let place = self.place_of(&item.home);
+            for (at, raw) in [&item.from, &item.to].into_iter().enumerate() {
+                if let Some((a, b)) = raw.pair() {
+                    if pair[at] {
+                        self.mentions
+                            .push(crate::Mention::used(a, item.line).within(&place));
+                        self.mentions
+                            .push(crate::Mention::used(b, item.line).within(&place));
+                    } else if !raw.key.starts_with(UNNAMED) {
+                        self.mentions
+                            .push(crate::Mention::used(&raw.key, item.line).within(&place));
+                    }
+                }
+            }
             match pair {
                 [false, false] => {
                     let mut ends = Vec::with_capacity(2);
@@ -588,6 +602,7 @@ impl Parser {
             frame: self.frame,
             mermaid: false,
             names: self.mentions,
+            page_names: Vec::new(),
         })
     }
 

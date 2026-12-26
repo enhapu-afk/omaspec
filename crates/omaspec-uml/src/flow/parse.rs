@@ -299,9 +299,14 @@ impl Builder {
             Raw::Bare(name) => self
                 .names
                 .push(crate::Mention::used(name, no).within(&place)),
-            Raw::Port { block, .. } => self
-                .names
-                .push(crate::Mention::used(block, no).within(&place)),
+            Raw::Port { block, port } => {
+                self.names
+                    .push(crate::Mention::used(block, no).within(&place));
+                let mut port_place = place.clone();
+                port_place.push((block.clone(), 0));
+                self.names
+                    .push(crate::Mention::used(port, no).within(&port_place));
+            }
         }
         match raw {
             Raw::Bare(name) => self.resolve_bare(name, side, no),

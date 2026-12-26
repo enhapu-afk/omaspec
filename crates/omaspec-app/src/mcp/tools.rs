@@ -1058,9 +1058,12 @@ fn inspect(args: &Args) -> Result<Answer> {
     let specs = Projects::default()
         .of(input.path.as_deref(), project.as_deref())
         .clone();
-    let options = crate::specs::root_of(input.path.as_deref(), project.as_deref())
+    let mut options = crate::specs::root_of(input.path.as_deref(), project.as_deref())
         .map(|root| crate::project::lint_options(&root))
         .unwrap_or_default();
+    if args.flag("require_declared")?.unwrap_or(false) {
+        options.require_declared = true;
+    }
     if crate::document::is_document(&input) {
         let pieces = crate::document::pieces(&input, None);
         let found: Vec<_> = pieces.iter().map(|p| p.findings(&specs, options)).collect();
@@ -1545,6 +1548,21 @@ mod tests {
         let outline = call("outline", json!({"code": code}));
         let entries = outline["structuredContent"]["outline"].as_array().unwrap();
         assert!(entries.iter().any(|e| e["line"] == 3), "{outline}");
+
+        // `inspect` honours `require_declared` (REQ-241).
+        let flow = "flowchart TD\n  A[Start]\n  A --> B_typo\n";
+        let plain = call("inspect", json!({"code": flow}));
+        assert!(
+            plain["structuredContent"]["findings"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "{plain}"
+        );
+        let strict = call("inspect", json!({"code": flow, "require_declared": true}));
+        let strict_findings = strict["structuredContent"]["findings"].as_array().unwrap();
+        assert_eq!(strict_findings.len(), 1, "{strict}");
+        assert_eq!(strict_findings[0]["code"], "undeclared-node", "{strict}");
     }
 
     #[test]
