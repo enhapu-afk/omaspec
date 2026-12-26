@@ -14,11 +14,13 @@ const SIDE: f32 = 400.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagram {
     pub title: Option<String>,
+    pub title_line: Option<usize>,
     /// Low and high end of each axis.
     pub x: (String, String),
     pub y: (String, String),
     /// Quadrants 1 to 4: top right, top left, bottom left, bottom right.
     pub quadrants: [String; 4],
+    pub quadrant_lines: [Option<usize>; 4],
     pub points: Vec<Point>,
 }
 
@@ -29,19 +31,23 @@ pub struct Point {
     pub y: f64,
     pub color: Option<Color>,
     pub radius: Option<f32>,
+    pub line: usize,
 }
 
 /// The chart of `source`; `None` when it is none this drawer reads.
 pub fn from_mermaid(source: &str) -> Option<Diagram> {
     let (title, lines) = body(source, "quadrantChart")?;
+    let (title, title_line) = title.unzip();
     let mut d = Diagram {
         title,
+        title_line,
         x: Default::default(),
         y: Default::default(),
         quadrants: Default::default(),
+        quadrant_lines: [None; 4],
         points: Vec::new(),
     };
-    for (_, line) in lines {
+    for (no, line) in lines {
         if let Some(rest) = line.strip_prefix("x-axis") {
             d.x = ends(rest);
         } else if let Some(rest) = line.strip_prefix("y-axis") {
@@ -50,10 +56,11 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
             let (n, name) = rest.split_once(char::is_whitespace)?;
             let n: usize = n.parse().ok().filter(|n| (1..=4).contains(n))?;
             d.quadrants[n - 1] = name.trim().to_owned();
+            d.quadrant_lines[n - 1] = Some(no);
         } else if line.starts_with("classDef") {
             return None;
         } else {
-            d.points.push(point(line)?);
+            d.points.push(point(line, no)?);
         }
     }
     Some(d)
@@ -68,7 +75,7 @@ fn ends(text: &str) -> (String, String) {
 }
 
 /// `Campaign A: [0.3, 0.6] radius: 12, color: #ff3300`.
-fn point(line: &str) -> Option<Point> {
+fn point(line: &str, no: usize) -> Option<Point> {
     let (name, rest) = line.split_once(':')?;
     let open = rest.find('[')?;
     let close = open + rest[open..].find(']')?;
@@ -83,6 +90,7 @@ fn point(line: &str) -> Option<Point> {
         y,
         color: None,
         radius: None,
+        line: no,
     };
     let style = rest[close + 1..].trim();
     for part in style.split(',').map(str::trim).filter(|s| !s.is_empty()) {
@@ -112,7 +120,13 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
         .map(|t| words(t, font, family).width)
         .fold(0.0, f32::max);
     let left = reach + 16.0;
-    let top = title(&mut canvas, d.title.as_deref(), look, left + SIDE / 2.0);
+    let top = title(
+        &mut canvas,
+        d.title.as_deref(),
+        d.title_line,
+        look,
+        left + SIDE / 2.0,
+    );
     let half = SIDE / 2.0;
     // Quadrants 2, 1 above, 3, 4 below, each in a light color of its own.
     let places = [(half, 0.0), (0.0, 0.0), (0.0, half), (half, half)];
@@ -125,28 +139,32 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
     );
     for (q, (dx, dy)) in places.iter().enumerate() {
         let fill = look.color(q).mix(look.ground(), 0.82);
-        canvas.part(&format!("quadrant-{}", q + 1), |canvas| {
-            // Apart by a gap of the page; drawn by hand, with a line.
-            canvas.rect(
-                Layer::Background,
-                (left + dx + 1.0, top + dy + 1.0, half - 2.0, half - 2.0),
-                0.0,
-                Some(fill),
-                look.sketch
-                    .then(|| Stroke::new(fill.mix(look.ink, 0.3), 1.0)),
-            );
-            let name = words(
-                &d.quadrants[q],
-                Font::new(look.size, look.ink_on(fill)).bold(),
-                family,
-            );
-            canvas.text(
-                Layer::Front,
-                &name,
-                (left + dx + half / 2.0, top + dy + 8.0),
-                Align::Center,
-            );
-        });
+        canvas.part_at(
+            &format!("quadrant-{}", q + 1),
+            d.quadrant_lines[q],
+            |canvas| {
+                // Apart by a gap of the page; drawn by hand, with a line.
+                canvas.rect(
+                    Layer::Background,
+                    (left + dx + 1.0, top + dy + 1.0, half - 2.0, half - 2.0),
+                    0.0,
+                    Some(fill),
+                    look.sketch
+                        .then(|| Stroke::new(fill.mix(look.ink, 0.3), 1.0)),
+                );
+                let name = words(
+                    &d.quadrants[q],
+                    Font::new(look.size, look.ink_on(fill)).bold(),
+                    family,
+                );
+                canvas.text(
+                    Layer::Front,
+                    &name,
+                    (left + dx + half / 2.0, top + dy + 8.0),
+                    Align::Center,
+                );
+            },
+        );
     }
     // The axes' ends: low and high under the square and beside it.
     let under = top + SIDE + 6.0;
@@ -165,7 +183,7 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
     }
     // The points, each with its name under it.
     for (at, p) in d.points.iter().enumerate() {
-        canvas.part(super::at(&points, at), |canvas| {
+        canvas.part_at(super::at(&points, at), Some(p.line), |canvas| {
             let x = left + p.x as f32 * SIDE;
             let y = top + SIDE - p.y as f32 * SIDE;
             let r = p.radius.unwrap_or(5.0);

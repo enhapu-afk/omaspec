@@ -159,31 +159,115 @@ pub(super) fn name_first(
 ) -> String {
     let mut out = String::with_capacity(layer.len() + 64);
     let mut rest = layer;
-    while let Some(at) = rest.find(PART) {
-        let start = at + PART.len();
-        let Some(length) = rest[start..].find('"') else {
-            break;
-        };
-        let name = &rest[start..start + length];
-        out.push_str(&rest[..start + length + 1]);
-        if here(name) && named.insert(name.to_owned()) {
-            let _ = write!(out, r#" id="{name}""#);
+    while !rest.is_empty() {
+        let next_part = rest.find(PART);
+        let next_svg = find_open_tag(rest, "svg");
+        match (next_part, next_svg) {
+            (Some(at), Some(svg_at)) if svg_at < at => {
+                out.push_str(&rest[..svg_at]);
+                let skip = skip_nested_svg(&rest[svg_at..]);
+                out.push_str(&rest[svg_at..svg_at + skip]);
+                rest = &rest[svg_at + skip..];
+            }
+            (Some(at), _) => {
+                let start = at + PART.len();
+                let Some(length) = rest[start..].find('"') else {
+                    break;
+                };
+                let name = &rest[start..start + length];
+                out.push_str(&rest[..start + length + 1]);
+                if here(name) && named.insert(name.to_owned()) {
+                    let _ = write!(out, r#" id="{name}""#);
+                }
+                if let Some(line) = source_line(name) {
+                    let _ = write!(out, r#" data-source-line="{line}""#);
+                }
+                rest = &rest[start + length + 1..];
+            }
+            (None, _) => break,
         }
-        if let Some(line) = source_line(name) {
-            let _ = write!(out, r#" data-source-line="{line}""#);
-        }
-        rest = &rest[start + length + 1..];
     }
     out.push_str(rest);
     out
 }
 
+/// First opening `<name` tag in `s` where `name` ends at whitespace, `/`, or `>`.
+fn find_open_tag(s: &str, name: &str) -> Option<usize> {
+    let mut offset = 0;
+    while let Some(rel) = s[offset..].find('<') {
+        let at = offset + rel;
+        let after = &s[at + 1..];
+        if after.len() >= name.len()
+            && after.is_char_boundary(name.len())
+            && after[..name.len()].eq_ignore_ascii_case(name)
+            && after
+                .as_bytes()
+                .get(name.len())
+                .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b'/' | b'>'))
+        {
+            return Some(at);
+        }
+        offset = at + 1;
+    }
+    None
+}
+
+/// Byte length of the `<svg ...>...</svg>` (or self-closing `<svg .../>`)
+/// element starting at `rest`.
+fn skip_nested_svg(rest: &str) -> usize {
+    let mut depth = 0usize;
+    let mut pos = 0;
+    while pos < rest.len() {
+        let slice = &rest[pos..];
+        let Some(rel) = slice.find('<') else {
+            return rest.len();
+        };
+        pos += rel;
+        let here = &rest[pos..];
+        if here.starts_with("<!--") {
+            pos += here.find("-->").map_or(here.len(), |at| at + 3);
+            continue;
+        }
+        if here.starts_with("<![CDATA[") {
+            pos += here.find("]]>").map_or(here.len(), |at| at + 3);
+            continue;
+        }
+        let end = tag_end(here);
+        let tag = &here[..end];
+        if let Some(after_close) = tag.strip_prefix("</") {
+            let name = tag_name_prefix(after_close);
+            if name.eq_ignore_ascii_case("svg") {
+                pos += end;
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return pos;
+                }
+                continue;
+            }
+        } else if !tag.starts_with("<!") && !tag.starts_with("<?") {
+            let name = tag_name_prefix(&tag[1..]);
+            if name.eq_ignore_ascii_case("svg") {
+                pos += end;
+                if !is_self_closing(tag) {
+                    depth += 1;
+                }
+                if depth == 0 {
+                    return pos;
+                }
+                continue;
+            }
+        }
+        pos += end;
+    }
+    rest.len()
+}
+
 /// Rewrites every `data-source-line="N"` attribute on opening SVG tags in
 /// `svg` through `map` (`None` drops the attribute), leaving text nodes,
-/// comments and `<metadata>` untouched.
+/// comments, CDATA, processing instructions, `<metadata>`, `<style>`,
+/// `<script>`, and values of other attributes untouched.
 pub fn remap_source_lines(svg: &str, map: impl Fn(usize) -> Option<usize>) -> String {
-    const ATTR: &str = r#" data-source-line=""#;
-    if !svg.contains(ATTR) {
+    if !svg.contains("data-source-line") {
         return svg.to_owned();
     }
     let mut out = String::with_capacity(svg.len());
@@ -207,32 +291,151 @@ pub fn remap_source_lines(svg: &str, map: impl Fn(usize) -> Option<usize>) -> St
             rest = &rest[end..];
             continue;
         }
-        if rest.starts_with("<metadata") {
-            let end = rest.find("</metadata>").map_or(rest.len(), |at| at + 11);
+        if rest.starts_with("<?") {
+            let end = rest.find("?>").map_or(rest.len(), |at| at + 2);
             out.push_str(&rest[..end]);
             rest = &rest[end..];
             continue;
         }
         let end = tag_end(rest);
         let tag = &rest[..end];
-        if let Some(at) = tag.find(ATTR) {
-            let val_start = at + ATTR.len();
-            if let Some(val_len) = tag[val_start..].find('"')
-                && let Ok(line) = tag[val_start..val_start + val_len].parse::<usize>()
-            {
-                out.push_str(&tag[..at]);
-                if let Some(mapped) = map(line) {
-                    let _ = write!(out, r#"{ATTR}{mapped}""#);
-                }
-                out.push_str(&tag[val_start + val_len + 1..]);
-                rest = &rest[end..];
-                continue;
-            }
+        if tag.starts_with("<!") || tag.starts_with("</") {
+            out.push_str(tag);
+            rest = &rest[end..];
+            continue;
         }
-        out.push_str(tag);
+        let name = tag_name_prefix(&tag[1..]);
+        if name.eq_ignore_ascii_case("metadata")
+            || name.eq_ignore_ascii_case("style")
+            || name.eq_ignore_ascii_case("script")
+        {
+            if is_self_closing(tag) {
+                out.push_str(tag);
+                rest = &rest[end..];
+            } else {
+                let close_end =
+                    find_close_tag(&rest[end..], name).map_or(rest.len(), |after| end + after);
+                out.push_str(&rest[..close_end]);
+                rest = &rest[close_end..];
+            }
+            continue;
+        }
+        rewrite_tag_source_lines(tag, &mut out, &map);
         rest = &rest[end..];
     }
     out
+}
+
+fn tag_name_prefix(after_lt: &str) -> &str {
+    let len = after_lt
+        .bytes()
+        .position(|b| b.is_ascii_whitespace() || matches!(b, b'/' | b'>'))
+        .unwrap_or(after_lt.len());
+    &after_lt[..len]
+}
+
+fn is_self_closing(tag: &str) -> bool {
+    tag.strip_suffix('>')
+        .is_some_and(|inner| inner.trim_end().ends_with('/'))
+}
+
+/// Byte offset immediately after the closing `</name>` tag in `s`.
+fn find_close_tag(s: &str, name: &str) -> Option<usize> {
+    let mut offset = 0;
+    while let Some(rel) = s[offset..].find("</") {
+        let at = offset + rel;
+        let after = &s[at + 2..];
+        if after.len() >= name.len()
+            && after.is_char_boundary(name.len())
+            && after[..name.len()].eq_ignore_ascii_case(name)
+        {
+            let tail = after[name.len()..].trim_start();
+            if let Some(gt_rel) = tail.strip_prefix('>') {
+                return Some(s.len() - gt_rel.len());
+            }
+        }
+        offset = at + 2;
+    }
+    None
+}
+
+/// Parses an opening tag's attributes one by one, rewriting only an exact
+/// `data-source-line` attribute while leaving quoted values of all other
+/// attributes intact.
+fn rewrite_tag_source_lines(tag: &str, out: &mut String, map: &impl Fn(usize) -> Option<usize>) {
+    if !tag.contains("data-source-line") {
+        out.push_str(tag);
+        return;
+    }
+    let bytes = tag.as_bytes();
+    let name_len = tag_name_prefix(&tag[1..]).len();
+    let mut pos = 1 + name_len;
+    out.push_str(&tag[..pos]);
+    while pos < bytes.len() {
+        let ws_start = pos;
+        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+            pos += 1;
+        }
+        if pos >= bytes.len() || bytes[pos] == b'>' || tag[pos..].starts_with("/>") {
+            out.push_str(&tag[ws_start..]);
+            return;
+        }
+        let attr_start = pos;
+        while pos < bytes.len()
+            && !bytes[pos].is_ascii_whitespace()
+            && !matches!(bytes[pos], b'=' | b'/' | b'>')
+        {
+            pos += 1;
+        }
+        let attr_name = &tag[attr_start..pos];
+        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+            pos += 1;
+        }
+        if pos < bytes.len() && bytes[pos] == b'=' {
+            pos += 1;
+            while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+                pos += 1;
+            }
+            if pos < bytes.len() && matches!(bytes[pos], b'"' | b'\'') {
+                let quote = bytes[pos];
+                let val_start = pos + 1;
+                let Some(rel_end) = tag[val_start..].find(quote as char) else {
+                    out.push_str(&tag[ws_start..]);
+                    return;
+                };
+                let val_end = val_start + rel_end;
+                let attr_end = val_end + 1;
+                if attr_name == "data-source-line"
+                    && let Ok(line) = tag[val_start..val_end].parse::<usize>()
+                {
+                    if let Some(mapped) = map(line) {
+                        out.push_str(&tag[ws_start..val_start]);
+                        let _ = write!(out, "{mapped}");
+                        out.push(quote as char);
+                    } else if ws_start < attr_start
+                        && attr_end < bytes.len()
+                        && !bytes[attr_end].is_ascii_whitespace()
+                        && !matches!(bytes[attr_end], b'>' | b'/')
+                    {
+                        out.push(' ');
+                    }
+                } else {
+                    out.push_str(&tag[ws_start..attr_end]);
+                }
+                pos = attr_end;
+            } else {
+                while pos < bytes.len()
+                    && !bytes[pos].is_ascii_whitespace()
+                    && !matches!(bytes[pos], b'/' | b'>')
+                {
+                    pos += 1;
+                }
+                out.push_str(&tag[ws_start..pos]);
+            }
+        } else {
+            out.push_str(&tag[ws_start..pos]);
+        }
+    }
 }
 
 fn tag_end(tag: &str) -> usize {

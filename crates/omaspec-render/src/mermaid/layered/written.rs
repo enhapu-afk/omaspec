@@ -55,55 +55,67 @@ struct Edge {
     ranks: u8,
 }
 
-/// Where in `source`, the flowchart mmdr read as `graph`, its parts are
-/// written. The edges of `skip` (added after mmdr's reading) are written
-/// on none.
-pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Written {
-    let mut edges: Vec<Edge> = Vec::new();
-    let mut labels: HashMap<String, Vec<(String, At)>> = HashMap::new();
-    let mut node_lines: HashMap<String, usize> = HashMap::new();
-    let mut titles: Vec<(Option<String>, String, At)> = Vec::new();
-    let mut subgraphs_all: Vec<(Option<String>, String, usize)> = Vec::new();
-    let mut header = false;
-    // Within `accDescr { … }`: words, not statements.
-    let mut described = false;
-    for (row, raw, line) in head::significant(source) {
-        if line.starts_with("%%") {
-            continue;
+/// Accumulator while scanning statements for [`read`].
+struct Collector<'a> {
+    graph: &'a Graph,
+    edges: Vec<Edge>,
+    labels: HashMap<String, Vec<(String, At)>>,
+    node_lines: HashMap<String, usize>,
+    titles: Vec<(Option<String>, String, At)>,
+    subgraphs_all: Vec<(Option<String>, String, usize)>,
+}
+
+impl<'a> Collector<'a> {
+    fn new(graph: &'a Graph) -> Self {
+        Self {
+            graph,
+            edges: Vec::new(),
+            labels: HashMap::new(),
+            node_lines: HashMap::new(),
+            titles: Vec::new(),
+            subgraphs_all: Vec::new(),
         }
-        if described {
-            described = !line.contains('}');
-            continue;
+    }
+
+    fn process(&mut self, row: usize, raw: &str, col_offset: usize, first: bool) {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with("%%") {
+            return;
         }
-        // The header may carry statements of its own (`graph TD; A-->B`).
-        let first = !header;
-        header = true;
         if !first {
             let word = first_word(line);
-            if word == "accTitle" || word == "accDescr" {
-                described = word == "accDescr" && line.contains('{') && !line.contains('}');
-                continue;
-            }
             if word == "subgraph" {
-                if let Some((id, title, own_title)) = subgraph_of(raw) {
-                    subgraphs_all.push((id.clone(), title.clone(), row));
-                    if let Some(col) = own_title {
-                        titles.push((id, title, At { line: row, col }));
+                let stmts = omaspec_core::mermaid_flow::statements(raw);
+                if let Some(&(s0, e0)) = stmts.first() {
+                    let head_stmt = &raw[s0..e0];
+                    if let Some((id, title, own_title)) = subgraph_of(head_stmt) {
+                        self.subgraphs_all.push((id.clone(), title.clone(), row));
+                        if let Some(col) = own_title {
+                            let col = col.map(|c| c + col_offset + s0);
+                            self.titles.push((id, title, At { line: row, col }));
+                        }
+                    }
+                    for &(s, e) in stmts.iter().skip(1) {
+                        let tail = &raw[s..e];
+                        if !tail.trim().eq_ignore_ascii_case("end") {
+                            self.process(row, tail, col_offset + s, false);
+                        }
                     }
                 }
-                continue;
+                return;
             }
             if skipped_keyword(word) {
-                continue;
+                return;
             }
-            if !line.contains(['-', '=', '[', '(', '{', '>', '@']) {
-                for stmt in line.split(';') {
+            if !line.contains(['-', '=', '~', '[', '(', '{', '>', '@']) {
+                let code = strip_inline_comment(line);
+                for stmt in code.split(';') {
                     let token = stmt.trim().split(":::").next().unwrap_or("").trim();
-                    if !token.is_empty() && graph.nodes.contains_key(token) {
-                        node_lines.entry(token.to_owned()).or_insert(row);
+                    if !token.is_empty() && self.graph.nodes.contains_key(token) {
+                        self.node_lines.entry(token.to_owned()).or_insert(row);
                     }
                 }
-                continue;
+                return;
             }
         }
         let alone = |text: &str| {
@@ -116,10 +128,10 @@ pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Writte
         };
         let alone_text = alone(raw);
         let Some(read) = parsed(&alone_text) else {
-            continue;
+            return;
         };
         let mut repaired = None;
-        let (read, invisible) = if raw.contains("@{") {
+        let (read, invisible) = if raw.contains("@{") || raw.contains("~~~") {
             match super::flowchart::apply(&read, &alone_text, &mut repaired) {
                 Ok((g, fix)) => (g, fix.invisible),
                 Err(_) => (&read, HashSet::new()),
@@ -138,30 +150,92 @@ pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Writte
             }
             let rank = if has_ranks { ranks[visible_index] } else { 1 };
             visible_index += 1;
-            edges.push(Edge {
+            self.edges.push(Edge {
                 from: edge.from.clone(),
                 to: edge.to.clone(),
                 label: edge.label.clone(),
                 at: At {
                     line: row,
-                    col: places.edges[index],
+                    col: places.edges[index].map(|c| c + col_offset),
                 },
                 ranks: rank,
             });
         }
         for (id, node) in &read.nodes {
-            node_lines.entry(id.clone()).or_insert(row);
+            self.node_lines.entry(id.clone()).or_insert(row);
             if node.label != *id {
-                let col = places.nodes.get(id).copied().flatten();
-                labels
+                let col = places
+                    .nodes
+                    .get(id)
+                    .copied()
+                    .flatten()
+                    .map(|c| c + col_offset);
+                self.labels
                     .entry(id.clone())
                     .or_default()
                     .push((node.label.clone(), At { line: row, col }));
             }
         }
     }
-    let (edges, ranks) = matched(graph, &edges, skip);
-    let nodes: HashMap<String, At> = labels
+}
+
+/// Where in `source`, the flowchart mmdr read as `graph`, its parts are
+/// written. The edges of `skip` (added after mmdr's reading) are written
+/// on none.
+pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Written {
+    let mut collector = Collector::new(graph);
+    let mut header = false;
+    // Within `accDescr { … }`: words, not statements.
+    let mut described = false;
+    // A statement with an unclosed quote or shape bracket spanning lines.
+    let mut pending: Option<(usize, usize, String, (usize, bool))> = None;
+    for (row, raw, line) in head::significant(source) {
+        if let Some((start_row, last_row, mut buf, open)) = pending.take() {
+            for _ in 0..row.saturating_sub(last_row).max(1) {
+                buf.push('\n');
+            }
+            buf.push_str(raw);
+            let next_open = omaspec_core::mermaid_flow::carried(raw, open);
+            if next_open != (0, false) {
+                pending = Some((start_row, row, buf, next_open));
+                continue;
+            }
+            let first = !header;
+            header = true;
+            collector.process(start_row, &buf, 0, first);
+            continue;
+        }
+        if line.starts_with("%%") {
+            continue;
+        }
+        if described {
+            described = !line.contains('}');
+            continue;
+        }
+        // The header may carry statements of its own (`graph TD; A-->B`).
+        let first = !header;
+        if !first {
+            let word = first_word(line);
+            if word == "accTitle" || word == "accDescr" {
+                described = word == "accDescr" && line.contains('{') && !line.contains('}');
+                continue;
+            }
+        }
+        let open = omaspec_core::mermaid_flow::carried(raw, (0, false));
+        if open != (0, false) {
+            pending = Some((row, row, raw.to_owned(), open));
+            continue;
+        }
+        header = true;
+        collector.process(row, raw, 0, first);
+    }
+    if let Some((start_row, _, buf, _)) = pending {
+        let first = !header;
+        collector.process(start_row, &buf, 0, first);
+    }
+    let (edges, ranks) = matched(graph, &collector.edges, skip);
+    let nodes: HashMap<String, At> = collector
+        .labels
         .into_iter()
         .filter_map(|(id, given)| {
             // The label shown, where one line alone gives it.
@@ -173,6 +247,7 @@ pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Writte
             }
         })
         .collect();
+    let mut node_lines = collector.node_lines;
     for (id, at) in &nodes {
         node_lines.insert(id.clone(), at.line);
     }
@@ -181,9 +256,34 @@ pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Writte
         ranks,
         nodes,
         node_lines,
-        subgraphs: titled(graph, &titles),
-        subgraph_lines: subgraph_lines(graph, &subgraphs_all),
+        subgraphs: titled(graph, &collector.titles),
+        subgraph_lines: subgraph_lines(graph, &collector.subgraphs_all),
     }
+}
+
+/// Strips a trailing `%%…` comment outside double quotes.
+fn strip_inline_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut quote = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if quote {
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                quote = false;
+            }
+        } else if b == b'"' {
+            quote = true;
+        } else if b == b'%' && bytes.get(i + 1) == Some(&b'%') {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
 }
 
 /// The first word of a statement.
@@ -207,11 +307,24 @@ fn skipped_keyword(word: &str) -> bool {
     WORDS.contains(&word)
 }
 
+/// Parses a standalone `subgraph …` header line, applying `@{ … }` repairs
+/// when present so `subgraph Core@{ view: collapsed }` and `@{ label: … }`
+/// match the main graph's id and label.
+fn parse_subgraph(raw: &str) -> Option<Graph> {
+    let alone_text = format!("flowchart TD\n{}\nend", reading::readable(raw));
+    let read = parsed(&alone_text)?;
+    if !raw.contains("@{") {
+        return Some(read);
+    }
+    let mut repaired = None;
+    let _ = super::flowchart::apply(&read, &alone_text, &mut repaired);
+    Some(repaired.unwrap_or(read))
+}
+
 /// The id, label and optional title column (when the title is words of its
 /// own, not its id) of `raw`, a line that opens a subgraph.
 fn subgraph_of(raw: &str) -> Option<(Option<String>, String, Option<Option<usize>>)> {
-    let alone = |text: &str| format!("flowchart TD\n{}\nend", reading::readable(text));
-    let read = parsed(&alone(raw))?;
+    let read = parse_subgraph(raw)?;
     let sub = read.subgraphs.first()?;
     if sub.id.as_deref() == Some(sub.label.as_str()) {
         return Some((sub.id.clone(), sub.label.clone(), None));
@@ -220,7 +333,7 @@ fn subgraph_of(raw: &str) -> Option<(Option<String>, String, Option<Option<usize
     let col = match spans.as_slice() {
         [] => None,
         [(start, _)] => Some(*start),
-        _ => parsed(&alone(&marked(raw, &spans)))
+        _ => parse_subgraph(&marked(raw, &spans))
             .and_then(|again| mark_of(&again.subgraphs.first()?.label))
             .map(|index| spans[index].0),
     };

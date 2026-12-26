@@ -31,6 +31,8 @@ fn too_deep(no: usize) -> crate::Declined {
 pub struct Diagram {
     /// Each rule with its name; a regular expression has one without.
     pub rules: Vec<(Option<String>, Node)>,
+    /// Zero-based source line of each rule in [`Self::rules`].
+    pub lines: Vec<usize>,
     pub frame: Frame,
 }
 

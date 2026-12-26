@@ -68,7 +68,7 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
     let nets: Vec<Vec<usize>> = (0..d.servers.len())
         .map(|s| {
             (0..count)
-                .filter(|&n| d.networks[n].members.iter().any(|(m, _)| *m == s))
+                .filter(|&n| d.networks[n].members.iter().any(|(m, _, _)| *m == s))
                 .collect()
         })
         .collect();
@@ -343,7 +343,7 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
         let members: Vec<f32> = network
             .members
             .iter()
-            .map(|(s, _)| centers[column[*s].unwrap_or(0)])
+            .map(|(s, _, _)| centers[column[*s].unwrap_or(0)])
             .collect();
         let (x0, x1) = if network.full || members.is_empty() {
             (left, right.max(left + 80.0))
@@ -374,9 +374,9 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
             );
         });
         // The line from each server to the bar, its address beside it.
-        for (m, (s, address)) in network.members.iter().enumerate() {
+        for (m, (s, address, member_line)) in network.members.iter().enumerate() {
             let link = named.joins.get(&(n, m)).map_or("", String::as_str);
-            canvas.part_at(link, Some(network.line), |canvas| -> Result<(), Declined> {
+            canvas.part_at(link, Some(*member_line), |canvas| -> Result<(), Declined> {
                 let b = boxes[*s];
                 let cx = b.x + b.w / 2.0;
                 let below = b.y > bar_y[n];
@@ -387,7 +387,7 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
                 };
                 canvas.line(Layer::Lifelines, (cx, from), (cx, to), line);
                 if let Some(address) = address {
-                    let block = words(address, look.address_font, network.line)?;
+                    let block = words(address, look.address_font, *member_line)?;
                     let y = if below {
                         bar_y[n] + BAR + 3.0
                     } else {
@@ -525,7 +525,7 @@ impl Names {
         let server = |at: usize| d.servers.get(at).map_or("", |s| s.name.as_str());
         let mut joins = std::collections::HashMap::new();
         for (n, network) in d.networks.iter().enumerate() {
-            for (m, (s, _)) in network.members.iter().enumerate() {
+            for (m, (s, _, _)) in network.members.iter().enumerate() {
                 let name = crate::svg::link_name(&network.name, server(*s), "");
                 joins.insert((n, m), given.unique(name));
             }

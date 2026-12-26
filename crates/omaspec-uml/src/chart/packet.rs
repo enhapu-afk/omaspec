@@ -18,16 +18,20 @@ const GAP: f32 = 6.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagram {
     pub title: Option<String>,
+    pub title_line: Option<usize>,
     /// From its first bit to its last, both in it.
     pub fields: Vec<(u32, u32, String)>,
+    pub field_lines: Vec<usize>,
 }
 
 /// The fields of `source`; `None` when it is no packet this drawer reads.
 pub fn from_mermaid(source: &str) -> Option<Diagram> {
     let (title, lines) = body(source, "packet-beta").or_else(|| body(source, "packet"))?;
+    let (title, title_line) = title.unzip();
     let mut fields = Vec::new();
+    let mut field_lines = Vec::new();
     let mut next = 0u32;
-    for (_, line) in lines {
+    for (no, line) in lines {
         let (bits, label) = line.split_once(':')?;
         let bits = bits.trim();
         let (from, to) = if let Some(count) = bits.strip_prefix('+') {
@@ -43,9 +47,15 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
             return None;
         }
         fields.push((from, to, unquote(label)));
+        field_lines.push(no);
         next = to + 1;
     }
-    (!fields.is_empty()).then_some(Diagram { title, fields })
+    (!fields.is_empty()).then_some(Diagram {
+        title,
+        title_line,
+        fields,
+        field_lines,
+    })
 }
 
 pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
@@ -53,7 +63,13 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
     canvas.sketch(look.sketch);
     let family = canvas.family();
     let width = ROW as f32 * BIT;
-    let top = title(&mut canvas, d.title.as_deref(), look, width / 2.0);
+    let top = title(
+        &mut canvas,
+        d.title.as_deref(),
+        d.title_line,
+        look,
+        width / 2.0,
+    );
     let stroke = Stroke::new(look.border, 1.0);
     let ink = look.ink_on(look.fill);
     let small = crate::text::Font::new((look.size - 4.0).max(8.0), look.ink);
@@ -67,9 +83,10 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
     );
     for (at, (from, to, label)) in d.fields.iter().enumerate() {
         // The field, cut where its rows end.
+        let line = d.field_lines.get(at).copied();
         let mut bit = *from;
         while bit <= *to {
-            let last = canvas.part(super::at(&fields, at), |canvas| {
+            let last = canvas.part_at(super::at(&fields, at), line, |canvas| {
                 let row = bit / ROW;
                 let last = (*to).min(row * ROW + ROW - 1);
                 let y = top + row as f32 * (HEIGHT + NUMBERS + GAP) + NUMBERS;

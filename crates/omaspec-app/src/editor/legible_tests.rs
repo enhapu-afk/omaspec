@@ -161,8 +161,12 @@ fn every_example_makes_one_svg_for_both_color_schemes() {
     for example in EXAMPLES {
         let language = example.language();
         let mut draw = |look: Look| {
-            let (text, _) = look::apply(example.text, language, &look.skin().unwrap());
-            renderer.render(&text, language).unwrap().svg
+            let (text, shift) = look::apply(example.text, language, &look.skin().unwrap());
+            let svg = renderer.render(&text, language).unwrap().svg;
+            match shift {
+                Some(shift) => shift.svg(&svg),
+                None => svg,
+            }
         };
         let (light, dark) = (draw(Look::Light), draw(Look::Dark));
         match omaspec_render::schemes::both(&light, &dark) {

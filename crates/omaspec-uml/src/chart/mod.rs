@@ -102,13 +102,19 @@ pub(crate) fn words(text: &str, font: Font, family: Family) -> Block {
 }
 
 /// The title over a chart, centered on `middle`; how much room it takes.
-pub(crate) fn title(canvas: &mut Canvas, title: Option<&str>, look: &Look, middle: f32) -> f32 {
+pub(crate) fn title(
+    canvas: &mut Canvas,
+    title: Option<&str>,
+    line: Option<usize>,
+    look: &Look,
+    middle: f32,
+) -> f32 {
     let Some(title) = title.filter(|t| !t.trim().is_empty()) else {
         return 0.0;
     };
     let font = Font::new(look.size + 4.0, look.ink).bold();
     let block = words(title, font, canvas.family());
-    canvas.part("title", |canvas| {
+    canvas.part_at("title", line, |canvas| {
         canvas.text(Layer::Front, &block, (middle, 0.0), Align::Center);
     });
     block.height + 14.0
@@ -135,13 +141,15 @@ pub(crate) fn at(names: &[String], at: usize) -> &str {
     names.get(at).map_or("", String::as_str)
 }
 
-/// A chart's title and its lines, each with its zero-based line.
-pub(crate) type Body<'a> = (Option<String>, Vec<(usize, &'a str)>);
+/// A chart's title (with its zero-based source line) and its lines, each
+/// with its zero-based line.
+pub(crate) type Body<'a> = (Option<(String, usize)>, Vec<(usize, &'a str)>);
 
 /// Lines of `source` with their zero-based line numbers, skipping blank lines,
 /// `%%` comments, multi-line `%%{ … }%%` directives, and `---` front matter,
-/// returning the optional front-matter title and the header line first.
-fn significant_lines(source: &str) -> (Option<String>, Vec<(usize, &str)>) {
+/// returning the optional front-matter title (with its line) and the header
+/// line first.
+fn significant_lines(source: &str) -> Body<'_> {
     let mut title = None;
     let mut in_front = false;
     let mut in_init = false;
@@ -165,7 +173,7 @@ fn significant_lines(source: &str) -> (Option<String>, Vec<(usize, &str)>) {
         }
         if in_front {
             if let Some(t) = line.strip_prefix("title:") {
-                title = Some(unquote(t.trim()));
+                title = Some((unquote(t.trim()), no));
             }
             continue;
         }
@@ -204,7 +212,7 @@ pub(crate) fn body<'a>(source: &'a str, header: &str) -> Option<Body<'a>> {
             .strip_prefix("title ")
             .or_else(|| (line == "title").then_some(""))
         {
-            title = Some(unquote(t.trim()));
+            title = Some((unquote(t.trim()), no));
         } else if line.starts_with("accTitle") || line.starts_with("accDescr") {
             continue;
         } else {

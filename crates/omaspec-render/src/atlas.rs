@@ -38,6 +38,33 @@ pub struct Atlas {
     pub name: Option<String>,
 }
 
+/// Line offset when a skin pack is overlaid onto an [`Entry`]'s source before
+/// drawing, so `data-source-line` in the tile's SVG stays on the original
+/// file's lines (REQ-240).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct EntryShift {
+    /// First rendered line of the overlaid pack.
+    pub at: usize,
+    /// Lines the pack takes.
+    pub added: usize,
+    /// Lines of the file the pack replaced.
+    pub replaced: usize,
+}
+
+impl EntryShift {
+    /// The file line for rendered line `rendered`, or `None` for lines
+    /// belonging to the overlaid pack.
+    pub fn file_line(self, rendered: usize) -> Option<usize> {
+        if rendered < self.at {
+            Some(rendered)
+        } else if rendered < self.at + self.added {
+            None
+        } else {
+            Some(rendered - self.added + self.replaced)
+        }
+    }
+}
+
 /// A diagram of the project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -50,6 +77,8 @@ pub struct Entry {
     pub language: Language,
     /// Where its `!include`s are read.
     pub place: Option<Place>,
+    /// Line shift of an overlaid look pack, when `source` differs from the file.
+    pub shift: Option<EntryShift>,
 }
 
 impl Entry {
@@ -62,6 +91,7 @@ impl Entry {
             source,
             language,
             place,
+            shift: None,
         }
     }
 }
@@ -121,7 +151,7 @@ pub(crate) struct Pictures {
     facts: HashMap<String, (u64, std::sync::Arc<folder::Facts>)>,
 }
 
-/// What `entry` is drawn from: its source, language and place.
+/// What `entry` is drawn from: its source, language, place and line shift.
 fn fingerprint(entry: &Entry) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     entry.source.hash(&mut hasher);
@@ -131,6 +161,7 @@ fn fingerprint(entry: &Entry) -> u64 {
         .as_ref()
         .map(|p| (&p.dir, &p.root))
         .hash(&mut hasher);
+    entry.shift.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -239,7 +270,15 @@ fn draw_native(entry: &Entry) -> Picture {
     };
     let result = drawn.and_then(|(svg, map)| {
         sanitize::sanitize(&svg)
-            .map(|svg| (svg, map))
+            .map(|svg| {
+                let svg = match entry.shift {
+                    Some(shift) if shift.added != 0 || shift.replaced != 0 => {
+                        omaspec_uml::remap_source_lines(&svg, |line| shift.file_line(line))
+                    }
+                    _ => svg,
+                };
+                (svg, map)
+            })
             .map_err(|e| e.to_string())
     });
     let names: Vec<String> = match &result {

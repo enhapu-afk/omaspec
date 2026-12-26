@@ -269,14 +269,21 @@ impl Canvas {
     /// a link opened within another part is drawn as that one, so the link
     /// closes inside its group. A box without a name, which the map does
     /// not name either, is no part of its own.
+    fn part_with_id<T>(&mut self, id: String, paint: impl FnOnce(&mut Canvas) -> T) -> T {
+        if !self.marks_parts || id.is_empty() || self.links.iter().any(Option::is_some) {
+            return paint(self);
+        }
+        let before = self.part.replace(id);
+        let painted = paint(self);
+        self.part = before;
+        painted
+    }
+
     pub fn part<T>(&mut self, name: &str, paint: impl FnOnce(&mut Canvas) -> T) -> T {
         if !self.marks_parts || name.is_empty() || self.links.iter().any(Option::is_some) {
             return paint(self);
         }
-        let before = self.part.replace(part_id(name));
-        let painted = paint(self);
-        self.part = before;
-        painted
+        self.part_with_id(part_id(name), paint)
     }
 
     /// Records zero-based `line` as the source line of the part `name`
@@ -296,10 +303,16 @@ impl Canvas {
         line: Option<usize>,
         paint: impl FnOnce(&mut Canvas) -> T,
     ) -> T {
-        if let Some(line) = line {
-            self.source_line(name, line);
+        if !self.marks_parts || name.is_empty() {
+            return paint(self);
         }
-        self.part(name, paint)
+        let id = part_id(name);
+        if let Some(line) = line
+            && line != crate::NO_LINE
+        {
+            self.part_lines.entry(id.clone()).or_insert(line);
+        }
+        self.part_with_id(id, paint)
     }
 
     /// [`Self::part`], the part written on `line` alone: a build sets it
@@ -311,14 +324,17 @@ impl Canvas {
         line: usize,
         paint: impl FnOnce(&mut Canvas) -> T,
     ) -> T {
-        self.source_line(name, line);
-        if self.marks_parts && !name.is_empty() {
-            let id = part_id(name);
-            if !self.written.iter().any(|(part, _)| part == &id) {
-                self.written.push((id, line));
-            }
+        if !self.marks_parts || name.is_empty() {
+            return paint(self);
         }
-        self.part(name, paint)
+        let id = part_id(name);
+        if line != crate::NO_LINE {
+            self.part_lines.entry(id.clone()).or_insert(line);
+        }
+        if !self.written.iter().any(|(part, _)| part == &id) {
+            self.written.push((id.clone(), line));
+        }
+        self.part_with_id(id, paint)
     }
 
     /// What is drawn on `layer`, within the group of the part being drawn:

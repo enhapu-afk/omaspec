@@ -415,12 +415,19 @@ fn page(args: &Moving, versions: Vec<Version>) -> Result<String> {
             continue;
         }
         let language = version.language;
-        let (source, _) = app.diagram_source_in(args.root.as_deref(), &version.text, language);
+        let (source, pending) =
+            app.diagram_source_in(args.root.as_deref(), &version.text, language);
         let asked = crate::worker::folded(&source, language, &[], crate::worker::Views::default());
-        let Ok(rendered) = renderer.render_at(&asked, language, place.as_ref()) else {
+        let Ok(mut rendered) = renderer.render_at(&asked, language, place.as_ref()) else {
             passed += 1;
             continue;
         };
+        if let Some(pending) = pending {
+            rendered.map = pending.shift.map(&rendered.map);
+            if pending.shift.added != 0 || pending.shift.replaced != 0 {
+                rendered.svg = pending.shift.svg(&rendered.svg);
+            }
+        }
         anyhow::ensure!(
             omaspec_uml::glides_by_parts(&rendered.svg),
             "this kind of diagram does not glide by its parts yet: write the history as .webp, .png or .gif"

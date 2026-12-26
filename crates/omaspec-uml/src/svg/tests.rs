@@ -627,3 +627,86 @@ fn remap_source_lines_remaps_drops_and_ignores_text_and_metadata() {
         "{remapped}"
     );
 }
+
+#[test]
+fn name_first_skips_nested_inline_svg_sprites() {
+    let mut named = std::collections::HashSet::new();
+    let layer = concat!(
+        r#"<g class="state-Idle">"#,
+        r#"<svg x="0" y="0" width="16" height="16" viewBox="0 0 16 16">"#,
+        r#"<g class="state-Idle" data-source-line="99"><rect width="16" height="16"/></g>"#,
+        r#"</svg>"#,
+        r#"</g>"#,
+        r#"<g class="state-Busy"><rect/></g>"#,
+    );
+    let out = parts::name_first(
+        layer,
+        &mut named,
+        |_| true,
+        |name| match name {
+            "state-Idle" => Some(3),
+            "state-Busy" => Some(7),
+            _ => None,
+        },
+    );
+    assert!(
+        out.contains(r#"<g class="state-Idle" id="state-Idle" data-source-line="3"><svg "#),
+        "{out}"
+    );
+    assert!(
+        out.contains(r#"<g class="state-Idle" data-source-line="99"><rect "#),
+        "inner sprite group must stay untouched: {out}"
+    );
+    assert!(
+        out.contains(r#"<g class="state-Busy" id="state-Busy" data-source-line="7">"#),
+        "{out}"
+    );
+    // Inner sprite group must not receive duplicate id or data-source-line attributes.
+    assert_eq!(out.matches(r#"id="state-Idle""#).count(), 1, "{out}");
+    assert_eq!(out.matches("data-source-line=").count(), 3, "{out}");
+}
+
+#[test]
+fn remap_source_lines_handles_self_closing_metadata_style_script_and_quoted_attrs() {
+    let svg = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg">"#,
+        r#"<metadata/>"#,
+        r#"<metadata-foo data-source-line="5"/>"#,
+        r#"<style>.a[data-source-line="5"]{fill:red}</style>"#,
+        r#"<script>var x = '<g data-source-line="5">';</script>"#,
+        "<g title='a data-source-line=\"5\"' data-source-line=\"7\"><rect/></g>",
+        "<g class=\"c\"\tdata-source-line='6'/>",
+        r#"<g data-source-line="2" class="d"/>"#,
+        r#"</svg>"#,
+    );
+    let remapped = remap_source_lines(svg, |line| (line >= 5).then(|| line + 10));
+    assert!(remapped.contains(r#"<metadata/>"#), "{remapped}");
+    assert!(
+        remapped.contains(r#"<metadata-foo data-source-line="15"/>"#),
+        "{remapped}"
+    );
+    assert!(
+        remapped.contains(r#"<style>.a[data-source-line="5"]{fill:red}</style>"#),
+        "{remapped}"
+    );
+    assert!(
+        remapped.contains(r#"<script>var x = '<g data-source-line="5">';</script>"#),
+        "{remapped}"
+    );
+    assert!(
+        remapped
+            .contains("<g title='a data-source-line=\"5\"' data-source-line=\"17\"><rect/></g>"),
+        "{remapped}"
+    );
+    assert!(
+        remapped.contains("<g class=\"c\"\tdata-source-line='16'/>"),
+        "{remapped}"
+    );
+    assert!(remapped.contains(r#"<g class="d"/>"#), "{remapped}");
+    assert_eq!(
+        remapped.matches("data-source-line=").count(),
+        6,
+        "{remapped}"
+    );
+}

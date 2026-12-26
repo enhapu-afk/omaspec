@@ -196,14 +196,24 @@ fn picture(
                 .with_context(|| format!("cannot read {}", path.display()))?;
             let language = omaspec_core::detect(&text, Language::from_file_name(own));
             let (source, pending) = app.diagram_source_in(Some(root), &text, language);
+            let shift = pending.map(|p| p.shift);
             // Its folder, where an `!include` finds its file.
             let place = Place::of(&path, Some(root));
             renderer
                 .render_linked(&source, language, place.as_ref(), Some(own), atlas)
+                .map(|mut rendered| {
+                    if let Some(shift) = shift {
+                        rendered.map = shift.map(&rendered.map);
+                        if shift.added != 0 || shift.replaced != 0 {
+                            rendered.svg = shift.svg(&rendered.svg);
+                        }
+                    }
+                    rendered
+                })
                 .map_err(|mut err| {
                     // The line of the file, not of the look laid over it.
-                    if let Some(pending) = pending {
-                        pending.shift.remap(&mut err);
+                    if let Some(shift) = shift {
+                        shift.remap(&mut err);
                     }
                     err
                 })

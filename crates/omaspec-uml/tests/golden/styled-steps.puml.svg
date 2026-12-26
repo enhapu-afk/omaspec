@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="345" height="362" viewBox="0 0 345 362" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
-<g class="border" id="border">
+<g class="border" id="border" data-source-line="27">
 <line x1="0" y1="0" x2="0" y2="341.36" fill="none" stroke="#BBBBBB" stroke-width="1.5"/>
 </g>
-<g class="border-Shop" id="border-Shop">
+<g class="border-Shop" id="border-Shop" data-source-line="27">
 <line x1="249.5" y1="0" x2="249.5" y2="341.36" fill="none" stroke="#BBBBBB" stroke-width="1.5"/>
 </g>
-<g class="border-Courier" id="border-Courier">
+<g class="border-Courier" id="border-Courier" data-source-line="36">
 <line x1="324.35" y1="0" x2="324.35" y2="341.36" fill="none" stroke="#BBBBBB" stroke-width="1.5"/>
 </g>
 </g>

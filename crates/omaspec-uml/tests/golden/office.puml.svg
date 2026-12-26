@@ -6,25 +6,25 @@
 </g>
 </g>
 <g>
-<g class="link-dmz-router" id="link-dmz-router" data-source-line="6">
+<g class="link-dmz-router" id="link-dmz-router" data-source-line="8">
 <line x1="160.07" y1="152.04" x2="160.07" y2="182.04" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-dmz-web01" id="link-dmz-web01" data-source-line="6">
+<g class="link-dmz-web01" id="link-dmz-web01" data-source-line="9">
 <line x1="160.07" y1="190.04" x2="160.07" y2="220.04" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-dmz-web02" id="link-dmz-web02" data-source-line="6">
+<g class="link-dmz-web02" id="link-dmz-web02" data-source-line="10">
 <line x1="300.29" y1="190.04" x2="300.29" y2="220.04" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-internal-web01" id="link-internal-web01" data-source-line="12">
+<g class="link-internal-web01" id="link-internal-web01" data-source-line="15">
 <line x1="160.07" y1="254.33" x2="160.07" y2="284.33" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-internal-web02" id="link-internal-web02" data-source-line="12">
+<g class="link-internal-web02" id="link-internal-web02" data-source-line="16">
 <line x1="300.29" y1="254.33" x2="300.29" y2="284.33" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-internal-db01" id="link-internal-db01" data-source-line="12">
+<g class="link-internal-db01" id="link-internal-db01" data-source-line="17">
 <line x1="160.07" y1="292.33" x2="160.07" y2="322.33" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-internal-db02" id="link-internal-db02" data-source-line="12">
+<g class="link-internal-db02" id="link-internal-db02" data-source-line="18">
 <line x1="300.29" y1="292.33" x2="300.29" y2="322.33" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 <g class="link-internet-router" id="link-internet-router" data-source-line="4">
@@ -72,17 +72,17 @@
 <tspan x="6" y="198.1" font-size="13" fill="#000000" textLength="74.96" lengthAdjust="spacing">210.x.x.x/24</tspan>
 </text>
 </g>
-<g class="link-dmz-router" data-source-line="6">
+<g class="link-dmz-router" data-source-line="8">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="165.07" y="176.44" font-size="11" fill="#000000" textLength="44.12" lengthAdjust="spacing">210.x.x.1</tspan>
 </text>
 </g>
-<g class="link-dmz-web01" data-source-line="6">
+<g class="link-dmz-web01" data-source-line="9">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="165.07" y="203.24" font-size="11" fill="#000000" textLength="46.35" lengthAdjust="spacing">210.x.x.2</tspan>
 </text>
 </g>
-<g class="link-dmz-web02" data-source-line="6">
+<g class="link-dmz-web02" data-source-line="10">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="305.29" y="203.24" font-size="11" fill="#000000" textLength="46.44" lengthAdjust="spacing">210.x.x.3</tspan>
 </text>
@@ -93,12 +93,12 @@
 <tspan x="6.84" y="300.4" font-size="13" fill="#000000" textLength="74.11" lengthAdjust="spacing">172.x.x.x/24</tspan>
 </text>
 </g>
-<g class="link-internal-web01" data-source-line="12">
+<g class="link-internal-web01" data-source-line="15">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="165.07" y="278.74" font-size="11" fill="#000000" textLength="43.41" lengthAdjust="spacing">172.x.x.1</tspan>
 </text>
 </g>
-<g class="link-internal-web02" data-source-line="12">
+<g class="link-internal-web02" data-source-line="16">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="305.29" y="278.74" font-size="11" fill="#000000" textLength="45.64" lengthAdjust="spacing">172.x.x.2</tspan>
 </text>

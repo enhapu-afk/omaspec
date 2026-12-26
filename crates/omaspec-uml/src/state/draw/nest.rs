@@ -76,7 +76,7 @@ pub(super) fn layout_regions(
             children: scene,
             item: Item {
                 name: String::new(),
-                line: crate::NO_LINE,
+                line: container.nodes[index].line,
                 kind: Kind::Region,
                 fill: None,
                 border: Stroke::new(skin.state.border, skin.state.thickness),

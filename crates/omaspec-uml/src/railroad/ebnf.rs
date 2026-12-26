@@ -78,6 +78,7 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
         }
     }
     let mut rules = Vec::new();
+    let mut rule_lines = Vec::new();
     let mut i = 0;
     while i < tokens.len() {
         let (name, no) = match &tokens[i] {
@@ -95,6 +96,7 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
             None => return Err(Declined::at(no, "this rule has no `;`")),
         }
         rules.push((Some(name), node));
+        rule_lines.push(no);
     }
     if rules.is_empty() {
         return Err(Declined {
@@ -103,7 +105,11 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
             refused: true,
         });
     }
-    Ok(Diagram { rules, frame })
+    Ok(Diagram {
+        rules,
+        lines: rule_lines,
+        frame,
+    })
 }
 
 /// Cuts `text` into tokens; says whether a comment is still open after it.

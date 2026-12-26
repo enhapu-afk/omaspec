@@ -250,9 +250,9 @@ fn says(d: &mut Diagram, open: &[(Block, usize)], text: &str, no: usize) -> Resu
             Block::Network(n) => {
                 in_network = true;
                 let members = &mut d.networks[n].members;
-                match members.iter_mut().find(|(s, _)| *s == index) {
+                match members.iter_mut().find(|(s, _, _)| *s == index) {
                     Some(member) => member.1 = address.clone().or(member.1.take()),
-                    None => members.push((index, address.clone())),
+                    None => members.push((index, address.clone(), no)),
                 }
             }
             Block::Group(g) => {
@@ -485,13 +485,13 @@ mod tests {
         assert_eq!(
             d.networks[0].members,
             [
-                (1, Some("210.x.x.1".into())),
-                (2, Some("210.x.x.2".into())),
-                (3, Some("210.x.x.3".into()))
+                (1, Some("210.x.x.1".into()), 5),
+                (2, Some("210.x.x.2".into()), 6),
+                (3, Some("210.x.x.3".into()), 6)
             ]
         );
         assert_eq!(d.networks[1].color, Some(color::Color::hex(0xFFFFCC)));
-        assert_eq!(d.networks[1].members[1], (3, None));
+        assert_eq!(d.networks[1].members[1], (3, None, 12));
         assert_eq!(d.groups[0].members, [4]);
         assert_eq!(d.groups[0].color, Some(color::Color::hex(0xFFAAAA)));
     }

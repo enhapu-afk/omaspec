@@ -18,6 +18,7 @@ const PAD: f32 = 4.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagram {
     pub title: Option<String>,
+    pub title_line: Option<usize>,
     pub items: Vec<Item>,
     /// Optional Mermaid `treemap.valueFormat` string (`"$0,0"`, `"$,.2f"`,
     /// `",.0f"`, `".1%"`, `"$0.0a"`, …; REQ-185).
@@ -32,6 +33,7 @@ pub struct Item {
     pub name: String,
     pub value: Option<f64>,
     pub children: Vec<Item>,
+    pub line: usize,
 }
 
 impl Item {
@@ -47,6 +49,7 @@ impl Item {
 /// The treemap of `source`; `None` when it is none this drawer reads.
 pub fn from_mermaid(source: &str) -> Option<Diagram> {
     let (title, lines) = body(source, "treemap-beta").or_else(|| body(source, "treemap"))?;
+    let (title, title_line) = title.unzip();
     // Each item with how far it stands in, read again by its indent.
     let raw_lines: Vec<&str> = source.lines().collect();
     let mut flat: Vec<(usize, Item)> = Vec::new();
@@ -58,11 +61,13 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
                 name: unquote(name),
                 value: number(value),
                 children: Vec::new(),
+                line: no,
             },
             _ if line.starts_with('"') => Item {
                 name: unquote(line),
                 value: None,
                 children: Vec::new(),
+                line: no,
             },
             _ => return None,
         };
@@ -72,6 +77,7 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
     let items = nest(&flat, &mut at, None);
     (!items.is_empty() && at == flat.len()).then_some(Diagram {
         title,
+        title_line,
         items,
         value_format: None,
         show_values: true,
@@ -98,7 +104,13 @@ fn nest(flat: &[(usize, Item)], at: &mut usize, parent: Option<usize>) -> Vec<It
 pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
     let mut canvas = Canvas::new(&look.font_name, false);
     canvas.sketch(look.sketch);
-    let top = title(&mut canvas, d.title.as_deref(), look, WIDTH / 2.0);
+    let top = title(
+        &mut canvas,
+        d.title.as_deref(),
+        d.title_line,
+        look,
+        WIDTH / 2.0,
+    );
     let area = Rect {
         x: 0.0,
         y: top,
@@ -137,7 +149,7 @@ fn paint(
         "node",
         crate::svg::first_line(&item.name),
     ));
-    canvas.part(&part, |canvas| {
+    canvas.part_at(&part, Some(item.line), |canvas| {
         paint_in(canvas, (look, given, fmt), item, rect, color, depth)
     });
 }

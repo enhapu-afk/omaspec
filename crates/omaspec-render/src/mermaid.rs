@@ -231,12 +231,12 @@ pub fn render_dsm_table(
         canvas.sketch(head::hand_drawn(fenced));
         let family = canvas.family();
         let mut top = 0.0f32;
-        let title_block = omaspec_uml::front_title(source).map(|(line, title)| {
+        let title_block = omaspec_uml::front_title(fenced).map(|(line, title)| {
             let tfont = omaspec_uml::Font::new(title_size(theme), ink).bold();
             let block =
                 omaspec_uml::measure_styled(vec![vec![(title, tfont.into())]], tfont, family);
             top = block.height + 10.0;
-            (line, block)
+            (line + offset, block)
         });
         let look = omaspec_uml::table::Look {
             font: omaspec_uml::Font::new(theme.font_size, ink),

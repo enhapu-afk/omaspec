@@ -480,7 +480,8 @@ fn fold_page(args: &Moving) -> Result<String> {
         forced: args.forced,
     };
     let app = film_app(args, start)?;
-    let (source, _) = app.diagram_source_in(args.root.as_deref(), &text, language);
+    let (source, pending) = app.diagram_source_in(args.root.as_deref(), &text, language);
+    let shift = pending.map(|p| p.shift);
     let place = Place::of(&args.file, None);
     let mut renderer = Renderer::new(&crate::commands::render_config());
     let mut maps = Vec::new();
@@ -492,9 +493,15 @@ fn fold_page(args: &Moving) -> Result<String> {
             &args.folds[..folded],
             crate::worker::Views::default(),
         );
-        let rendered = renderer
+        let mut rendered = renderer
             .render_at(&asked, language, place.as_ref())
             .map_err(|err| anyhow::anyhow!("{err}"))?;
+        if let Some(shift) = shift {
+            rendered.map = shift.map(&rendered.map);
+            if shift.added != 0 || shift.replaced != 0 {
+                rendered.svg = shift.svg(&rendered.svg);
+            }
+        }
         if folded == 0 {
             let offered: Vec<&str> = rendered
                 .map

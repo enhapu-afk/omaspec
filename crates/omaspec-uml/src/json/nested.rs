@@ -27,6 +27,7 @@ enum Node {
 
 struct Card {
     path: Vec<String>,
+    line: usize,
     rows: Vec<Row>,
     key_w: f32,
     width: f32,
@@ -89,8 +90,12 @@ fn lay(
         return Node::Folded(Scalar::of(value, font, family), path);
     }
     match &value.kind {
-        Kind::Object(rows) if rows.is_empty() => Node::Card(empty_card("{}", path, font, family)),
-        Kind::Array(items) if items.is_empty() => Node::Card(empty_card("[]", path, font, family)),
+        Kind::Object(rows) if rows.is_empty() => {
+            Node::Card(empty_card("{}", path, value.line, font, family))
+        }
+        Kind::Array(items) if items.is_empty() => {
+            Node::Card(empty_card("[]", path, value.line, font, family))
+        }
         Kind::Object(rows) => {
             let laid = rows
                 .iter()
@@ -112,7 +117,7 @@ fn lay(
                     )
                 })
                 .collect();
-            Node::Card(card(path, laid))
+            Node::Card(card(path, value.line, laid))
         }
         Kind::Array(items) => {
             let indexed = items.iter().any(Value::composite);
@@ -131,16 +136,17 @@ fn lay(
                     )
                 })
                 .collect();
-            Node::Card(card(path, laid))
+            Node::Card(card(path, value.line, laid))
         }
         _ => Node::Scalar(Scalar::of(value, font, family)),
     }
 }
 
-fn empty_card(label: &str, path: Vec<String>, fonts: &Fonts, family: Family) -> Card {
+fn empty_card(label: &str, path: Vec<String>, line: usize, fonts: &Fonts, family: Family) -> Card {
     let label = words(label, fonts.muted, family);
     Card {
         path,
+        line,
         width: PAD_X + label.width + PAD_X,
         height: PAD_Y + label.height + PAD_Y,
         label: Some(label),
@@ -165,7 +171,7 @@ fn row(key: Option<Block>, value: Node, highlight: bool, highlight_class: Option
     }
 }
 
-fn card(path: Vec<String>, rows: Vec<Row>) -> Card {
+fn card(path: Vec<String>, line: usize, rows: Vec<Row>) -> Card {
     let has_keys = rows.iter().any(|row| row.key.is_some());
     let key_text = rows
         .iter()
@@ -187,6 +193,7 @@ fn card(path: Vec<String>, rows: Vec<Row>) -> Card {
     let height = rows.iter().map(|row| row.height).sum();
     Card {
         path,
+        line,
         rows,
         key_w,
         width: key_w + value_w,
@@ -205,9 +212,13 @@ fn paint_card(
     fonts: (&Fonts, &Fonts),
     places: &mut Vec<Place>,
 ) {
-    canvas.part(&super::cells::part_of(&card.path), |canvas| {
-        paint_rows(canvas, look, card, at, fonts, places);
-    });
+    canvas.part_at(
+        &super::cells::part_of(&card.path),
+        Some(card.line),
+        |canvas| {
+            paint_rows(canvas, look, card, at, fonts, places);
+        },
+    );
 }
 
 fn paint_rows(

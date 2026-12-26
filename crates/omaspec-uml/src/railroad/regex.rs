@@ -13,6 +13,7 @@ use crate::source::Line;
 pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
     let mut frame = Frame::default();
     let mut rules = Vec::new();
+    let mut rule_lines = Vec::new();
     let mut at = 0;
     while at < lines.len() {
         if let Some(next) = frame.line(lines, at)? {
@@ -34,6 +35,7 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
             ));
         }
         rules.push((None, node));
+        rule_lines.push(no);
         at += 1;
     }
     if rules.is_empty() {
@@ -43,7 +45,11 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
             refused: true,
         });
     }
-    Ok(Diagram { rules, frame })
+    Ok(Diagram {
+        rules,
+        lines: rule_lines,
+        frame,
+    })
 }
 
 /// Ways apart by `|`, `depth` groups deep.

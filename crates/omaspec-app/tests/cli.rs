@@ -4800,5 +4800,89 @@ fn render_emits_data_source_line_across_looks_and_id_prefix() {
         "{svg}"
     );
 
+    // Map tiles rendered under `--look dark` and `--look auto` keep unshifted file lines.
+    let proj = dir.join("proj");
+    fs::create_dir_all(&proj).unwrap();
+    fs::write(proj.join("omaspec-project.toml"), "name = \"MapLines\"\n").unwrap();
+    fs::write(
+        proj.join("flow.puml"),
+        "@startuml\nstart\n:Step One;\nstop\n@enduml\n",
+    )
+    .unwrap();
+    let manifest = proj.join("omaspec-project.toml");
+    for (name, look) in [("map-dark.svg", "dark"), ("map-auto.svg", "auto")] {
+        let out_path = dir.join(name);
+        let out = omaspec(&[
+            "render",
+            manifest.to_str().unwrap(),
+            "--look",
+            look,
+            "-o",
+            out_path.to_str().unwrap(),
+        ]);
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let map_svg = fs::read_to_string(&out_path).unwrap();
+        assert!(
+            map_svg.contains(r#"class="action-Step_20_One""#)
+                && map_svg.contains(r#"data-source-line="2""#),
+            "{name} shifted tile line: {map_svg}"
+        );
+    }
+
+    // `play --fold` and `play --dive` HTML exports with `--look dark` preserve unshifted lines.
+    let fold_src = dir.join("fold.puml");
+    fs::write(
+        &fold_src,
+        "@startuml\npackage Core {\n  class A\n  class B\n  A --> B\n}\n@enduml\n",
+    )
+    .unwrap();
+    let fold_html = dir.join("fold.html");
+    let out = omaspec(&[
+        "play",
+        fold_src.to_str().unwrap(),
+        "--fold",
+        "Core",
+        "--look",
+        "dark",
+        "-o",
+        fold_html.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "play --fold: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let html = fs::read_to_string(&fold_html).unwrap();
+    assert!(
+        html.contains(r#"class-A" data-source-line="2""#),
+        "play --fold shifted line: {html}"
+    );
+
+    let dive_html = dir.join("dive.html");
+    let out = omaspec(&[
+        "play",
+        manifest.to_str().unwrap(),
+        "--dive",
+        "flow",
+        "--look",
+        "dark",
+        "-o",
+        dive_html.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "play --dive: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let html = fs::read_to_string(&dive_html).unwrap();
+    assert!(
+        html.contains(r#"action-Step_20_One" data-source-line="2""#),
+        "play --dive shifted line: {html}"
+    );
+
     let _ = fs::remove_dir_all(&dir);
 }

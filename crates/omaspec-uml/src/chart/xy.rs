@@ -15,6 +15,7 @@ const HEIGHT: f32 = 320.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagram {
     pub title: Option<String>,
+    pub title_line: Option<usize>,
     pub x_title: Option<String>,
     /// The categories, or none for a range.
     pub categories: Vec<String>,
@@ -103,12 +104,14 @@ fn exact(v: f64) -> String {
 
 fn read(source: &str, allow_horizontal: bool) -> Option<Diagram> {
     let (title, lines) = body(source, "xychart-beta").or_else(|| body(source, "xychart"))?;
+    let (title, title_line) = title.unzip();
     // `xychart-beta horizontal` is left to mmdr when drawing.
     if !allow_horizontal && header(source)?.to_ascii_lowercase().contains("horizontal") {
         return None;
     }
     let mut d = Diagram {
         title,
+        title_line,
         x_title: None,
         categories: Vec::new(),
         x_range: None,
@@ -253,7 +256,13 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
         .fold(0.0, f32::max);
     let y_title = d.y_title.as_deref().map(|t| words(t, small, family));
     let left = reach + 12.0 + y_title.as_ref().map_or(0.0, |b| b.width + 10.0);
-    let top = title(&mut canvas, d.title.as_deref(), look, left + WIDTH / 2.0) + 6.0;
+    let top = title(
+        &mut canvas,
+        d.title.as_deref(),
+        d.title_line,
+        look,
+        left + WIDTH / 2.0,
+    ) + 6.0;
     let y_of = |v: f64| {
         (top + HEIGHT - ((v - low) / (high - low)) as f32 * HEIGHT).clamp(top, top + HEIGHT)
     };
@@ -349,7 +358,7 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
     let base_y = y_of(low.max(0.0).min(high));
     for (b, &k) in bars.iter().enumerate() {
         let color = look.color(k);
-        canvas.part(super::at(&series, k), |canvas| {
+        canvas.part_at(super::at(&series, k), Some(d.series[k].line), |canvas| {
             for (i, &v) in d.series[k].values.iter().enumerate() {
                 let x = left + slot * i as f32 + slot * 0.15 + bar_w * b as f32;
                 let y1 = y_of(v.clamp(low, high));
@@ -395,7 +404,7 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
             .filter(|&(_, &v)| (low..=high).contains(&v))
             .map(|(i, &v)| (left + slot * (i as f32 + 0.5), y_of(v)))
             .collect();
-        canvas.part(super::at(&series, k), |canvas| {
+        canvas.part_at(super::at(&series, k), Some(line.line), |canvas| {
             for run in &runs {
                 canvas.polyline(Layer::Lines, run, Stroke::new(color, 2.0));
             }

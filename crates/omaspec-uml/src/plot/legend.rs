@@ -15,8 +15,8 @@ const SWATCH: f32 = 12.0;
 
 /// The legend: each named series' sign and its name.
 pub(super) struct Legend {
-    /// Each entry with the series it is of, among those drawn.
-    entries: Vec<(usize, Kind, Color, Shape, f32, Block)>,
+    /// Each entry with the series it is of, among those drawn, and its line.
+    entries: Vec<(usize, Kind, Color, Shape, f32, Block, usize)>,
     row: bool,
     pub width: f32,
     pub height: f32,
@@ -26,7 +26,7 @@ pub(super) struct Legend {
 impl Legend {
     pub fn of(d: &Diagram, drawn: &[Drawn], look: &Look, family: Family) -> Option<Legend> {
         let side = d.legend?;
-        let entries: Vec<(usize, Kind, Color, Shape, f32, Block)> = drawn
+        let entries: Vec<(usize, Kind, Color, Shape, f32, Block, usize)> = drawn
             .iter()
             .enumerate()
             .filter_map(|(at, s)| {
@@ -38,6 +38,7 @@ impl Legend {
                     s.style.shape.unwrap_or(Shape::Circle),
                     s.style.size.unwrap_or(MARKER),
                     words(name, look.legend_font, family).written_on(s.series.line),
+                    s.series.line,
                 ))
             })
             .collect();
@@ -77,11 +78,11 @@ impl Legend {
             canvas.rect(Layer::Background, box_, 3.0, look.legend_fill, border);
         }
         let (mut cx, mut cy) = (x + self.padding, y + self.padding);
-        for (at, kind, color, shape, size, name) in &self.entries {
+        for (at, kind, color, shape, size, name, line) in &self.entries {
             let high = name.height.max(SWATCH);
             let middle = cy + high / 2.0;
             let part = names.get(*at).map_or("", String::as_str);
-            canvas.part(part, |canvas| {
+            canvas.part_at(part, Some(*line), |canvas| {
                 match kind {
                     Kind::Bar | Kind::Area => {
                         canvas.rect(

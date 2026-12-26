@@ -14,6 +14,7 @@ const RADIUS: f32 = 140.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagram {
     pub title: Option<String>,
+    pub title_line: Option<usize>,
     /// Each axis's label.
     pub axes: Vec<String>,
     /// Each curve's label and its value on every axis.
@@ -23,6 +24,8 @@ pub struct Diagram {
     /// part (docs/adr/0037).
     pub axis_ids: Vec<String>,
     pub curve_ids: Vec<String>,
+    pub axis_lines: Vec<usize>,
+    pub curve_lines: Vec<usize>,
     pub min: f64,
     pub max: f64,
     pub ticks: usize,
@@ -34,13 +37,16 @@ pub struct Diagram {
 /// The radar of `source`; `None` when it is none this drawer reads.
 pub fn from_mermaid(source: &str) -> Option<Diagram> {
     let (title, lines) = body(source, "radar-beta").or_else(|| body(source, "radar"))?;
+    let (title, title_line) = title.unzip();
     let mut ids: Vec<String> = Vec::new();
     let mut axes: Vec<String> = Vec::new();
     let mut raw: Vec<(String, String)> = Vec::new();
     let mut curve_ids: Vec<String> = Vec::new();
     let mut axis_ids: Vec<String> = Vec::new();
+    let mut axis_lines: Vec<usize> = Vec::new();
+    let mut curve_lines: Vec<usize> = Vec::new();
     let (mut min, mut max, mut ticks, mut polygon, mut legend) = (None, None, 5, false, true);
-    for (_, line) in lines {
+    for (no, line) in lines {
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let rest = rest.trim();
         match word {
@@ -55,6 +61,7 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
                     } else {
                         id.to_owned()
                     });
+                    axis_lines.push(no);
                     axes.push(label);
                 }
             }
@@ -67,6 +74,7 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
                 } else {
                     id.to_owned()
                 });
+                curve_lines.push(no);
                 raw.push((label, rest[open + 1..close].to_owned()));
             }
             "min" => min = Some(number(rest)?),
@@ -103,10 +111,13 @@ pub fn from_mermaid(source: &str) -> Option<Diagram> {
     let min = min.unwrap_or(0.0);
     (max > min).then_some(Diagram {
         title,
+        title_line,
         axes,
         curves,
         axis_ids,
         curve_ids,
+        axis_lines,
+        curve_lines,
         min,
         max,
         ticks,
@@ -126,7 +137,7 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
         .map(|a| words(a, label_font, family).width)
         .fold(0.0, f32::max);
     let cx = reach + RADIUS + 16.0;
-    let top = title(&mut canvas, d.title.as_deref(), look, cx);
+    let top = title(&mut canvas, d.title.as_deref(), d.title_line, look, cx);
     let cy = top + RADIUS + 22.0;
     let count = d.axes.len();
     let angle =
@@ -150,32 +161,36 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
     let axes = super::names(&mut canvas, "axis", d.axis_ids.iter().map(String::as_str));
     let curves = super::names(&mut canvas, "curve", d.curve_ids.iter().map(String::as_str));
     for (i, axis) in d.axes.iter().enumerate() {
-        canvas.part(super::at(&axes, i), |canvas| {
-            let end = at(i, RADIUS);
-            canvas.line(
-                Layer::Background,
-                (cx, cy),
-                end,
-                Stroke::new(look.line, 1.0),
-            );
-            let label = words(axis, label_font, family);
-            let (lx, ly) = at(i, RADIUS + 10.0);
-            let align = if (lx - cx).abs() < 4.0 {
-                Align::Center
-            } else if lx > cx {
-                Align::Left
-            } else {
-                Align::Right
-            };
-            let y = if ly < cy - 4.0 {
-                ly - label.height
-            } else if ly > cy + 4.0 {
-                ly
-            } else {
-                ly - label.height / 2.0
-            };
-            canvas.text(Layer::Front, &label, (lx, y), align);
-        });
+        canvas.part_at(
+            super::at(&axes, i),
+            d.axis_lines.get(i).copied(),
+            |canvas| {
+                let end = at(i, RADIUS);
+                canvas.line(
+                    Layer::Background,
+                    (cx, cy),
+                    end,
+                    Stroke::new(look.line, 1.0),
+                );
+                let label = words(axis, label_font, family);
+                let (lx, ly) = at(i, RADIUS + 10.0);
+                let align = if (lx - cx).abs() < 4.0 {
+                    Align::Center
+                } else if lx > cx {
+                    Align::Left
+                } else {
+                    Align::Right
+                };
+                let y = if ly < cy - 4.0 {
+                    ly - label.height
+                } else if ly > cy + 4.0 {
+                    ly
+                } else {
+                    ly - label.height / 2.0
+                };
+                canvas.text(Layer::Front, &label, (lx, y), align);
+            },
+        );
     }
     // Each curve a shape over the axes.
     let span = (d.max - d.min) as f32;
@@ -197,21 +212,25 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
             ));
         }
         path.push('Z');
-        canvas.part(super::at(&curves, k), |canvas| {
-            canvas.glaze(
-                Layer::Frames,
-                &path,
-                (cx - RADIUS, cy - RADIUS, cx + RADIUS, cy + RADIUS),
-                color,
-                0.25,
-            );
-            canvas.polygon(
-                Layer::Lines,
-                &points,
-                None,
-                Some(Stroke::new(stroke_color, 2.0)),
-            );
-        });
+        canvas.part_at(
+            super::at(&curves, k),
+            d.curve_lines.get(k).copied(),
+            |canvas| {
+                canvas.glaze(
+                    Layer::Frames,
+                    &path,
+                    (cx - RADIUS, cy - RADIUS, cx + RADIUS, cy + RADIUS),
+                    color,
+                    0.25,
+                );
+                canvas.polygon(
+                    Layer::Lines,
+                    &points,
+                    None,
+                    Some(Stroke::new(stroke_color, 2.0)),
+                );
+            },
+        );
     }
     // The scale along the first axis.
     let small = Font::new((look.size - 4.0).max(8.0), look.ink);
@@ -235,19 +254,23 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
         for (k, (label, _)) in d.curves.iter().enumerate() {
             let block = words(label, Font::new(look.size, look.ink), family);
             let color: Color = look.color(k);
-            canvas.part(super::at(&curves, k), |canvas| {
-                canvas.rect(
-                    Layer::Frames,
-                    (x, y + (block.height - 12.0) / 2.0, 12.0, 12.0),
-                    2.0,
-                    Some(color),
-                    Some(Stroke::new(
-                        color.legible_on(look.ground(), look.ink, 3.0),
-                        1.0,
-                    )),
-                );
-                canvas.text(Layer::Front, &block, (x + 18.0, y), Align::Left);
-            });
+            canvas.part_at(
+                super::at(&curves, k),
+                d.curve_lines.get(k).copied(),
+                |canvas| {
+                    canvas.rect(
+                        Layer::Frames,
+                        (x, y + (block.height - 12.0) / 2.0, 12.0, 12.0),
+                        2.0,
+                        Some(color),
+                        Some(Stroke::new(
+                            color.legible_on(look.ground(), look.ink, 3.0),
+                            1.0,
+                        )),
+                    );
+                    canvas.text(Layer::Front, &block, (x + 18.0, y), Align::Left);
+                },
+            );
             y += block.height + 4.0;
         }
     }

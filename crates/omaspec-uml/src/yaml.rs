@@ -207,7 +207,7 @@ impl Reader {
     /// The mapping or the sequence whose lines stand at `indent`.
     fn block(&mut self, indent: usize, depth: u32) -> Result<Value, Declined> {
         let Some(row) = self.here() else {
-            return Ok(plain(Kind::Null));
+            return Ok(plain(Kind::Null, crate::NO_LINE));
         };
         let no = row.no;
         if depth > NEST_LIMIT {
@@ -226,6 +226,8 @@ impl Reader {
     }
 
     fn sequence(&mut self, indent: usize, depth: u32) -> Result<Value, Declined> {
+        self.skip();
+        let start_no = self.here().map_or(crate::NO_LINE, |r| r.no);
         let mut items = Vec::new();
         loop {
             self.skip();
@@ -242,7 +244,7 @@ impl Reader {
                 let inner = self.here().map(|row| row.indent).filter(|&at| at > indent);
                 items.push(match inner {
                     Some(inner) => self.block(inner, depth + 1)?,
-                    None => plain(Kind::Null),
+                    None => plain(Kind::Null, no),
                 });
             } else if dash(&rest).is_some() || key_end(&rest).is_some() {
                 // `- key: value` and `- - item`: what follows the dash
@@ -257,10 +259,12 @@ impl Reader {
                 items.push(self.value(&rest, no, indent, depth + 1)?);
             }
         }
-        Ok(plain(Kind::Array(items)))
+        Ok(plain(Kind::Array(items), start_no))
     }
 
     fn mapping(&mut self, indent: usize, depth: u32) -> Result<Value, Declined> {
+        self.skip();
+        let start_no = self.here().map_or(crate::NO_LINE, |r| r.no);
         let mut pairs = Vec::new();
         loop {
             self.skip();
@@ -287,7 +291,7 @@ impl Reader {
             let rest = said(row.text[colon + 1..].trim_start()).to_owned();
             self.at += 1;
             let value = if rest.is_empty() {
-                self.child_block(indent, depth)?
+                self.child_block(indent, depth, no)?
             } else {
                 self.value(&rest, no, indent, depth + 1)?
             };
@@ -297,10 +301,10 @@ impl Reader {
                 pairs.push((key, value));
             }
         }
-        Ok(plain(Kind::Object(pairs)))
+        Ok(plain(Kind::Object(pairs), start_no))
     }
 
-    fn child_block(&mut self, indent: usize, depth: u32) -> Result<Value, Declined> {
+    fn child_block(&mut self, indent: usize, depth: u32, key_no: usize) -> Result<Value, Declined> {
         self.skip();
         Ok(match self.here() {
             Some(next) if next.indent > indent => {
@@ -311,7 +315,7 @@ impl Reader {
             Some(next) if next.indent == indent && dash(&next.text).is_some() => {
                 self.sequence(indent, depth + 1)?
             }
-            _ => plain(Kind::Null),
+            _ => plain(Kind::Null, key_no),
         })
     }
 
@@ -357,7 +361,7 @@ impl Reader {
             }
         }
         let val = if rest.is_empty() {
-            self.child_block(indent, depth)?
+            self.child_block(indent, depth, no)?
         } else if let Some(alias) = rest.strip_prefix('*') {
             let name = alias.trim();
             self.anchors
@@ -374,7 +378,7 @@ impl Reader {
                         self.at += 1;
                     }
                     let joined = lines.join(if fold == '|' { "\n" } else { " " });
-                    plain(Kind::String(joined))
+                    plain(Kind::String(joined), no)
                 }
                 Some('[' | '{') => {
                     let mut flow = Flow {
@@ -427,12 +431,13 @@ fn dash(text: &str) -> Option<&str> {
     text.strip_prefix("- ").map(str::trim_start)
 }
 
-fn plain(kind: Kind) -> Value {
+fn plain(kind: Kind, line: usize) -> Value {
     Value {
         kind,
         highlight: false,
         highlight_class: None,
         folded: false,
+        line,
     }
 }
 
@@ -440,15 +445,18 @@ fn plain(kind: Kind) -> Value {
 /// a number, or text.
 fn scalar(text: &str, no: usize) -> Result<Value, Declined> {
     if text.starts_with(['"', '\'']) {
-        return scalar_text(text, no).map(|text| plain(Kind::String(text)));
+        return scalar_text(text, no).map(|text| plain(Kind::String(text), no));
     }
-    Ok(plain(match text {
-        "" | "~" | "null" | "Null" | "NULL" => Kind::Null,
-        "true" | "True" | "TRUE" => Kind::Bool(true),
-        "false" | "False" | "FALSE" => Kind::Bool(false),
-        _ if number(text) => Kind::Number(text.to_owned()),
-        _ => Kind::String(text.to_owned()),
-    }))
+    Ok(plain(
+        match text {
+            "" | "~" | "null" | "Null" | "NULL" => Kind::Null,
+            "true" | "True" | "TRUE" => Kind::Bool(true),
+            "false" | "False" | "FALSE" => Kind::Bool(false),
+            _ if number(text) => Kind::Number(text.to_owned()),
+            _ => Kind::String(text.to_owned()),
+        },
+        no,
+    ))
 }
 
 /// A number as YAML's core schema writes one: `12`, `-3.5`, `1e9`.
@@ -544,7 +552,7 @@ impl Flow<'_> {
                     return Err(self.bad());
                 }
             }
-            return Ok(plain(Kind::Array(items)));
+            return Ok(plain(Kind::Array(items), self.no));
         }
         if self.eat('{') {
             let mut pairs = Vec::new();
@@ -553,14 +561,14 @@ impl Flow<'_> {
                 let value = if self.eat(':') {
                     self.value(depth + 1)?
                 } else {
-                    plain(Kind::Null)
+                    plain(Kind::Null, self.no)
                 };
                 pairs.push((scalar_text(&key, self.no)?, value));
                 if !self.eat(',') && !self.text[self.at..].trim_start().starts_with('}') {
                     return Err(self.bad());
                 }
             }
-            return Ok(plain(Kind::Object(pairs)));
+            return Ok(plain(Kind::Object(pairs), self.no));
         }
         let word = self.word(false)?;
         scalar(&word, self.no)

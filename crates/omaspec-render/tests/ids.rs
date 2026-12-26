@@ -523,3 +523,218 @@ fn data_source_line_covers_state_structure_sequence_er_flow_and_flowchart() {
     assert_eq!(source_line_of(&svg, "node-B"), Some(4), "{svg}");
     assert_eq!(source_line_of(&svg, "link-A-B-go"), Some(6), "{svg}");
 }
+
+#[test]
+fn data_source_line_covers_all_remaining_drawers_and_edge_cases() {
+    // 1. Mermaid flowchart edge cases: @{ view: collapsed }, @{ label: ... },
+    //    inline `%%` comment, `~~~` invisible link, multiline `@{...}`, one-line subgraph.
+    let flow = concat!(
+        "flowchart TD\n",                         // 0
+        "  subgraph Core@{ view: collapsed }\n",  // 1
+        "    Inner\n",                            // 2
+        "  end\n",                                // 3
+        "  A %% bare comment\n",                  // 4
+        "  subgraph Box@{ label: \"My Box\" }\n", // 5
+        "    B ~~~ C\n",                          // 6
+        "  end\n",                                // 7
+        "  M@{\n",                                // 8
+        "    shape: cyl,\n",                      // 9
+        "    label: \"Store\"\n",                 // 10
+        "  } --> C\n",                            // 11
+        "  subgraph One; D[Delta]; E\n",          // 12
+        "  end\n",                                // 13
+    );
+    let svg = drawn(flow, Language::Mermaid);
+    assert_eq!(source_line_of(&svg, "node-Core"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-A"), Some(4), "{svg}");
+    assert_eq!(source_line_of(&svg, "subgraph-Box"), Some(5), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-B"), Some(6), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-C"), Some(6), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-M"), Some(8), "{svg}");
+    assert_eq!(source_line_of(&svg, "link-M-C"), Some(8), "{svg}");
+    assert_eq!(source_line_of(&svg, "subgraph-One"), Some(12), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-D"), Some(12), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-E"), Some(12), "{svg}");
+
+    // 2. Network diagram: server membership line differs from network line.
+    let nw = concat!(
+        "@startnwdiag\n",                        // 0
+        "nwdiag {\n",                            // 1
+        "  network dmz {\n",                     // 2
+        "    address = \"10.0.0.x\"\n",          // 3
+        "    web01 [address = \"10.0.0.1\"];\n", // 4
+        "  }\n",                                 // 5
+        "}\n",                                   // 6
+        "@endnwdiag\n",                          // 7
+    );
+    let svg = drawn(nw, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "network-dmz"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "link-dmz-web01"), Some(4), "{svg}");
+
+    // 3. Gantt dependency arrow uses the arrow line, not the target task's declaration line.
+    let gantt = concat!(
+        "@startgantt\n",           // 0
+        "[Design] lasts 2 days\n", // 1
+        "[Build] lasts 3 days\n",  // 2
+        "[Design] -> [Build]\n",   // 3
+        "@endgantt\n",             // 4
+    );
+    let svg = drawn(gantt, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "task-Design"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "task-Build"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "link-Design-Build"), Some(3), "{svg}");
+
+    // 4. Activity swimlane borders carry their lane's line.
+    let lanes = "@startuml\n|User|\nstart\n:Click;\n|Server|\n:Handle;\nstop\n@enduml\n";
+    let svg = drawn(lanes, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "border"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "border-User"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "border-Server"), Some(4), "{svg}");
+
+    // 5. State concurrent regions: composite state and each region's elements carry exact lines.
+    let region = "@startuml\nstate Active {\n  [*] --> A\n  --\n  [*] --> B\n}\n@enduml\n";
+    let svg = drawn(region, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "state-Active"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "start-Active.1"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "state-A"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "start-Active.2"), Some(4), "{svg}");
+    assert_eq!(source_line_of(&svg, "state-B"), Some(4), "{svg}");
+
+    // 6. PlantUML `@startchart` (plot) series carry their source lines.
+    let plot = concat!(
+        "@startchart\n",
+        "h-axis [Q1, Q2]\n",
+        "v-axis 0 --> 100\n",
+        "bar \"Sales\" [40, 80]\n",
+        "line \"Target\" [50, 70]\n",
+        "legend right\n",
+        "@endchart\n",
+    );
+    let svg = drawn(plot, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "bar-Sales"), Some(3), "{svg}");
+    assert_eq!(source_line_of(&svg, "line-Target"), Some(4), "{svg}");
+
+    // 7. All 6 Mermaid chart drawers (`packet`, `quadrant`, `radar`, `sankey`, `treemap`, `xy`).
+    let packet = "packet-beta\ntitle UDP\n0-15: \"Src\"\n16-31: \"Dst\"\n";
+    let svg = drawn(packet, Language::Mermaid);
+    assert_eq!(source_line_of(&svg, "title"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "field-Src"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "field-Dst"), Some(3), "{svg}");
+
+    let quadrant = concat!(
+        "quadrantChart\n",
+        "  title Reach\n",
+        "  x-axis Low --> High\n",
+        "  y-axis Low --> High\n",
+        "  quadrant-1 Expand\n",
+        "  Campaign A: [0.7, 0.8]\n",
+    );
+    let svg = drawn(quadrant, Language::Mermaid);
+    assert_eq!(source_line_of(&svg, "title"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "quadrant-1"), Some(4), "{svg}");
+    assert_eq!(
+        source_line_of(&svg, "point-Campaign_20_A"),
+        Some(5),
+        "{svg}"
+    );
+
+    let radar = concat!(
+        "radar-beta\n",
+        "  title Scores\n",
+        "  axis m[\"Math\"], s[\"Sci\"], e[\"Eng\"]\n",
+        "  curve ada[\"Ada\"]{80, 90, 85}\n",
+    );
+    let svg = drawn(radar, Language::Mermaid);
+    assert_eq!(source_line_of(&svg, "title"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "axis-m"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "curve-ada"), Some(3), "{svg}");
+
+    let sankey = "sankey-beta\nSolar,Grid,60\nGrid,Homes,55\n";
+    let svg = drawn(sankey, Language::Mermaid);
+    assert_eq!(source_line_of(&svg, "node-Solar"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "link-Solar-Grid"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-Homes"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "link-Grid-Homes"), Some(2), "{svg}");
+
+    let treemap = "treemap-beta\n\"Root\"\n  \"Alpha\": 40\n  \"Beta\": 60\n";
+    let svg = drawn(treemap, Language::Mermaid);
+    assert_eq!(source_line_of(&svg, "node-Root"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-Alpha"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-Beta"), Some(3), "{svg}");
+
+    let xy = concat!(
+        "xychart-beta\n",
+        "  title \"Sales\"\n",
+        "  x-axis [jan, feb]\n",
+        "  bar [10, 20]\n",
+        "  line [15, 25]\n",
+    );
+    let svg = drawn(xy, Language::Mermaid);
+    assert_eq!(source_line_of(&svg, "title"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "bar"), Some(3), "{svg}");
+    assert_eq!(source_line_of(&svg, "line"), Some(4), "{svg}");
+
+    // 8. EBNF and Regex (`railroad`).
+    let ebnf = "@startebnf\nalpha = \"a\" ;\nbeta = \"b\" ;\n@endebnf\n";
+    let svg = drawn(ebnf, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "rule-alpha"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "rule-beta"), Some(2), "{svg}");
+
+    let regex = "@startregex\n[a-z]+\n@endregex\n";
+    let svg = drawn(regex, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "rule"), Some(1), "{svg}");
+
+    // 9. JSON (tree and nested) and YAML.
+    let json = concat!(
+        "@startjson\n",
+        "{\n",
+        "  \"name\": \"Ada\",\n",
+        "  \"addr\": {\n",
+        "    \"city\": \"London\"\n",
+        "  }\n",
+        "}\n",
+        "@endjson\n",
+    );
+    let svg = drawn(json, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "json"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "json-addr"), Some(3), "{svg}");
+
+    let json_nested = concat!(
+        "@startjson\n",
+        "skinparam jsonLayout nested\n",
+        "{\n",
+        "  \"addr\": {\n",
+        "    \"city\": \"London\"\n",
+        "  }\n",
+        "}\n",
+        "@endjson\n",
+    );
+    let svg = drawn(json_nested, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "json"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "json-addr"), Some(3), "{svg}");
+
+    let yaml = concat!(
+        "@startyaml\n",
+        "name: Ada\n",
+        "addr:\n",
+        "  city: London\n",
+        "@endyaml\n",
+    );
+    let svg = drawn(yaml, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "json"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "json-addr"), Some(3), "{svg}");
+
+    // 10. DSM table rendered from a fenced Mermaid block with frontmatter title.
+    let fenced_dsm = "```mermaid\n---\ntitle: My DSM\n---\nflowchart LR\n  A --> B\n```\n";
+    let table = omaspec_uml::table::Table {
+        corner: "DSM".into(),
+        columns: vec!["A".into()],
+        rows: vec![],
+        compact: false,
+        frames: vec![],
+    };
+    let svg = omaspec_render::render_dsm_table(fenced_dsm, Language::Mermaid, None, &table)
+        .unwrap()
+        .svg;
+    assert_eq!(source_line_of(&svg, "title"), Some(2), "{svg}");
+}

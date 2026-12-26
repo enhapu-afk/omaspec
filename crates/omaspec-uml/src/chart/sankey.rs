@@ -26,40 +26,54 @@ const CLEAR: f32 = 6.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagram {
     pub title: Option<String>,
+    pub title_line: Option<usize>,
     pub nodes: Vec<String>,
+    pub node_lines: Vec<usize>,
     /// From, to, how much.
     pub flows: Vec<(usize, usize, f64)>,
+    pub flow_lines: Vec<usize>,
 }
 
 /// The sankey of `source`; `None` when it is none this drawer reads, or
 /// its flows run in a circle.
 pub fn from_mermaid(source: &str) -> Option<Diagram> {
     let (title, lines) = body(source, "sankey-beta").or_else(|| body(source, "sankey"))?;
+    let (title, title_line) = title.unzip();
     let mut nodes: Vec<String> = Vec::new();
+    let mut node_lines: Vec<usize> = Vec::new();
     let mut flows = Vec::new();
-    let index = |name: String, nodes: &mut Vec<String>| match nodes.iter().position(|n| *n == name)
-    {
-        Some(at) => at,
-        None => {
-            nodes.push(name);
-            nodes.len() - 1
-        }
-    };
-    for (_, line) in lines {
+    let mut flow_lines = Vec::new();
+    let index =
+        |name: String, no: usize, nodes: &mut Vec<String>, node_lines: &mut Vec<usize>| match nodes
+            .iter()
+            .position(|n| *n == name)
+        {
+            Some(at) => at,
+            None => {
+                nodes.push(name);
+                node_lines.push(no);
+                nodes.len() - 1
+            }
+        };
+    for (no, line) in lines {
         let fields = csv(line)?;
         let [from, to, value] = <[String; 3]>::try_from(fields).ok()?;
         let value = number(&value).filter(|v| *v >= 0.0)?;
-        let from = index(from, &mut nodes);
-        let to = index(to, &mut nodes);
+        let from = index(from, no, &mut nodes, &mut node_lines);
+        let to = index(to, no, &mut nodes, &mut node_lines);
         if from == to {
             return None;
         }
         flows.push((from, to, value));
+        flow_lines.push(no);
     }
     let d = Diagram {
         title,
+        title_line,
         nodes,
+        node_lines,
         flows,
+        flow_lines,
     };
     (!d.flows.is_empty() && columns(&d).is_some()).then_some(d)
 }
@@ -156,7 +170,13 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
         x_of[c + 1] = x_of[c] + NODE + even.max(need + CLEAR);
     }
     let width = x_of[last] + NODE;
-    let top = title(&mut canvas, d.title.as_deref(), look, width / 2.0);
+    let top = title(
+        &mut canvas,
+        d.title.as_deref(),
+        d.title_line,
+        look,
+        width / 2.0,
+    );
     let place: Vec<(f32, f32, f32)> = (0..d.nodes.len())
         .map(|i| (x_of[column[i]], top + down[i].0, down[i].1))
         .collect();
@@ -201,53 +221,61 @@ pub fn draw(d: &Diagram, look: &Look) -> Result<String, Declined> {
             n(x0),
             n(a + w)
         );
-        canvas.part(super::at(&flows, f), |canvas| {
-            canvas.glaze(
-                Layer::Background,
-                &path,
-                (x0, a.min(b), x1, (a + w).max(b + w)),
-                look.color(from),
-                0.4,
-            );
-        });
+        canvas.part_at(
+            super::at(&flows, f),
+            d.flow_lines.get(f).copied(),
+            |canvas| {
+                canvas.glaze(
+                    Layer::Background,
+                    &path,
+                    (x0, a.min(b), x1, (a + w).max(b + w)),
+                    look.color(from),
+                    0.4,
+                );
+            },
+        );
     }
     // The nodes over them, and what they are called.
     for (i, label) in labels.iter().enumerate() {
         let (x, y, h) = place[i];
         let color = look.color(i);
-        canvas.part(super::at(&nodes, i), |canvas| {
-            canvas.rect(
-                Layer::Frames,
-                (x, y, NODE, h.max(1.0)),
-                0.0,
-                Some(color),
-                // Drawn by hand, a node has its line.
-                look.sketch.then(|| crate::svg::Stroke::new(color, 1.0)),
-            );
-            let ly = y + (h - label.height) / 2.0;
-            let (lx, align, from) = if column[i] == last {
-                (
-                    x - LABEL_OFF - LABEL_PAD,
-                    Align::Right,
-                    x - LABEL_OFF - 2.0 * LABEL_PAD - label.width,
-                )
-            } else {
-                (
-                    x + NODE + LABEL_OFF + LABEL_PAD,
-                    Align::Left,
-                    x + NODE + LABEL_OFF,
-                )
-            };
-            // On the page's color, so it reads over the bands under it.
-            canvas.rect(
-                Layer::Bars,
-                (from, ly, label.width + 2.0 * LABEL_PAD, label.height),
-                3.0,
-                Some(look.ground()),
-                None,
-            );
-            canvas.text(Layer::Front, label, (lx, ly), align);
-        });
+        canvas.part_at(
+            super::at(&nodes, i),
+            d.node_lines.get(i).copied(),
+            |canvas| {
+                canvas.rect(
+                    Layer::Frames,
+                    (x, y, NODE, h.max(1.0)),
+                    0.0,
+                    Some(color),
+                    // Drawn by hand, a node has its line.
+                    look.sketch.then(|| crate::svg::Stroke::new(color, 1.0)),
+                );
+                let ly = y + (h - label.height) / 2.0;
+                let (lx, align, from) = if column[i] == last {
+                    (
+                        x - LABEL_OFF - LABEL_PAD,
+                        Align::Right,
+                        x - LABEL_OFF - 2.0 * LABEL_PAD - label.width,
+                    )
+                } else {
+                    (
+                        x + NODE + LABEL_OFF + LABEL_PAD,
+                        Align::Left,
+                        x + NODE + LABEL_OFF,
+                    )
+                };
+                // On the page's color, so it reads over the bands under it.
+                canvas.rect(
+                    Layer::Bars,
+                    (from, ly, label.width + 2.0 * LABEL_PAD, label.height),
+                    3.0,
+                    Some(look.ground()),
+                    None,
+                );
+                canvas.text(Layer::Front, label, (lx, ly), align);
+            },
+        );
     }
     Ok(canvas.finish(10.0, look.page))
 }

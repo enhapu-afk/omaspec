@@ -187,12 +187,12 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
             }
             if lane == 0 {
                 // The left edge: a name no lane's border takes.
-                canvas.part("border", |canvas| {
+                canvas.part_at("border", Some(d.lanes[0].title.line), |canvas| {
                     canvas.line(Layer::Lifelines, (left, lanes_top), (left, bottom), stroke);
                 });
             }
             let border = given.unique(crate::svg::element("border", &name));
-            canvas.part(&border, |canvas| {
+            canvas.part_at(&border, Some(d.lanes[lane].title.line), |canvas| {
                 canvas.line(
                     Layer::Lifelines,
                     (right, lanes_top),

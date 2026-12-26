@@ -455,21 +455,24 @@ fn paint(
     }
     for (index, row) in diagram.rows.iter().enumerate() {
         let Row::Bar(bar) = row else { continue };
-        let mut preds: Vec<(&str, LinkEdge)> =
-            bar.deps.iter().map(|d| (d.from.as_str(), d.edge)).collect();
+        let mut preds: Vec<(&str, LinkEdge, usize)> = bar
+            .deps
+            .iter()
+            .map(|d| (d.from.as_str(), d.edge, d.line))
+            .collect();
         if preds.is_empty()
             && let Some(pred) = bar.link_from.as_deref()
         {
-            preds.push((pred, LinkEdge::End));
+            preds.push((pred, LinkEdge::End, bar.line));
         }
-        for (pred, edge) in preds {
+        for (pred, edge, dep_line) in preds {
             let Some((from_index, from)) = find_bar(diagram, pred) else {
                 continue;
             };
             let y0_top = row_ys[from_index];
             let y1_top = row_ys[index];
             let part = given.unique(crate::svg::link_name(&from.key, &bar.key, ""));
-            canvas.part_at(&part, Some(bar.line), |canvas| {
+            canvas.part_at(&part, Some(dep_line), |canvas| {
                 paint_dep(
                     canvas,
                     skin,

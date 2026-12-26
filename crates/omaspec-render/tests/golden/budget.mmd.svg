@@ -2,44 +2,44 @@
 <rect x="0" y="0" width="658" height="438" fill="#FFFFFF"/>
 <g transform="translate(9,9)">
 <g>
-<g class="node-Engineering" id="node-Engineering">
+<g class="node-Engineering" id="node-Engineering" data-source-line="2">
 <rect x="1" y="1" width="378.65" height="418" rx="3" ry="3" fill="#5B90BD"/>
 </g>
-<g class="node-Platform" id="node-Platform">
+<g class="node-Platform" id="node-Platform" data-source-line="3">
 <rect x="5" y="23" width="212.4" height="314.07" rx="3" ry="3" fill="#8BB0D0"/>
 </g>
-<g class="node-Apps" id="node-Apps">
+<g class="node-Apps" id="node-Apps" data-source-line="4">
 <rect x="219.4" y="23" width="156.25" height="314.07" rx="3" ry="3" fill="#8BB0D0"/>
 </g>
-<g class="node-Data" id="node-Data">
+<g class="node-Data" id="node-Data" data-source-line="5">
 <rect x="5" y="339.07" width="370.65" height="75.93" rx="3" ry="3" fill="#8BB0D0"/>
 </g>
-<g class="node-Operations" id="node-Operations">
+<g class="node-Operations" id="node-Operations" data-source-line="6">
 <rect x="381.65" y="1" width="257.35" height="275.74" rx="3" ry="3" fill="#DF883C"/>
 </g>
-<g class="node-Support" id="node-Support">
+<g class="node-Support" id="node-Support" data-source-line="7">
 <rect x="385.65" y="182.64" width="249.35" height="90.1" rx="3" ry="3" fill="#E8AB76"/>
 </g>
-<g class="node-Infrastructure" id="node-Infrastructure">
+<g class="node-Infrastructure" id="node-Infrastructure" data-source-line="8">
 <rect x="385.65" y="23" width="249.35" height="157.64" rx="3" ry="3" fill="#E8AB76"/>
 </g>
-<g class="node-Marketing" id="node-Marketing">
+<g class="node-Marketing" id="node-Marketing" data-source-line="9">
 <rect x="381.65" y="278.74" width="257.35" height="140.26" rx="3" ry="3" fill="#9F74C0"/>
 </g>
-<g class="node-Events" id="node-Events">
+<g class="node-Events" id="node-Events" data-source-line="10">
 <rect x="529.28" y="300.74" width="105.72" height="114.26" rx="3" ry="3" fill="#BB9DD3"/>
 </g>
-<g class="node-Content" id="node-Content">
+<g class="node-Content" id="node-Content" data-source-line="11">
 <rect x="385.65" y="300.74" width="141.63" height="114.26" rx="3" ry="3" fill="#BB9DD3"/>
 </g>
 </g>
 <g>
-<g class="node-Engineering">
+<g class="node-Engineering" data-source-line="2">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="6" y="15.06" font-size="13" fill="#0F172A" font-weight="bold" textLength="76.45" lengthAdjust="spacing">Engineering</tspan>
 </text>
 </g>
-<g class="node-Platform">
+<g class="node-Platform" data-source-line="3">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="85.25" y="178.13" font-size="13" fill="#0F172A" textLength="51.9" lengthAdjust="spacing">Platform</tspan>
 </text>
@@ -47,7 +47,7 @@
 <tspan x="100.82" y="191.4" font-size="11" fill="#0F172A" textLength="20.76" lengthAdjust="spacing">420</tspan>
 </text>
 </g>
-<g class="node-Apps">
+<g class="node-Apps" data-source-line="4">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="281.66" y="178.13" font-size="13" fill="#0F172A" textLength="31.75" lengthAdjust="spacing">Apps</tspan>
 </text>
@@ -55,7 +55,7 @@
 <tspan x="288.42" y="191.4" font-size="11" fill="#0F172A" textLength="18.22" lengthAdjust="spacing">310</tspan>
 </text>
 </g>
-<g class="node-Data">
+<g class="node-Data" data-source-line="5">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="176.2" y="375.13" font-size="13" fill="#0F172A" textLength="28.25" lengthAdjust="spacing">Data</tspan>
 </text>
@@ -63,12 +63,12 @@
 <tspan x="181.21" y="388.4" font-size="11" fill="#0F172A" textLength="18.23" lengthAdjust="spacing">180</tspan>
 </text>
 </g>
-<g class="node-Operations">
+<g class="node-Operations" data-source-line="6">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="386.65" y="15.06" font-size="13" fill="#0F172A" font-weight="bold" textLength="70.43" lengthAdjust="spacing">Operations</tspan>
 </text>
 </g>
-<g class="node-Support">
+<g class="node-Support" data-source-line="7">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="485.89" y="225.79" font-size="13" fill="#0F172A" textLength="48.88" lengthAdjust="spacing">Support</tspan>
 </text>
@@ -76,7 +76,7 @@
 <tspan x="501.36" y="239.06" font-size="11" fill="#0F172A" textLength="17.94" lengthAdjust="spacing">150</tspan>
 </text>
 </g>
-<g class="node-Infrastructure">
+<g class="node-Infrastructure" data-source-line="8">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="468.48" y="99.92" font-size="13" fill="#0F172A" textLength="83.69" lengthAdjust="spacing">Infrastructure</tspan>
 </text>
@@ -84,12 +84,12 @@
 <tspan x="500.09" y="113.19" font-size="11" fill="#0F172A" textLength="20.47" lengthAdjust="spacing">260</tspan>
 </text>
 </g>
-<g class="node-Marketing">
+<g class="node-Marketing" data-source-line="9">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="386.65" y="292.81" font-size="13" fill="#0F172A" font-weight="bold" textLength="64.84" lengthAdjust="spacing">Marketing</tspan>
 </text>
 </g>
-<g class="node-Events">
+<g class="node-Events" data-source-line="10">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="561.39" y="355.97" font-size="13" fill="#0F172A" textLength="41.5" lengthAdjust="spacing">Events</tspan>
 </text>
@@ -97,7 +97,7 @@
 <tspan x="575.26" y="369.24" font-size="11" fill="#0F172A" textLength="13.76" lengthAdjust="spacing">90</tspan>
 </text>
 </g>
-<g class="node-Content">
+<g class="node-Content" data-source-line="11">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="432.1" y="355.97" font-size="13" fill="#0F172A" textLength="48.74" lengthAdjust="spacing">Content</tspan>
 </text>

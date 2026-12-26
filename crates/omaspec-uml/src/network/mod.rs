@@ -45,8 +45,8 @@ pub struct Network {
     pub color: Option<Color>,
     /// `width = full`: across the whole picture.
     pub full: bool,
-    /// The servers on it, with the address each has there.
-    pub members: Vec<(usize, Option<String>)>,
+    /// The servers on it, with the address each has there and its source line.
+    pub members: Vec<(usize, Option<String>, usize)>,
     pub line: usize,
 }
 

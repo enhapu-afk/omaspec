@@ -558,7 +558,7 @@ impl Builder {
                 offset: 0,
             });
         }
-        push_dep(task, pred.clone(), super::LinkEdge::End);
+        push_dep(task, pred.clone(), super::LinkEdge::End, no);
         task.link_from = Some(pred);
         Ok(())
     }
@@ -832,10 +832,9 @@ fn set_duration(task: &mut Task, days: i64, no: usize) -> Result<(), Declined> {
     Ok(())
 }
 
-fn push_dep(task: &mut Task, from: String, edge: super::LinkEdge) {
-    let dep = super::Dep { from, edge };
-    if !task.deps.contains(&dep) {
-        task.deps.push(dep);
+fn push_dep(task: &mut Task, from: String, edge: super::LinkEdge, line: usize) {
+    if !task.deps.iter().any(|d| d.from == from && d.edge == edge) {
+        task.deps.push(super::Dep { from, edge, line });
     }
 }
 
@@ -851,7 +850,7 @@ fn set_start(task: &mut Task, anchor: Anchor, no: usize) -> Result<(), Declined>
             Edge::Start => super::LinkEdge::Start,
             Edge::End => super::LinkEdge::End,
         };
-        push_dep(task, key.clone(), link_edge);
+        push_dep(task, key.clone(), link_edge, no);
     }
     task.start = Some(anchor);
     Ok(())
@@ -877,7 +876,7 @@ fn push_happens(task: &mut Task, anchor: Anchor, no: usize) -> Result<(), Declin
             Edge::Start => super::LinkEdge::Start,
             Edge::End => super::LinkEdge::End,
         };
-        push_dep(task, key.clone(), link_edge);
+        push_dep(task, key.clone(), link_edge, no);
     }
     task.milestone = true;
     task.happens.push(anchor);

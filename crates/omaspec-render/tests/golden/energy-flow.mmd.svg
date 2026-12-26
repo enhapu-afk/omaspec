@@ -2,136 +2,136 @@
 <rect x="0" y="0" width="660" height="435" fill="#FFFFFF"/>
 <g transform="translate(10,10)">
 <g>
-<g class="link-Solar-Grid" id="link-Solar-Grid">
+<g class="link-Solar-Grid" id="link-Solar-Grid" data-source-line="5">
 <path d="M12 34.95C110.67 34.95 110.67 34.95 209.33 34.95L209.33 197.41C110.67 197.41 110.67 197.41 12 197.41Z" fill="#3E7CB1" fill-opacity="0.4"/>
 </g>
-<g class="link-Wind-Grid" id="link-Wind-Grid">
+<g class="link-Wind-Grid" id="link-Wind-Grid" data-source-line="6">
 <path d="M12 211.41C110.67 211.41 110.67 197.41 209.33 197.41L209.33 305.72C110.67 305.72 110.67 319.72 12 319.72Z" fill="#8E5BB5" fill-opacity="0.4"/>
 </g>
-<g class="link-Gas-Grid" id="link-Gas-Grid">
+<g class="link-Gas-Grid" id="link-Gas-Grid" data-source-line="7">
 <path d="M12 333.72C110.67 333.72 110.67 305.72 209.33 305.72L209.33 386.95C110.67 386.95 110.67 414.95 12 414.95Z" fill="#3A9A4A" fill-opacity="0.4"/>
 </g>
-<g class="link-Grid-Homes" id="link-Grid-Homes">
+<g class="link-Grid-Homes" id="link-Grid-Homes" data-source-line="8">
 <path d="M221.33 34.95C320 34.95 320 34.95 418.67 34.95L418.67 183.88C320 183.88 320 183.88 221.33 183.88Z" fill="#D9731A" fill-opacity="0.4"/>
 </g>
-<g class="link-Grid-Industry" id="link-Grid-Industry">
+<g class="link-Grid-Industry" id="link-Grid-Industry" data-source-line="9">
 <path d="M221.33 183.88C320 183.88 320 197.88 418.67 197.88L418.67 333.26C320 333.26 320 319.26 221.33 319.26Z" fill="#D9731A" fill-opacity="0.4"/>
 </g>
-<g class="link-Grid-Losses" id="link-Grid-Losses">
+<g class="link-Grid-Losses" id="link-Grid-Losses" data-source-line="10">
 <path d="M221.33 319.26C320 319.26 320 347.26 418.67 347.26L418.67 414.95C320 414.95 320 386.95 221.33 386.95Z" fill="#D9731A" fill-opacity="0.4"/>
 </g>
-<g class="link-Industry-Products" id="link-Industry-Products">
+<g class="link-Industry-Products" id="link-Industry-Products" data-source-line="11">
 <path d="M430.67 197.88C529.33 197.88 529.33 34.95 628 34.95L628 137.84C529.33 137.84 529.33 300.77 430.67 300.77Z" fill="#B8860B" fill-opacity="0.4"/>
 </g>
-<g class="link-Industry-Heat" id="link-Industry-Heat">
+<g class="link-Industry-Heat" id="link-Industry-Heat" data-source-line="12">
 <path d="M430.67 300.77C529.33 300.77 529.33 151.84 628 151.84L628 184.34C529.33 184.34 529.33 333.26 430.67 333.26Z" fill="#B8860B" fill-opacity="0.4"/>
 </g>
 </g>
 <g>
-<g class="node-Solar" id="node-Solar">
+<g class="node-Solar" id="node-Solar" data-source-line="5">
 <rect x="0" y="34.95" width="12" height="162.46" fill="#3E7CB1"/>
 </g>
-<g class="node-Grid" id="node-Grid">
+<g class="node-Grid" id="node-Grid" data-source-line="5">
 <rect x="209.33" y="34.95" width="12" height="352" fill="#D9731A"/>
 </g>
-<g class="node-Wind" id="node-Wind">
+<g class="node-Wind" id="node-Wind" data-source-line="6">
 <rect x="0" y="211.41" width="12" height="108.31" fill="#8E5BB5"/>
 </g>
-<g class="node-Gas" id="node-Gas">
+<g class="node-Gas" id="node-Gas" data-source-line="7">
 <rect x="0" y="333.72" width="12" height="81.23" fill="#3A9A4A"/>
 </g>
-<g class="node-Homes" id="node-Homes">
+<g class="node-Homes" id="node-Homes" data-source-line="8">
 <rect x="418.67" y="34.95" width="12" height="148.92" fill="#C9508A"/>
 </g>
-<g class="node-Industry" id="node-Industry">
+<g class="node-Industry" id="node-Industry" data-source-line="9">
 <rect x="418.67" y="197.88" width="12" height="135.38" fill="#B8860B"/>
 </g>
-<g class="node-Losses" id="node-Losses">
+<g class="node-Losses" id="node-Losses" data-source-line="10">
 <rect x="418.67" y="347.26" width="12" height="67.69" fill="#2A9A93"/>
 </g>
-<g class="node-Products" id="node-Products">
+<g class="node-Products" id="node-Products" data-source-line="11">
 <rect x="628" y="34.95" width="12" height="102.89" fill="#D64550"/>
 </g>
-<g class="node-Heat" id="node-Heat">
+<g class="node-Heat" id="node-Heat" data-source-line="12">
 <rect x="628" y="151.84" width="12" height="32.49" fill="#7F7F7F"/>
 </g>
 </g>
 <g>
-<g class="node-Solar">
+<g class="node-Solar" data-source-line="5">
 <rect x="15" y="108.62" width="57.4" height="15.13" rx="3" ry="3" fill="#FFFFFF"/>
 </g>
-<g class="node-Grid">
+<g class="node-Grid" data-source-line="5">
 <rect x="224.33" y="203.39" width="56.87" height="15.13" rx="3" ry="3" fill="#FFFFFF"/>
 </g>
-<g class="node-Wind">
+<g class="node-Wind" data-source-line="6">
 <rect x="15" y="258" width="57.84" height="15.13" rx="3" ry="3" fill="#FFFFFF"/>
 </g>
-<g class="node-Gas">
+<g class="node-Gas" data-source-line="7">
 <rect x="15" y="366.77" width="49.76" height="15.13" rx="3" ry="3" fill="#FFFFFF"/>
 </g>
-<g class="node-Homes">
+<g class="node-Homes" data-source-line="8">
 <rect x="433.67" y="101.85" width="68.36" height="15.13" rx="3" ry="3" fill="#FFFFFF"/>
 </g>
-<g class="node-Industry">
+<g class="node-Industry" data-source-line="9">
 <rect x="433.67" y="258" width="75.69" height="15.13" rx="3" ry="3" fill="#FFFFFF"/>
 </g>
-<g class="node-Losses">
+<g class="node-Losses" data-source-line="10">
 <rect x="433.67" y="373.54" width="68.61" height="15.13" rx="3" ry="3" fill="#FFFFFF"/>
 </g>
-<g class="node-Products">
+<g class="node-Products" data-source-line="11">
 <rect x="544.09" y="78.83" width="80.91" height="15.13" rx="3" ry="3" fill="#FFFFFF"/>
 </g>
-<g class="node-Heat">
+<g class="node-Heat" data-source-line="12">
 <rect x="573.33" y="160.52" width="51.67" height="15.13" rx="3" ry="3" fill="#FFFFFF"/>
 </g>
 </g>
 <g>
-<g class="title" id="title">
+<g class="title" id="title" data-source-line="1">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="217.28" y="16.7" font-size="18" fill="#0F172A" font-weight="bold" textLength="205.43" lengthAdjust="spacing">Where the energy goes</tspan>
 </text>
 </g>
-<g class="node-Solar">
+<g class="node-Solar" data-source-line="5">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="18" y="120.68" font-size="13" fill="#0F172A" textLength="51.4" lengthAdjust="spacing">Solar 60</tspan>
 </text>
 </g>
-<g class="node-Grid">
+<g class="node-Grid" data-source-line="5">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="227.33" y="215.45" font-size="13" fill="#0F172A" textLength="50.87" lengthAdjust="spacing">Grid 130</tspan>
 </text>
 </g>
-<g class="node-Wind">
+<g class="node-Wind" data-source-line="6">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="18" y="270.07" font-size="13" fill="#0F172A" textLength="51.84" lengthAdjust="spacing">Wind 40</tspan>
 </text>
 </g>
-<g class="node-Gas">
+<g class="node-Gas" data-source-line="7">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="18" y="378.83" font-size="13" fill="#0F172A" textLength="43.76" lengthAdjust="spacing">Gas 30</tspan>
 </text>
 </g>
-<g class="node-Homes">
+<g class="node-Homes" data-source-line="8">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="436.67" y="113.91" font-size="13" fill="#0F172A" textLength="62.36" lengthAdjust="spacing">Homes 55</tspan>
 </text>
 </g>
-<g class="node-Industry">
+<g class="node-Industry" data-source-line="9">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="436.67" y="270.07" font-size="13" fill="#0F172A" textLength="69.69" lengthAdjust="spacing">Industry 50</tspan>
 </text>
 </g>
-<g class="node-Losses">
+<g class="node-Losses" data-source-line="10">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="436.67" y="385.6" font-size="13" fill="#0F172A" textLength="62.61" lengthAdjust="spacing">Losses 25</tspan>
 </text>
 </g>
-<g class="node-Products">
+<g class="node-Products" data-source-line="11">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="547.09" y="90.9" font-size="13" fill="#0F172A" textLength="74.91" lengthAdjust="spacing">Products 38</tspan>
 </text>
 </g>
-<g class="node-Heat">
+<g class="node-Heat" data-source-line="12">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, DejaVu Sans, Liberation Sans, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji" xml:space="preserve">
 <tspan x="576.33" y="172.59" font-size="13" fill="#0F172A" textLength="45.67" lengthAdjust="spacing">Heat 12</tspan>
 </text>

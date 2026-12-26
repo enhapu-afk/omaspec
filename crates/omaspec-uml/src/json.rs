@@ -209,6 +209,7 @@ pub struct Value {
     pub highlight: bool,
     pub highlight_class: Option<String>,
     pub folded: bool,
+    pub line: usize,
 }
 
 /// JSON values. A number keeps the spelling from the source.
@@ -223,12 +224,13 @@ pub enum Kind {
 }
 
 impl Value {
-    fn new(kind: Kind) -> Value {
+    fn at(kind: Kind, line: usize) -> Value {
         Value {
             kind,
             highlight: false,
             highlight_class: None,
             folded: false,
+            line,
         }
     }
 
@@ -618,14 +620,15 @@ impl<'a> In<'a> {
 
     fn value(&mut self, depth: u32) -> Result<Value, Declined> {
         self.skip_ws();
+        let line = self.line_no();
         match self.peek() {
             Some('{') => self.object(depth),
             Some('[') => self.array(depth),
-            Some('"') => Ok(Value::new(Kind::String(self.string()?))),
-            Some('t') if self.eat_word("true") => Ok(Value::new(Kind::Bool(true))),
-            Some('f') if self.eat_word("false") => Ok(Value::new(Kind::Bool(false))),
-            Some('n') if self.eat_word("null") => Ok(Value::new(Kind::Null)),
-            Some('-' | '0'..='9') => Ok(Value::new(Kind::Number(self.number()?))),
+            Some('"') => Ok(Value::at(Kind::String(self.string()?), line)),
+            Some('t') if self.eat_word("true") => Ok(Value::at(Kind::Bool(true), line)),
+            Some('f') if self.eat_word("false") => Ok(Value::at(Kind::Bool(false), line)),
+            Some('n') if self.eat_word("null") => Ok(Value::at(Kind::Null, line)),
+            Some('-' | '0'..='9') => Ok(Value::at(Kind::Number(self.number()?), line)),
             _ => Err(self.bad()),
         }
     }
@@ -634,6 +637,7 @@ impl<'a> In<'a> {
         if depth >= NEST_LIMIT {
             return Err(self.deep());
         }
+        let line = self.line_no();
         self.bump();
         let mut rows = Vec::new();
         loop {
@@ -659,13 +663,14 @@ impl<'a> In<'a> {
             }
             return Err(self.bad());
         }
-        Ok(Value::new(Kind::Object(rows)))
+        Ok(Value::at(Kind::Object(rows), line))
     }
 
     fn array(&mut self, depth: u32) -> Result<Value, Declined> {
         if depth >= NEST_LIMIT {
             return Err(self.deep());
         }
+        let line = self.line_no();
         self.bump();
         let mut items = Vec::new();
         loop {
@@ -683,7 +688,7 @@ impl<'a> In<'a> {
             }
             return Err(self.bad());
         }
-        Ok(Value::new(Kind::Array(items)))
+        Ok(Value::at(Kind::Array(items), line))
     }
 
     fn string(&mut self) -> Result<String, Declined> {

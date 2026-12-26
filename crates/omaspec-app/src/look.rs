@@ -565,7 +565,9 @@ pub fn render_map(
     }
     let mut painted = omaspec_render::Atlas::clone(&atlas);
     for entry in &mut painted.diagrams {
-        entry.source = apply(&entry.source, entry.language, skin).0;
+        let (shown, shift) = apply(&entry.source, entry.language, skin);
+        entry.source = shown;
+        entry.shift = shift.map(LineShift::entry_shift);
     }
     let look = apply(MAP_SKIN, Language::PlantUml, skin).0;
     renderer.render_map(&painted, folder, &look)
@@ -584,6 +586,15 @@ pub struct LineShift {
 }
 
 impl LineShift {
+    /// Converts to the shift recorded on an atlas tile [`omaspec_render::Entry`].
+    pub fn entry_shift(self) -> omaspec_render::EntryShift {
+        omaspec_render::EntryShift {
+            at: self.at,
+            added: self.added,
+            replaced: self.replaced,
+        }
+    }
+
     /// The file line for rendered line `rendered`. `None` when that line
     /// is part of the pack.
     pub fn file_line(self, rendered: usize) -> Option<usize> {

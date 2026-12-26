@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="387" height="159" viewBox="0 0 387 159" data-omaspec="named">
 <g transform="translate(10,10)">
 <g>
-<g class="rule" id="rule">
+<g class="rule" id="rule" data-source-line="2">
 <line x1="8" y1="85.86" x2="22" y2="85.86" fill="none" stroke="#000000" stroke-width="1.2"/>
 <line x1="22" y1="85.86" x2="42" y2="85.86" fill="none" stroke="#000000" stroke-width="1.2"/>
 <line x1="78.53" y1="85.86" x2="98.53" y2="85.86" fill="none" stroke="#000000" stroke-width="1.2"/>
@@ -20,7 +20,7 @@
 </g>
 </g>
 <g>
-<g class="rule">
+<g class="rule" data-source-line="2">
 <ellipse cx="4" cy="85.86" rx="4" ry="4" fill="#FFFFFF" stroke="#000000" stroke-width="1.2"/>
 <rect x="42" y="32.97" width="36.53" height="105.78" fill="#FFFFFF" stroke="#000000" stroke-width="1" stroke-dasharray="3,2"/>
 <line x1="45" y1="50.94" x2="75.53" y2="50.94" fill="none" stroke="#000000" stroke-width="0.5"/>
@@ -40,7 +40,7 @@
 </g>
 </g>
 <g>
-<g class="rule">
+<g class="rule" data-source-line="2">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="50.82" y="48.1" font-size="12" fill="#000000" textLength="18.89" lengthAdjust="spacing">a-z</tspan>
 </text>

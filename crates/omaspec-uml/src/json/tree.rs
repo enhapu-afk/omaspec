@@ -37,6 +37,7 @@ const HEAD: f32 = 8.0;
 struct Card {
     /// Where it is in the value, from the top; empty for the top.
     path: Vec<String>,
+    line: usize,
     column: usize,
     rows: Vec<Row>,
     key_w: f32,
@@ -97,6 +98,7 @@ fn build(
     let index = cards.len();
     cards.push(Card {
         path: path.clone(),
+        line: value.line,
         column,
         rows: Vec::new(),
         key_w: 0.0,
@@ -233,7 +235,7 @@ fn paint_card(
         .get(card.column)
         .copied()
         .unwrap_or(card.x + card.width);
-    let arrows = canvas.part(&part_of(&card.path), |canvas| {
+    let arrows = canvas.part_at(&part_of(&card.path), Some(card.line), |canvas| {
         paint_rows(canvas, look, card, fonts, &mut map.places)
     });
     for (from, child) in arrows {

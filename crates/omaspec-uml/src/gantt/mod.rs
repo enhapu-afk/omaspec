@@ -217,4 +217,5 @@ pub enum LinkEdge {
 pub struct Dep {
     pub from: String,
     pub edge: LinkEdge,
+    pub line: usize,
 }

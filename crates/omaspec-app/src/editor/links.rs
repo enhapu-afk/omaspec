@@ -119,10 +119,9 @@ impl App {
             }
             _ => entry.clone(),
         };
-        themed.source = self
-            .diagram_source_in(Some(root), &themed.source, themed.language)
-            .0
-            .to_string();
+        let (shown, pending) = self.diagram_source_in(Some(root), &themed.source, themed.language);
+        themed.source = shown.to_string();
+        themed.shift = pending.map(|p| p.shift.entry_shift());
         themed
     }
 

@@ -1267,9 +1267,11 @@ and `_` (`Order parts` is `Order_20_parts`); a name given twice takes `-2`. The 
 source gives the same ids on every render, and renaming an element in the source renames
 its id. `--id-prefix door-` starts every id and class with `door-`, so two pictures share
 none on one page. Every element group whose source line is known also carries
-`data-source-line="<n>"` (zero-based line in the original file, preserved across `--look`
-and `--id-prefix`), so external tools can map duplicate labels and textless shapes such as
-`fork`/`end fork` bars back to their exact source line.
+`data-source-line="<n>"` (zero-based line in the diagram file, or in the fenced block when
+rendering multi-block Markdown, preserved across `--look` and `--id-prefix`; `--text-as-paths`
+re-serializes through `usvg` and strips `class` and `data-source-line`), so external tools can
+map duplicate labels and textless shapes such as `fork`/`end fork` bars back to their exact
+source line.
 
 | Kind | Its ids |
 |---|---|

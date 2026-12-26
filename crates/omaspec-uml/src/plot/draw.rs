@@ -418,7 +418,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
             .style
             .line
             .map(|c| Stroke::new(c, s.style.thickness.unwrap_or(1.0)));
-        canvas.part(part(k), |canvas| {
+        canvas.part_at(part(k), Some(s.series.line), |canvas| {
             canvas.polygon(Layer::Frames, &outline, Some(s.color), stroke);
         });
     }
@@ -427,7 +427,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     for (k, (s, lane)) in drawn.iter().zip(&lanes).enumerate() {
         let Some((lane, of)) = lane else { continue };
         let scale = scale_of(s.series);
-        canvas.part(part(k), |canvas| {
+        canvas.part_at(part(k), Some(s.series.line), |canvas| {
             for (i, span) in s.spans.iter().enumerate() {
                 let from = if d.stacked { span.0 } else { scale.base() };
                 let (c0, c1) = bar_span(i, *lane, *of);
@@ -460,7 +460,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         let scale = scale_of(s.series);
         let points = series_points(s, scale, &place_of, &pos);
         let width = s.style.thickness.unwrap_or(LINE);
-        canvas.part(part(k), |canvas| {
+        canvas.part_at(part(k), Some(s.series.line), |canvas| {
             canvas.polyline(Layer::Lines, &points, Stroke::new(s.color, width));
         });
     }
@@ -472,7 +472,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         let scale = scale_of(s.series);
         let shape = s.style.shape.unwrap_or(Shape::Circle);
         let size = s.style.size.unwrap_or(MARKER);
-        canvas.part(part(k), |canvas| {
+        canvas.part_at(part(k), Some(s.series.line), |canvas| {
             for point in series_points(s, scale, &place_of, &pos) {
                 marker(canvas, Layer::Lines, point, shape, size, s.color);
             }
@@ -482,7 +482,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     for (k, s) in drawn.iter().enumerate().filter(|(_, s)| s.series.labels) {
         let scale = scale_of(s.series);
         let lanes = lanes_of(&lanes, &drawn, s);
-        canvas.part(part(k), |canvas| {
+        canvas.part_at(part(k), Some(s.series.line), |canvas| {
             for (i, span) in s.spans.iter().enumerate() {
                 let value = span.1
                     - if s.series.kind == Kind::Area || d.stacked && lanes.is_some() {
