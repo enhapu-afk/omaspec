@@ -74,6 +74,7 @@ struct Scope {
 struct Builder {
     stack: Vec<Scope>,
     frame: Frame,
+    names: Vec<crate::Mention>,
 }
 
 impl Builder {
@@ -90,7 +91,16 @@ impl Builder {
                 place: Place::Top,
             }],
             frame: Frame::default(),
+            names: Vec::new(),
         }
+    }
+
+    fn scope_place(&self) -> Vec<(String, usize)> {
+        self.stack
+            .iter()
+            .skip(1)
+            .map(|scope| (scope.name.clone(), 0))
+            .collect()
     }
 
     fn scope(&mut self) -> &mut Scope {
@@ -153,6 +163,9 @@ impl Builder {
             (name.to_owned(), rest)
         };
         let name = name.to_owned();
+        let place = self.scope_place();
+        self.names
+            .push(crate::Mention::declared(&name, &label, no).within(&place));
         match brace_of(rest) {
             Brace::Bad if rest.trim_start().starts_with('{') => {
                 Err(fail(no, "a block's ports go on their own lines"))
@@ -223,6 +236,9 @@ impl Builder {
             return Err(fail(no, format!("`{name}` is already a signal")));
         }
         let port = Port { name, line: no };
+        let place = self.scope_place();
+        self.names
+            .push(crate::Mention::declared(&port.name, "", no).within(&place));
         if input {
             self.scope().inputs.push(port);
         } else {
@@ -233,16 +249,22 @@ impl Builder {
 
     fn port(&mut self, rest: &str, no: usize, input: bool) -> Result<(), Declined> {
         let name = port_name(rest, no, input)?;
-        let block = self.scope();
-        if block.inputs.iter().any(|p| p.name == name)
-            || block.outputs.iter().any(|p| p.name == name)
         {
-            return Err(fail(
-                no,
-                format!("`{name}` is already a port of `{}`", block.name),
-            ));
+            let block = self.scope();
+            if block.inputs.iter().any(|p| p.name == name)
+                || block.outputs.iter().any(|p| p.name == name)
+            {
+                return Err(fail(
+                    no,
+                    format!("`{name}` is already a port of `{}`", block.name),
+                ));
+            }
         }
+        let place = self.scope_place();
+        self.names
+            .push(crate::Mention::declared(&name, "", no).within(&place));
         let port = Port { name, line: no };
+        let block = self.scope();
         if input {
             block.inputs.push(port);
         } else {
@@ -272,6 +294,15 @@ impl Builder {
     }
 
     fn resolve(&mut self, raw: Raw, side: Side, no: usize) -> Result<End, Declined> {
+        let place = self.scope_place();
+        match &raw {
+            Raw::Bare(name) => self
+                .names
+                .push(crate::Mention::used(name, no).within(&place)),
+            Raw::Port { block, .. } => self
+                .names
+                .push(crate::Mention::used(block, no).within(&place)),
+        }
         match raw {
             Raw::Bare(name) => self.resolve_bare(name, side, no),
             Raw::Port { block, port } => self.resolve_port(block, port, side, no),
@@ -387,6 +418,7 @@ impl Builder {
             blocks: root.blocks,
             wires: root.wires,
             frame: self.frame,
+            names: self.names,
         })
     }
 }

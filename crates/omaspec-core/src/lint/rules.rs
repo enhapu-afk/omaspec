@@ -76,7 +76,11 @@ pub const RULES: &[Rule] = &[
     ),
     rule(
         "undeclared-participant",
-        Where("the name is written once on its line"),
+        Where("one declared participant is near it and the name is written once on its line"),
+    ),
+    rule(
+        "undeclared-node",
+        Where("one declared name is near it and the name is written once on its line"),
     ),
     rule(
         "unused-participant",

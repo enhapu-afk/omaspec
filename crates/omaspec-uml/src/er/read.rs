@@ -97,6 +97,7 @@ pub(super) struct Chart {
     pub(super) index: HashMap<String, usize>,
     pub(super) relations: Vec<Relation>,
     pub(super) open: Option<usize>,
+    pub(super) names: Vec<crate::Mention>,
 }
 
 impl Chart {
@@ -110,6 +111,7 @@ impl Chart {
             index: HashMap::new(),
             relations: Vec::new(),
             open: None,
+            names: Vec::new(),
         }
     }
 
@@ -173,7 +175,9 @@ impl Chart {
         if text.contains('{') {
             return self.open_entity(text, line);
         }
-        if entity_ref(text).is_some() {
+        if let Some((key, label)) = entity_ref(text) {
+            self.names
+                .push(crate::Mention::declared(&key, &label, line));
             self.ensure(text, line)?;
             return Ok(());
         }
@@ -191,12 +195,14 @@ impl Chart {
             });
         };
         let head = head.trim();
-        if entity_ref(head).is_none() {
+        let Some((key, label)) = entity_ref(head) else {
             return Err(Reason {
                 line,
                 what: "an entity",
             });
-        }
+        };
+        self.names
+            .push(crate::Mention::declared(&key, &label, line));
         let entity = self.ensure(head, line)?;
         let (body, closes) = split_close(tail.trim());
         if !body.is_empty() {
@@ -275,12 +281,16 @@ impl Chart {
         })?;
         // A token that is not a cardinality and not an entity name is one
         // relationship this reader does not draw, not a broken entity.
-        if entity_ref(left_name).is_none() || entity_ref(right_name).is_none() {
+        let (Some((left_key, _)), Some((right_key, _))) =
+            (entity_ref(left_name), entity_ref(right_name))
+        else {
             return Err(Reason {
                 line,
                 what: "a relationship",
             });
-        }
+        };
+        self.names.push(crate::Mention::used(&left_key, line));
+        self.names.push(crate::Mention::used(&right_key, line));
         let from = self.ensure(left_name, line)?;
         let to = self.ensure(right_name, line)?;
         self.relations.push(Relation {
@@ -301,13 +311,20 @@ impl Chart {
         let mut parts = text.splitn(2, char::is_whitespace);
         let name = parts.next().unwrap_or("").trim();
         let rest = parts.next().unwrap_or("").trim();
-        if name.is_empty() || rest.is_empty() || entity_ref(name).is_none() {
+        let Some((key, _)) = entity_ref(name) else {
+            return Err(Reason {
+                line,
+                what: "a style",
+            });
+        };
+        if rest.is_empty() {
             return Err(Reason {
                 line,
                 what: "a style",
             });
         }
         let paint = paint_style(rest, line)?;
+        self.names.push(crate::Mention::used(&key, line));
         let entity = self.ensure(name, line)?;
         let slot = &mut self.entities[entity];
         if let Some(fill) = paint.fill {
@@ -342,6 +359,7 @@ impl Chart {
             entities: self.entities,
             relations: self.relations,
             look: Look::default(),
+            names: self.names,
         })
     }
 }

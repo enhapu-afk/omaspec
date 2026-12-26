@@ -251,6 +251,19 @@ impl Parser {
                     return Err(Declined::at(no, format!("`{name}` is not an element")));
                 }
             }
+            let mention_target = if self.separator.as_deref() != Some("::")
+                && !keyed
+                && self.find_by(name, Lookup::Key).is_none()
+            {
+                name.rsplit_once("::").map_or(name, |(element, _)| element)
+            } else {
+                name
+            };
+            if !mention_target.starts_with(UNNAMED) {
+                let place = self.place();
+                self.mentions
+                    .push(crate::Mention::used(mention_target, no).within(&place));
+            }
             let (body, next) = if let Some(text) = inline {
                 (text_at(text, no), at + 1)
             } else {
@@ -333,6 +346,11 @@ impl Parser {
             ));
         }
         self.recent = Recent::Note;
+        if !key.starts_with(UNNAMED) {
+            let place = self.place();
+            self.mentions
+                .push(crate::Mention::declared(key, "", line).within(&place));
+        }
         let here = self.here();
         let index = self.container(&here).nodes.len();
         self.container_mut(&here).nodes.push(Element {

@@ -173,6 +173,20 @@ impl Parser {
                 raw.label = element;
             }
         }
+        let place = self.place();
+        for raw in [&rel.from, &rel.to] {
+            if let Some((a, b)) = raw.pair() {
+                self.mentions
+                    .push(crate::Mention::used(a, line).within(&place));
+                self.mentions
+                    .push(crate::Mention::used(b, line).within(&place));
+            } else if !(raw.shape == Some(Shape::Lollipop) && raw.key.contains("()"))
+                && !raw.key.starts_with(UNNAMED)
+            {
+                self.mentions
+                    .push(crate::Mention::used(&raw.key, line).within(&place));
+            }
+        }
         // A short name finds its class where the line stands, as PlantUML
         // reads it: a `C` declared later is not the line's.
         let here = self.here();
@@ -248,6 +262,11 @@ impl Parser {
         member: Member,
         line: usize,
     ) -> Result<(), Declined> {
+        let place = self.place();
+        if !name.key.starts_with(UNNAMED) {
+            self.mentions
+                .push(crate::Mention::used(&name.key, line).within(&place));
+        }
         let home = self.here();
         let path = self.ensure(&name, &home, line, false)?;
         self.named_by_line(&name, Some(&path));

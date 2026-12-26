@@ -163,6 +163,8 @@ pub struct Doc {
     /// The state machines of its project, which a sequence diagram is
     /// checked against.
     pub specs: Arc<Specs>,
+    /// Opt-in lint options from its project's `omaspec-project.toml`.
+    pub lint_options: omaspec_core::lint::Options,
     /// Its path in its project and the paths of the project's diagrams
     /// without their extensions, which the links it writes are held
     /// against; `None` outside a project.
@@ -286,6 +288,12 @@ impl Doc {
         editor.set_motion(look.motion);
         editor.set_word_wrap(look.word_wrap);
         let views = look.views;
+        let lint_options = path
+            .as_deref()
+            .and_then(|p| omaspec_render::Place::of(p, None))
+            .map_or_else(omaspec_core::lint::Options::default, |place| {
+                crate::project::lint_options(&place.root)
+            });
         let mut doc = Self {
             key,
             editor,
@@ -301,6 +309,7 @@ impl Doc {
             drawn_findings: Vec::new(),
             kind: None,
             specs: Arc::default(),
+            lint_options,
             links: None,
             outline: Vec::new(),
             paper: Paper::editable(),
@@ -743,7 +752,12 @@ impl Doc {
         if changed {
             self.set_language(language);
         }
-        self.findings = omaspec_model::findings_with(&text, self.language, &self.specs);
+        self.findings = omaspec_model::findings_with_options(
+            &text,
+            self.language,
+            &self.specs,
+            self.lint_options,
+        );
         self.findings.extend(self.gone_links(&text, self.language));
         self.findings.extend(self.drawn_findings.iter().cloned());
         self.findings.sort_by_key(|f| f.line);
@@ -791,7 +805,12 @@ impl Doc {
         let mut folds = Vec::new();
         for block in blocks.iter() {
             let masked = markdown::masked(&text, block);
-            let mut found = omaspec_model::findings_with(&masked, block.language, &self.specs);
+            let mut found = omaspec_model::findings_with_options(
+                &masked,
+                block.language,
+                &self.specs,
+                self.lint_options,
+            );
             // A line a fix puts in at the diagram's end goes before the
             // fence that closes the block, not to the document's end.
             let last = block.lines.end - usize::from(block.closed);

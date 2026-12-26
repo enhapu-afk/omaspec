@@ -436,7 +436,18 @@ fn unsaid(lint: &[Finding], checked: Vec<Finding>, read: bool) -> Vec<Finding> {
 /// Every finding for `code`, also against the state machines of the
 /// project it belongs to (`specs`), in line order.
 pub fn findings_with(code: &str, lang: Language, specs: &Specs) -> Vec<Finding> {
-    let mut all = lint::lint(code, lang);
+    findings_with_options(code, lang, specs, lint::Options::default())
+}
+
+/// Every finding for `code`, with `options` and against `specs`, in line
+/// order.
+pub fn findings_with_options(
+    code: &str,
+    lang: Language,
+    specs: &Specs,
+    options: lint::Options,
+) -> Vec<Finding> {
+    let mut all = lint::lint_with(code, lang, options);
     let (checked, read) = checked(code, lang);
     let unsaid = unsaid(&all, checked, read);
     all.extend(unsaid);

@@ -365,19 +365,23 @@ impl App {
     }
 
     /// Takes the state machines read for `root`, and checks each document
-    /// in it again whose machines changed.
+    /// in it again whose machines or project lint options changed.
     pub(super) fn found_specs(&mut self, root: PathBuf, specs: Arc<Specs>) {
         if root.as_os_str().is_empty() {
             return;
         }
+        let lint_options = crate::project::lint_options(&root);
         for index in 0..self.docs.len() {
-            if self.project_of(&self.docs[index]).as_ref() == Some(&root)
-                && !Arc::ptr_eq(&self.docs[index].specs, &specs)
-                && *self.docs[index].specs != *specs
-            {
-                let doc = &mut self.docs[index];
-                doc.specs = specs.clone();
-                doc.analyze();
+            if self.project_of(&self.docs[index]).as_ref() == Some(&root) {
+                let specs_changed = !Arc::ptr_eq(&self.docs[index].specs, &specs)
+                    && *self.docs[index].specs != *specs;
+                let opts_changed = self.docs[index].lint_options != lint_options;
+                if specs_changed || opts_changed {
+                    let doc = &mut self.docs[index];
+                    doc.specs = specs.clone();
+                    doc.lint_options = lint_options;
+                    doc.analyze();
+                }
             }
         }
         self.specs.insert(root, specs);

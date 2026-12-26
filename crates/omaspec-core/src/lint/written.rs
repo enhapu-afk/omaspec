@@ -113,6 +113,84 @@ pub(super) fn states(rows: &[Row], transition: &Regex, declaration: &Regex) -> V
     names
 }
 
+/// Elements of a PlantUML structure diagram when the native engine declines it.
+pub(super) fn plantuml_structure(rows: &[Row]) -> Vec<Mention> {
+    let mut names = Vec::new();
+    let decl_re = re!(
+        r#"(?i)^(?:[-+#~])?(?:abstract\s+class|abstract|annotation|interface|dataclass|exception|metaclass|protocol|component|namespace|rectangle|artifact|database|usecase/|usecase|storage|hexagon|collections|process|action|label|boundary|control|actor/|actor|package|folder|object|struct|record|stereotype|class|cloud|frame|person|queue|agent|stack|node|entity|enum|card|file|portout|portin|port|circle|diamond|archimate|json|map)\s+(.+)$"#
+    );
+    let alias_re = re!(r#"(?i)\bas\s+(?:"([^"]+)"|([^\s"<#{]+))"#);
+    let first_re = re!(r#"^(?:"([^"]+)"|\[([^\]]+)\]|\(([^)]+)\)|:([^:]+):|([^\s"<#{:,]+))"#);
+    let bare_re = re!(
+        r#"^(?:\[([^\]]+)\]|\(([^)]+)\)|:([^:]+):)(?:\s+as\s+([^\s"<#{]+))?\s*(?:<<.*>>|\s*#\S+|\s*\{)?\s*$"#
+    );
+    let note_as_re = re!(r#"(?i)^r?note\s+(?:"[^"]*"\s+)?as\s+([^\s#]+)"#);
+    let note_of_re = re!(
+        r#"(?i)^r?note\s+(?:left|right|top|bottom)\s+of\s+("[^"]+"|\[[^\]]+\]|\([^)]+\)|:[^:]+:|[^\s:#]+)"#
+    );
+    let arrow_re = re!(
+        r#"^("[^"]+"|\[[^\]]+\]|\([^)]+\)|:[^:]+:|[\p{L}\p{N}_.:$]+)\s*(?:"[^"]*"\s+)?(?:<\|--|<\|-|\*--|o--|<--|<-\.\.|<\.\.|--\|>|-\|>|--\*|--o|-->|->|\.\.>|\.>|---|--|\.\.|-+(?:\[[^\]]*\])?(?:up|down|left|right|u|d|l|r)?-+>|<-+(?:\[[^\]]*\])?(?:up|down|left|right|u|d|l|r)?-+)\s*(?:"[^"]*"\s+)?("[^"]+"|\[[^\]]+\]|\([^)]+\)|:[^:]+:|[\p{L}\p{N}_.:$]+)"#
+    );
+    let unwrap = |tok: &str| -> String {
+        let t = tok.trim();
+        let inner = t
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .or_else(|| t.strip_prefix('[').and_then(|s| s.strip_suffix(']')))
+            .or_else(|| t.strip_prefix('(').and_then(|s| s.strip_suffix(')')))
+            .or_else(|| t.strip_prefix(':').and_then(|s| s.strip_suffix(':')))
+            .unwrap_or(t);
+        inner
+            .rsplit_once("::")
+            .map_or(inner, |(elem, _)| elem)
+            .trim()
+            .to_owned()
+    };
+    for r in rows {
+        let text = r.text.trim();
+        if let Some(c) = note_as_re.captures(text) {
+            names.push(Mention::declared(&c[1], "", r.row));
+        } else if let Some(c) = note_of_re.captures(text) {
+            let target = unwrap(&c[1]);
+            if !target.is_empty() {
+                names.push(Mention::used(&target, r.row));
+            }
+        } else if let Some(c) = decl_re.captures(text) {
+            let rest = c[1].trim();
+            let shown = first_re
+                .captures(rest)
+                .and_then(|m| (1..=5).find_map(|i| m.get(i)).map(|m| m.as_str()))
+                .unwrap_or("");
+            let key = alias_re
+                .captures(rest)
+                .and_then(|m| m.get(1).or_else(|| m.get(2)).map(|m| m.as_str()))
+                .unwrap_or(shown);
+            if !key.is_empty() {
+                names.push(Mention::declared(key, shown, r.row));
+            }
+        } else if let Some(c) = arrow_re.captures(text) {
+            let from = unwrap(&c[1]);
+            let to = unwrap(&c[2]);
+            if !from.is_empty() {
+                names.push(Mention::used(&from, r.row));
+            }
+            if !to.is_empty() {
+                names.push(Mention::used(&to, r.row));
+            }
+        } else if let Some(c) = bare_re.captures(text) {
+            let inner = (1..=3)
+                .find_map(|i| c.get(i))
+                .map(|m| m.as_str())
+                .unwrap_or("");
+            let key = c.get(4).map_or(inner, |m| m.as_str());
+            if !key.is_empty() {
+                names.push(Mention::declared(key, inner, r.row));
+            }
+        }
+    }
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

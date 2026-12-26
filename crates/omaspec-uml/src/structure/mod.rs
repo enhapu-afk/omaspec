@@ -49,6 +49,9 @@ pub struct Diagram {
     pub frame: Frame,
     /// Mermaid wrote it: its names are drawn as Mermaid draws them.
     pub mermaid: bool,
+    /// Each element's name where a line declares or uses it, in the order
+    /// written (for lint rules about names).
+    pub names: Vec<crate::Mention>,
 }
 
 /// The elements and lines written directly inside one package, node or

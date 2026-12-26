@@ -3,126 +3,184 @@
 //! their fix"; [`omaspec_core::lint::RULES`]).
 
 use omaspec_core::Language::{self, Mermaid, PlantUml};
-use omaspec_core::lint::{Finding, RULES, Severity, fix_all, rule_of, share};
+use omaspec_core::lint::{Finding, Options, RULES, Severity, fix_all, rule_of, share};
 
 /// For each rule whose findings carry a fix, diagrams that bring one.
-const EXAMPLES: &[(&str, Language, &str)] = &[
-    ("missing-end", PlantUml, "@startuml\nA -> B : hi\n"),
+const EXAMPLES: &[(&str, Language, bool, &str)] = &[
+    ("missing-end", PlantUml, false, "@startuml\nA -> B : hi\n"),
     // The first of two diagrams ends before the second, its block too.
     (
         "missing-end",
         PlantUml,
+        false,
         "@startuml\nA -> B : hi\nalt ok\n  B -> A : yes\n@startuml\nC -> D : hi\n@enduml\n",
     ),
     (
         "unclosed-block",
         PlantUml,
+        false,
         "@startuml\nA -> B : hi\nalt ok\n  B -> A : yes\n@enduml\n",
     ),
     (
         "unclosed-block",
         PlantUml,
+        false,
         "@startuml\nA -> B : hi\ngroup Talk {\n  loop again\n    B -> A : yes\n@enduml\n",
     ),
     (
         "unclosed-block",
         PlantUml,
+        false,
         "@startuml\n|Desk|\nstart\ngroup Talk {\n  if (ok?) then (yes)\n    :go;\n@enduml\n",
     ),
     (
         "unclosed-block",
         PlantUml,
+        false,
         "@startuml\nstart\nif (ok?) then (yes)\n  :go;\nelse (no)\n  :wait;\n@enduml\n",
     ),
     (
         "unclosed-block",
         PlantUml,
+        false,
         "@startuml\nA -> B : hi\nnote over A\n  a note\n",
     ),
     (
         "unclosed-block",
         PlantUml,
+        false,
         "@startuml\nstart\ngroup Talk\n  :hi;\n  partition Inner {\n    :yes;\nstop\n@enduml\n",
     ),
     (
         "unclosed-block",
         PlantUml,
+        false,
         "@startuml\nstart\nwhile (more?)\n  fork\n    :a;\n  fork again\n    :b;\n@enduml\n",
     ),
     (
         "unclosed-block",
         Mermaid,
+        false,
         "sequenceDiagram\n  A->>B: hi\n  loop every minute\n    B->>A: tick\n",
     ),
-    ("unknown-head", Mermaid, "sequenceDiagam\n  A->>B: hi\n"),
+    (
+        "unknown-head",
+        Mermaid,
+        false,
+        "sequenceDiagam\n  A->>B: hi\n",
+    ),
     (
         "declared-twice",
         PlantUml,
+        false,
         "@startuml\nparticipant Alice\nparticipant Bob\nparticipant Alice\nAlice -> Bob : hi\n@enduml\n",
     ),
     (
         "declared-twice",
         Mermaid,
+        false,
         "sequenceDiagram\n  participant Alice\n  participant Bob\n  participant Alice\n  Alice->>Bob: hi\n",
     ),
     (
         "undeclared-participant",
         PlantUml,
+        false,
         "@startuml\nparticipant Alice\nparticipant Bob\nAlcie -> Bob : hi\nAlice -> Bob : yes\n@enduml\n",
+    ),
+    (
+        "undeclared-node",
+        PlantUml,
+        true,
+        "@startuml\ncomponent Auth\ncomponent Billing\nAuth --> Billng\n@enduml\n",
+    ),
+    (
+        "undeclared-node",
+        Mermaid,
+        true,
+        "flowchart TD\n  Auth[Auth]\n  Billing[Billing]\n  Auth --> Billng\n",
     ),
     (
         "lane-spelling",
         PlantUml,
+        false,
         "@startuml\n|Sales|\nstart\n:order;\n|sales |\n:pay;\n|Sales|\n:ship;\nstop\n@enduml\n",
     ),
     (
         "dead-end",
         PlantUml,
+        false,
         "@startuml\n[*] --> Idle\nIdle --> Busy : go\n@enduml\n",
     ),
     (
         "dead-end",
         Mermaid,
+        false,
         "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go\n",
     ),
     (
         "transition-twice",
         PlantUml,
+        false,
         "@startuml\n[*] --> Idle\nIdle --> Busy : go\nBusy --> Idle : done\nIdle --> Busy : go\n@enduml\n",
     ),
     (
         "stale-entry",
         PlantUml,
+        false,
         "@startuml\n[*] --> Idle\nIdle --> Busy : go\nBusy --> Idle : done\n' lines by hand (Omaspec)\n' Idle -> Busy at 0.5 -0.4\n' Idle -> Busy at 0.6 -0.4\n@enduml\n",
     ),
     (
         "unknown-icon",
         PlantUml,
+        false,
         "@startuml\nA -> B : <&camera> a picture\n@enduml\n",
     ),
     (
         "unknown-task",
         Mermaid,
+        false,
         "gantt\n  dateFormat HH:mm\n  Prep :prep, 08:00, until shipp\n  Ship :ship, 10:00, 1h\n",
     ),
     (
         "faint-color",
         PlantUml,
+        false,
         "@startuml\nskinparam stateBackgroundColor #EEEEEE\nskinparam stateFontColor #DDDDDD\n[*] --> Idle\nIdle --> [*]\n@enduml\n",
     ),
     (
         "faint-color",
         Mermaid,
+        false,
         "flowchart LR\n  A --> B\n  classDef soft fill:#f9f9f9,stroke:#333,color:#eeeeee;\n  class A soft\n",
     ),
     (
         "unseen-character",
         PlantUml,
+        false,
         "@startuml\nA -> B : h\u{200b}i\n@enduml\n",
     ),
-    ("not-mermaid-js", Mermaid, "SequenceDiagram\n  A->>B: hi\n"),
-    ("not-mermaid-js", Mermaid, "flowchart TD\n  A[a|b] --> B\n"),
+    (
+        "not-mermaid-js",
+        Mermaid,
+        false,
+        "SequenceDiagram\n  A->>B: hi\n",
+    ),
+    (
+        "not-mermaid-js",
+        Mermaid,
+        false,
+        "flowchart TD\n  A[a|b] --> B\n",
+    ),
 ];
+
+fn findings_for(text: &str, lang: Language, require_declared: bool) -> Vec<Finding> {
+    omaspec_model::findings_with_options(
+        text,
+        lang,
+        &omaspec_model::Specs::default(),
+        Options { require_declared },
+    )
+}
 
 /// The fixes made as a reader of `lint --json` or MCP `lint` is told to:
 /// from the last line up, several at one line in the order of their
@@ -151,8 +209,8 @@ fn errors(findings: &[Finding]) -> usize {
 /// same.
 #[test]
 fn each_fix_makes_its_finding_go_away() {
-    for &(code, lang, text) in EXAMPLES {
-        let before = omaspec_model::findings(text, lang);
+    for &(code, lang, require_declared, text) in EXAMPLES {
+        let before = findings_for(text, lang, require_declared);
         let fixes: Vec<&Finding> = before
             .iter()
             .filter(|f| f.code == code && f.fix.is_some())
@@ -160,7 +218,7 @@ fn each_fix_makes_its_finding_go_away() {
         assert!(!fixes.is_empty(), "{code}: no fix in {before:#?}\n{text}");
         for finding in fixes {
             let fixed = finding.fix.as_ref().unwrap().apply(text);
-            let after = omaspec_model::findings(&fixed, lang);
+            let after = findings_for(&fixed, lang, require_declared);
             assert!(
                 count(&after, code) < count(&before, code),
                 "{code}: still found after the fix\n{fixed}\n{after:#?}"
@@ -183,7 +241,7 @@ fn each_fix_makes_its_finding_go_away() {
             all,
             "{code}: made by hand otherwise"
         );
-        let after = omaspec_model::findings(&all, lang);
+        let after = findings_for(&all, lang, require_declared);
         assert_eq!(
             count(&after, code),
             0,
@@ -198,14 +256,14 @@ fn each_fix_makes_its_finding_go_away() {
 fn the_rules_say_which_carry_a_fix() {
     for rule in RULES.iter().filter(|r| r.fixed()) {
         assert!(
-            EXAMPLES.iter().any(|(code, _, _)| *code == rule.code),
+            EXAMPLES.iter().any(|(code, _, _, _)| *code == rule.code),
             "{} has no example of its fix",
             rule.code
         );
     }
-    for &(code, lang, text) in EXAMPLES {
+    for &(code, lang, require_declared, text) in EXAMPLES {
         assert!(rule_of(code).is_some_and(|r| r.fixed()), "{code}");
-        for finding in omaspec_model::findings(text, lang) {
+        for finding in findings_for(text, lang, require_declared) {
             let rule =
                 rule_of(finding.code).unwrap_or_else(|| panic!("{} is in no rule", finding.code));
             assert!(

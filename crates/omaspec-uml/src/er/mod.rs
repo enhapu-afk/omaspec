@@ -44,6 +44,8 @@ pub struct Diagram {
     pub entities: Vec<Entity>,
     pub relations: Vec<Relation>,
     pub look: Look,
+    /// Each entity name declared or used in the diagram, in source order.
+    pub names: Vec<crate::Mention>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

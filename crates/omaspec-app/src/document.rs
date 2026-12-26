@@ -118,8 +118,8 @@ impl Piece<'_> {
     }
 
     /// Its findings, also against `specs`, on the input's lines.
-    pub fn findings(&self, specs: &Specs) -> Vec<Finding> {
-        let mut found = findings_of(&self.code, self.language, specs);
+    pub fn findings(&self, specs: &Specs, options: omaspec_core::lint::Options) -> Vec<Finding> {
+        let mut found = findings_of(&self.code, self.language, specs, options);
         for finding in &mut found {
             finding.line = self.line(finding.line);
             if let Some(fix) = &mut finding.fix {
@@ -158,8 +158,13 @@ impl Piece<'_> {
 /// checks against `specs`, and what drawing it says about its lines and
 /// boxes by hand, which the editor shows under the picture
 /// ([`omaspec_render::by_hand_misses`]).
-pub(crate) fn findings_of(code: &str, language: Language, specs: &Specs) -> Vec<Finding> {
-    let mut found = omaspec_model::findings_with(code, language, specs);
+pub(crate) fn findings_of(
+    code: &str,
+    language: Language,
+    specs: &Specs,
+    options: omaspec_core::lint::Options,
+) -> Vec<Finding> {
+    let mut found = omaspec_model::findings_with_options(code, language, specs, options);
     // What drawing it says beyond its reading, for the command line, where
     // `--strict` fails on a diagram only the Java PlantUML or mmdr draws.
     if language == Language::PlantUml
@@ -205,10 +210,15 @@ fn numbered(path: &Path, number: usize, extension: &str) -> PathBuf {
 }
 
 /// Every finding of `input`'s diagrams, on its lines, in line order.
-pub(crate) fn findings(input: &Input, forced: Option<Language>, specs: &Specs) -> Vec<Finding> {
+pub(crate) fn findings(
+    input: &Input,
+    forced: Option<Language>,
+    specs: &Specs,
+    options: omaspec_core::lint::Options,
+) -> Vec<Finding> {
     let mut all: Vec<Finding> = pieces(input, forced)
         .iter()
-        .flat_map(|piece| piece.findings(specs))
+        .flat_map(|piece| piece.findings(specs, options))
         .collect();
     all.sort_by_key(|f| f.line);
     all

@@ -292,7 +292,11 @@ impl Reader {
             return None;
         }
         let state = self.named(name, class, no)?;
-        if !description.is_empty() {
+        if description.is_empty() {
+            if let Some(written) = self.chart.names.last_mut() {
+                written.declares = true;
+            }
+        } else {
             self.chart.states[state].descriptions.push(description);
         }
         Some(())

@@ -20,6 +20,7 @@ mod namesakes;
 mod portable;
 mod rules;
 mod task;
+mod undeclared;
 mod unseen;
 mod written;
 
@@ -127,8 +128,22 @@ use fix::{closed, diagram_end, kind_meant, nested, renamed};
 pub use rules::{Fixes, RULES, Rule, rule_of, share};
 pub use task::{Expected, Happened, Offer, Place, Task};
 
+/// Optional checks enabled beyond the default lint.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Report nodes, participants, states, classes, entities and blocks
+    /// referenced in an edge, message or note without being explicitly
+    /// declared (REQ-241).
+    pub require_declared: bool,
+}
+
 /// All findings for `code`, in line order.
 pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
+    lint_with(code, lang, Options::default())
+}
+
+/// All findings for `code` with `options`, in line order.
+pub fn lint_with(code: &str, lang: Language, options: Options) -> Vec<Finding> {
     let code = normalize_newlines(code);
     let lines: Vec<&str> = code.split('\n').collect();
     let kind = classify(&code, lang).kind;
@@ -213,6 +228,12 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
                     ));
                 }
             }
+            if options.require_declared {
+                let flow_mentions = undeclared::flowchart_mentions(body, offset);
+                if !flow_mentions.is_empty() {
+                    undeclared::check(&flow_mentions, &lines, false, &mut findings);
+                }
+            }
             // The engine's reader says where each name is written; the
             // lines are read by pattern where it declines.
             match kind {
@@ -226,7 +247,7 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
                             d.names
                         },
                     );
-                    sequence(&names, &lines, &mut findings);
+                    sequence(&names, &lines, options.require_declared, &mut findings);
                 }
                 Kind::State => {
                     let names = omaspec_uml::state::mermaid::read(&code).map_or_else(
@@ -239,8 +260,26 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
                         },
                         |chart| chart.names,
                     );
-                    state_names(&names, &mut findings);
+                    let reported = if options.require_declared {
+                        undeclared::check(&names, &lines, false, &mut findings)
+                    } else {
+                        HashSet::new()
+                    };
+                    state_names(&names, &reported, &mut findings);
                     namesakes::namesakes(&names, &mut findings);
+                }
+                Kind::Structure if options.require_declared => {
+                    if let Some(mut d) = omaspec_uml::structure::from_mermaid(body) {
+                        for m in &mut d.names {
+                            m.line += offset;
+                        }
+                        undeclared::check(&d.names, &lines, false, &mut findings);
+                    } else if let Some(mut d) = omaspec_uml::er::from_mermaid(body) {
+                        for m in &mut d.names {
+                            m.line += offset;
+                        }
+                        undeclared::check(&d.names, &lines, false, &mut findings);
+                    }
                 }
                 _ => {}
             }
@@ -248,10 +287,17 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
         // The preprocessor can write, hide and repeat lines, so the rules
         // about names hold back once it runs, and the engine's word with
         // them ([`drawing`] has it, where the preprocessor has run).
-        Language::PlantUml if lines.iter().any(|l| l.trim_start().starts_with('!')) => {}
+        Language::PlantUml if lines.iter().any(|l| l.trim_start().starts_with('!')) => {
+            if options.require_declared
+                && only_builtin_directives(&lines)
+                && let Ok(omaspec_uml::Diagram::Structure(d)) = omaspec_uml::parse(&code)
+            {
+                undeclared::check(&d.names, &lines, false, &mut findings);
+            }
+        }
         Language::PlantUml => {
             let read = omaspec_uml::parse(&code);
-            plantuml_names(&code, kind, read.as_ref().ok(), &mut findings);
+            plantuml_names(&code, kind, read.as_ref().ok(), options, &mut findings);
             // A line the rules already name needs no second word.
             if let Some(said) = read.err().and_then(said)
                 && !findings
@@ -267,6 +313,24 @@ pub fn lint(code: &str, lang: Language) -> Vec<Finding> {
     findings
 }
 
+/// Whether every `!` directive in `lines` is a built-in library include
+/// (`<C4/...>`, `<archimate/...>`) or `!pragma` that leaves source lines
+/// unexpanded so undeclared-node line numbers stay exact.
+fn only_builtin_directives(lines: &[&str]) -> bool {
+    lines
+        .iter()
+        .map(|l| l.trim_start())
+        .filter(|l| l.starts_with('!'))
+        .all(|l| {
+            let low = l.to_ascii_lowercase();
+            low.starts_with("!pragma")
+                || ((low.starts_with("!include ")
+                    || low.starts_with("!include\t")
+                    || low.starts_with("!includeurl "))
+                    && (low.contains("<c4/") || low.contains("<archimate/")))
+        })
+}
+
 /// The rules about the names of a PlantUML diagram of `kind`. Where each
 /// name is written says the engine's reader (`read`, what it made of the
 /// text); the lines are read by pattern where it declined.
@@ -274,6 +338,7 @@ fn plantuml_names(
     code: &str,
     kind: Kind,
     read: Option<&omaspec_uml::Diagram>,
+    options: Options,
     findings: &mut Vec<Finding>,
 ) {
     let lines: Vec<&str> = code.split('\n').collect();
@@ -289,9 +354,14 @@ fn plantuml_names(
     };
     match (kind, read) {
         (Kind::Sequence, Some(omaspec_uml::Diagram::Sequence(d))) => {
-            sequence(&d.names, &lines, findings);
+            sequence(&d.names, &lines, options.require_declared, findings);
         }
-        (Kind::Sequence, _) => sequence(&written::plantuml_sequence(&rows()), &lines, findings),
+        (Kind::Sequence, _) => sequence(
+            &written::plantuml_sequence(&rows()),
+            &lines,
+            options.require_declared,
+            findings,
+        ),
         (Kind::Activity, read) => {
             swimlanes(&rows(), &lines, findings);
             // PlantUML ends a block left open with the diagram, and so
@@ -351,8 +421,30 @@ fn plantuml_names(
                     &by_pattern
                 }
             };
-            state_names(names, findings);
+            let reported = if options.require_declared {
+                undeclared::check(names, &lines, false, findings)
+            } else {
+                HashSet::new()
+            };
+            state_names(names, &reported, findings);
             namesakes::namesakes(names, findings);
+        }
+        (Kind::Structure, read) if options.require_declared => {
+            let by_pattern;
+            let names = match read {
+                Some(omaspec_uml::Diagram::Structure(d)) => &d.names,
+                _ => {
+                    by_pattern = written::plantuml_structure(&rows());
+                    &by_pattern
+                }
+            };
+            undeclared::check(names, &lines, false, findings);
+        }
+        (_, Some(omaspec_uml::Diagram::Structure(d))) if options.require_declared => {
+            undeclared::check(&d.names, &lines, false, findings);
+        }
+        (_, Some(omaspec_uml::Diagram::Flow(d))) if options.require_declared => {
+            undeclared::check(&d.names, &lines, true, findings);
         }
         _ => {}
     }
@@ -872,7 +964,12 @@ fn mermaid_rows<'a>(lines: &[&'a str]) -> Vec<Row<'a>> {
 
 /// The rules about a sequence diagram's participants, from where each
 /// name is written.
-fn sequence(names: &[Mention], lines: &[&str], findings: &mut Vec<Finding>) {
+fn sequence(
+    names: &[Mention],
+    lines: &[&str],
+    require_declared: bool,
+    findings: &mut Vec<Finding>,
+) {
     let decls: Vec<&Mention> = names.iter().filter(|m| m.declares).collect();
     // Name → index of the declaration that owns it.
     let mut declared: HashMap<&str, usize> = HashMap::new();
@@ -913,26 +1010,41 @@ fn sequence(names: &[Mention], lines: &[&str], findings: &mut Vec<Finding>) {
     for m in names.iter().filter(|m| !m.declares) {
         let name = m.name.as_str();
         used.insert(name);
-        if declared.contains_key(name) || decls.is_empty() || warned.contains(name) {
+        if declared.contains_key(name) || warned.contains(name) {
             continue;
         }
-        let Some(near) = near.of(name) else {
+        if !require_declared && decls.is_empty() {
             continue;
+        }
+        let suggestion = if decls.is_empty() {
+            None
+        } else {
+            near.of(name)
         };
+        if !require_declared && suggestion.is_none() {
+            continue;
+        }
         warned.insert(name);
-        let found = Finding::new(
-            "undeclared-participant",
-            m.line,
-            Severity::Warning,
-            format!(
-                "{name} is not declared. Did you mean {near}? PlantUML and Mermaid would draw a new participant."
+        let (message, fixed) = match suggestion {
+            Some(near) => (
+                format!(
+                    "{name} is not declared. Did you mean {near}? PlantUML and Mermaid would draw a new participant."
+                ),
+                lines
+                    .get(m.line)
+                    .and_then(|line| renamed(line, name, near))
+                    .map(|line| Fix::replace(format!("Write {near} for {name}"), m.line, line)),
             ),
+            None => (
+                format!(
+                    "{name} is not declared. PlantUML and Mermaid would draw a new participant."
+                ),
+                None,
+            ),
+        };
+        findings.push(
+            Finding::new("undeclared-participant", m.line, Severity::Warning, message).with(fixed),
         );
-        let fixed = lines
-            .get(m.line)
-            .and_then(|line| renamed(line, name, near))
-            .map(|line| Fix::replace(format!("Write {near} for {name}"), m.line, line));
-        findings.push(found.with(fixed));
     }
     for (i, d) in decls.iter().enumerate() {
         if declared.get(d.name.as_str()) != Some(&i) {
@@ -1010,7 +1122,7 @@ fn swimlanes(rows: &[Row], lines: &[&str], findings: &mut Vec<Finding>) {
 }
 
 /// A state named once whose name is near one named often: a typo, mostly.
-fn state_names(names: &[Mention], findings: &mut Vec<Finding>) {
+fn state_names(names: &[Mention], skip: &HashSet<String>, findings: &mut Vec<Finding>) {
     // State name → rows it appears on, in order of first appearance.
     let mut seen: Vec<(&str, Vec<usize>)> = Vec::new();
     let mut index: HashMap<&str, usize> = HashMap::new();
@@ -1034,7 +1146,7 @@ fn state_names(names: &[Mention], findings: &mut Vec<Finding>) {
         .collect();
     let near = Near::new(&frequent);
     for (name, rows) in &seen {
-        if rows.len() != 1 || name.chars().count() < 4 {
+        if rows.len() != 1 || name.chars().count() < 4 || skip.contains(*name) {
             continue;
         }
         if let Some(near) = near.of(name) {
@@ -1107,6 +1219,58 @@ impl<'a> Near<'a> {
             })
             .min()
             .map(|i| self.names[i].name)
+    }
+
+    /// Like [`Self::of`], but returns the strictly closest candidate (a
+    /// case-only match beats any edit) and `None` when two distinct
+    /// candidates tie at the same edit distance.
+    fn unique_of(&self, name: &str) -> Option<&'a str> {
+        let low: Vec<char> = name.to_lowercase().chars().collect();
+        if low.len() < 3 {
+            return None;
+        }
+        let max = if low.len() > 5 { 2 } else { 1 };
+        let mut letters = low.clone();
+        letters.sort_unstable();
+        let mut best: Option<(usize, &'a str)> = None;
+        let mut tied = false;
+        for length in low.len().saturating_sub(max)..=low.len() + max {
+            let Some(indices) = self.by_length.get(&length) else {
+                continue;
+            };
+            for &i in indices {
+                let c = &self.names[i];
+                if c.name == name {
+                    continue;
+                }
+                let dist = if c.low == low {
+                    0
+                } else if c.low.len() >= 3 && unshared(&letters, &c.letters) <= max {
+                    let d = distance(&low, &c.low, max);
+                    if d > max {
+                        continue;
+                    }
+                    d
+                } else {
+                    continue;
+                };
+                match best {
+                    None => {
+                        best = Some((dist, c.name));
+                        tied = false;
+                    }
+                    Some((d, _)) if dist < d => {
+                        best = Some((dist, c.name));
+                        tied = false;
+                    }
+                    Some((d, prev)) if dist == d && prev != c.name => {
+                        tied = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (!tied).then(|| best.map(|(_, name)| name)).flatten()
     }
 }
 

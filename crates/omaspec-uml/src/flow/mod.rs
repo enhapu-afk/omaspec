@@ -59,6 +59,8 @@ pub struct Diagram {
     pub blocks: Vec<Block>,
     pub wires: Vec<Wire>,
     pub frame: Frame,
+    /// Each block and boundary signal name declared or used, in source order.
+    pub names: Vec<crate::Mention>,
 }
 
 /// A named signal on the diagram's edge or on a block.

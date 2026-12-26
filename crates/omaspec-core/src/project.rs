@@ -24,6 +24,17 @@ pub struct Project {
     pub name: Option<String>,
     /// `[look]`: what every diagram of the project is drawn in.
     pub look: Option<Look>,
+    /// `[lint]`: optional lint rules enabled for every diagram in the project.
+    pub lint: Option<Lint>,
+}
+
+/// `[lint]`: project-wide opt-in lint rules, honored by `lint`, `check`,
+/// MCP `lint` and the editor alike.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lint {
+    /// Report nodes, participants, states, classes, entities and blocks used
+    /// without an explicit declaration (`--require-declared`, REQ-241).
+    pub require_declared: bool,
 }
 
 /// `[look]`: what every diagram of the project is drawn in, the same in
@@ -119,11 +130,27 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl Project {
+    /// Opt-in lint options configured in `[lint]`.
+    pub fn lint_options(&self) -> crate::lint::Options {
+        crate::lint::Options {
+            require_declared: self.lint.as_ref().is_some_and(|l| l.require_declared),
+        }
+    }
+
     /// Reads the text of `omaspec-project.toml`.
     pub fn parse(text: &str) -> Result<Project, Error> {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Table {
+            Top,
+            Look,
+            Lint,
+        }
         let mut project = Project::default();
+        let mut table = Table::Top;
         // The line of `[look]`, once it began, and of its `pack`.
         let mut look_at: Option<usize> = None;
+        let mut lint_at: Option<usize> = None;
+        let mut require_declared_set = false;
         let mut pack_at = 0;
         for (index, line) in text.lines().enumerate() {
             let line_no = index + 1;
@@ -136,31 +163,74 @@ impl Project {
                 continue;
             }
             if line.starts_with('[') {
-                let table = line.split('#').next().unwrap_or(line).trim();
-                if table != "[look]" {
-                    return Err(fail(format!(
-                        "`{line}`: a project file has one table, `[look]`"
-                    )));
+                let heading = line.split('#').next().unwrap_or(line).trim();
+                match heading {
+                    "[look]" => {
+                        if look_at.is_some() {
+                            return Err(fail("`[look]` is set twice".into()));
+                        }
+                        look_at = Some(line_no);
+                        project.look = Some(Look::default());
+                        table = Table::Look;
+                    }
+                    "[lint]" => {
+                        if lint_at.is_some() {
+                            return Err(fail("`[lint]` is set twice".into()));
+                        }
+                        lint_at = Some(line_no);
+                        project.lint = Some(Lint::default());
+                        table = Table::Lint;
+                    }
+                    _ => {
+                        return Err(fail(format!(
+                            "`{line}`: a project file knows `[look]` and `[lint]`"
+                        )));
+                    }
                 }
-                if look_at.is_some() {
-                    return Err(fail("`[look]` is set twice".into()));
-                }
-                look_at = Some(line_no);
-                project.look = Some(Look::default());
                 continue;
             }
-            let Some((key, value)) = line.split_once('=') else {
+            let Some((key, raw_value)) = line.split_once('=') else {
                 return Err(fail(format!("`{line}` is no `key = \"value\"`")));
             };
             let key = key.trim();
-            let value = string(value.trim()).map_err(fail)?;
-            if let Some(look) = &mut project.look {
-                if key == "pack" {
-                    pack_at = line_no;
+            match table {
+                Table::Look => {
+                    let value = string(raw_value.trim()).map_err(fail)?;
+                    if key == "pack" {
+                        pack_at = line_no;
+                    }
+                    project
+                        .look
+                        .as_mut()
+                        .expect("[look] is open")
+                        .set(key, &value)
+                        .map_err(fail)?;
+                    continue;
                 }
-                look.set(key, &value).map_err(fail)?;
-                continue;
+                Table::Lint => {
+                    let lint = project.lint.as_mut().expect("[lint] is open");
+                    match key {
+                        "require-declared" => {
+                            if require_declared_set {
+                                return Err(fail("`require-declared` is set twice".into()));
+                            }
+                            lint.require_declared = boolean(raw_value.trim()).map_err(fail)?;
+                            require_declared_set = true;
+                        }
+                        "name" => {
+                            return Err(fail("`name` belongs above `[lint]`".into()));
+                        }
+                        _ => {
+                            return Err(fail(format!(
+                                "unknown key `{key}` in `[lint]`; it knows require-declared"
+                            )));
+                        }
+                    }
+                    continue;
+                }
+                Table::Top => {}
             }
+            let value = string(raw_value.trim()).map_err(fail)?;
             let slot = match key {
                 "name" => &mut project.name,
                 // What named the map a writer kept, before maps were made.
@@ -220,6 +290,12 @@ impl Project {
             if let Some(font) = &look.font {
                 out.push_str(&format!("font = {}\n", quoted(font)));
             }
+        }
+        if let Some(lint) = &self.lint {
+            out.push_str(&format!(
+                "\n[lint]\nrequire-declared = {}\n",
+                lint.require_declared
+            ));
         }
         out
     }
@@ -436,6 +512,16 @@ fn unquote_yaml_title(raw: &str) -> String {
     text.to_owned()
 }
 
+/// A TOML boolean (`true` or `false`), and nothing after it but a comment.
+fn boolean(value: &str) -> Result<bool, String> {
+    let bare = value.split('#').next().unwrap_or(value).trim();
+    match bare {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(format!("`{value}` is no boolean; write `true` or `false`")),
+    }
+}
+
 /// A TOML string: basic (`"…"`, with escapes) or literal (`'…'`), and
 /// nothing after it but a comment.
 fn string(value: &str) -> Result<String, String> {
@@ -550,6 +636,7 @@ mod tests {
             let project = Project {
                 name: Some(name.into()),
                 look: None,
+                lint: None,
             };
             assert_eq!(
                 Project::parse(&project.to_toml()).unwrap(),
@@ -578,6 +665,24 @@ mod tests {
     }
 
     #[test]
+    fn lint_table_configures_require_declared_and_roundtrips() {
+        let text = "name = \"Shop\"\n\n[lint]  # opt-in lint rules\nrequire-declared = true  # flag implicit nodes\n\n[look]\npack = \"light\"\n";
+        let project = Project::parse(text).unwrap();
+        assert_eq!(
+            project.lint,
+            Some(Lint {
+                require_declared: true
+            })
+        );
+        assert!(project.lint_options().require_declared);
+        assert_eq!(Project::parse(&project.to_toml()).unwrap(), project);
+
+        let off = Project::parse("[lint]\nrequire-declared = false\n").unwrap();
+        assert!(!off.lint_options().require_declared);
+        assert_eq!(Project::parse(&off.to_toml()).unwrap(), off);
+    }
+
+    #[test]
     fn escapes_read_as_toml_says() {
         let project = Project::parse("name = \"a\\u00e9\\U0001F600\\\"b\"").unwrap();
         assert_eq!(project.name.as_deref(), Some("aé😀\"b"));
@@ -588,7 +693,24 @@ mod tests {
         let cases = [
             ("name = \"A\"\ncolor = \"red\"", 2, "unknown key `color`"),
             ("name = \"A\"\nname = \"B\"", 2, "set twice"),
-            ("[project]\nname = \"A\"", 1, "one table, `[look]`"),
+            ("[project]\nname = \"A\"", 1, "knows `[look]` and `[lint]`"),
+            ("[lint]\n[lint]", 2, "set twice"),
+            ("[lint]\nname = \"A\"", 2, "belongs above `[lint]`"),
+            (
+                "[lint]\nrequire-declared = \"yes\"",
+                2,
+                "write `true` or `false`",
+            ),
+            (
+                "[lint]\nrequire-declared = true\nrequire-declared = false",
+                3,
+                "set twice",
+            ),
+            (
+                "[lint]\nunknown = true",
+                2,
+                "unknown key `unknown` in `[lint]`",
+            ),
             ("[look]\n[look]", 2, "set twice"),
             ("[look]\nname = \"A\"", 2, "belongs above `[look]`"),
             ("[look]\npack = \"omarchy\"", 2, "each machine's theme"),

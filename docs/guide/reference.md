@@ -143,7 +143,17 @@ font = "Lato"         # skinparam defaultFontName, Mermaid's fontFamily; Inter w
 
 A line that does not hold is named. `omarchy` is refused there, as it differs from
 machine to machine; `render --look` still takes it, and `--look file` the file's own
-colors. A diagram is set in Inter, which ships with Omaspec, unless it names another
+colors.
+
+A `[lint]` table turns on opt-in checks for every diagram in the project — in `lint`,
+`check`, the MCP server and the editor alike:
+
+```toml
+[lint]
+require-declared = true   # flag nodes, participants, states, classes, entities and blocks used without an explicit declaration
+```
+
+A diagram is set in Inter, which ships with Omaspec, unless it names another
 font: a picture is the same on every machine, and an exported SVG or presentation
 carries the cuts of Inter it uses (16 KB each), so a browser without Inter shows it as
 drawn. With a font of your own, an SVG is still laid out the same everywhere (text is
@@ -801,6 +811,7 @@ omaspec new ~/specs/shop            # a project: omaspec-project.toml and shop.p
 omaspec lint diagrams/*.puml        # syntax, likely typos, specification checks; exit 1 on errors
 omaspec lint --project specs a.puml # sequences checked against the state machines in specs/, not the project
 omaspec lint --strict --json a.mmd  # warnings fail too, and a diagram only Java draws; JSON for scripts
+omaspec lint --require-declared a.mmd # also warn on nodes, participants, states, classes, entities or blocks used without a declaration (also on `check`, MCP `lint`, or `[lint] require-declared = true` in `omaspec-project.toml`)
 omaspec trace run.jsonl             # a recorded trace against the state machines of its project; --project, --json (a deviation as a task)
 omaspec trace --schema              # the JSON Schema of a trace's line (docs/trace.md)
 omaspec trace run.jsonl --follow    # each finding the moment its line is written; --json one object a line
@@ -976,7 +987,8 @@ there keeps its meaning.
 | `mmdr-only` | Omaspec's native Mermaid drawer declined it and mmdr draws it (`--strict` fails on it) |
 | `not-read` | Omaspec does not read the diagram as a specification |
 | `missing-end`, `unclosed-block`, `unknown-head` | a block or the diagram is not closed, or its first line names no diagram |
-| `declared-twice`, `undeclared-participant`, `unused-participant` | a scenario's participants |
+| `declared-twice`, `undeclared-participant`, `unused-participant` | a scenario's participants (`--require-declared` flags any undeclared participant, not only typos near a declared one) |
+| `undeclared-node` | `--require-declared` (or `[lint] require-declared = true`): a node, state, class, entity or block referenced in an edge, note or style without being explicitly declared |
 | `lane-spelling`, `lone-state`, `namesake-state` | a name that is probably another one misspelled, or one name for two states |
 | `no-start`, `entered-without-start` | a machine or a state with no `[*] --> …` to begin at |
 | `unreachable-state`, `dead-end` | a state nothing leads to, or nothing leaves |
@@ -995,9 +1007,9 @@ there keeps its meaning.
 | `project-file` | the project's file does not read |
 | `not-drawn` | `check`: no engine draws the diagram |
 
-These carry their fix where it is sure, 14 of the 40 rules: `missing-end`,
+These carry their fix where it is sure, 15 of the 41 rules: `missing-end`,
 `unclosed-block` (but a `repeat`), `unknown-head`, `declared-twice`,
-`undeclared-participant`, `lane-spelling`, `dead-end`, `transition-twice`, `stale-entry`,
+`undeclared-participant`, `undeclared-node`, `lane-spelling`, `dead-end`, `transition-twice`, `stale-entry`,
 `unknown-icon`, `unknown-task`, `faint-color`, `unseen-character` and `not-mermaid-js`. The others leave a
 choice to the writer, or are about a record (a trace) or about Omaspec itself; what each
 one leaves is said in `omaspec_core::lint::RULES`.

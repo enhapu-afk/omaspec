@@ -119,12 +119,14 @@ pub fn lint(
     json: bool,
     strict: bool,
     fix: bool,
+    require_declared: bool,
     project: Option<&Path>,
 ) -> Result<ExitCode> {
+    let options = omaspec_core::lint::Options { require_declared };
     let mut all: Vec<(String, Vec<Finding>)> = Vec::new();
     let mut projects = Projects::default();
     for mut input in read_inputs(files)? {
-        let mut findings = projects.findings(&input, forced, project);
+        let mut findings = projects.findings_with(&input, forced, project, options);
         if fix {
             let path = input
                 .path
@@ -144,7 +146,7 @@ pub fn lint(
                 }
                 done += made;
                 input.text = fixed;
-                findings = projects.findings(&input, forced, project);
+                findings = projects.findings_with(&input, forced, project, options);
             }
             if input.text != text {
                 write_atomic(&path, input.text.as_bytes())?;
@@ -730,18 +732,22 @@ pub fn inspect(
     let specs = Projects::default()
         .of(input.path.as_deref(), project)
         .clone();
+    let options = crate::specs::root_of(input.path.as_deref(), project)
+        .map(|root| crate::project::lint_options(&root))
+        .unwrap_or_default();
     let mut out = stdout();
     if crate::document::is_document(&input) {
         // Each diagram of the document, on its lines.
         let pieces = crate::document::pieces(&input, None);
-        let findings: Vec<Vec<Finding>> = pieces.iter().map(|p| p.findings(&specs)).collect();
+        let findings: Vec<Vec<Finding>> =
+            pieces.iter().map(|p| p.findings(&specs, options)).collect();
         let document = crate::document::inspect_document(&input, &pieces, &findings);
         serde_json::to_writer_pretty(&mut out, &document)?;
         writeln!(out)?;
         return Ok(ExitCode::SUCCESS);
     }
     let lang = language(&input, forced);
-    let findings = crate::document::findings_of(&input.text, lang, &specs);
+    let findings = crate::document::findings_of(&input.text, lang, &specs, options);
     let inspection = inspection(&input.name(), &input.text, lang, &findings);
     serde_json::to_writer_pretty(&mut out, &inspection)?;
     writeln!(out)?;

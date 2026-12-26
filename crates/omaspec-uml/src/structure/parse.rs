@@ -121,6 +121,7 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
                 None => first = Some(finished),
                 Some(d) => {
                     d.frame.skinparams = finished.frame.skinparams;
+                    d.names.extend(finished.names);
                     more_pages.push(finished.root);
                 }
             }
@@ -141,6 +142,7 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
             if d.frame.footer.is_none() {
                 d.frame.footer = last.frame.footer;
             }
+            d.names.extend(last.names);
             more_pages.push(last.root);
             d.more_pages = more_pages;
             d.frame.pages = 1 + d.more_pages.len();
@@ -389,6 +391,8 @@ struct Parser {
     /// Each `$tag` a declaration carries, by its box's path: a name may
     /// stand in two packages.
     tags: Vec<(Vec<usize>, String)>,
+    /// Each element name declared or used in the diagram, in source order.
+    mentions: Vec<crate::Mention>,
 }
 
 impl Default for Parser {
@@ -421,6 +425,7 @@ impl Default for Parser {
             together: Vec::new(),
             hides: Vec::new(),
             tags: Vec::new(),
+            mentions: Vec::new(),
         }
     }
 }
@@ -582,7 +587,31 @@ impl Parser {
             more_pages: Vec::new(),
             frame: self.frame,
             mermaid: false,
+            names: self.mentions,
         })
+    }
+
+    pub(super) fn place(&self) -> Vec<(String, usize)> {
+        self.open
+            .iter()
+            .filter_map(|(path, _)| {
+                let key = &self.node(path).key;
+                (!key.starts_with(UNNAMED)).then(|| (key.clone(), 0))
+            })
+            .collect()
+    }
+
+    pub(super) fn place_of(&self, home: &[usize]) -> Vec<(String, usize)> {
+        let mut out = Vec::with_capacity(home.len());
+        let mut group = &self.root;
+        for &index in home {
+            let node = &group.nodes[index];
+            if !node.key.starts_with(UNNAMED) {
+                out.push((node.key.clone(), 0));
+            }
+            group = &node.children;
+        }
+        out
     }
 
     fn here(&self) -> Vec<usize> {

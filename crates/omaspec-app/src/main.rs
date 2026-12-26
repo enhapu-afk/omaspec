@@ -130,6 +130,11 @@ enum Command {
         /// what is left.
         #[arg(long)]
         fix: bool,
+        /// Report nodes, participants, states, classes, entities and blocks
+        /// used without an explicit declaration (also configurable via
+        /// `[lint] require-declared = true` in `omaspec-project.toml`).
+        #[arg(long)]
+        require_declared: bool,
         /// The folder whose state machines sequence diagrams are checked
         /// against; by default each file's project (the nearest folder
         /// above it with `omaspec-project.toml`), else its own folder.
@@ -158,6 +163,11 @@ enum Command {
         /// Print GitHub Actions annotations instead of the report.
         #[arg(long, conflicts_with = "json")]
         github: bool,
+        /// Report nodes, participants, states, classes, entities and blocks
+        /// used without an explicit declaration (also configurable via
+        /// `[lint] require-declared = true` in `omaspec-project.toml`).
+        #[arg(long)]
+        require_declared: bool,
     },
     /// A state machine's state-event table or a structure/flowchart diagram's
     /// dependency matrix (DSM / N²).
@@ -991,14 +1001,24 @@ fn main() -> ExitCode {
             json,
             strict,
             fix,
+            require_declared,
             project,
-        }) => commands::lint(&files, lang.get(), json, strict, fix, project.as_deref()),
+        }) => commands::lint(
+            &files,
+            lang.get(),
+            json,
+            strict,
+            fix,
+            require_declared,
+            project.as_deref(),
+        ),
         Some(Command::Check {
             dir,
             json,
             strict,
             github,
-        }) => check_command::check(&dir, json, strict, github),
+            require_declared,
+        }) => check_command::check(&dir, json, strict, github, require_declared),
         Some(Command::Orbit { file, output }) => orbit_command::run(&file, output.as_deref()),
         Some(Command::Matrix {
             file,

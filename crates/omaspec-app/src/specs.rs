@@ -194,6 +194,7 @@ pub fn root_of(file: Option<&Path>, project: Option<&Path>) -> Option<PathBuf> {
 #[derive(Default)]
 pub struct Projects {
     read: HashMap<PathBuf, (Specs, Atlas)>,
+    lint_opts: HashMap<PathBuf, omaspec_core::lint::Options>,
     none: Specs,
 }
 
@@ -216,6 +217,23 @@ impl Projects {
         forced: Option<Language>,
         project: Option<&Path>,
     ) -> Vec<omaspec_core::lint::Finding> {
+        self.findings_with(
+            input,
+            forced,
+            project,
+            omaspec_core::lint::Options::default(),
+        )
+    }
+
+    /// Like [`Self::findings`], merging `extra` opt-in lint options with
+    /// any `[lint]` settings in the project's `omaspec-project.toml`.
+    pub fn findings_with(
+        &mut self,
+        input: &crate::files::Input,
+        forced: Option<Language>,
+        project: Option<&Path>,
+        extra: omaspec_core::lint::Options,
+    ) -> Vec<omaspec_core::lint::Finding> {
         // A project's file is no diagram: what is wrong in it, if anything.
         let file = input
             .path
@@ -234,10 +252,17 @@ impl Projects {
             };
         }
         let Some(root) = root_of(input.path.as_deref(), project) else {
-            return crate::document::findings(input, forced, &self.none);
+            return crate::document::findings(input, forced, &self.none, extra);
+        };
+        let proj_opts = *self
+            .lint_opts
+            .entry(root.clone())
+            .or_insert_with(|| crate::project::lint_options(&root));
+        let options = omaspec_core::lint::Options {
+            require_declared: extra.require_declared || proj_opts.require_declared,
         };
         let (specs, atlas) = self.project(root.clone());
-        let mut all = crate::document::findings(input, forced, specs);
+        let mut all = crate::document::findings(input, forced, specs, options);
         all.extend(crate::document::gone_links(input, forced, &root, atlas));
         all.sort_by_key(|f| f.line);
         all

@@ -115,6 +115,10 @@ pub fn definitions() -> Vec<Value> {
                 ("code", code.clone()),
                 ("lang", lang.clone()),
                 ("project", project.clone()),
+                ("require_declared", json!({
+                    "type": "boolean",
+                    "description": "Report nodes, participants, states, classes, entities and blocks referenced in an edge, message or note without an explicit declaration (also honored when `[lint] require-declared = true` is set in `omaspec-project.toml`).",
+                })),
             ]),
             "annotations": reading,
         }),
@@ -221,6 +225,10 @@ pub fn definitions() -> Vec<Value> {
                 ("code", code.clone()),
                 ("lang", lang.clone()),
                 ("project", project.clone()),
+                ("require_declared", json!({
+                    "type": "boolean",
+                    "description": "Report nodes, participants, states, classes, entities and blocks referenced in an edge, message or note without an explicit declaration (also honored when `[lint] require-declared = true` is set in `omaspec-project.toml`).",
+                })),
             ]),
             "annotations": reading,
         }),
@@ -890,6 +898,9 @@ fn findings(all: &[(String, Vec<Finding>)]) -> Result<Value> {
 
 fn lint(args: &Args) -> Result<Answer> {
     let lang = args.lang()?;
+    let options = omaspec_core::lint::Options {
+        require_declared: args.flag("require_declared")?.unwrap_or(false),
+    };
     let mut folder = None;
     let inputs = match args.path("path")? {
         Some(dir) if dir.is_dir() => {
@@ -920,7 +931,7 @@ fn lint(args: &Args) -> Result<Answer> {
             Some(folder) => Some(folder.clone()),
             None => args.project_of(input.path.as_deref())?,
         };
-        let found = projects.findings(input, lang, project.as_deref());
+        let found = projects.findings_with(input, lang, project.as_deref(), options);
         all.push((name(input), found));
     }
     let mut data = findings(&all)?;
@@ -1047,14 +1058,17 @@ fn inspect(args: &Args) -> Result<Answer> {
     let specs = Projects::default()
         .of(input.path.as_deref(), project.as_deref())
         .clone();
+    let options = crate::specs::root_of(input.path.as_deref(), project.as_deref())
+        .map(|root| crate::project::lint_options(&root))
+        .unwrap_or_default();
     if crate::document::is_document(&input) {
         let pieces = crate::document::pieces(&input, None);
-        let found: Vec<_> = pieces.iter().map(|p| p.findings(&specs)).collect();
+        let found: Vec<_> = pieces.iter().map(|p| p.findings(&specs, options)).collect();
         let document = crate::document::inspect_document(&input, &pieces, &found);
         return Ok(Answer::data(serde_json::to_value(document)?));
     }
     let lang = language(&input, args.lang()?);
-    let found = crate::document::findings_of(&input.text, lang, &specs);
+    let found = crate::document::findings_of(&input.text, lang, &specs, options);
     let inspection = inspection(&name(&input), &input.text, lang, &found);
     Ok(Answer::data(serde_json::to_value(inspection)?))
 }
@@ -1988,5 +2002,47 @@ mod tests {
             broken["structuredContent"]["message"].is_string(),
             "{broken}"
         );
+    }
+
+    #[test]
+    fn lint_supports_require_declared_and_project_lint_config() {
+        let code = "flowchart TD\n  A[Start] --> B_typo\n";
+        let default_res = call("lint", json!({ "code": code, "lang": "mermaid" }));
+        assert_eq!(
+            default_res["structuredContent"]["warnings"], 0,
+            "{default_res}"
+        );
+
+        let strict_res = call(
+            "lint",
+            json!({ "code": code, "lang": "mermaid", "require_declared": true }),
+        );
+        assert_eq!(
+            strict_res["structuredContent"]["warnings"], 1,
+            "{strict_res}"
+        );
+        assert_eq!(
+            strict_res["structuredContent"]["findings"][0]["code"], "undeclared-node",
+            "{strict_res}"
+        );
+
+        let root = scratch("mcp-req241");
+        std::fs::write(
+            root.join("omaspec-project.toml"),
+            "name = \"Strict\"\n\n[lint]\nrequire-declared = true\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("comp.puml"),
+            "@startuml\ncomponent A\nA --> B_typo\n@enduml\n",
+        )
+        .unwrap();
+        let proj_res = call_in(root.clone(), "lint", json!({ "path": "comp.puml" }));
+        assert_eq!(proj_res["structuredContent"]["warnings"], 1, "{proj_res}");
+        assert_eq!(
+            proj_res["structuredContent"]["findings"][0]["code"], "undeclared-node",
+            "{proj_res}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

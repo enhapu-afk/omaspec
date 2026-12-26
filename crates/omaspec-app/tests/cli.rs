@@ -4630,3 +4630,81 @@ fn req_222_to_224_matrix_scale_look_wrapping_cycle_frame_empty_subgraph_and_note
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn req_241_require_declared_cli_project_and_fix() {
+    let dir = scratch("req241");
+    let flow = dir.join("flow.mmd");
+    let comp = dir.join("comp.puml");
+    fs::write(
+        &flow,
+        "flowchart TD\n  A[Alpha]\n  B[Beta]\n  A --> B_typo\n",
+    )
+    .unwrap();
+    fs::write(
+        &comp,
+        "@startuml\ncomponent Auth\ncomponent Billing\nAuth --> Billng\nAuth --> B_typo\n@enduml\n",
+    )
+    .unwrap();
+
+    // Default `lint --strict` keeps existing behavior (implicit nodes allowed).
+    let out = omaspec(&[
+        "lint",
+        "--strict",
+        flow.to_str().unwrap(),
+        comp.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "{}", stdout(&out));
+
+    // `--require-declared --strict` fails and reports `undeclared-node` in JSON.
+    let out = omaspec(&[
+        "lint",
+        "--require-declared",
+        "--strict",
+        "--json",
+        flow.to_str().unwrap(),
+        comp.to_str().unwrap(),
+    ]);
+    assert!(!out.status.success(), "{}", stdout(&out));
+    let report = stdout(&out);
+    assert!(report.contains(r#""code": "undeclared-node""#), "{report}");
+    assert!(report.contains("B_typo"), "{report}");
+    assert!(report.contains("Did you mean `Billing`?"), "{report}");
+
+    // `--require-declared --fix` fixes the close typo `Billng` -> `Billing` and leaves `B_typo`.
+    let out = omaspec(&[
+        "lint",
+        "--require-declared",
+        "--fix",
+        comp.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let fixed = fs::read_to_string(&comp).unwrap();
+    assert!(fixed.contains("Auth --> Billing"), "{fixed}");
+    assert!(fixed.contains("Auth --> B_typo"), "{fixed}");
+
+    // `[lint] require-declared = true` in `omaspec-project.toml` activates the rule
+    // automatically for `lint` and `check` without passing `--require-declared`.
+    fs::write(
+        dir.join("omaspec-project.toml"),
+        "name = \"Strict\"\n\n[lint]\nrequire-declared = true\n",
+    )
+    .unwrap();
+    let out = omaspec(&["lint", "--strict", "--json", flow.to_str().unwrap()]);
+    assert!(!out.status.success(), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains(r#""code": "undeclared-node""#),
+        "{}",
+        stdout(&out)
+    );
+
+    let out = omaspec(&["check", "--strict", "--json", dir.to_str().unwrap()]);
+    assert!(!out.status.success(), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains(r#""code": "undeclared-node""#),
+        "{}",
+        stdout(&out)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

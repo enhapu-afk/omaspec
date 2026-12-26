@@ -91,11 +91,17 @@ impl Parser {
             ));
         }
         let here = self.here();
+        let place = self.place();
+        let shown_before = decl.label.clone();
+        let mut short_declared: Option<(Vec<usize>, String)> = None;
         let path =
             if let Some((home, last)) = self.qualified(&decl.key, decl.shape, &here, decl.line)? {
                 // `class a.b.C`: in the packages its name gives, called by
                 // its last part.
                 decl.label = short_label(&decl.label, &decl.key, &last);
+                if last != decl.key {
+                    short_declared = Some((home.clone(), last.clone()));
+                }
                 match self.child(&home, &decl.key, &last) {
                     Some(path) => {
                         self.merge(&path, &decl)?;
@@ -125,6 +131,22 @@ impl Parser {
             } else {
                 self.insert(&decl)?
             };
+        if !decl.key.starts_with(UNNAMED) {
+            self.mentions
+                .push(crate::Mention::declared(&decl.key, &shown_before, decl.line).within(&place));
+            if let Some((home, last)) = short_declared {
+                let home_place = self.place_of(&home);
+                self.mentions.push(
+                    crate::Mention::declared(&last, &decl.label, decl.line).within(&home_place),
+                );
+            }
+        }
+        for parent in &decl.parents {
+            if !parent.raw.key.starts_with(UNNAMED) {
+                self.mentions
+                    .push(crate::Mention::used(&parent.raw.key, decl.line).within(&place));
+            }
+        }
         match decl.open {
             Open::Members => {
                 if self.open.len() + 1 > MAX_DEPTH {

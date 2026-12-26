@@ -249,6 +249,8 @@ struct Parser {
     notes: usize,
     /// `click … href` and `link`: a class, its address and its line.
     clicks: Vec<(String, crate::text::Link, usize)>,
+    /// Each class and namespace declared or used, in source order.
+    names: Vec<crate::Mention>,
 }
 
 impl Parser {
@@ -271,7 +273,15 @@ impl Parser {
             title,
             notes: 0,
             clicks: Vec::new(),
+            names: Vec::new(),
         }
+    }
+
+    fn ns_place(&self) -> Vec<(String, usize)> {
+        self.innermost_ns()
+            .into_iter()
+            .map(|seg| (seg, 0))
+            .collect()
     }
 
     fn finish(mut self) -> Result<Diagram, Reason> {
@@ -331,6 +341,7 @@ impl Parser {
                 ..Frame::default()
             },
             mermaid: true,
+            names: self.names,
         })
     }
 
@@ -352,6 +363,9 @@ impl Parser {
             return self.style_line(line, rest);
         }
         if let Some(click) = crate::click::click(text) {
+            let place = self.ns_place();
+            self.names
+                .push(crate::Mention::used(&click.id, line).within(&place));
             if let Some(link) = click.link {
                 self.clicks.push((click.id, link, line));
             }
@@ -457,6 +471,11 @@ impl Parser {
     fn class_decl(&mut self, line: usize, rest: &str) -> Result<(), Reason> {
         let decl = parse_decl(rest, line)?;
         let ns = self.innermost_ns();
+        let place = self.ns_place();
+        self.names.push(
+            crate::Mention::declared(&decl.short, decl.label.as_deref().unwrap_or(""), line)
+                .within(&place),
+        );
         let path = self.ensure_class(&ns, &decl.short, decl.label, &decl.generic, line)?;
         self.add_stereotypes(&path, &decl.stereotypes, line);
         let full = self.full_key(&path).expect("the class was just stored");
@@ -501,6 +520,11 @@ impl Parser {
             });
         }
         let ns = self.innermost_ns();
+        let place = self.ns_place();
+        self.names.push(
+            crate::Mention::declared(&decl.short, decl.label.as_deref().unwrap_or(""), line)
+                .within(&place),
+        );
         let path = self.ensure_class(&ns, &decl.short, decl.label, &decl.generic, line)?;
         let mut stereotypes = vec![stereo.to_owned()];
         stereotypes.extend(decl.stereotypes);
@@ -518,6 +542,9 @@ impl Parser {
         }
         let name = bare_name(left);
         let ns = self.innermost_ns();
+        let place = self.ns_place();
+        self.names
+            .push(crate::Mention::used(&name, line).within(&place));
         let path = self.resolve(&name, &ns, line, true)?;
         if let Some(stereo) = stereo_inner(member) {
             self.add_stereotypes(&path, &[stereo], line);
@@ -553,6 +580,11 @@ impl Parser {
                 what: "an unknown line",
             })?;
         let ns = self.innermost_ns();
+        let place = self.ns_place();
+        self.names
+            .push(crate::Mention::used(&from_name, line).within(&place));
+        self.names
+            .push(crate::Mention::used(&to_name, line).within(&place));
         let from = self.resolve(&from_name, &ns, line, true)?;
         let to = self.resolve(&to_name, &ns, line, true)?;
         self.rels.push(Rel {
@@ -595,6 +627,9 @@ impl Parser {
             });
         }
         if let Some((name, member)) = target {
+            let place = self.ns_place();
+            self.names
+                .push(crate::Mention::used(&name, line).within(&place));
             self.class_notes.push(ClassNote {
                 name,
                 member,
@@ -631,7 +666,19 @@ impl Parser {
             rest = after;
         }
         let mut full = self.innermost_ns();
+        let base_len = full.len();
         full.extend(segments);
+        for i in base_len..full.len() {
+            let parent_place: Vec<(String, usize)> =
+                full[..i].iter().map(|s| (s.clone(), 0)).collect();
+            let shown = if i + 1 == full.len() {
+                label.as_deref().unwrap_or("")
+            } else {
+                ""
+            };
+            self.names
+                .push(crate::Mention::declared(&full[i], shown, line).within(&parent_place));
+        }
         self.ensure_packages(&full, label, line)?;
         let rest = rest.trim();
         if rest == "{" {
@@ -711,13 +758,17 @@ impl Parser {
         }
         let style_name = style_name.trim_end_matches(';').to_owned();
         let context = self.innermost_ns();
+        let place = self.ns_place();
         for id in ids.split(',') {
             let id = id.trim();
             if id.is_empty() {
                 continue;
             }
+            let bare = bare_name(id);
+            self.names
+                .push(crate::Mention::used(&bare, line).within(&place));
             self.pending_css
-                .push((bare_name(id), context.clone(), style_name.clone(), line));
+                .push((bare, context.clone(), style_name.clone(), line));
         }
         Ok(())
     }
@@ -734,6 +785,9 @@ impl Parser {
             });
         }
         let style = paint_style(props, line)?;
+        let place = self.ns_place();
+        self.names
+            .push(crate::Mention::used(&name, line).within(&place));
         self.pending_direct
             .push((name, self.innermost_ns(), style, line));
         Ok(())

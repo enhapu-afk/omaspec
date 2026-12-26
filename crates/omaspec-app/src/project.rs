@@ -120,6 +120,7 @@ pub fn create(dir: &Path, language: Language, git: bool) -> Result<Created> {
     let file = Project {
         name: Some(name.clone()),
         look: None,
+        lint: None,
     };
     if !write_new(&root.join(FILE), &file.to_toml())? {
         bail!("`{}` is a project already", root.display());
@@ -206,6 +207,14 @@ pub fn read(root: &Path) -> Option<Result<Project, String>> {
         Ok(text) => Project::parse(&text).map_err(|e| e.to_string()),
         Err(err) => Err(format!("{FILE}: {err}")),
     })
+}
+
+/// Opt-in lint options set in `root`'s `omaspec-project.toml`, or defaults
+/// when there is no project file or it does not parse.
+pub fn lint_options(root: &Path) -> omaspec_core::lint::Options {
+    read(root)
+        .and_then(Result::ok)
+        .map_or_else(omaspec_core::lint::Options::default, |p| p.lint_options())
 }
 
 /// Writes `text` to a file that is not there yet; `false` when it is.

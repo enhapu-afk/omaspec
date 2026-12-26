@@ -430,6 +430,7 @@ impl Reader {
                 ..Frame::default()
             },
             mermaid: true,
+            names: Vec::new(),
         })
     }
 }
