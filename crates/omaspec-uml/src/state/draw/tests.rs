@@ -25,7 +25,8 @@ fn lanes_past_a_state_stay_inside_the_one_that_holds_them() {
         let at = text.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
         text[at..].split('"').next().unwrap().parse().unwrap()
     };
-    let outer = &svg[svg.find(r#"id="state-Outer">"#).unwrap()..];
+    let outer_at = svg.find(r#"id="state-Outer""#).unwrap();
+    let outer = &svg[svg[outer_at..].find('>').unwrap() + outer_at + 1..];
     let (top, bottom) = (
         number(outer, "y"),
         number(outer, "y") + number(outer, "height"),
@@ -36,7 +37,8 @@ fn lanes_past_a_state_stay_inside_the_one_that_holds_them() {
         ("transition-A-B-over", "over"),
         ("transition-B-A-under", "under"),
     ] {
-        let path = &svg[svg.find(&format!(r#"id="{id}">"#)).unwrap()..];
+        let path_at = svg.find(&format!(r#"id="{id}""#)).unwrap();
+        let path = &svg[svg[path_at..].find('>').unwrap() + path_at + 1..];
         let d = path
             .split(r#" d=""#)
             .nth(1)
@@ -66,10 +68,12 @@ fn lanes_past_a_state_stay_inside_the_one_that_holds_them() {
         "@startuml\nstate Outer {\n  A -> M\n  M -> B\n  A -> B : over\n  B -> A : under\n  A -> B : third\n  B -> A : fourth\n}\n[*] --> M\nB --> Z\n@enduml\n",
     )
     .unwrap();
-    let outer = &svg[svg.find(r#"id="state-Outer">"#).unwrap()..];
+    let outer_at = svg.find(r#"id="state-Outer""#).unwrap();
+    let outer = &svg[svg[outer_at..].find('>').unwrap() + outer_at + 1..];
     let band = number(&outer[outer.find("<line").unwrap()..], "y1");
     let run = |id: &str| -> f32 {
-        let path = &svg[svg.find(&format!(r#"id="{id}">"#)).unwrap()..];
+        let path_at = svg.find(&format!(r#"id="{id}""#)).unwrap();
+        let path = &svg[svg[path_at..].find('>').unwrap() + path_at + 1..];
         let d = path
             .split(r#" d=""#)
             .nth(1)
@@ -799,7 +803,7 @@ fn a_transition_s_line_carries_its_id() {
         );
         assert_eq!(svg.matches(&format!(r#"id="{name}""#)).count(), 1, "{name}");
     }
-    let words = r#"class="transition-Idle-Busy-start">"#;
+    let words = r#"<g class="transition-Idle-Busy-start""#;
     assert!(svg[lines_at + lines.len()..].contains(words), "{svg}");
     let parts = crate::part_groups(&svg);
     let start: Vec<&str> = parts

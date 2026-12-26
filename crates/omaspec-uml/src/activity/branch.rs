@@ -57,6 +57,7 @@ impl Layout<'_> {
         ways: &[(&Tile, Vec<Pt>)],
         x: f32,
         lane: usize,
+        end_line: usize,
     ) -> Result<Option<Pt>, Declined> {
         let mut ends = Vec::new();
         let mut lowest: f32 = 0.0;
@@ -110,6 +111,7 @@ impl Layout<'_> {
                     y,
                     height: 0.0,
                     spans: vec![(span.0, span.1, lane)],
+                    line: end_line,
                 });
                 Ok(Some(pt(x, y, lane)))
             }
@@ -129,6 +131,7 @@ impl Layout<'_> {
                     rect: (x - HALF, top, 2.0 * HALF, 2.0 * HALF),
                     text: Block::empty(),
                     lane,
+                    line: end_line,
                 });
                 let left = pt(x - HALF, cy, lane);
                 let right = pt(x + HALF, cy, lane);
@@ -167,6 +170,8 @@ impl Layout<'_> {
         then: &Branch,
         otherwise: &Branch,
         lane: usize,
+        line: usize,
+        end_line: usize,
     ) -> Result<Tile, Declined> {
         let font = self.skin.arrow_font;
         let (dw, dh, test, beside) = self.test(then.test.as_ref())?;
@@ -197,6 +202,7 @@ impl Layout<'_> {
             rect: (xd - dw / 2.0, 0.0, dw, dh),
             text: test,
             lane,
+            line,
         }];
         // `conditionStyle diamond`: the test above, right of the line in.
         shapes.extend(self.test_words(beside, xd, lane));
@@ -231,7 +237,7 @@ impl Layout<'_> {
             }
             ways.push((tile, start));
         }
-        let exit = self.merge(&mut shapes, &mut edges, &ways, xd, lane)?;
+        let exit = self.merge(&mut shapes, &mut edges, &ways, xd, lane, end_line)?;
         let mut tile = Tile::new(shapes, edges, pt(xd, 0.0, lane), exit);
         for t in tiles {
             tile.absorb(t);
@@ -249,6 +255,8 @@ impl Layout<'_> {
         test: &super::Text,
         cases: &[Branch],
         lane: usize,
+        line: usize,
+        end_line: usize,
     ) -> Result<Tile, Declined> {
         let font = self.skin.arrow_font;
         // A `switch` keeps its hexagon under `conditionStyle diamond`, as
@@ -398,6 +406,7 @@ impl Layout<'_> {
             rect: (xd - dw / 2.0, 0.0, dw, dh),
             text,
             lane,
+            line,
         }];
         let corners = (pt(xd - dw / 2.0, cy, lane), pt(xd + dw / 2.0, cy, lane));
         let mut edges = Vec::new();
@@ -431,7 +440,7 @@ impl Layout<'_> {
             }
             ways.push((tile, start));
         }
-        let exit = self.merge(&mut shapes, &mut edges, &ways, xd, lane)?;
+        let exit = self.merge(&mut shapes, &mut edges, &ways, xd, lane, end_line)?;
         let mut tile = Tile::new(shapes, edges, pt(xd, 0.0, lane), exit);
         for t in tiles {
             tile.absorb(t);
@@ -446,6 +455,8 @@ impl Layout<'_> {
         branches: &[Branch],
         otherwise: &Branch,
         lane: usize,
+        line: usize,
+        end_line: usize,
     ) -> Result<Tile, Declined> {
         let font = self.skin.arrow_font;
         let mut tests = Vec::new();
@@ -505,10 +516,12 @@ impl Layout<'_> {
         for (i, ((w, h, test), label)) in tests.into_iter().zip(labels).enumerate() {
             let x = tiles[i].entry.x;
             let y = cy - h / 2.0;
+            let branch_line = branches[i].test.as_ref().map_or(line, |t| t.line);
             shapes.push(Shape::Diamond {
                 rect: (x - w / 2.0, y, w, h),
                 text: test,
                 lane,
+                line: branch_line,
             });
             // Its label beside the way down, left of it where the line
             // turns right below the diamond.
@@ -568,7 +581,7 @@ impl Layout<'_> {
             tiles[*i].turn_toward(middle, HALF + 4.0);
         }
         let ways: Vec<(&Tile, Vec<Pt>)> = ways.into_iter().map(|(i, s)| (&tiles[i], s)).collect();
-        let exit = self.merge(&mut shapes, &mut edges, &ways, middle, lane)?;
+        let exit = self.merge(&mut shapes, &mut edges, &ways, middle, lane, end_line)?;
         let entry = pt(tiles[0].entry.x, cy - sizes[0].1 / 2.0, lane);
         let mut tile = Tile::new(shapes, edges, entry, exit);
         for t in tiles {
@@ -583,6 +596,8 @@ impl Layout<'_> {
         flows: &[Flow],
         label: Option<&super::Text>,
         lane: usize,
+        line: usize,
+        end_line: usize,
     ) -> Result<Tile, Declined> {
         let bar = if kind == Parallel::Split { 0.0 } else { BAR };
         // Flows in swimlanes further left go further left, so no lines cross.
@@ -617,6 +632,7 @@ impl Layout<'_> {
                 y: 0.0,
                 height: bar,
                 spans,
+                line,
             });
         }
         let mut edges = Vec::new();
@@ -635,9 +651,9 @@ impl Layout<'_> {
         }
         let above = shapes.len();
         let exit = if kind == Parallel::Merge {
-            self.merge(&mut shapes, &mut edges, &ways, middle, lane)?
+            self.merge(&mut shapes, &mut edges, &ways, middle, lane, end_line)?
         } else {
-            self.bar_below(&mut shapes, &mut edges, &ways, bar, middle, lane)?
+            self.bar_below(&mut shapes, &mut edges, &ways, bar, middle, lane, end_line)?
         };
         // `end fork {and}`: its words right of the bar that joins the flows,
         // in the swimlane of its rightmost span.
@@ -668,6 +684,7 @@ impl Layout<'_> {
     }
 
     /// The bar (or the line of a split) the flows of a parallel end at.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn bar_below(
         &self,
         shapes: &mut Vec<Shape>,
@@ -676,6 +693,7 @@ impl Layout<'_> {
         bar: f32,
         middle: f32,
         lane: usize,
+        end_line: usize,
     ) -> Result<Option<Pt>, Declined> {
         let mut lowest: f32 = 0.0;
         let mut ends = Vec::new();
@@ -742,6 +760,7 @@ impl Layout<'_> {
             y,
             height: bar,
             spans,
+            line: end_line,
         });
         Ok(Some(pt(middle, y + bar, lane)))
     }

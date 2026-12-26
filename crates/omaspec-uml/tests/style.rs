@@ -3,7 +3,11 @@
 
 fn render(head: &str, body: &str) -> String {
     let source = format!("@startuml\n{head}\n{body}\n@enduml\n");
-    omaspec_uml::render(&source).unwrap_or_else(|e| panic!("{head}: {e:?}"))
+    let svg = omaspec_uml::render(&source).unwrap_or_else(|e| panic!("{head}: {e:?}"));
+    // Normalize `data-source-line` relative to `body` so headers of different
+    // line counts compare equal on both geometry and relative source lines.
+    let offset = 1 + head.split('\n').count();
+    omaspec_uml::remap_source_lines(&svg, |line| line.checked_sub(offset))
 }
 
 /// The same diagram drawn with a style and with skinparams.

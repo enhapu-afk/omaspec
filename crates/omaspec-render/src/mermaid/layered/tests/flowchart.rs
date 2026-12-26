@@ -32,16 +32,14 @@ fn draw(source: &str) -> Option<String> {
 fn a_line_carries_its_id() {
     let svg = draw("flowchart LR\n  A -->|go| B\n  B --> C\n").unwrap();
     for name in ["link-A-B-go", "link-B-C"] {
-        let own = format!(r#"<g class="{name}" id="{name}">"#);
+        let own = format!(r#"<g class="{name}" id="{name}""#);
         let at = svg.find(&own).unwrap_or_else(|| panic!("{name}: {svg}"));
-        assert!(
-            svg[at + own.len()..].starts_with("<polyline"),
-            "{name}: {svg}"
-        );
+        let close = svg[at..].find('>').unwrap() + at + 1;
+        assert!(svg[close..].starts_with("<polyline"), "{name}: {svg}");
         assert_eq!(svg.matches(&format!(r#"id="{name}""#)).count(), 1, "{name}");
     }
     assert!(
-        svg.matches(r#"<g class="link-A-B-go">"#).count() >= 2,
+        svg.matches(r#"<g class="link-A-B-go""#).count() >= 3,
         "{svg}"
     );
 }

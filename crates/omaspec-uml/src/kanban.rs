@@ -247,7 +247,7 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
             });
         }
         let part = named("column", &column.id, &column.label);
-        canvas.part(&part, |canvas| {
+        canvas.part_at(&part, Some(column.line), |canvas| {
             canvas.rect(
                 Layer::Background,
                 (x, top, COLUMN_W, tallest),
@@ -260,7 +260,7 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
         let mut y = top + PAD + head.height + PAD;
         for (card, laid) in column.cards.iter().zip(cards) {
             let part = named("card", &card.id, &card.label);
-            canvas.part(&part, |canvas| {
+            canvas.part_at(&part, Some(card.line), |canvas| {
                 draw_card(canvas, look, card, laid, (x, y, inner))
             });
             y += laid.height + CARD_GAP;
@@ -269,7 +269,7 @@ pub fn draw_mapped(diagram: &Diagram) -> Result<(String, crate::map::Map), Decli
     if let Some(block) = &title {
         let count = diagram.columns.len().max(1) as f32;
         let width = count * COLUMN_W + (count - 1.0) * COLUMN_GAP;
-        canvas.part("title", |canvas| {
+        canvas.part_at("title", diagram.title.as_ref().map(|t| t.line), |canvas| {
             canvas.text(Layer::Front, block, (width / 2.0, 0.0), Align::Center);
         });
     }

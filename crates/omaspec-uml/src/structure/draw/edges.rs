@@ -26,7 +26,7 @@ pub(super) fn paint_edges(
         if edge.points.len() < 2 || edge.look.hidden {
             continue;
         }
-        canvas.part(&names.edge(path, slot), |canvas| {
+        canvas.part_at(&names.edge(path, slot), Some(edge.look.line), |canvas| {
             let line = shortened(&edge.points, (edge.look.from_head, edge.look.to_head));
             canvas.curve(Layer::Lines, &line, curve, edge.look.stroke);
             marks::paint_extra_colors(canvas, &line, curve, edge.look.stroke, &edge.look.colors);
@@ -58,23 +58,29 @@ pub(super) fn paint_labels(
 ) {
     for (slot, edge) in scene.edges.iter().enumerate() {
         let words = names.edge(path, slot);
-        canvas.part(&words, |canvas| match &edge.look.note {
-            Some(note) => link_note::paint(canvas, note, edge.label_at),
-            None => canvas.text(Layer::Front, &edge.label, edge.label_at, Align::Left),
+        canvas.part_at(&words, Some(edge.look.line), |canvas| {
+            match &edge.look.note {
+                Some(note) => link_note::paint(canvas, note, edge.label_at),
+                None => canvas.text(Layer::Front, &edge.label, edge.label_at, Align::Left),
+            }
         });
         // Each multiplicity a part of its own, by its end: it travels
         // with that end, not with the words in the middle.
         for (card, at, at_start) in ends_cards(edge, containers) {
-            canvas.part(&names.card(path, slot, at_start), |canvas| {
-                canvas.text(Layer::Front, card, at, Align::Left);
-            });
+            canvas.part_at(
+                &names.card(path, slot, at_start),
+                Some(edge.look.line),
+                |canvas| {
+                    canvas.text(Layer::Front, card, at, Align::Left);
+                },
+            );
         }
     }
     for (note, part) in scene.notes.iter().zip(note_parts(scene, path, names)) {
         if on_hidden(scene, note) {
             continue;
         }
-        canvas.part(&part, |canvas| {
+        canvas.part_at(&part, Some(note.line), |canvas| {
             canvas.text(
                 Layer::Front,
                 &note.text,
@@ -103,7 +109,7 @@ pub(super) fn paint_heads(
         }
         let last = edge.points.len() - 1;
         let fit = fit(&edge.points, (edge.look.from_head, edge.look.to_head));
-        canvas.part(&names.edge(path, slot), |canvas| {
+        canvas.part_at(&names.edge(path, slot), Some(edge.look.line), |canvas| {
             let look = (edge.look.stroke, edge.look.own_color);
             draw_head(
                 canvas,

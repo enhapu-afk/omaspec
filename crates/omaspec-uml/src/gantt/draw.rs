@@ -347,25 +347,29 @@ fn paint(
         match row {
             Row::Section { text, line } => {
                 let part = crate::svg::element("section", crate::svg::first_line(text));
-                canvas.part(&given.unique(part), |canvas| -> Result<(), Declined> {
-                    canvas.plain(|canvas| {
-                        canvas.rect(
-                            Layer::Background,
-                            (0.0, y, chart_right, row_h),
-                            0.0,
-                            Some(skin.section_fill),
-                            None,
+                canvas.part_at(
+                    &given.unique(part),
+                    Some(*line),
+                    |canvas| -> Result<(), Declined> {
+                        canvas.plain(|canvas| {
+                            canvas.rect(
+                                Layer::Background,
+                                (0.0, y, chart_right, row_h),
+                                0.0,
+                                Some(skin.section_fill),
+                                None,
+                            );
+                        });
+                        let label = block(text, skin.section, family, *line)?;
+                        canvas.text(
+                            Layer::Front,
+                            &label,
+                            (label_anchor_x(&geom), y + (row_h - label.height) / 2.0),
+                            geom.label_align,
                         );
-                    });
-                    let label = block(text, skin.section, family, *line)?;
-                    canvas.text(
-                        Layer::Front,
-                        &label,
-                        (label_anchor_x(&geom), y + (row_h - label.height) / 2.0),
-                        geom.label_align,
-                    );
-                    Ok(())
-                })?;
+                        Ok(())
+                    },
+                )?;
             }
             Row::Bar(bar) => {
                 let kind = if bar.milestone { "milestone" } else { "task" };
@@ -377,7 +381,7 @@ fn paint(
                 };
                 let part = given.unique(crate::svg::element(kind, name));
                 let shared = bar.same_row_as.is_some();
-                canvas.part(&part, |canvas| {
+                canvas.part_at(&part, Some(bar.line), |canvas| {
                     paint_bar(canvas, diagram, skin, family, &geom, bar, y, row_h, shared)
                 })?;
                 if !shared
@@ -444,7 +448,7 @@ fn paint(
             .as_deref()
             .unwrap_or_else(|| crate::svg::first_line(&vert.label));
         let part = crate::svg::element("vert", name);
-        canvas.part(&given.unique(part), |canvas| {
+        canvas.part_at(&given.unique(part), Some(vert.line), |canvas| {
             canvas.line(Layer::Front, (x, rows_top), (x, bottom), stroke);
             canvas.text(Layer::Front, &label, (x, bottom + 2.0), Align::Center);
         });
@@ -465,7 +469,7 @@ fn paint(
             let y0_top = row_ys[from_index];
             let y1_top = row_ys[index];
             let part = given.unique(crate::svg::link_name(&from.key, &bar.key, ""));
-            canvas.part(&part, |canvas| {
+            canvas.part_at(&part, Some(bar.line), |canvas| {
                 paint_dep(
                     canvas,
                     skin,

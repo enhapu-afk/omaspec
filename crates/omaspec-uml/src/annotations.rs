@@ -22,9 +22,13 @@ const FRAME_PAD: f32 = 10.0;
 #[derive(Clone)]
 pub struct Annotations {
     title: Block,
+    title_line: Option<usize>,
     header: Block,
+    header_line: Option<usize>,
     footer: Block,
+    footer_line: Option<usize>,
     caption: Block,
+    caption_line: Option<usize>,
     legend: Option<Placed>,
     frame: Option<Block>,
     look: Look,
@@ -35,6 +39,7 @@ pub struct Annotations {
 #[derive(Clone)]
 struct Placed {
     text: Block,
+    line: usize,
     top: bool,
     align: Align,
 }
@@ -58,6 +63,7 @@ impl Annotations {
         let legend = match &frame.legend {
             Some(legend) => Some(Placed {
                 text: measure(Some(&legend.text), look.font, family)?,
+                line: legend.text.line,
                 top: legend.top,
                 align: legend.align,
             }),
@@ -66,9 +72,13 @@ impl Annotations {
         let (numbered_header, numbered_footer) = frame.numbered();
         Ok(Annotations {
             title: measure(frame.title.as_ref(), title, root_family)?,
+            title_line: frame.title.as_ref().map(|t| t.line),
             header: measure(numbered_header.as_ref(), header, root_family)?,
+            header_line: numbered_header.as_ref().map(|t| t.line),
             footer: measure(numbered_footer.as_ref(), footer, root_family)?,
+            footer_line: numbered_footer.as_ref().map(|t| t.line),
             caption: measure(frame.caption.as_ref(), caption, root_family)?,
+            caption_line: frame.caption.as_ref().map(|t| t.line),
             legend,
             frame: match &frame.mainframe {
                 Some(label) => Some(measure(Some(label), look.frame_font, root_family)?),
@@ -175,7 +185,7 @@ impl Annotations {
                 canvas.bottom() + GAP
             };
             let look = &self.look;
-            canvas.part("legend", |canvas| {
+            canvas.part_at("legend", Some(placed.line), |canvas| {
                 canvas.rect(
                     Layer::Front,
                     (x, y, w, h),
@@ -207,23 +217,23 @@ impl Annotations {
             (x, align)
         };
         let (x, align) = at(self.aligned.title, Align::Center);
-        canvas.part(TITLE_PART, |canvas| {
+        canvas.part_at(TITLE_PART, self.title_line, |canvas| {
             canvas.text(Layer::Front, &self.title, (x, places.title), align);
         });
         let (x, align) = at(self.aligned.header, Align::Right);
-        canvas.part("header", |canvas| {
+        canvas.part_at("header", self.header_line, |canvas| {
             canvas.text(Layer::Front, &self.header, (x, 0.0), align);
         });
         let mut y = canvas.bottom() + 8.0;
         if !self.caption.is_empty() {
             let (x, align) = at(self.aligned.caption, Align::Center);
-            canvas.part("caption", |canvas| {
+            canvas.part_at("caption", self.caption_line, |canvas| {
                 canvas.text(Layer::Front, &self.caption, (x, y), align);
             });
             y += self.caption.height + 5.0;
         }
         let (x, align) = at(self.aligned.footer, Align::Center);
-        canvas.part("footer", |canvas| {
+        canvas.part_at("footer", self.footer_line, |canvas| {
             canvas.text(Layer::Front, &self.footer, (x, y), align);
         });
         if let Some(scale) = self.scale {

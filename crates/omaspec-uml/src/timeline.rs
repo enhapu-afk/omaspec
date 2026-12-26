@@ -138,7 +138,7 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
     };
     if let Some(block) = &title {
         let (x, align) = title_anchor(diagram, total_width);
-        canvas.part("title", |canvas| {
+        canvas.part_at("title", diagram.title.as_ref().map(|t| t.line), |canvas| {
             canvas.text(Layer::Front, block, (x, 0.0), align);
         });
     }
@@ -511,8 +511,9 @@ fn paint(
         let width = place.col_xs[last] + place.col_widths[last] - x;
         if place.bands {
             let fill = fill_of(diagram, section_index);
-            canvas.part(
+            canvas.part_at(
                 names.section(section_index),
+                Some(section.line),
                 |canvas| -> Result<(), Declined> {
                     canvas.card(
                         Layer::Bars,
@@ -546,7 +547,7 @@ fn paint(
             let at = (section_index, period_index);
             // Its id on its card, not on the stem drawn under it.
             canvas.id_on(names.period(at), Layer::Bars);
-            canvas.part(names.period(at), |canvas| {
+            canvas.part_at(names.period(at), Some(period.line), |canvas| {
                 paint_period(
                     canvas,
                     diagram,
@@ -619,7 +620,7 @@ fn paint_period(
             width,
         )?;
         let height = card_height(&block, EVENT_H);
-        canvas.part(at(events, slot), |canvas| {
+        canvas.part_at(at(events, slot), Some(event.line), |canvas| {
             canvas.card(Layer::Bars, (x, y, width, height), 5.0, card);
             canvas.text(
                 Layer::Front,
@@ -750,8 +751,9 @@ fn paint_down(
         max_width = max_width.max(width);
         if bands {
             let fill = fill_of(diagram, section_index);
-            canvas.part(
+            canvas.part_at(
                 names.section(section_index),
+                Some(section.line),
                 |canvas| -> Result<(), Declined> {
                     canvas.card(Layer::Bars, (DOWN_X, y, width, SECTION_H), 5.0, fill);
                     if !section.label.is_empty() {
@@ -777,7 +779,7 @@ fn paint_down(
             let fill = fill_of(diagram, if bands { section_index } else { index });
             let at = (section_index, period_index);
             canvas.id_on(names.period(at), Layer::Bars);
-            let row_h = canvas.part(names.period(at), |canvas| {
+            let row_h = canvas.part_at(names.period(at), Some(period.line), |canvas| {
                 paint_period_down(
                     canvas,
                     diagram,
@@ -850,7 +852,8 @@ fn paint_period_down(
     for (slot, (block, w, height)) in measured.into_iter().enumerate() {
         let ex = cols.event_xs[slot];
         let event_y = mid - height / 2.0;
-        canvas.part(at(events, slot), |canvas| {
+        let line = period.events.get(slot).map(|event| event.line);
+        canvas.part_at(at(events, slot), line, |canvas| {
             canvas.card(Layer::Bars, (ex, event_y, w, height), 5.0, card);
             canvas.text(
                 Layer::Front,

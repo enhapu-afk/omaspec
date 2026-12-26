@@ -550,3 +550,80 @@ fn a_name_takes_the_first_line_of_its_words() {
     }
     assert_eq!(link_name("A", "B", "yes\\nsure"), "link-A-B-yes");
 }
+
+#[test]
+fn part_at_emits_data_source_line_on_groups_not_shadows() {
+    let mut canvas = Canvas::new("sans-serif", false);
+    canvas.shadows(true);
+    let ink = Stroke::new(Color::BLACK, 1.0);
+    canvas.part_at("action-Read", Some(3), |canvas| {
+        canvas.rect(
+            Layer::Frames,
+            (0.0, 0.0, 40.0, 20.0),
+            4.0,
+            Some(Color::WHITE),
+            Some(ink),
+        );
+        canvas.line(Layer::Front, (0.0, 0.0), (9.0, 9.0), ink);
+    });
+    // NO_LINE and None emit no attribute.
+    canvas.part_at("bar", Some(crate::NO_LINE), |canvas| {
+        canvas.rect(
+            Layer::Frames,
+            (50.0, 0.0, 10.0, 5.0),
+            0.0,
+            Some(Color::BLACK),
+            None,
+        );
+    });
+    let svg = canvas.finish(4.0, None);
+    assert!(
+        svg.contains(r#"<g class="action-Read" id="action-Read" data-source-line="3">"#),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r#"<g class="action-Read" data-source-line="3">"#),
+        "{svg}"
+    );
+    // Shadow group carries the class, not data-source-line.
+    let shadow_end = svg.find(r#"opacity="0.22""#).unwrap();
+    let shadow_open = svg[..shadow_end].rfind("<g ").unwrap();
+    assert!(
+        !svg[shadow_open..shadow_end].contains("data-source-line"),
+        "{svg}"
+    );
+    assert!(svg.contains(r#"<g class="bar" id="bar">"#), "{svg}");
+}
+
+#[test]
+fn remap_source_lines_remaps_drops_and_ignores_text_and_metadata() {
+    let svg = concat!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg">"#,
+        r#"<g class="a" id="a" data-source-line="5"><text>data-source-line="5"</text></g>"#,
+        r#"<g class="b" id="b" data-source-line="2"><rect/></g>"#,
+        r#"<metadata><omaspec:source>data-source-line="5"</omaspec:source></metadata>"#,
+        r#"<!-- data-source-line="5" -->"#,
+        r#"</svg>"#,
+    );
+    let remapped = remap_source_lines(svg, |line| (line >= 4).then(|| line - 3));
+    assert!(
+        remapped.contains(
+            r#"<g class="a" id="a" data-source-line="2"><text>data-source-line="5"</text></g>"#
+        ),
+        "{remapped}"
+    );
+    assert!(
+        remapped.contains(r#"<g class="b" id="b"><rect/></g>"#),
+        "{remapped}"
+    );
+    assert!(
+        remapped.contains(
+            r#"<metadata><omaspec:source>data-source-line="5"</omaspec:source></metadata>"#
+        ),
+        "{remapped}"
+    );
+    assert!(
+        remapped.contains(r#"<!-- data-source-line="5" -->"#),
+        "{remapped}"
+    );
+}

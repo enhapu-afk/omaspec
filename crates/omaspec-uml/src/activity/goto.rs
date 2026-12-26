@@ -91,7 +91,8 @@ impl Layout<'_> {
                     to,
                 ]
             };
-            tile.edges.push(Edge::new(points, true, self.skin.arrow));
+            tile.edges
+                .push(Edge::new(points, true, self.skin.arrow).on(line));
         }
         tile.measure();
         Ok(tile)

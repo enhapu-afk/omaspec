@@ -225,16 +225,26 @@ fn render_with_skin(
         return render(source);
     };
     if skin.is_auto() {
-        let (light_src, _) = crate::look::apply(source, lang, &skin.on(false));
-        let (dark_src, _) = crate::look::apply(source, lang, &skin.on(true));
-        let light = render(&light_src)?;
-        let dark = render(&dark_src)?;
+        let (light_src, light_shift) = crate::look::apply(source, lang, &skin.on(false));
+        let (dark_src, dark_shift) = crate::look::apply(source, lang, &skin.on(true));
+        let mut light = render(&light_src)?;
+        let mut dark = render(&dark_src)?;
+        if let Some(shift) = light_shift {
+            light = shift.svg(&light);
+        }
+        if let Some(shift) = dark_shift {
+            dark = shift.svg(&dark);
+        }
         return omaspec_render::schemes::both(&light, &dark).map_err(|err| {
             anyhow::anyhow!("the look auto does not draw here: {err}; take light or dark")
         });
     }
-    let (shown, _) = crate::look::apply(source, lang, skin);
-    render(&shown)
+    let (shown, shift) = crate::look::apply(source, lang, skin);
+    let svg = render(&shown)?;
+    Ok(match shift {
+        Some(shift) => shift.svg(&svg),
+        None => svg,
+    })
 }
 
 /// The state-event table as the JSON report and the MCP tool give it: the

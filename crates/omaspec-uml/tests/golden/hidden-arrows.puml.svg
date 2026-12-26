@@ -1,72 +1,72 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="199" height="355" viewBox="0 0 199 355" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
-<g class="state-Setup" id="state-Setup">
+<g class="state-Setup" id="state-Setup" data-source-line="4">
 <rect x="59.49" y="54" width="119.19" height="151.89" rx="8" ry="8" fill="#FBFBFB" stroke="#181818" stroke-width="1"/>
 <line x1="59.49" y1="89.3" x2="178.68" y2="89.3" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-Hardware" id="state-Hardware">
+<g class="state-Hardware" id="state-Hardware" data-source-line="5">
 <rect x="71.49" y="97.3" width="95.19" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-Software" id="state-Software">
+<g class="state-Software" id="state-Software" data-source-line="6">
 <rect x="73.82" y="161.59" width="90.52" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="start" id="start">
+<g class="start" id="start" data-source-line="9">
 <ellipse cx="119.08" cy="11" rx="11" ry="11" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-Running" id="state-Running">
+<g class="state-Running" id="state-Running" data-source-line="10">
 <rect x="76.72" y="237.89" width="84.73" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-Archive" id="state-Archive">
+<g class="state-Archive" id="state-Archive" data-source-line="11">
 <rect x="0" y="302.18" width="81.65" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="end" id="end">
+<g class="end" id="end" data-source-line="12">
 <ellipse cx="138.65" cy="318.33" rx="13" ry="13" fill="none" stroke="#181818" stroke-width="1.5"/>
 <ellipse cx="138.65" cy="318.33" rx="5.46" ry="5.46" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g id="lines">
-<g class="transition-start-Setup" id="transition-start-Setup">
+<g class="transition-start-Setup" id="transition-start-Setup" data-source-line="9">
 <polyline points="119.08,22 119.08,44" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Setup-Running" id="transition-Setup-Running">
+<g class="transition-Setup-Running" id="transition-Setup-Running" data-source-line="10">
 <polyline points="119.08,205.89 119.08,227.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Running-end" id="transition-Running-end">
+<g class="transition-Running-end" id="transition-Running-end" data-source-line="12">
 <polyline points="138.65,270.18 138.65,295.33" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Setup">
+<g class="transition-start-Setup" data-source-line="9">
 <polygon points="115.08,44 119.08,54 123.08,44 119.08,48" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Setup-Running">
+<g class="transition-Setup-Running" data-source-line="10">
 <polygon points="115.08,227.89 119.08,237.89 123.08,227.89 119.08,231.89" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Running-end">
+<g class="transition-Running-end" data-source-line="12">
 <polygon points="134.65,295.33 138.65,305.33 142.65,295.33 138.65,299.33" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
-<g class="state-Setup">
+<g class="state-Setup" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="98.99" y="74.99" font-size="14" fill="#000000" font-weight="bold" textLength="40.18" lengthAdjust="spacing">Setup</tspan>
 </text>
 </g>
-<g class="state-Hardware">
+<g class="state-Hardware" data-source-line="5">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="85.49" y="118.29" font-size="14" fill="#000000" font-weight="bold" textLength="67.19" lengthAdjust="spacing">Hardware</tspan>
 </text>
 </g>
-<g class="state-Software">
+<g class="state-Software" data-source-line="6">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="87.82" y="182.58" font-size="14" fill="#000000" font-weight="bold" textLength="62.52" lengthAdjust="spacing">Software</tspan>
 </text>
 </g>
-<g class="state-Running">
+<g class="state-Running" data-source-line="10">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="90.72" y="258.88" font-size="14" fill="#000000" font-weight="bold" textLength="56.73" lengthAdjust="spacing">Running</tspan>
 </text>
 </g>
-<g class="state-Archive">
+<g class="state-Archive" data-source-line="11">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="14" y="323.18" font-size="14" fill="#000000" font-weight="bold" textLength="53.65" lengthAdjust="spacing">Archive</tspan>
 </text>

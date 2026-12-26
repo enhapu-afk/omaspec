@@ -143,7 +143,7 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
     }
     paint_legend(&mut canvas, &legend, top);
     if let Some(block) = &title {
-        canvas.part("title", |canvas| {
+        canvas.part_at("title", diagram.title.as_ref().map(|t| t.line), |canvas| {
             canvas.text(Layer::Front, block, (x0, 0.0), Align::Left);
         });
     }
@@ -238,7 +238,7 @@ fn paint_tasks(
         let width = count as f32 * TASK_W + (count - 1) as f32 * GAP;
         let fill = section_fill(diagram, section_index);
         let part = named("section", &section.label);
-        canvas.part(&part, |canvas| {
+        canvas.part_at(&part, Some(section.line), |canvas| {
             canvas.card(
                 Layer::Bars,
                 (x, place.section_y, width, SECTION_H),
@@ -269,7 +269,7 @@ fn paint_tasks(
             let part = named("task", &task.label);
             // Its id on its card, not on the line drawn under it.
             canvas.id_on(&part, Layer::Bars);
-            canvas.part(&part, |canvas| {
+            canvas.part_at(&part, Some(task.line), |canvas| {
                 paint_task(canvas, diagram, family, task, fill, index, place)
             })?;
             index += 1;

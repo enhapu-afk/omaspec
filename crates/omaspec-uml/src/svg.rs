@@ -138,6 +138,9 @@ pub struct Canvas {
     /// The layer a part's id goes on where it is not its first
     /// ([`Self::id_on`]), by the part's id.
     id_layers: std::collections::HashMap<String, usize>,
+    /// The zero-based source line of each part that carries one
+    /// (`data-source-line` on its SVG `<g>` groups, REQ-240).
+    part_lines: std::collections::HashMap<String, usize>,
     /// The part being drawn: its groups' class ([`part_id`]).
     part: Option<String>,
     /// How many icons have been drawn: the next one's id ([`ICON`]).
@@ -221,6 +224,7 @@ impl Canvas {
             marks_parts: !crate::embedded::inside(),
             whole: false,
             id_layers: std::collections::HashMap::new(),
+            part_lines: std::collections::HashMap::new(),
             part: None,
             icons: 0,
             open: Default::default(),
@@ -275,14 +279,39 @@ impl Canvas {
         painted
     }
 
+    /// Records zero-based `line` as the source line of the part `name`
+    /// (`data-source-line` on its SVG `<g>` groups, REQ-240). [`crate::NO_LINE`]
+    /// is ignored.
+    pub fn source_line(&mut self, name: &str, line: usize) {
+        if self.marks_parts && !name.is_empty() && line != crate::NO_LINE {
+            self.part_lines.entry(part_id(name)).or_insert(line);
+        }
+    }
+
+    /// [`Self::part`], also tagging the part's SVG group(s) with
+    /// `data-source-line` when `line` is known (REQ-240).
+    pub fn part_at<T>(
+        &mut self,
+        name: &str,
+        line: Option<usize>,
+        paint: impl FnOnce(&mut Canvas) -> T,
+    ) -> T {
+        if let Some(line) = line {
+            self.source_line(name, line);
+        }
+        self.part(name, paint)
+    }
+
     /// [`Self::part`], the part written on `line` alone: a build sets it
-    /// down there ([`crate::map::Map::written`]).
+    /// down there ([`crate::map::Map::written`]) and its SVG group carries
+    /// `data-source-line` (REQ-240).
     pub fn part_on<T>(
         &mut self,
         name: &str,
         line: usize,
         paint: impl FnOnce(&mut Canvas) -> T,
     ) -> T {
+        self.source_line(name, line);
         if self.marks_parts && !name.is_empty() {
             let id = part_id(name);
             if !self.written.iter().any(|(part, _)| part == &id) {
@@ -1098,9 +1127,12 @@ impl Canvas {
         }
         let mut named = std::collections::HashSet::new();
         for (index, layer) in layers.iter().enumerate() {
-            let layer = name_first(layer, &mut named, |name| {
-                self.id_layers.get(name).is_none_or(|&on| on == index)
-            });
+            let layer = name_first(
+                layer,
+                &mut named,
+                |name| self.id_layers.get(name).is_none_or(|&on| on == index),
+                |name| self.part_lines.get(name).copied(),
+            );
             // One group, so shadows that overlap are no darker there.
             let shade = &shades[index];
             if !shade.is_empty() {

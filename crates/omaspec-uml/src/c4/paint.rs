@@ -189,17 +189,22 @@ pub(super) fn paint(canvas: &mut Canvas, diagram: &Diagram, laid: &Laid) {
     canvas.whole();
     let names = Names::of(diagram);
     for (index, placed) in laid.boundaries.iter().enumerate() {
-        let (fill, border, _) = boundary_paint(&diagram.boundaries[index], &diagram.look);
-        canvas.part(at(&names.boundaries, index), |canvas| {
-            canvas.rect(
-                Layer::Frames,
-                (placed.rect.x, placed.rect.y, placed.rect.w, placed.rect.h),
-                BOUND_ROUND,
-                fill,
-                Some(Stroke::new(border, 1.25).dashed(7.0, 5.0)),
-            );
-            paint_lines(canvas, placed.rect.cx(), placed.rect.y + 8.0, &placed.lines);
-        });
+        let boundary = &diagram.boundaries[index];
+        let (fill, border, _) = boundary_paint(boundary, &diagram.look);
+        canvas.part_at(
+            at(&names.boundaries, index),
+            Some(boundary.line),
+            |canvas| {
+                canvas.rect(
+                    Layer::Frames,
+                    (placed.rect.x, placed.rect.y, placed.rect.w, placed.rect.h),
+                    BOUND_ROUND,
+                    fill,
+                    Some(Stroke::new(border, 1.25).dashed(7.0, 5.0)),
+                );
+                paint_lines(canvas, placed.rect.cx(), placed.rect.y + 8.0, &placed.lines);
+            },
+        );
     }
     for (index, rel) in laid.rels.iter().enumerate() {
         let mut stroke = Stroke::new(rel.color, diagram.look.thickness);
@@ -212,14 +217,19 @@ pub(super) fn paint(canvas: &mut Canvas, diagram: &Diagram, laid: &Laid) {
             shorten(&mut points, 9.0, false);
         }
         if points.len() >= 2 {
-            canvas.part(at(&names.rels, index), |canvas| {
-                canvas.polyline(Layer::Lifelines, &points, stroke);
-            });
+            canvas.part_at(
+                at(&names.rels, index),
+                Some(diagram.rels[index].line),
+                |canvas| {
+                    canvas.polyline(Layer::Lifelines, &points, stroke);
+                },
+            );
         }
     }
     for (index, placed) in laid.shapes.iter().enumerate() {
-        let style = shape_paint(&diagram.shapes[index], &diagram.look);
-        canvas.part(at(&names.shapes, index), |canvas| {
+        let shape = &diagram.shapes[index];
+        let style = shape_paint(shape, &diagram.look);
+        canvas.part_at(at(&names.shapes, index), Some(shape.line), |canvas| {
             paint_mark(canvas, placed.rect, &style, diagram.look.thickness);
             let top = match style.mark {
                 Mark::Figure => placed.rect.y + 56.0,
@@ -233,9 +243,11 @@ pub(super) fn paint(canvas: &mut Canvas, diagram: &Diagram, laid: &Laid) {
         });
     }
     for (index, rel) in laid.rels.iter().enumerate() {
-        canvas.part(at(&names.rels, index), |canvas| {
-            paint_rel_end(canvas, diagram, rel)
-        });
+        canvas.part_at(
+            at(&names.rels, index),
+            Some(diagram.rels[index].line),
+            |canvas| paint_rel_end(canvas, diagram, rel),
+        );
     }
     if let Some(title) = &laid.title {
         let right = laid
@@ -250,7 +262,7 @@ pub(super) fn paint(canvas: &mut Canvas, diagram: &Diagram, laid: &Laid) {
             .map(|shape| shape.rect.x)
             .chain(laid.boundaries.iter().map(|boundary| boundary.rect.x))
             .fold(0.0_f32, f32::min);
-        canvas.part("title", |canvas| {
+        canvas.part_at("title", diagram.title.as_ref().map(|t| t.line), |canvas| {
             canvas.text(
                 Layer::Front,
                 title,

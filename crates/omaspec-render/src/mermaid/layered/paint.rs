@@ -22,7 +22,13 @@ const TITLE_GAP: f32 = 10.0;
 
 /// The front matter's `title`, centered above what `canvas` holds, in bold
 /// as the state diagrams draw theirs, as large as theirs.
-pub(super) fn title(canvas: &mut Canvas, palette: &Palette, title: &str, family: Family) {
+pub(super) fn title(
+    canvas: &mut Canvas,
+    palette: &Palette,
+    title: &str,
+    line: Option<usize>,
+    family: Family,
+) {
     let font = Font::new(palette.size * crate::mermaid::TITLE_SCALE, palette.text).bold();
     let block = super::label::measure(title, font, family, None);
     let (left, right) = canvas.width_span();
@@ -32,7 +38,7 @@ pub(super) fn title(canvas: &mut Canvas, palette: &Palette, title: &str, family:
     );
     // A part of its own, as a PlantUML title is (docs/adr/0029): it
     // glides from where it was to where it is.
-    canvas.part(omaspec_uml::TITLE_PART, |canvas| {
+    canvas.part_at(omaspec_uml::TITLE_PART, line, |canvas| {
         canvas.text(Layer::Front, &block, at, Align::Center);
     });
 }
@@ -43,16 +49,18 @@ pub(super) fn paint(
     palette: &Palette,
     scene: &Scene,
     (curve, names): (f32, &super::Names),
+    edge_written: &[Option<omaspec_uml::Written>],
 ) {
     paint_shapes(canvas, scene, (&mut Vec::new(), names));
-    paint_edges(canvas, scene, (curve, names));
+    paint_edges(canvas, scene, (curve, names), edge_written);
     paint_labels(
         canvas,
         scene,
         Some(palette.background),
         (&mut Vec::new(), names),
+        edge_written,
     );
-    paint_caps(canvas, scene, names);
+    paint_caps(canvas, scene, names, edge_written);
 }
 
 /// Each node's and subgraph's shape, in its part (docs/adr/0029); `path` is
@@ -64,7 +72,7 @@ fn paint_shapes(
 ) {
     for (index, node) in scene.nodes.iter().enumerate() {
         path.push(index);
-        canvas.part(&names.node(path), |canvas| {
+        canvas.part_at(&names.node(path), node.item.line, |canvas| {
             paint_shape(canvas, node);
         });
         if node.item.nested {
@@ -188,12 +196,22 @@ fn num(value: f32) -> String {
 
 /// Each line in its part (docs/adr/0037), which its words and its caps
 /// are drawn in too.
-fn paint_edges(canvas: &mut Canvas, scene: &Scene, (curve, names): (f32, &super::Names)) {
+fn paint_edges(
+    canvas: &mut Canvas,
+    scene: &Scene,
+    (curve, names): (f32, &super::Names),
+    edge_written: &[Option<omaspec_uml::Written>],
+) {
     for edge in &scene.edges {
         if edge.points.len() < 2 {
             continue;
         }
-        canvas.part(&names.edge(edge.look.edge), |canvas| {
+        let line = edge_written
+            .get(edge.look.edge)
+            .copied()
+            .flatten()
+            .map(|at| at.line);
+        canvas.part_at(&names.edge(edge.look.edge), line, |canvas| {
             canvas.curve(
                 Layer::Lines,
                 &shortened(&edge.points, edge.look.caps),
@@ -203,7 +221,7 @@ fn paint_edges(canvas: &mut Canvas, scene: &Scene, (curve, names): (f32, &super:
         });
     }
     for node in &scene.nodes {
-        paint_edges(canvas, &node.children, (curve, names));
+        paint_edges(canvas, &node.children, (curve, names), edge_written);
     }
 }
 
@@ -215,10 +233,11 @@ fn paint_labels(
     scene: &Scene,
     ground: Paint,
     (path, names): (&mut Vec<usize>, &super::Names),
+    edge_written: &[Option<omaspec_uml::Written>],
 ) {
     for (index, node) in scene.nodes.iter().enumerate() {
         path.push(index);
-        canvas.part(&names.node(path), |canvas| {
+        canvas.part_at(&names.node(path), node.item.line, |canvas| {
             node_words(canvas, node);
         });
         let inside = if node.item.nested {
@@ -226,14 +245,19 @@ fn paint_labels(
         } else {
             ground
         };
-        paint_labels(canvas, &node.children, inside, (path, names));
+        paint_labels(canvas, &node.children, inside, (path, names), edge_written);
         path.pop();
     }
     for edge in &scene.edges {
         if edge.label.is_empty() {
             continue;
         }
-        canvas.part(&names.edge(edge.look.edge), |canvas| {
+        let line = edge_written
+            .get(edge.look.edge)
+            .copied()
+            .flatten()
+            .map(|at| at.line);
+        canvas.part_at(&names.edge(edge.look.edge), line, |canvas| {
             edge_words(canvas, scene, edge, ground);
         });
     }
@@ -310,16 +334,26 @@ fn paint_stack(canvas: &mut Canvas, title: &Block, description: &[Block], x: f32
 }
 
 /// Each line's caps, in its part.
-fn paint_caps(canvas: &mut Canvas, scene: &Scene, names: &super::Names) {
+fn paint_caps(
+    canvas: &mut Canvas,
+    scene: &Scene,
+    names: &super::Names,
+    edge_written: &[Option<omaspec_uml::Written>],
+) {
     for edge in &scene.edges {
         let (start, end) = edge.look.caps;
-        canvas.part(&names.edge(edge.look.edge), |canvas| {
+        let line = edge_written
+            .get(edge.look.edge)
+            .copied()
+            .flatten()
+            .map(|at| at.line);
+        canvas.part_at(&names.edge(edge.look.edge), line, |canvas| {
             paint_cap(canvas, &edge.points, false, end, edge.look.stroke);
             paint_cap(canvas, &edge.points, true, start, edge.look.stroke);
         });
     }
     for node in &scene.nodes {
-        paint_caps(canvas, &node.children, names);
+        paint_caps(canvas, &node.children, names, edge_written);
     }
 }
 

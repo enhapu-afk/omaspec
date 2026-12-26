@@ -40,7 +40,7 @@ pub(super) fn paint(
         let fill = group.fill.unwrap_or_else(|| group_fill(look));
         let color = group.stroke.unwrap_or_else(|| border(look));
         let width = group.stroke_width.unwrap_or(1.4);
-        canvas.part(&name(&groups, index), |canvas| {
+        canvas.part_at(&name(&groups, index), Some(group.line), |canvas| {
             canvas.rect(
                 Layer::Frames,
                 (rect.x, rect.y, rect.w, rect.h),
@@ -51,12 +51,12 @@ pub(super) fn paint(
         });
     }
     for (index, node) in diagram.nodes.iter().enumerate() {
-        canvas.part(&name(&nodes, index), |canvas| {
+        canvas.part_at(&name(&nodes, index), Some(node.line), |canvas| {
             draw_node(canvas, node, laid.nodes[index], look);
         });
     }
     for (index, edge) in diagram.edges.iter().enumerate() {
-        canvas.part(&name(&edges, index), |canvas| {
+        canvas.part_at(&name(&edges, index), Some(edge.line), |canvas| {
             draw_edge(canvas, edge, &laid.edges[index], look);
         });
     }
@@ -73,7 +73,7 @@ pub(super) fn paint(
         let rect = laid.groups[index];
         let band = laid.bands[index];
         let y = rect.y + (band - block.height).max(2.0) / 2.0;
-        canvas.part(&name(&groups, index), |canvas| {
+        canvas.part_at(&name(&groups, index), Some(group.line), |canvas| {
             canvas.text(Layer::Front, &block, (rect.cx(), y), Align::Center);
         });
     }
@@ -83,7 +83,7 @@ pub(super) fn paint(
         let block = text::block(&node.label, Font::new(look.font_size, color), family)
             .map_err(|_| Declined::at(node.line, "a label"))?;
         let (x, y) = anchor(node.shape, laid.nodes[index]);
-        canvas.part(&name(&nodes, index), |canvas| {
+        canvas.part_at(&name(&nodes, index), Some(node.line), |canvas| {
             canvas.text(
                 Layer::Front,
                 &block,
@@ -100,7 +100,7 @@ pub(super) fn paint(
                 family,
             )
             .map_err(|_| Declined::at(label.line, "a label"))?;
-            canvas.part(&name(&edges, index), |canvas| {
+            canvas.part_at(&name(&edges, index), Some(edge.line), |canvas| {
                 canvas.text(Layer::Front, &block, (rect.cx(), rect.y), Align::Center);
             });
         }
@@ -112,7 +112,7 @@ pub(super) fn paint(
             family,
         )
         .map_err(|_| Declined::at(title.line, "a title"))?;
-        canvas.part("title", |canvas| {
+        canvas.part_at("title", Some(title.line), |canvas| {
             canvas.text(Layer::Front, &block, (rect.cx(), rect.y), Align::Center);
         });
     }

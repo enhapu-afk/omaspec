@@ -1,60 +1,60 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="414" height="319" viewBox="0 0 414 319" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
-<g class="class-Usuario" id="class-Usuario">
+<g class="class-Usuario" id="class-Usuario" data-source-line="9">
 <rect x="33.93" y="0" width="125.54" height="80.89" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <line x1="33.93" y1="27.3" x2="159.47" y2="27.3" fill="none" stroke="#181818" stroke-width="0.5"/>
 <line x1="33.93" y1="53.59" x2="159.47" y2="53.59" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="class-Cliente" id="class-Cliente">
+<g class="class-Cliente" id="class-Cliente" data-source-line="14">
 <rect x="0" y="156.89" width="70.17" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="class-Empleado" id="class-Empleado">
+<g class="class-Empleado" id="class-Empleado" data-source-line="15">
 <rect x="114.17" y="156.89" width="89.63" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="class-Admin" id="class-Admin">
+<g class="class-Admin" id="class-Admin" data-source-line="16">
 <rect x="247.8" y="156.89" width="66.15" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="class-Account" id="class-Account">
+<g class="class-Account" id="class-Account" data-source-line="17">
 <rect x="13.03" y="217.18" width="118.26" height="80.89" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <line x1="13.03" y1="244.48" x2="131.29" y2="244.48" fill="none" stroke="#181818" stroke-width="0.5"/>
 <line x1="13.03" y1="270.78" x2="131.29" y2="270.78" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="class-Archive" id="class-Archive">
+<g class="class-Archive" id="class-Archive" data-source-line="22">
 <rect x="319.32" y="26.3" width="74.61" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
-<g class="link-Usuario-Cliente" id="link-Usuario-Cliente">
+<g class="link-Usuario-Cliente" id="link-Usuario-Cliente" data-source-line="24">
 <path d="M127.85,94.89 L127.85,98.89 L127.85,112.69 C127.85,120.31 121.67,126.49 114.05,126.49 L88.57,126.49 C71.78,126.49 58.17,140.1 58.17,156.89 L58.17,156.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Usuario-Empleado" id="link-Usuario-Empleado">
+<g class="link-Usuario-Empleado" id="link-Usuario-Empleado" data-source-line="25">
 <path d="M127.85,94.89 L127.85,98.89 L127.85,126.49 L127.85,156.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Usuario-Admin" id="link-Usuario-Admin">
+<g class="link-Usuario-Admin" id="link-Usuario-Admin" data-source-line="26">
 <path d="M127.85,94.89 L127.85,98.89 L127.85,112.69 C127.85,120.31 134.02,126.49 141.65,126.49 L229.4,126.49 C246.19,126.49 259.8,140.1 259.8,156.89 L259.8,156.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Usuario-Usuario-supervisa_20__3e_" id="link-Usuario-Usuario-supervisa_20__3e_">
+<g class="link-Usuario-Usuario-supervisa_20__3e_" id="link-Usuario-Usuario-supervisa_20__3e_" data-source-line="27">
 <path d="M159.47,31.44 L190.47,31.44 C195.44,31.44 199.47,35.47 199.47,40.44 L199.47,40.44 C199.47,45.41 195.44,49.44 190.47,49.44 L159.47,49.44" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Cliente-Account" id="link-Cliente-Account">
+<g class="link-Cliente-Account" id="link-Cliente-Account" data-source-line="28">
 <polyline points="53.62,185.18 53.62,211.68" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Usuario-Cliente">
+<g class="link-Usuario-Cliente" data-source-line="24">
 <polygon points="134.85,94.89 127.85,80.89 120.85,94.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Usuario-Empleado">
+<g class="link-Usuario-Empleado" data-source-line="25">
 <polygon points="134.85,94.89 127.85,80.89 120.85,94.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Usuario-Admin">
+<g class="link-Usuario-Admin" data-source-line="26">
 <polygon points="134.85,94.89 127.85,80.89 120.85,94.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Cliente-Account">
+<g class="link-Cliente-Account" data-source-line="28">
 <polygon points="49.62,207.18 53.62,217.18 57.62,207.18 53.62,211.68" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
-<g class="class-Usuario">
+<g class="class-Usuario" data-source-line="9">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="71.2" y="18.99" font-size="14" fill="#000000" textLength="51" lengthAdjust="spacing">Usuario</tspan>
 </text>
@@ -67,22 +67,22 @@
 <tspan x="59.93" y="71.58" font-size="14" fill="#000000" textLength="42.25" lengthAdjust="spacing">login()</tspan>
 </text>
 </g>
-<g class="class-Cliente">
+<g class="class-Cliente" data-source-line="14">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="12" y="175.88" font-size="14" fill="#000000" textLength="46.17" lengthAdjust="spacing">Cliente</tspan>
 </text>
 </g>
-<g class="class-Empleado">
+<g class="class-Empleado" data-source-line="15">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="126.17" y="175.88" font-size="14" fill="#000000" textLength="65.63" lengthAdjust="spacing">Empleado</tspan>
 </text>
 </g>
-<g class="class-Admin">
+<g class="class-Admin" data-source-line="16">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="259.8" y="175.88" font-size="14" fill="#000000" textLength="42.15" lengthAdjust="spacing">Admin</tspan>
 </text>
 </g>
-<g class="class-Account">
+<g class="class-Account" data-source-line="17">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="44.58" y="236.18" font-size="14" fill="#000000" textLength="55.17" lengthAdjust="spacing">Account</tspan>
 </text>
@@ -95,22 +95,22 @@
 <tspan x="39.03" y="288.77" font-size="14" fill="#000000" textLength="43.62" lengthAdjust="spacing">open()</tspan>
 </text>
 </g>
-<g class="class-Archive">
+<g class="class-Archive" data-source-line="22">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="331.32" y="45.29" font-size="14" fill="#000000" textLength="50.61" lengthAdjust="spacing">Archive</tspan>
 </text>
 </g>
-<g class="link-Usuario-Usuario-supervisa_20__3e_">
+<g class="link-Usuario-Usuario-supervisa_20__3e_" data-source-line="27">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="203.47" y="44.94" font-size="13" fill="#000000" textLength="71.85" lengthAdjust="spacing">supervisa &gt;</tspan>
 </text>
 </g>
-<g class="link-Usuario-Usuario-supervisa_20__3e_.from" id="link-Usuario-Usuario-supervisa_20__3e_.from">
+<g class="link-Usuario-Usuario-supervisa_20__3e_.from" id="link-Usuario-Usuario-supervisa_20__3e_.from" data-source-line="27">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="167.47" y="30.67" font-size="13" fill="#000000" textLength="5.29" lengthAdjust="spacing">1</tspan>
 </text>
 </g>
-<g class="link-Usuario-Usuario-supervisa_20__3e_.to" id="link-Usuario-Usuario-supervisa_20__3e_.to">
+<g class="link-Usuario-Usuario-supervisa_20__3e_.to" id="link-Usuario-Usuario-supervisa_20__3e_.to" data-source-line="27">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="167.47" y="59.21" font-size="13" fill="#000000" textLength="22.2" lengthAdjust="spacing">0..*</tspan>
 </text>

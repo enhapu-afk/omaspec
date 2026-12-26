@@ -1,58 +1,58 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="754" height="387" viewBox="0 0 754 387" data-omaspec="named">
 <g transform="translate(10,10)">
 <g>
-<g class="capability-Customers" id="capability-Customers">
+<g class="capability-Customers" id="capability-Customers" data-source-line="3">
 <rect x="0" y="26.3" width="234" height="309.4" rx="4" ry="4" fill="#F1F1F1" stroke="#8D8D8D" stroke-width="1"/>
 </g>
-<g class="capability-Marketing" id="capability-Marketing">
+<g class="capability-Marketing" id="capability-Marketing" data-source-line="4">
 <rect x="8" y="55.1" width="218" height="91.2" rx="2" ry="2" fill="#FFFFFF" stroke="#6E6E6E" stroke-width="1"/>
 <rect x="8" y="55.1" width="218" height="36.6" rx="2" ry="2" fill="#939393"/>
 <rect x="8" y="73.4" width="218" height="18.3" fill="#939393"/>
 <rect x="8" y="55.1" width="218" height="91.2" rx="2" ry="2" fill="none" stroke="#6E6E6E" stroke-width="1"/>
 </g>
-<g class="capability-Newsletter" id="capability-Newsletter">
+<g class="capability-Newsletter" id="capability-Newsletter" data-source-line="5">
 <rect x="16" y="97.7" width="97" height="40.6" rx="1.33" ry="1.33" fill="#565656" stroke="#414141" stroke-width="1"/>
 </g>
-<g class="capability-Events" id="capability-Events">
+<g class="capability-Events" id="capability-Events" data-source-line="6">
 <rect x="121" y="97.7" width="97" height="40.6" rx="1.33" ry="1.33" fill="#D1D1D1" stroke="#8D8D8D" stroke-width="1"/>
 </g>
-<g class="capability-Sales" id="capability-Sales">
+<g class="capability-Sales" id="capability-Sales" data-source-line="7">
 <rect x="8" y="154.3" width="218" height="124.8" rx="2" ry="2" fill="#FFFFFF" stroke="#8D8D8D" stroke-width="1"/>
 </g>
-<g class="capability-Online_20_shop" id="capability-Online_20_shop">
+<g class="capability-Online_20_shop" id="capability-Online_20_shop" data-source-line="8">
 <rect x="16" y="181.9" width="97" height="40.6" rx="1.33" ry="1.33" fill="#181818" stroke="#121212" stroke-width="1"/>
 </g>
-<g class="capability-Stores" id="capability-Stores">
+<g class="capability-Stores" id="capability-Stores" data-source-line="9">
 <rect x="121" y="181.9" width="97" height="40.6" rx="1.33" ry="1.33" fill="#565656" stroke="#414141" stroke-width="1"/>
 </g>
-<g class="capability-Gift_20_cards" id="capability-Gift_20_cards">
+<g class="capability-Gift_20_cards" id="capability-Gift_20_cards" data-source-line="10">
 <rect x="16" y="230.5" width="97" height="40.6" rx="1.33" ry="1.33" fill="#939393" stroke="#6E6E6E" stroke-width="1"/>
 </g>
-<g class="capability-Service" id="capability-Service">
+<g class="capability-Service" id="capability-Service" data-source-line="11">
 <rect x="8" y="287.1" width="218" height="40.6" rx="2" ry="2" fill="#565656" stroke="#414141" stroke-width="1"/>
 </g>
-<g class="capability-Books" id="capability-Books">
+<g class="capability-Books" id="capability-Books" data-source-line="12">
 <rect x="250" y="26.3" width="234" height="309.4" rx="4" ry="4" fill="#F1F1F1" stroke="#8D8D8D" stroke-width="1"/>
 </g>
-<g class="capability-Buying" id="capability-Buying">
+<g class="capability-Buying" id="capability-Buying" data-source-line="13">
 <rect x="258" y="55.1" width="218" height="40.6" rx="2" ry="2" fill="#565656" stroke="#414141" stroke-width="1"/>
 </g>
-<g class="capability-Stock" id="capability-Stock">
+<g class="capability-Stock" id="capability-Stock" data-source-line="14">
 <rect x="258" y="103.7" width="218" height="40.6" rx="2" ry="2" fill="#939393" stroke="#6E6E6E" stroke-width="1"/>
 </g>
-<g class="capability-Pricing" id="capability-Pricing">
+<g class="capability-Pricing" id="capability-Pricing" data-source-line="15">
 <rect x="258" y="152.3" width="218" height="31.6" rx="2" ry="2" fill="#FFFFFF" stroke="#8D8D8D" stroke-width="1" stroke-dasharray="4,3"/>
 </g>
-<g class="capability-People_20_and_20_money" id="capability-People_20_and_20_money">
+<g class="capability-People_20_and_20_money" id="capability-People_20_and_20_money" data-source-line="16">
 <rect x="500" y="26.3" width="234" height="309.4" rx="4" ry="4" fill="#F1F1F1" stroke="#8D8D8D" stroke-width="1"/>
 </g>
-<g class="capability-Hiring" id="capability-Hiring">
+<g class="capability-Hiring" id="capability-Hiring" data-source-line="17">
 <rect x="508" y="55.1" width="218" height="40.6" rx="2" ry="2" fill="#939393" stroke="#6E6E6E" stroke-width="1"/>
 </g>
-<g class="capability-Payroll" id="capability-Payroll">
+<g class="capability-Payroll" id="capability-Payroll" data-source-line="18">
 <rect x="508" y="103.7" width="218" height="40.6" rx="2" ry="2" fill="#181818" stroke="#121212" stroke-width="1"/>
 </g>
-<g class="capability-Accounts" id="capability-Accounts">
+<g class="capability-Accounts" id="capability-Accounts" data-source-line="19">
 <rect x="508" y="152.3" width="218" height="40.6" rx="2" ry="2" fill="#565656" stroke="#414141" stroke-width="1"/>
 </g>
 <rect x="69.92" y="351.7" width="20.8" height="13" rx="2" ry="2" fill="#D1D1D1" stroke="#8D8D8D" stroke-width="1"/>
@@ -62,12 +62,12 @@
 <rect x="398.54" y="351.7" width="20.8" height="13" rx="2" ry="2" fill="#FFFFFF" stroke="#8D8D8D" stroke-width="1" stroke-dasharray="4,3"/>
 </g>
 <g>
-<g class="capability-Customers">
+<g class="capability-Customers" data-source-line="3">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="79.35" y="47.29" font-size="14" fill="#000000" font-weight="bold" textLength="75.29" lengthAdjust="spacing">Customers</tspan>
 </text>
 </g>
-<g class="capability-Marketing">
+<g class="capability-Marketing" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="16" y="75.16" font-size="13" fill="#000000" font-weight="bold" textLength="64.84" lengthAdjust="spacing">Marketing</tspan>
 </text>
@@ -78,7 +78,7 @@
 <ellipse cx="39.5" cy="82.73" rx="2.5" ry="2.5" fill="none" stroke="#000000" stroke-width="0.8"/>
 </g>
 </g>
-<g class="capability-Newsletter">
+<g class="capability-Newsletter" data-source-line="5">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="24" y="117.76" font-size="13" fill="#FFFFFF" textLength="66.56" lengthAdjust="spacing">Newsletter</tspan>
 </text>
@@ -89,7 +89,7 @@
 <ellipse cx="47.5" cy="125.33" rx="2.5" ry="2.5" fill="none" stroke="#FFFFFF" stroke-width="0.8"/>
 </g>
 </g>
-<g class="capability-Events">
+<g class="capability-Events" data-source-line="6">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="129" y="117.76" font-size="13" fill="#000000" textLength="41.5" lengthAdjust="spacing">Events</tspan>
 </text>
@@ -100,12 +100,12 @@
 <ellipse cx="152.5" cy="125.33" rx="2.5" ry="2.5" fill="none" stroke="#000000" stroke-width="0.8"/>
 </g>
 </g>
-<g class="capability-Sales">
+<g class="capability-Sales" data-source-line="7">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="16" y="174.36" font-size="13" fill="#000000" font-weight="bold" textLength="34.62" lengthAdjust="spacing">Sales</tspan>
 </text>
 </g>
-<g class="capability-Online_20_shop">
+<g class="capability-Online_20_shop" data-source-line="8">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="24" y="201.96" font-size="13" fill="#FFFFFF" textLength="73.14" lengthAdjust="spacing">Online shop</tspan>
 </text>
@@ -116,7 +116,7 @@
 <ellipse cx="47.5" cy="209.53" rx="2.9" ry="2.9" fill="#FFFFFF"/>
 </g>
 </g>
-<g class="capability-Stores">
+<g class="capability-Stores" data-source-line="9">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="129" y="201.96" font-size="13" fill="#FFFFFF" textLength="39.73" lengthAdjust="spacing">Stores</tspan>
 </text>
@@ -127,7 +127,7 @@
 <ellipse cx="152.5" cy="209.53" rx="2.5" ry="2.5" fill="none" stroke="#FFFFFF" stroke-width="0.8"/>
 </g>
 </g>
-<g class="capability-Gift_20_cards">
+<g class="capability-Gift_20_cards" data-source-line="10">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="24" y="250.56" font-size="13" fill="#000000" textLength="59.99" lengthAdjust="spacing">Gift cards</tspan>
 </text>
@@ -138,7 +138,7 @@
 <ellipse cx="47.5" cy="258.13" rx="2.5" ry="2.5" fill="none" stroke="#000000" stroke-width="0.8"/>
 </g>
 </g>
-<g class="capability-Service">
+<g class="capability-Service" data-source-line="11">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="16" y="307.16" font-size="13" fill="#FFFFFF" font-weight="bold" textLength="48.27" lengthAdjust="spacing">Service</tspan>
 </text>
@@ -149,12 +149,12 @@
 <ellipse cx="39.5" cy="314.73" rx="2.5" ry="2.5" fill="none" stroke="#FFFFFF" stroke-width="0.8"/>
 </g>
 </g>
-<g class="capability-Books">
+<g class="capability-Books" data-source-line="12">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="345.8" y="47.29" font-size="14" fill="#000000" font-weight="bold" textLength="42.39" lengthAdjust="spacing">Books</tspan>
 </text>
 </g>
-<g class="capability-Buying">
+<g class="capability-Buying" data-source-line="13">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="266" y="75.16" font-size="13" fill="#FFFFFF" font-weight="bold" textLength="44.37" lengthAdjust="spacing">Buying</tspan>
 </text>
@@ -165,7 +165,7 @@
 <ellipse cx="289.5" cy="82.73" rx="2.5" ry="2.5" fill="none" stroke="#FFFFFF" stroke-width="0.8"/>
 </g>
 </g>
-<g class="capability-Stock">
+<g class="capability-Stock" data-source-line="14">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="266" y="123.76" font-size="13" fill="#000000" font-weight="bold" textLength="36.43" lengthAdjust="spacing">Stock</tspan>
 </text>
@@ -176,17 +176,17 @@
 <ellipse cx="289.5" cy="131.33" rx="2.5" ry="2.5" fill="none" stroke="#000000" stroke-width="0.8"/>
 </g>
 </g>
-<g class="capability-Pricing">
+<g class="capability-Pricing" data-source-line="15">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="266" y="172.36" font-size="13" fill="#000000" font-weight="bold" textLength="44.72" lengthAdjust="spacing">Pricing</tspan>
 </text>
 </g>
-<g class="capability-People_20_and_20_money">
+<g class="capability-People_20_and_20_money" data-source-line="16">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="553.94" y="47.29" font-size="14" fill="#000000" font-weight="bold" textLength="126.13" lengthAdjust="spacing">People and money</tspan>
 </text>
 </g>
-<g class="capability-Hiring">
+<g class="capability-Hiring" data-source-line="17">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="516" y="75.16" font-size="13" fill="#000000" font-weight="bold" textLength="38.36" lengthAdjust="spacing">Hiring</tspan>
 </text>
@@ -197,7 +197,7 @@
 <ellipse cx="539.5" cy="82.73" rx="2.5" ry="2.5" fill="none" stroke="#000000" stroke-width="0.8"/>
 </g>
 </g>
-<g class="capability-Payroll">
+<g class="capability-Payroll" data-source-line="18">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="516" y="123.76" font-size="13" fill="#FFFFFF" font-weight="bold" textLength="44.11" lengthAdjust="spacing">Payroll</tspan>
 </text>
@@ -208,7 +208,7 @@
 <ellipse cx="539.5" cy="131.33" rx="2.9" ry="2.9" fill="#FFFFFF"/>
 </g>
 </g>
-<g class="capability-Accounts">
+<g class="capability-Accounts" data-source-line="19">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="516" y="172.36" font-size="13" fill="#FFFFFF" font-weight="bold" textLength="61.2" lengthAdjust="spacing">Accounts</tspan>
 </text>
@@ -237,7 +237,7 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="423.34" y="363.76" font-size="13" fill="#000000" font-style="italic" textLength="55.37" lengthAdjust="spacing">not rated</tspan>
 </text>
-<g class="title" id="title">
+<g class="title" id="title" data-source-line="1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="282.76" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="168.48" lengthAdjust="spacing">What a bookshop can do</tspan>
 </text>

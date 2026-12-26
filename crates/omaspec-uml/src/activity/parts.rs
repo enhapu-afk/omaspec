@@ -477,9 +477,10 @@ mod tests {
             "link-test-Done",
             "link-Done-stop",
         ] {
-            let own = format!(r#"<g class="{name}" id="{name}">"#);
+            let own = format!(r#"<g class="{name}" id="{name}""#);
             let at = svg.find(&own).unwrap_or_else(|| panic!("{name}: {svg}"));
-            let drawn = &svg[at + own.len()..];
+            let close = svg[at..].find('>').unwrap() + at + 1;
+            let drawn = &svg[close..];
             assert!(
                 drawn.starts_with("<path") || drawn.starts_with("<polyline"),
                 "{name}: {drawn}"

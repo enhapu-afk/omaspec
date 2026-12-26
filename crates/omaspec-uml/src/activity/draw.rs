@@ -152,7 +152,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
             // box takes: they glide on their own (docs/adr/0029).
             let name = super::parts::words(&titles[lane]);
             let lane_part = given.unique(crate::svg::element("lane", &name));
-            canvas.part(&lane_part, |canvas| {
+            canvas.part_at(&lane_part, Some(d.lanes[lane].title.line), |canvas| {
                 canvas.text(
                     Layer::Front,
                     &titles[lane],
@@ -213,7 +213,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
     let mut found = super::parts::Found::default();
     for shape in &tile.shapes {
         let part = found.shape(shape, painter.rect(shape));
-        canvas.part(&part, |canvas| painter.shape(canvas, shape));
+        canvas.part_at(&part, shape.line(), |canvas| painter.shape(canvas, shape));
     }
     // Each line laid first, so that a run knows the line it alone
     // belongs to as it is drawn (docs/adr/0037); drawn in the same order.
@@ -233,7 +233,9 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, crate::map::Map), Declined> {
     for (edge, laid) in tile.edges.iter().zip(&laid) {
         if let Some(laid) = laid {
             let name = names.next().unwrap_or_default();
-            canvas.part(&name, |canvas| painter.paint_edge(canvas, edge, laid));
+            canvas.part_at(&name, edge.line, |canvas| {
+                painter.paint_edge(canvas, edge, laid)
+            });
         }
     }
     annotations.draw(&mut canvas);
@@ -474,6 +476,7 @@ impl Painter<'_> {
                 rect: (x, y, w, h),
                 text,
                 lane,
+                ..
             } => {
                 let (x, y) = self.at(*lane, *x, *y);
                 let (w, h) = (*w, *h);
@@ -507,7 +510,7 @@ impl Painter<'_> {
                     Align::Center,
                 );
             }
-            Shape::Start { center, lane } => {
+            Shape::Start { center, lane, .. } => {
                 let c = self.at(*lane, center.0, center.1);
                 canvas.ellipse(
                     Layer::Front,
@@ -538,7 +541,7 @@ impl Painter<'_> {
                     Align::Center,
                 );
             }
-            Shape::Stop { center, lane } => {
+            Shape::Stop { center, lane, .. } => {
                 let c = self.at(*lane, center.0, center.1);
                 canvas.ellipse(
                     Layer::Front,
@@ -555,7 +558,7 @@ impl Painter<'_> {
                     Some(Stroke::new(skin.end, 1.0)),
                 );
             }
-            Shape::End { center, lane } => {
+            Shape::End { center, lane, .. } => {
                 let (cx, cy) = self.at(*lane, center.0, center.1);
                 let stroke = Stroke::new(skin.end, 1.5);
                 canvas.ellipse(Layer::Front, (cx, cy), (10.0, 10.0), None, Some(stroke));
@@ -563,7 +566,9 @@ impl Painter<'_> {
                 canvas.line(Layer::Front, (cx - d, cy - d), (cx + d, cy + d), stroke);
                 canvas.line(Layer::Front, (cx - d, cy + d), (cx + d, cy - d), stroke);
             }
-            Shape::Bar { y, height, spans } => {
+            Shape::Bar {
+                y, height, spans, ..
+            } => {
                 let xs: Vec<f32> = spans
                     .iter()
                     .flat_map(|&(lo, hi, lane)| {
@@ -615,6 +620,7 @@ impl Painter<'_> {
                 gradient,
                 kind,
                 lane,
+                ..
             } => {
                 let (x, y) = self.at(*lane, *x, *y);
                 let (w, h) = (*w, *h);

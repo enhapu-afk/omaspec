@@ -1,75 +1,75 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="734" height="628" viewBox="0 0 734 628" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g id="lines">
-<g class="link-Boxes-in_20__2a__2a_bold_2a__2a__20_and_20__2f__2f_italic_2f__2f_" id="link-Boxes-in_20__2a__2a_bold_2a__2a__20_and_20__2f__2f_italic_2f__2f_">
+<g class="link-Boxes-in_20__2a__2a_bold_2a__2a__20_and_20__2f__2f_italic_2f__2f_" id="link-Boxes-in_20__2a__2a_bold_2a__2a__20_and_20__2f__2f_italic_2f__2f_" data-source-line="7">
 <path d="M534.85,115.53 L544.85,115.53 C559.85,115.53 559.85,87.38 574.85,87.38 L584.85,87.38" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Boxes-with_20__3c_color_3a_red_3e_a_20_color_3c__2f_color_3e__20_tag" id="link-Boxes-with_20__3c_color_3a_red_3e_a_20_color_3c__2f_color_3e__20_tag">
+<g class="link-Boxes-with_20__3c_color_3a_red_3e_a_20_color_3c__2f_color_3e__20_tag" id="link-Boxes-with_20__3c_color_3a_red_3e_a_20_color_3c__2f_color_3e__20_tag" data-source-line="8">
 <path d="M534.85,115.53 L544.85,115.53 C559.85,115.53 559.85,143.68 574.85,143.68 L584.85,143.68" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Mind_20_map-Boxes" id="link-Mind_20_map-Boxes">
+<g class="link-Mind_20_map-Boxes" id="link-Mind_20_map-Boxes" data-source-line="6">
 <path d="M424.1,261.71 L434.1,261.71 C449.1,261.71 449.1,115.53 464.1,115.53 L474.1,115.53" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Colored-green" id="link-Colored-green">
+<g class="link-Colored-green" id="link-Colored-green" data-source-line="10">
 <path d="M546.5,228.12 L556.5,228.12 C571.5,228.12 571.5,199.97 586.5,199.97 L596.5,199.97" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Colored-by_20_number" id="link-Colored-by_20_number">
+<g class="link-Colored-by_20_number" id="link-Colored-by_20_number" data-source-line="11">
 <path d="M546.5,228.12 L556.5,228.12 C571.5,228.12 571.5,256.27 586.5,256.27 L596.5,256.27" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Mind_20_map-Colored" id="link-Mind_20_map-Colored">
+<g class="link-Mind_20_map-Colored" id="link-Mind_20_map-Colored" data-source-line="9">
 <path d="M424.1,261.71 L434.1,261.71 C449.1,261.71 449.1,228.12 464.1,228.12 L474.1,228.12" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-No_20_box-also_20_none" id="link-No_20_box-also_20_none">
+<g class="link-No_20_box-also_20_none" id="link-No_20_box-also_20_none" data-source-line="13">
 <path d="M524.58,293.56 L534.58,293.56 C549.58,293.56 549.58,293.56 564.58,293.56 L574.58,293.56" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Mind_20_map-No_20_box" id="link-Mind_20_map-No_20_box">
+<g class="link-Mind_20_map-No_20_box" id="link-Mind_20_map-No_20_box" data-source-line="12">
 <path d="M424.1,261.71 L434.1,261.71 C449.1,261.71 449.1,293.56 464.1,293.56 L474.1,293.56" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Mind_20_map-Several_20_lines_20_with_20_a_20_gap" id="link-Mind_20_map-Several_20_lines_20_with_20_a_20_gap">
+<g class="link-Mind_20_map-Several_20_lines_20_with_20_a_20_gap" id="link-Mind_20_map-Several_20_lines_20_with_20_a_20_gap" data-source-line="14">
 <path d="M424.1,261.71 L434.1,261.71 C449.1,261.71 449.1,355.3 464.1,355.3 L474.1,355.3" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Mind_20_map-Plus_20_goes_20_right" id="link-Mind_20_map-Plus_20_goes_20_right">
+<g class="link-Mind_20_map-Plus_20_goes_20_right" id="link-Mind_20_map-Plus_20_goes_20_right" data-source-line="24">
 <path d="M424.1,261.71 L434.1,261.71 C449.1,261.71 449.1,436.04 464.1,436.04 L474.1,436.04" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Left_20_side-one" id="link-Left_20_side-one">
+<g class="link-Left_20_side-one" id="link-Left_20_side-one" data-source-line="20">
 <path d="M211.32,233.56 L201.32,233.56 C186.32,233.56 186.32,205.42 171.32,205.42 L161.32,205.42" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-two-deeper" id="link-two-deeper">
+<g class="link-two-deeper" id="link-two-deeper" data-source-line="22">
 <path d="M116.89,261.71 L106.89,261.71 C91.89,261.71 91.89,261.71 76.89,261.71 L66.89,261.71" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Left_20_side-two" id="link-Left_20_side-two">
+<g class="link-Left_20_side-two" id="link-Left_20_side-two" data-source-line="21">
 <path d="M211.32,233.56 L201.32,233.56 C186.32,233.56 186.32,261.71 171.32,261.71 L161.32,261.71" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Mind_20_map-Left_20_side" id="link-Mind_20_map-Left_20_side">
+<g class="link-Mind_20_map-Left_20_side" id="link-Mind_20_map-Left_20_side" data-source-line="19">
 <path d="M338.59,261.71 L328.59,261.71 C313.59,261.71 313.59,233.56 298.59,233.56 L288.59,233.56" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Mind_20_map-Minus_20_goes_20_left" id="link-Mind_20_map-Minus_20_goes_20_left">
+<g class="link-Mind_20_map-Minus_20_goes_20_left" id="link-Mind_20_map-Minus_20_goes_20_left" data-source-line="23">
 <path d="M338.59,261.71 L328.59,261.71 C313.59,261.71 313.59,318.01 298.59,318.01 L288.59,318.01" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-indented-one_20_level_20_each" id="link-indented-one_20_level_20_each">
+<g class="link-indented-one_20_level_20_each" id="link-indented-one_20_level_20_each" data-source-line="27">
 <path d="M165.97,492.34 L155.97,492.34 C140.97,492.34 140.97,492.34 125.97,492.34 L115.97,492.34" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-A_20_second_20_root-indented" id="link-A_20_second_20_root-indented">
+<g class="link-A_20_second_20_root-indented" id="link-A_20_second_20_root-indented" data-source-line="26">
 <path d="M293.94,520.49 L283.94,520.49 C268.94,520.49 268.94,492.34 253.94,492.34 L243.94,492.34" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-A_20_second_20_root-below_20_the_20_first" id="link-A_20_second_20_root-below_20_the_20_first">
+<g class="link-A_20_second_20_root-below_20_the_20_first" id="link-A_20_second_20_root-below_20_the_20_first" data-source-line="28">
 <path d="M293.94,520.49 L283.94,520.49 C268.94,520.49 268.94,548.64 253.94,548.64 L243.94,548.64" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
-<g class="node-Mind_20_map" id="node-Mind_20_map">
+<g class="node-Mind_20_map" id="node-Mind_20_map" data-source-line="5">
 <rect x="338.59" y="243.56" width="85.51" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="348.59" y="266.56" font-size="14" fill="#000000" textLength="65.51" lengthAdjust="spacing">Mind map</tspan>
 </text>
 </g>
-<g class="node-Boxes" id="node-Boxes">
+<g class="node-Boxes" id="node-Boxes" data-source-line="6">
 <rect x="474.1" y="97.38" width="60.75" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="484.1" y="120.37" font-size="14" fill="#000000" textLength="40.75" lengthAdjust="spacing">Boxes</tspan>
 </text>
 </g>
-<g class="node-in_20__2a__2a_bold_2a__2a__20_and_20__2f__2f_italic_2f__2f_" id="node-in_20__2a__2a_bold_2a__2a__20_and_20__2f__2f_italic_2f__2f_">
+<g class="node-in_20__2a__2a_bold_2a__2a__20_and_20__2f__2f_italic_2f__2f_" id="node-in_20__2a__2a_bold_2a__2a__20_and_20__2f__2f_italic_2f__2f_" data-source-line="7">
 <rect x="584.85" y="69.23" width="128.79" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="594.85" y="92.22" font-size="14" fill="#000000" textLength="15.6" lengthAdjust="spacing">in </tspan>
@@ -78,7 +78,7 @@
 <tspan font-size="14" fill="#000000" font-style="italic" textLength="30.6" lengthAdjust="spacing">italic</tspan>
 </text>
 </g>
-<g class="node-with_20__3c_color_3a_red_3e_a_20_color_3c__2f_color_3e__20_tag" id="node-with_20__3c_color_3a_red_3e_a_20_color_3c__2f_color_3e__20_tag">
+<g class="node-with_20__3c_color_3a_red_3e_a_20_color_3c__2f_color_3e__20_tag" id="node-with_20__3c_color_3a_red_3e_a_20_color_3c__2f_color_3e__20_tag" data-source-line="8">
 <rect x="584.85" y="125.53" width="121.84" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="594.85" y="148.52" font-size="14" fill="#000000" textLength="31.63" lengthAdjust="spacing">with </tspan>
@@ -86,35 +86,35 @@
 <tspan font-size="14" fill="#000000" textLength="24.96" lengthAdjust="spacing"> tag</tspan>
 </text>
 </g>
-<g class="node-Colored" id="node-Colored">
+<g class="node-Colored" id="node-Colored" data-source-line="9">
 <rect x="474.1" y="209.97" width="72.4" height="36.3" rx="12.5" ry="12.5" fill="#FFA500" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="484.1" y="232.96" font-size="14" fill="#000000" textLength="52.4" lengthAdjust="spacing">Colored</tspan>
 </text>
 </g>
-<g class="node-green" id="node-green">
+<g class="node-green" id="node-green" data-source-line="10">
 <rect x="596.5" y="181.82" width="58.44" height="36.3" rx="12.5" ry="12.5" fill="#90EE90" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="606.5" y="204.82" font-size="14" fill="#000000" textLength="38.44" lengthAdjust="spacing">green</tspan>
 </text>
 </g>
-<g class="node-by_20_number" id="node-by_20_number">
+<g class="node-by_20_number" id="node-by_20_number" data-source-line="11">
 <rect x="596.5" y="238.12" width="91.18" height="36.3" rx="12.5" ry="12.5" fill="#FFAA00" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="606.5" y="261.11" font-size="14" fill="#000000" textLength="71.18" lengthAdjust="spacing">by number</tspan>
 </text>
 </g>
-<g class="node-No_20_box" id="node-No_20_box">
+<g class="node-No_20_box" id="node-No_20_box" data-source-line="12">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="477.1" y="298.41" font-size="14" fill="#000000" textLength="47.49" lengthAdjust="spacing">No box</tspan>
 </text>
 </g>
-<g class="node-also_20_none" id="node-also_20_none">
+<g class="node-also_20_none" id="node-also_20_none" data-source-line="13">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="577.58" y="298.41" font-size="14" fill="#000000" textLength="64.09" lengthAdjust="spacing">also none</tspan>
 </text>
 </g>
-<g class="node-Several_20_lines_20_with_20_a_20_gap" id="node-Several_20_lines_20_with_20_a_20_gap">
+<g class="node-Several_20_lines_20_with_20_a_20_gap" id="node-Several_20_lines_20_with_20_a_20_gap" data-source-line="14">
 <rect x="474.1" y="312.71" width="88.45" height="85.18" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="484.1" y="335.7" font-size="14" fill="#000000" textLength="49.7" lengthAdjust="spacing">Several</tspan>
@@ -122,84 +122,84 @@
 <tspan x="484.1" y="384.59" font-size="14" fill="#000000" textLength="68.45" lengthAdjust="spacing">with a gap</tspan>
 </text>
 </g>
-<g class="node-Plus_20_goes_20_right" id="node-Plus_20_goes_20_right">
+<g class="node-Plus_20_goes_20_right" id="node-Plus_20_goes_20_right" data-source-line="24">
 <rect x="474.1" y="417.9" width="118.49" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="484.1" y="440.89" font-size="14" fill="#000000" textLength="98.49" lengthAdjust="spacing">Plus goes right</tspan>
 </text>
 </g>
-<g class="node-Left_20_side" id="node-Left_20_side">
+<g class="node-Left_20_side" id="node-Left_20_side" data-source-line="19">
 <rect x="211.32" y="215.42" width="77.27" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="221.32" y="238.41" font-size="14" fill="#000000" textLength="57.27" lengthAdjust="spacing">Left side</tspan>
 </text>
 </g>
-<g class="node-one" id="node-one">
+<g class="node-one" id="node-one" data-source-line="20">
 <rect x="116.48" y="187.27" width="44.84" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="126.48" y="210.26" font-size="14" fill="#000000" textLength="24.84" lengthAdjust="spacing">one</tspan>
 </text>
 </g>
-<g class="node-two" id="node-two">
+<g class="node-two" id="node-two" data-source-line="21">
 <rect x="116.89" y="243.56" width="44.43" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="126.89" y="266.56" font-size="14" fill="#000000" textLength="24.43" lengthAdjust="spacing">two</tspan>
 </text>
 </g>
-<g class="node-deeper" id="node-deeper">
+<g class="node-deeper" id="node-deeper" data-source-line="22">
 <rect x="0" y="243.56" width="66.89" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="10" y="266.56" font-size="14" fill="#000000" textLength="46.89" lengthAdjust="spacing">deeper</tspan>
 </text>
 </g>
-<g class="node-Minus_20_goes_20_left" id="node-Minus_20_goes_20_left">
+<g class="node-Minus_20_goes_20_left" id="node-Minus_20_goes_20_left" data-source-line="23">
 <rect x="166.91" y="299.86" width="121.68" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="176.91" y="322.85" font-size="14" fill="#000000" textLength="101.68" lengthAdjust="spacing">Minus goes left</tspan>
 </text>
 </g>
-<g class="node-A_20_second_20_root" id="node-A_20_second_20_root">
+<g class="node-A_20_second_20_root" id="node-A_20_second_20_root" data-source-line="25">
 <rect x="293.94" y="502.34" width="112.96" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="303.94" y="525.33" font-size="14" fill="#000000" textLength="92.96" lengthAdjust="spacing">A second root</tspan>
 </text>
 </g>
-<g class="node-indented" id="node-indented">
+<g class="node-indented" id="node-indented" data-source-line="26">
 <rect x="165.97" y="474.19" width="77.97" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="175.97" y="497.18" font-size="14" fill="#000000" textLength="57.97" lengthAdjust="spacing">indented</tspan>
 </text>
 </g>
-<g class="node-one_20_level_20_each" id="node-one_20_level_20_each">
+<g class="node-one_20_level_20_each" id="node-one_20_level_20_each" data-source-line="27">
 <rect x="0" y="474.19" width="115.97" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="10" y="497.18" font-size="14" fill="#000000" textLength="95.97" lengthAdjust="spacing">one level each</tspan>
 </text>
 </g>
-<g class="node-below_20_the_20_first" id="node-below_20_the_20_first">
+<g class="node-below_20_the_20_first" id="node-below_20_the_20_first" data-source-line="28">
 <rect x="129.29" y="530.49" width="114.65" height="36.3" rx="12.5" ry="12.5" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="139.29" y="553.48" font-size="14" fill="#000000" textLength="94.65" lengthAdjust="spacing">below the first</tspan>
 </text>
 </g>
-<g class="title" id="title">
+<g class="title" id="title" data-source-line="2">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="319.53" y="29.63" font-size="14" fill="#000000" font-weight="bold" textLength="74.58" lengthAdjust="spacing">Everything</tspan>
 <tspan x="303.5" y="45.93" font-size="14" fill="#000000" font-weight="bold" font-style="italic" textLength="78.62" lengthAdjust="spacing">a mind map</tspan>
 <tspan font-size="14" fill="#000000" font-weight="bold" textLength="28.01" lengthAdjust="spacing"> has</tspan>
 </text>
 </g>
-<g class="header" id="header">
+<g class="header" id="header" data-source-line="1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="691.17" y="9.28" font-size="10" fill="#888888" textLength="22.47" lengthAdjust="spacing">draft</tspan>
 </text>
 </g>
-<g class="caption" id="caption">
+<g class="caption" id="caption" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="281.28" y="587.78" font-size="14" fill="#000000" textLength="151.09" lengthAdjust="spacing">Figure 2: all constructs</tspan>
 </text>
 </g>
-<g class="footer" id="footer">
+<g class="footer" id="footer" data-source-line="3">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="341.53" y="605.36" font-size="10" fill="#888888" textLength="30.58" lengthAdjust="spacing">page 1</tspan>
 </text>

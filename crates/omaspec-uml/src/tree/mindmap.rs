@@ -299,7 +299,9 @@ impl Geometry<'_> {
                 true => links.unique(super::link(&finger.key, &child.key)),
                 false => String::new(),
             };
-            let points = canvas.part(&name, |canvas| self.link(canvas, p1, p2, dir));
+            let points = canvas.part_at(&name, Some(child.line), |canvas| {
+                self.link(canvas, p1, p2, dir)
+            });
             if let (true, Some(own), Some(to)) = (self.glides, own, rect_of(found, &child.key)) {
                 found.wires.extend(super::wire(
                     (&finger.key, own),
@@ -593,9 +595,10 @@ mod tests {
         let svg =
             crate::render("@startmindmap\n* Trip\n** Pack\n*** Socks\n@endmindmap\n").unwrap();
         for name in ["link-Trip-Pack", "link-Pack-Socks"] {
-            let own = format!(r#"<g class="{name}" id="{name}">"#);
+            let own = format!(r#"<g class="{name}" id="{name}""#);
             let at = svg.find(&own).unwrap_or_else(|| panic!("{name}: {svg}"));
-            assert!(svg[at + own.len()..].starts_with("<path"), "{name}: {svg}");
+            let close = svg[at..].find('>').unwrap() + at + 1;
+            assert!(svg[close..].starts_with("<path"), "{name}: {svg}");
         }
     }
 

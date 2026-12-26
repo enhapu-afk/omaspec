@@ -35,9 +35,15 @@ pub(super) struct Written {
     /// Where the label a node shows is written, by its id. A node that
     /// shows its id, which every line naming it writes, has none.
     pub nodes: HashMap<String, At>,
+    /// Zero-based source line for each node, by its id (preferring a unique
+    /// label declaration, otherwise the first line that mentions it).
+    pub node_lines: HashMap<String, usize>,
     /// For each subgraph, by index, where its title is written, when that
     /// is not its id.
     pub subgraphs: Vec<Option<At>>,
+    /// Zero-based source line for each subgraph, by index, including those
+    /// titled by their id.
+    pub subgraph_lines: Vec<Option<usize>>,
 }
 
 /// An edge one line writes.
@@ -55,7 +61,9 @@ struct Edge {
 pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Written {
     let mut edges: Vec<Edge> = Vec::new();
     let mut labels: HashMap<String, Vec<(String, At)>> = HashMap::new();
+    let mut node_lines: HashMap<String, usize> = HashMap::new();
     let mut titles: Vec<(Option<String>, String, At)> = Vec::new();
+    let mut subgraphs_all: Vec<(Option<String>, String, usize)> = Vec::new();
     let mut header = false;
     // Within `accDescr { … }`: words, not statements.
     let mut described = false;
@@ -77,12 +85,24 @@ pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Writte
                 continue;
             }
             if word == "subgraph" {
-                if let Some((id, title, col)) = title_of(raw) {
-                    titles.push((id, title, At { line: row, col }));
+                if let Some((id, title, own_title)) = subgraph_of(raw) {
+                    subgraphs_all.push((id.clone(), title.clone(), row));
+                    if let Some(col) = own_title {
+                        titles.push((id, title, At { line: row, col }));
+                    }
                 }
                 continue;
             }
-            if skipped(word, line) {
+            if skipped_keyword(word) {
+                continue;
+            }
+            if !line.contains(['-', '=', '[', '(', '{', '>', '@']) {
+                for stmt in line.split(';') {
+                    let token = stmt.trim().split(":::").next().unwrap_or("").trim();
+                    if !token.is_empty() && graph.nodes.contains_key(token) {
+                        node_lines.entry(token.to_owned()).or_insert(row);
+                    }
+                }
                 continue;
             }
         }
@@ -130,6 +150,7 @@ pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Writte
             });
         }
         for (id, node) in &read.nodes {
+            node_lines.entry(id.clone()).or_insert(row);
             if node.label != *id {
                 let col = places.nodes.get(id).copied().flatten();
                 labels
@@ -140,22 +161,28 @@ pub(super) fn read(graph: &Graph, source: &str, skip: &HashSet<usize>) -> Writte
         }
     }
     let (edges, ranks) = matched(graph, &edges, skip);
+    let nodes: HashMap<String, At> = labels
+        .into_iter()
+        .filter_map(|(id, given)| {
+            // The label shown, where one line alone gives it.
+            let shown = &graph.nodes.get(&id)?.label;
+            let mut by = given.iter().filter(|(label, _)| label == shown);
+            match (by.next(), by.next()) {
+                (Some((_, at)), None) => Some((id, *at)),
+                _ => None,
+            }
+        })
+        .collect();
+    for (id, at) in &nodes {
+        node_lines.insert(id.clone(), at.line);
+    }
     Written {
         edges,
         ranks,
-        nodes: labels
-            .into_iter()
-            .filter_map(|(id, given)| {
-                // The label shown, where one line alone gives it.
-                let shown = &graph.nodes.get(&id)?.label;
-                let mut by = given.iter().filter(|(label, _)| label == shown);
-                match (by.next(), by.next()) {
-                    (Some((_, at)), None) => Some((id, *at)),
-                    _ => None,
-                }
-            })
-            .collect(),
+        nodes,
+        node_lines,
         subgraphs: titled(graph, &titles),
+        subgraph_lines: subgraph_lines(graph, &subgraphs_all),
     }
 }
 
@@ -166,8 +193,8 @@ fn first_word(line: &str) -> &str {
         .unwrap_or("")
 }
 
-/// A line that writes no edge and no label: a style, a class, a click.
-fn skipped(word: &str, line: &str) -> bool {
+/// A directive keyword that writes no edge and no node: a style, a class, a click.
+fn skipped_keyword(word: &str) -> bool {
     const WORDS: [&str; 7] = [
         "end",
         "classDef",
@@ -178,18 +205,16 @@ fn skipped(word: &str, line: &str) -> bool {
         "direction",
     ];
     WORDS.contains(&word)
-        // A line with neither a link nor a shape names nodes only.
-        || !line.contains(['-', '=', '[', '(', '{', '>', '@'])
 }
 
-/// The id, the title and where the title starts on `raw`, a line that
-/// opens a subgraph, where its title is words of its own.
-fn title_of(raw: &str) -> Option<(Option<String>, String, Option<usize>)> {
+/// The id, label and optional title column (when the title is words of its
+/// own, not its id) of `raw`, a line that opens a subgraph.
+fn subgraph_of(raw: &str) -> Option<(Option<String>, String, Option<Option<usize>>)> {
     let alone = |text: &str| format!("flowchart TD\n{}\nend", reading::readable(text));
     let read = parsed(&alone(raw))?;
     let sub = read.subgraphs.first()?;
     if sub.id.as_deref() == Some(sub.label.as_str()) {
-        return None;
+        return Some((sub.id.clone(), sub.label.clone(), None));
     }
     let spans = locate::spans_on(raw, &sub.label);
     let col = match spans.as_slice() {
@@ -199,7 +224,7 @@ fn title_of(raw: &str) -> Option<(Option<String>, String, Option<usize>)> {
             .and_then(|again| mark_of(&again.subgraphs.first()?.label))
             .map(|index| spans[index].0),
     };
-    Some((sub.id.clone(), sub.label.clone(), col))
+    Some((sub.id.clone(), sub.label.clone(), Some(col)))
 }
 
 /// Where the labels of `read`, the line `raw` as mmdr reads it alone
@@ -433,6 +458,22 @@ fn matched(graph: &Graph, found: &[Edge], skip: &HashSet<usize>) -> (Vec<Option<
 /// For each subgraph of `graph`, where the first title in `found` not
 /// taken yet with its id and its words is written.
 fn titled(graph: &Graph, found: &[(Option<String>, String, At)]) -> Vec<Option<At>> {
+    let mut taken = vec![false; found.len()];
+    graph
+        .subgraphs
+        .iter()
+        .map(|sub| {
+            let at = found.iter().enumerate().position(|(at, (id, label, _))| {
+                !taken[at] && *id == sub.id && *label == sub.label
+            })?;
+            taken[at] = true;
+            Some(found[at].2)
+        })
+        .collect()
+}
+
+/// For each subgraph of `graph`, the zero-based source line that opens it.
+fn subgraph_lines(graph: &Graph, found: &[(Option<String>, String, usize)]) -> Vec<Option<usize>> {
     let mut taken = vec![false; found.len()];
     graph
         .subgraphs

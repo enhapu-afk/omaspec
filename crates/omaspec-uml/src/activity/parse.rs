@@ -1149,6 +1149,7 @@ impl Parser {
                     Node::If {
                         branches,
                         otherwise,
+                        end_line: no,
                     }
                 }
                 _ => unreachable!("checked by innermost"),
@@ -1224,7 +1225,11 @@ impl Parser {
                     ..
                 } => {
                     cases.push(current);
-                    Node::Switch { test, cases }
+                    Node::Switch {
+                        test,
+                        cases,
+                        end_line: no,
+                    }
                 }
                 _ => unreachable!("checked by innermost"),
             },
@@ -1321,6 +1326,7 @@ impl Parser {
                     test: test.map(at),
                     yes: yes.map(at),
                     out: out.map(at),
+                    end_line: no,
                 },
                 _ => unreachable!("checked by innermost"),
             },
@@ -1491,7 +1497,12 @@ impl Parser {
                     mut flows, current, ..
                 } => {
                     flows.push(current);
-                    Node::Parallel { kind, flows, label }
+                    Node::Parallel {
+                        kind,
+                        flows,
+                        label,
+                        end_line: no,
+                    }
                 }
                 _ => unreachable!("checked by innermost"),
             },

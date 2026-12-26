@@ -338,7 +338,7 @@ impl<'a> Drawer<'a> {
             }
             // In a part of its own within the message's.
             let part = self.names.item(k + 1).to_owned();
-            canvas.part(&part, |canvas| {
+            canvas.part_at(&part, Some(note.line), |canvas| {
                 draw_note(
                     canvas,
                     skin,

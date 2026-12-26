@@ -214,8 +214,9 @@ impl Drawer<'_> {
             },
             self.skin.link,
         );
-        self.canvas
-            .part(&name, |canvas| canvas.line(layer, from, to, link));
+        self.canvas.part_at(&name, Some(child.line), |canvas| {
+            canvas.line(layer, from, to, link)
+        });
     }
 
     /// The box of `b`, whose branch has its top left corner at `(x, y)`.
@@ -435,9 +436,10 @@ mod tests {
         let svg =
             crate::render("@startwbs\n* Move\n** Pack\n*** Books\n** Clean\n@endwbs\n").unwrap();
         for name in ["link-Move-Pack", "link-Pack-Books", "link-Move-Clean"] {
-            let own = format!(r#"<g class="{name}" id="{name}">"#);
+            let own = format!(r#"<g class="{name}" id="{name}""#);
             let at = svg.find(&own).unwrap_or_else(|| panic!("{name}: {svg}"));
-            assert!(svg[at + own.len()..].starts_with("<line"), "{name}: {svg}");
+            let close = svg[at..].find('>').unwrap() + at + 1;
+            assert!(svg[close..].starts_with("<line"), "{name}: {svg}");
         }
     }
 

@@ -35,14 +35,17 @@ pub enum Shape {
         rect: (f32, f32, f32, f32),
         text: Block,
         lane: usize,
+        line: usize,
     },
     Start {
         center: (f32, f32),
         lane: usize,
+        line: usize,
     },
     Stop {
         center: (f32, f32),
         lane: usize,
+        line: usize,
     },
     /// A connector: a circle with its name.
     Connector {
@@ -56,6 +59,7 @@ pub enum Shape {
     End {
         center: (f32, f32),
         lane: usize,
+        line: usize,
     },
     /// A `fork` bar (`height` > 0) or the line of a `split`, across the
     /// spans of the flows it joins: each a left and a right end and the
@@ -64,6 +68,7 @@ pub enum Shape {
         y: f32,
         height: f32,
         spans: Vec<(f32, f32, usize)>,
+        line: usize,
     },
     Note {
         rect: (f32, f32, f32, f32),
@@ -82,6 +87,7 @@ pub enum Shape {
         gradient: Option<Gradient>,
         kind: super::FrameKind,
         lane: usize,
+        line: usize,
     },
     /// A label: its anchor, aligned by `align`, with its top at the anchor.
     Label {
@@ -125,7 +131,9 @@ impl Shape {
                 center.0 + radius,
                 center.1 + radius,
             ),
-            Shape::Bar { y, height, spans } => {
+            Shape::Bar {
+                y, height, spans, ..
+            } => {
                 let l = spans.iter().map(|s| s.0).fold(f32::INFINITY, f32::min);
                 let r = spans.iter().map(|s| s.1).fold(f32::NEG_INFINITY, f32::max);
                 (l, *y, r, y + height)
@@ -189,6 +197,23 @@ impl Shape {
             }
         }
     }
+
+    /// Zero-based source line of this shape, if known (`data-source-line`, REQ-240).
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            Shape::Box { text, .. }
+            | Shape::Connector { text, .. }
+            | Shape::Note { text, .. }
+            | Shape::Label { text, .. }
+            | Shape::Test { text, .. } => text.written.map(|w| w.line),
+            Shape::Diamond { line, .. }
+            | Shape::Start { line, .. }
+            | Shape::Stop { line, .. }
+            | Shape::End { line, .. }
+            | Shape::Bar { line, .. }
+            | Shape::Frame { line, .. } => (*line != crate::NO_LINE).then_some(*line),
+        }
+    }
 }
 
 /// A line from point to point, with a head at its end if `head`.
@@ -204,6 +229,8 @@ pub struct Edge {
     /// Drawn by an arrow written in a style of its own (`-[#red]->`,
     /// `-[dashed]->`): it keeps its head under `ArrowHeadColor none`.
     pub styled: bool,
+    /// Zero-based source line of the arrow or `goto` that drew this edge.
+    pub line: Option<usize>,
 }
 
 impl Edge {
@@ -211,6 +238,15 @@ impl Edge {
     pub fn by(mut self, arrow: Option<&super::Arrow>) -> Edge {
         self.styled =
             arrow.is_some_and(|a| a.color.is_some() || a.style != super::LineStyle::Plain);
+        if let Some(arrow) = arrow {
+            self.line = Some(arrow.line);
+        }
+        self
+    }
+
+    /// Tags this edge with its zero-based source line.
+    pub fn on(mut self, line: usize) -> Edge {
+        self.line = Some(line);
         self
     }
 
@@ -221,6 +257,7 @@ impl Edge {
             stroke,
             sides: [None, None],
             styled: false,
+            line: None,
         }
     }
 

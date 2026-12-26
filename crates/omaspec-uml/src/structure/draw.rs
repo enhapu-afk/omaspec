@@ -426,6 +426,8 @@ type Measured = graph::open::Measured<Item, Look>;
 struct Item {
     /// Its key: what the sketch look seeds its strokes with.
     name: String,
+    /// Zero-based line of the source that declares or first mentions it.
+    line: usize,
     shape: Shape,
     /// A business actor or use case: a stroke across its head or end.
     business: bool,
@@ -485,6 +487,8 @@ struct Item {
 
 /// What a line keeps for painting, besides its label.
 struct Look {
+    /// Zero-based line of the source that writes this link.
+    line: usize,
     from_card: Block,
     to_card: Block,
     from_head: Head,
@@ -515,6 +519,7 @@ impl Look {
     fn of(arrow: &Link, blocks_from: Block, blocks_to: Block, stroke: Stroke) -> Look {
         let head = |head| if arrow.hidden { Head::None } else { head };
         Look {
+            line: arrow.line,
             from_card: blocks_from,
             to_card: blocks_to,
             from_head: head(arrow.from_head),

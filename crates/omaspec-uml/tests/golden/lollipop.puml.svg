@@ -1,94 +1,94 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="401" height="256" viewBox="0 0 401 256" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
-<g class="interface-F" id="interface-F">
+<g class="interface-F" id="interface-F" data-source-line="3">
 <ellipse cx="15.3" cy="135.17" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="interface-Plugin" id="interface-Plugin">
+<g class="interface-Plugin" id="interface-Plugin" data-source-line="5">
 <ellipse cx="228.13" cy="208.61" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="component-Renderer" id="component-Renderer">
+<g class="component-Renderer" id="component-Renderer" data-source-line="2">
 <rect x="4.56" y="26.3" width="112.87" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <rect x="97.44" y="31.3" width="15" height="10" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <rect x="95.44" y="33.3" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <rect x="95.44" y="37.3" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="interface-Clipboard" id="interface-Clipboard">
+<g class="interface-Clipboard" id="interface-Clipboard" data-source-line="2">
 <ellipse cx="106.71" cy="135.17" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="component-Editor" id="component-Editor">
+<g class="component-Editor" id="component-Editor" data-source-line="6">
 <rect x="182.82" y="121.02" width="90.61" height="28.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <rect x="253.43" y="126.02" width="15" height="10" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <rect x="251.43" y="128.02" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <rect x="251.43" y="132.02" width="4" height="2" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="interface-HTTP" id="interface-HTTP">
+<g class="interface-HTTP" id="interface-HTTP" data-source-line="7">
 <ellipse cx="228.13" cy="40.44" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
-<g class="link-Renderer-Clipboard" id="link-Renderer-Clipboard">
+<g class="link-Renderer-Clipboard" id="link-Renderer-Clipboard" data-source-line="2">
 <polyline points="106.71,54.59 106.71,121.67" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="7,7"/>
 </g>
-<g class="link-Renderer-F" id="link-Renderer-F">
+<g class="link-Renderer-F" id="link-Renderer-F" data-source-line="4">
 <polyline points="15.3,54.59 15.3,121.67" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Editor-Plugin" id="link-Editor-Plugin">
+<g class="link-Editor-Plugin" id="link-Editor-Plugin" data-source-line="6">
 <polyline points="228.13,149.32 228.13,195.11" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-HTTP-Editor-serves" id="link-HTTP-Editor-serves">
+<g class="link-HTTP-Editor-serves" id="link-HTTP-Editor-serves" data-source-line="7">
 <polyline points="228.13,48.44 228.13,115.52" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Renderer-Clipboard">
+<g class="link-Renderer-Clipboard" data-source-line="2">
 <polygon points="102.71,117.17 106.71,127.17 110.71,117.17 106.71,121.67" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Renderer-F">
+<g class="link-Renderer-F" data-source-line="4">
 <polygon points="11.3,117.17 15.3,127.17 19.3,117.17 15.3,121.67" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Editor-Plugin">
+<g class="link-Editor-Plugin" data-source-line="6">
 <polygon points="224.13,190.61 228.13,200.61 232.13,190.61 228.13,195.11" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-HTTP-Editor-serves">
+<g class="link-HTTP-Editor-serves" data-source-line="7">
 <polygon points="224.13,111.02 228.13,121.02 232.13,111.02 228.13,115.52" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
-<g class="interface-F">
+<g class="interface-F" data-source-line="3">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="159.16" font-size="14" fill="#000000" textLength="30.59" lengthAdjust="spacing">Files</tspan>
 </text>
 </g>
-<g class="interface-Plugin">
+<g class="interface-Plugin" data-source-line="5">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="207.7" y="232.6" font-size="14" fill="#000000" textLength="40.85" lengthAdjust="spacing">Plugin</tspan>
 </text>
 </g>
-<g class="component-Renderer">
+<g class="component-Renderer" data-source-line="2">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="30.56" y="45.29" font-size="14" fill="#000000" textLength="60.87" lengthAdjust="spacing">Renderer</tspan>
 </text>
 </g>
-<g class="interface-Clipboard">
+<g class="interface-Clipboard" data-source-line="2">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="74.59" y="159.16" font-size="14" fill="#000000" textLength="64.23" lengthAdjust="spacing">Clipboard</tspan>
 </text>
 </g>
-<g class="component-Editor">
+<g class="component-Editor" data-source-line="6">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="208.82" y="140.01" font-size="14" fill="#000000" textLength="38.61" lengthAdjust="spacing">Editor</tspan>
 </text>
 </g>
-<g class="interface-HTTP">
+<g class="interface-HTTP" data-source-line="7">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="209.41" y="64.44" font-size="14" fill="#000000" textLength="37.44" lengthAdjust="spacing">HTTP</tspan>
 </text>
 </g>
-<g class="link-HTTP-Editor-serves">
+<g class="link-HTTP-Editor-serves" data-source-line="7">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="234.13" y="101.95" font-size="13" fill="#000000" textLength="41.08" lengthAdjust="spacing">serves</tspan>
 </text>
 </g>
-<g class="title" id="title">
+<g class="title" id="title" data-source-line="1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="380.95" lengthAdjust="spacing">Interfaces as PlantUML draws them beside components</tspan>
 </text>

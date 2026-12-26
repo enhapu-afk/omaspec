@@ -148,7 +148,7 @@ pub fn draw(diagram: &Diagram) -> Result<String, Declined> {
     paint_slices(&mut canvas, (diagram, &names), family, cx, cy, radius)?;
     paint_ring(&mut canvas, &diagram.look, cx, cy, radius);
     if let Some(block) = &title {
-        canvas.part("title", |canvas| {
+        canvas.part_at("title", diagram.title.as_ref().map(|t| t.line), |canvas| {
             canvas.text(Layer::Front, block, (cx, 0.0), Align::Center);
         });
     }
@@ -237,7 +237,7 @@ fn paint_slices(
         } else {
             None
         };
-        canvas.part(part, |canvas| {
+        canvas.part_at(part, Some(slice.line), |canvas| {
             if span >= ALMOST_TURN {
                 canvas.ellipse(Layer::Bars, (cx, cy), (radius, radius), fill, None);
                 if let Some(lbl) = &label {
@@ -384,20 +384,24 @@ fn paint_legend(
 ) {
     for (index, (slice, (block, row))) in diagram.slices.iter().zip(rows).enumerate() {
         let row = *row;
-        canvas.part(names.get(index).map_or("", String::as_str), |canvas| {
-            canvas.card(
-                Layer::Bars,
-                (x, y + (row - SWATCH) / 2.0, SWATCH, SWATCH),
-                2.0,
-                fill_of(slice, index),
-            );
-            canvas.text(
-                Layer::Front,
-                block,
-                (x + SWATCH + 8.0, y + (row - block.height) / 2.0),
-                Align::Left,
-            );
-        });
+        canvas.part_at(
+            names.get(index).map_or("", String::as_str),
+            Some(slice.line),
+            |canvas| {
+                canvas.card(
+                    Layer::Bars,
+                    (x, y + (row - SWATCH) / 2.0, SWATCH, SWATCH),
+                    2.0,
+                    fill_of(slice, index),
+                );
+                canvas.text(
+                    Layer::Front,
+                    block,
+                    (x + SWATCH + 8.0, y + (row - block.height) / 2.0),
+                    Align::Left,
+                );
+            },
+        );
         y += row + ROW_GAP;
     }
 }

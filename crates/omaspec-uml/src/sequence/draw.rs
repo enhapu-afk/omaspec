@@ -248,6 +248,8 @@ fn blended(value: &str, line: usize, background: Paint) -> Result<Paint, Decline
 /// A participant drawn as a column.
 #[derive(Clone)]
 struct Column {
+    /// Zero-based line of the source that declares or first uses it.
+    line: usize,
     shape: Shape,
     label: Block,
     stereo: Block,
@@ -402,6 +404,8 @@ impl Space {
 struct BoxPlace {
     /// Which of the diagram's boxes it is ([`names::Names::group_box`]).
     of: usize,
+    /// Zero-based line of the source that opens this box.
+    line: usize,
     first: usize,
     last: usize,
     title: Block,
@@ -730,6 +734,7 @@ impl<'a> Drawer<'a> {
             };
             col_of[i] = Some(cols.len());
             cols.push(Column {
+                line: p.line,
                 shape: p.shape,
                 label,
                 stereo,
@@ -917,6 +922,7 @@ impl<'a> Drawer<'a> {
             pad_right[last] += skin.box_padding;
             let place = BoxPlace {
                 of,
+                line: b.line,
                 first,
                 last,
                 title,

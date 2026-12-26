@@ -324,7 +324,9 @@ fn draw_tile(
         "capability",
         crate::svg::first_line(&tile.cap.name),
     ));
-    canvas.part(&part, |canvas| draw_own(canvas, tile, (x, y), look));
+    canvas.part_at(&part, Some(tile.cap.line), |canvas| {
+        draw_own(canvas, tile, (x, y), look)
+    });
     for inner in &tile.inner {
         draw_tile(canvas, inner, (x, y), (look, given));
     }

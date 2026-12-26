@@ -925,9 +925,14 @@ fn its_elements_have_ids_from_the_source() {
     // A participant's head, foot, lifeline and bar are all its own;
     // its id is on its head, not on the lifeline under it.
     assert!(count(&svg, r#"<g class="participant-Web""#) >= 3, "{svg}");
-    let head = r#"<g class="participant-Web" id="participant-Web">"#;
-    let at = svg.find(head).unwrap() + head.len();
-    assert!(!svg[at..].starts_with("<line"), "{}", &svg[at..at + 200]);
+    let head = r#"<g class="participant-Web" id="participant-Web""#;
+    let at = svg.find(head).unwrap();
+    let close = svg[at..].find('>').unwrap() + at + 1;
+    assert!(
+        !svg[close..].starts_with("<line"),
+        "{}",
+        &svg[close..close + 200]
+    );
     assert!(svg.contains(crate::NAMED) && !svg.contains(crate::svg::MARKED));
     assert!(crate::has_parts(&svg) && !crate::glides_by_parts(&svg));
     // The same source, the same ids.

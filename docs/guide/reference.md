@@ -1266,7 +1266,10 @@ letters, digits, `_` and `.` stand as written, any other character as `_`, its c
 and `_` (`Order parts` is `Order_20_parts`); a name given twice takes `-2`. The same
 source gives the same ids on every render, and renaming an element in the source renames
 its id. `--id-prefix door-` starts every id and class with `door-`, so two pictures share
-none on one page.
+none on one page. Every element group whose source line is known also carries
+`data-source-line="<n>"` (zero-based line in the original file, preserved across `--look`
+and `--id-prefix`), so external tools can map duplicate labels and textless shapes such as
+`fork`/`end fork` bars back to their exact source line.
 
 | Kind | Its ids |
 |---|---|

@@ -639,13 +639,28 @@ impl LineShift {
         map
     }
 
+    /// `svg` with every `data-source-line` attribute mapped back to the
+    /// file's lines (dropping any line that belonged to the laid-over pack).
+    pub fn svg(self, svg: &str) -> String {
+        if self.added == 0 && self.replaced == 0 {
+            return svg.to_owned();
+        }
+        omaspec_uml::remap_source_lines(svg, |line| self.file_line(line))
+    }
+
     /// What was drawn from the source with the pack laid over it, told in
-    /// the file's lines: the map of a picture, the line of an error. The
-    /// one place a look's lines are taken out again; who draws through
-    /// [`render`] never sees them.
+    /// the file's lines: the map of a picture, the line of an error, and
+    /// `data-source-line` attributes in the SVG. The one place a look's
+    /// lines are taken out again; who draws through [`render`] never sees
+    /// them.
     pub fn settle(self, result: &mut Result<Rendered, RenderError>) {
         match result {
-            Ok(rendered) => rendered.map = self.map(&rendered.map),
+            Ok(rendered) => {
+                rendered.map = self.map(&rendered.map);
+                if self.added != 0 || self.replaced != 0 {
+                    rendered.svg = self.svg(&rendered.svg);
+                }
+            }
             Err(err) => self.remap(err),
         }
     }

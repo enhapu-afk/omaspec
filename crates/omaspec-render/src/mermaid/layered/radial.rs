@@ -359,10 +359,11 @@ mod tests {
     use omaspec_core::Language;
 
     fn node_rect(svg: &str, id: &str) -> (f32, f32, f32, f32) {
-        let needle = format!(r#"id="node-{id}"><rect "#);
-        let start = svg
+        let needle = format!(r#"id="node-{id}""#);
+        let at = svg
             .find(&needle)
             .unwrap_or_else(|| panic!("missing {id} in {svg}"));
+        let start = svg[at..].find("<rect ").unwrap() + at;
         let tag = &svg[start..svg[start..].find("/>").unwrap() + start];
         let attr = |name: &str| -> f32 {
             let key = format!(r#"{name}=""#);
@@ -532,8 +533,10 @@ flowchart TD
         let b_r = node_rect(&svg, "B");
         let c1_r = node_rect(&svg, "C1");
         let c2_r = node_rect(&svg, "C2");
-        let sub_needle = r#"id="subgraph-Sub"><rect "#;
-        let sub_start = svg.find(sub_needle).expect("missing subgraph-Sub");
+        let sub_at = svg
+            .find(r#"id="subgraph-Sub""#)
+            .expect("missing subgraph-Sub");
+        let sub_start = svg[sub_at..].find("<rect ").unwrap() + sub_at;
         let sub_tag = &svg[sub_start..svg[sub_start..].find("/>").unwrap() + sub_start];
         let sub_attr = |name: &str| -> f32 {
             let key = format!(r#"{name}=""#);

@@ -37,7 +37,7 @@ pub(super) fn paint_shapes(
         // An association class's point is drawn as nothing: the lines
         // that meet there are.
         if !node.item.hidden && node.item.shape != Shape::Point {
-            canvas.part(&names.node(path), |canvas| {
+            canvas.part_at(&names.node(path), Some(node.item.line), |canvas| {
                 paint_shape(canvas, skin, node);
             });
         }

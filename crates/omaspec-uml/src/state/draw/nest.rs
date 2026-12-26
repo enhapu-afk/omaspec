@@ -76,6 +76,7 @@ pub(super) fn layout_regions(
             children: scene,
             item: Item {
                 name: String::new(),
+                line: crate::NO_LINE,
                 kind: Kind::Region,
                 fill: None,
                 border: Stroke::new(skin.state.border, skin.state.thickness),
@@ -507,6 +508,7 @@ pub(super) fn wires(
                 Look {
                     stroke: Stroke::new(Color::BLACK, 1.0),
                     own_color: false,
+                    line: crate::NO_LINE,
                 },
                 |e| e.look,
             );

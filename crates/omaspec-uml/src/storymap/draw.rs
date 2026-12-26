@@ -311,7 +311,7 @@ fn paint(
                 border: canvas.color(skin.accent),
             });
         }
-        canvas.part(&name, |canvas| {
+        canvas.part_at(&name, Some(activity.line), |canvas| {
             canvas.named(&format!("activity {}", activity.name), |c| {
                 c.rect(
                     Layer::Bars,
@@ -334,7 +334,7 @@ fn paint(
             continue;
         };
         let name = part("step", step.name.as_deref().unwrap_or_default());
-        canvas.part(&name, |canvas| {
+        canvas.part_at(&name, Some(step.line), |canvas| {
             canvas.named(
                 &format!("step {}", step.name.as_deref().unwrap_or_default()),
                 |canvas| {
@@ -362,12 +362,10 @@ fn paint(
     for (slice, (y, _, stacks)) in slices.iter().zip(&laid) {
         if gutter > 0.0 {
             // The stories of no release stand in a band of their own.
-            let said = slice
-                .release
-                .and_then(|at| diagram.releases.get(at))
-                .map_or("unplanned", |release| release.name.as_str());
+            let release = slice.release.and_then(|at| diagram.releases.get(at));
+            let said = release.map_or("unplanned", |release| release.name.as_str());
             let name = part("release", said);
-            canvas.part(&name, |canvas| {
+            canvas.part_at(&name, release.map(|r| r.line), |canvas| {
                 canvas.text(Layer::Front, &slice.name, (PAD, y + BAND_PAD), Align::Left);
                 canvas.text(
                     Layer::Front,
@@ -384,7 +382,7 @@ fn paint(
                 // Seeded by its words, not its line: a line written above
                 // it does not redraw its hand (docs/adr/0023).
                 let name = part("story", text);
-                canvas.part(&name, |canvas| {
+                canvas.part_at(&name, words.written.map(|w| w.line), |canvas| {
                     canvas.named(&format!("story {text}"), |canvas| {
                         canvas.rect(
                             Layer::Bars,

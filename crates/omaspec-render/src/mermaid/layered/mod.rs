@@ -272,9 +272,15 @@ fn draw(
     }
     // Every part by its name from the source (docs/adr/0037).
     let names = Names::of(&tree);
-    paint::paint(&mut canvas, &palette, &scene, (curve, &names));
-    if let Some((_, title)) = omaspec_uml::front_title(source) {
-        paint::title(&mut canvas, &palette, &title, family);
+    paint::paint(
+        &mut canvas,
+        &palette,
+        &scene,
+        (curve, &names),
+        &tree.written.edges,
+    );
+    if let Some((title_line, title)) = omaspec_uml::front_title(source) {
+        paint::title(&mut canvas, &palette, &title, Some(title_line), family);
     }
     let mut map = Map::default();
     if let Some(bands) = &bands {
@@ -1190,6 +1196,8 @@ type Measured = graph::open::Measured<Item, Look>;
 struct Item {
     /// Its id: what the sketch look seeds its strokes with.
     name: String,
+    /// Zero-based line of the source that declares or first mentions it.
+    line: Option<usize>,
     kind: Kind,
     fill: Paint,
     border: Option<Stroke>,
@@ -1329,6 +1337,7 @@ fn measure_group(
         children,
         item: Item {
             name: id.to_owned(),
+            line: tree.written.subgraph_lines.get(index).copied().flatten(),
             kind,
             fill: look.fill,
             border: look.border,
@@ -1407,6 +1416,7 @@ fn measure_leaf(tree: &Tree, id: &str, palette: &Palette, family: Family) -> Opt
         children: Scene::empty(),
         item: Item {
             name: id.to_owned(),
+            line: tree.written.node_lines.get(id).copied(),
             kind,
             fill: look.fill,
             border: look.border,

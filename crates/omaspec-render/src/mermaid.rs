@@ -231,12 +231,12 @@ pub fn render_dsm_table(
         canvas.sketch(head::hand_drawn(fenced));
         let family = canvas.family();
         let mut top = 0.0f32;
-        let title_block = omaspec_uml::front_title(source).map(|(_, title)| {
+        let title_block = omaspec_uml::front_title(source).map(|(line, title)| {
             let tfont = omaspec_uml::Font::new(title_size(theme), ink).bold();
             let block =
                 omaspec_uml::measure_styled(vec![vec![(title, tfont.into())]], tfont, family);
             top = block.height + 10.0;
-            block
+            (line, block)
         });
         let look = omaspec_uml::table::Look {
             font: omaspec_uml::Font::new(theme.font_size, ink),
@@ -247,9 +247,9 @@ pub fn render_dsm_table(
             warn: omaspec_uml::Color::hex(0xE8590C),
         };
         let cells = omaspec_uml::table::draw(&mut canvas, &shifted, &look, family, top);
-        if let Some(block) = title_block {
+        if let Some((line, block)) = title_block {
             let (left, right) = canvas.width_span();
-            canvas.part(omaspec_uml::TITLE_PART, |canvas| {
+            canvas.part_at(omaspec_uml::TITLE_PART, Some(line), |canvas| {
                 canvas.text(
                     omaspec_uml::Layer::Front,
                     &block,
@@ -449,6 +449,11 @@ fn draw_with_mode(source: &str, over: Over, draw_mmdr: bool) -> Result<Drawn, Re
         if let Some(native) = native(body)
             && let Some((svg, map)) = omaspec_uml::as_mermaid(|| (native.draw)(&input))
         {
+            let svg = if offset > 0 {
+                omaspec_uml::remap_source_lines(&svg, |line| Some(line + offset))
+            } else {
+                svg
+            };
             return Ok(Drawn {
                 svg,
                 map: map.shifted(offset),
@@ -503,6 +508,11 @@ fn draw_with_mode(source: &str, over: Over, draw_mmdr: bool) -> Result<Drawn, Re
                 asked,
             ) {
                 Ok((svg, map)) => {
+                    let svg = if offset > 0 {
+                        omaspec_uml::remap_source_lines(&svg, |line| Some(line + offset))
+                    } else {
+                        svg
+                    };
                     return Ok(Drawn {
                         svg,
                         map: map.shifted(offset),

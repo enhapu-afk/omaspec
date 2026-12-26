@@ -601,7 +601,10 @@ mod tests {
         ))
         .unwrap();
         let alone = crate::render(&format!("@startuml\n{body}@enduml\n")).unwrap();
-        assert_eq!(three, alone);
+        assert_eq!(
+            crate::remap_source_lines(&three, |_| None),
+            crate::remap_source_lines(&alone, |_| None)
+        );
         let worded = crate::render(
             "@startuml\nskinparam groupInheritance 2\nclass Base\nBase <|-- A\nBase <|-- B\nBase <|-- C : odd\n@enduml\n",
         )

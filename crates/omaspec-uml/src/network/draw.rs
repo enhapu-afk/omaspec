@@ -306,7 +306,7 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
             y1 - y0 + 2.0 * pad + head,
         );
         let part = at(&named.groups, g);
-        canvas.part(part, |canvas| {
+        canvas.part_at(part, Some(group.line), |canvas| {
             canvas.rect(
                 Layer::Background,
                 rect,
@@ -326,7 +326,7 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
                 group.line,
             )
             .unwrap_or(block);
-            canvas.part(part, |canvas| {
+            canvas.part_at(part, Some(group.line), |canvas| {
                 canvas.text(
                     Layer::Front,
                     &block,
@@ -358,7 +358,7 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
         };
         let fill = network.color.unwrap_or(look.network_fill);
         let name = &names[n];
-        canvas.part(at(&named.networks, n), |canvas| {
+        canvas.part_at(at(&named.networks, n), Some(network.line), |canvas| {
             canvas.rect(
                 Layer::Frames,
                 (x0, bar_y[n], x1 - x0, BAR),
@@ -376,7 +376,7 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
         // The line from each server to the bar, its address beside it.
         for (m, (s, address)) in network.members.iter().enumerate() {
             let link = named.joins.get(&(n, m)).map_or("", String::as_str);
-            canvas.part(link, |canvas| -> Result<(), Declined> {
+            canvas.part_at(link, Some(network.line), |canvas| -> Result<(), Declined> {
                 let b = boxes[*s];
                 let cx = b.x + b.w / 2.0;
                 let below = b.y > bar_y[n];
@@ -401,36 +401,40 @@ pub fn draw(d: &Diagram) -> Result<String, Declined> {
     }
 
     // Peer lines.
-    for (p, &(a, b, _)) in d.peers.iter().enumerate() {
-        canvas.part(at(&named.peers, p), |canvas| -> Result<(), Declined> {
-            let (ra, rb) = (boxes[a], boxes[b]);
-            let (ca, cb) = (centre(ra), centre(rb));
-            let (from, to) = if (ca.0 - cb.0).abs() < 0.5 {
-                let (upper, lower) = if ra.y < rb.y { (ra, rb) } else { (rb, ra) };
-                ((ca.0, upper.y + upper.h), (ca.0, lower.y))
-            } else {
-                (ca, cb)
-            };
-            canvas.line(Layer::Lifelines, from, to, line);
-            // An address the server has outside a network, on its line.
-            for (s, r) in [(a, ra), (b, rb)] {
-                if let Some(address) = &d.servers[s].address {
-                    let block = words(address, look.address_font, d.servers[s].line)?;
-                    let y = if r.y > from.1.min(to.1) {
-                        r.y - block.height - 3.0
-                    } else {
-                        r.y + r.h + 3.0
-                    };
-                    canvas.text(Layer::Front, &block, (centre(r).0 + 5.0, y), Align::Left);
+    for (p, &(a, b, peer_line)) in d.peers.iter().enumerate() {
+        canvas.part_at(
+            at(&named.peers, p),
+            Some(peer_line),
+            |canvas| -> Result<(), Declined> {
+                let (ra, rb) = (boxes[a], boxes[b]);
+                let (ca, cb) = (centre(ra), centre(rb));
+                let (from, to) = if (ca.0 - cb.0).abs() < 0.5 {
+                    let (upper, lower) = if ra.y < rb.y { (ra, rb) } else { (rb, ra) };
+                    ((ca.0, upper.y + upper.h), (ca.0, lower.y))
+                } else {
+                    (ca, cb)
+                };
+                canvas.line(Layer::Lifelines, from, to, line);
+                // An address the server has outside a network, on its line.
+                for (s, r) in [(a, ra), (b, rb)] {
+                    if let Some(address) = &d.servers[s].address {
+                        let block = words(address, look.address_font, d.servers[s].line)?;
+                        let y = if r.y > from.1.min(to.1) {
+                            r.y - block.height - 3.0
+                        } else {
+                            r.y + r.h + 3.0
+                        };
+                        canvas.text(Layer::Front, &block, (centre(r).0 + 5.0, y), Align::Left);
+                    }
                 }
-            }
-            Ok(())
-        })?;
+                Ok(())
+            },
+        )?;
     }
 
     // The servers over their lines.
     for (s, server) in d.servers.iter().enumerate() {
-        canvas.part(at(&named.servers, s), |canvas| {
+        canvas.part_at(at(&named.servers, s), Some(server.line), |canvas| {
             paint_server(canvas, &look, server, boxes[s], &labels[s], family)
         })?;
     }

@@ -64,13 +64,13 @@ pub fn draw(d: &Diagram) -> (String, Map) {
         // label of it; a label is said once, in the lane that first shows
         // its character.
         canvas.id_on(&part, Layer::Front);
-        canvas.part(&part, |canvas| {
+        canvas.part_at(&part, Some(lane.line), |canvas| {
             draw_lane(canvas, d, &laid, lane, at, &mut said)
         });
     }
     if let Some(title) = &laid.title {
         let middle = (laid.x0 + right.max(laid.x0)) / 2.0;
-        canvas.part("title", |canvas| {
+        canvas.part_at("title", d.title.as_ref().map(|t| t.line), |canvas| {
             canvas.text(Layer::Front, title, (middle, 0.0), Align::Center);
         });
     }

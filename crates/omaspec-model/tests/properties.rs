@@ -286,7 +286,8 @@ proptest! {
         prop_assert!(lost.is_empty(), "{lost:?}\n{text}\n{}", back.code);
     }
 
-    /// A comment anywhere in a machine changes nothing of its picture.
+    /// A comment anywhere in a machine changes nothing of its picture, and
+    /// shifts every following `data-source-line` by one.
     #[test]
     fn a_comment_changes_nothing_drawn(m in machine(), at in any::<prop::sample::Index>()) {
         let text = write(&m, Language::PlantUml);
@@ -295,11 +296,12 @@ proptest! {
         let spot = 1 + at.index(lines.len() - 1);
         lines.insert(spot, "' a remark");
         let commented = lines.join("\n") + "\n";
-        prop_assert_eq!(
-            omaspec_uml::render(&text).ok(),
-            omaspec_uml::render(&commented).ok(),
-            "{}",
-            commented
-        );
+        let plain = omaspec_uml::render(&text).ok();
+        let with_comment = omaspec_uml::render(&commented).ok().map(|svg| {
+            omaspec_uml::remap_source_lines(&svg, |line| {
+                Some(if line > spot { line - 1 } else { line })
+            })
+        });
+        prop_assert_eq!(plain, with_comment, "{}", commented);
     }
 }

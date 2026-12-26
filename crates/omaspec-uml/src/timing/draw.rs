@@ -638,7 +638,7 @@ fn paint(
     for (index, row) in diagram.rows.iter().enumerate() {
         let lane = &place.lanes[index];
         let part = given.unique(crate::svg::element(kind_word(row.kind), &row.key));
-        canvas.part(&part, |canvas| {
+        canvas.part_at(&part, Some(row.line), |canvas| {
             paint_row(canvas, skin, family, lane, &axis, row)
         })?;
         paint_notes(canvas, (diagram, &part), skin, family, row, lane)?;
@@ -673,7 +673,7 @@ fn paint(
             row_key(diagram, &message.to),
             &message.label,
         );
-        canvas.part(&given.unique(name), |canvas| {
+        canvas.part_at(&given.unique(name), Some(message.line), |canvas| {
             let x0 = x_of(message.time);
             let x1 = x_of(message.to_time);
             arrow(
@@ -1997,7 +1997,7 @@ fn paint_notes(
         };
         let border =
             (skin.note_width > 0.0).then(|| Stroke::new(skin.note_border, skin.note_width));
-        canvas.part(&name, |canvas| {
+        canvas.part_at(&name, Some(note.line), |canvas| {
             canvas.rect(
                 Layer::Frames,
                 (0.0, y - 3.0, text.width + 12.0, text.height + 6.0),

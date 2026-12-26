@@ -19,6 +19,8 @@ impl Layout<'_> {
         branches: &[Branch],
         otherwise: &Branch,
         lane: usize,
+        line: usize,
+        end_line: usize,
     ) -> Result<Tile, Declined> {
         let font = self.skin.arrow_font;
         let mut tiles = Vec::new();
@@ -31,7 +33,7 @@ impl Layout<'_> {
             .chain([&rest])
             .any(|tile| lanes_of(tile).iter().any(|&l| l != lane))
         {
-            return self.if_row(branches, otherwise, lane);
+            return self.if_row(branches, otherwise, lane, line, end_line);
         }
         let mut tests = Vec::new();
         let mut labels = Vec::new();
@@ -102,10 +104,12 @@ impl Layout<'_> {
                 ));
             }
             let cy = y + dh / 2.0;
+            let branch_line = branches[i].test.as_ref().map_or(line, |t| t.line);
             shapes.push(Shape::Diamond {
                 rect: (-dw / 2.0, y, dw, dh),
                 text,
                 lane,
+                line: branch_line,
             });
             if !label.is_empty() {
                 shapes.push(Shape::Label {
@@ -235,6 +239,7 @@ impl Layout<'_> {
                 rect: (-HALF, top, 2.0 * HALF, 2.0 * HALF),
                 text: Block::empty(),
                 lane,
+                line: end_line,
             });
             let mut pieces: Vec<Vec<Pt>> = joins
                 .windows(2)

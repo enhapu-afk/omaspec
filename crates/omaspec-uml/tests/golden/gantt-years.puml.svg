@@ -31,25 +31,25 @@
 <line x1="1007.64" y1="16" x2="1007.64" y2="148" fill="none" stroke="#E6E6E6" stroke-width="1"/>
 <line x1="277.14" y1="16" x2="1007.64" y2="16" fill="none" stroke="#E6E6E6" stroke-width="1"/>
 </g>
-<g class="section-Discovery" id="section-Discovery">
+<g class="section-Discovery" id="section-Discovery" data-source-line="3">
 <rect x="0" y="16" width="1007.64" height="22" fill="#EEEEEE"/>
 </g>
-<g class="section-2026" id="section-2026">
+<g class="section-2026" id="section-2026" data-source-line="7">
 <rect x="0" y="82" width="1007.64" height="22" fill="#EEEEEE"/>
 </g>
 </g>
 <g>
-<g class="milestone-First_20_plates" id="milestone-First_20_plates">
+<g class="milestone-First_20_plates" id="milestone-First_20_plates" data-source-line="4">
 <polygon points="283.04,41 291.04,49 283.04,57 275.04,49" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="task-Archival_20_search" id="task-Archival_20_search">
+<g class="task-Archival_20_search" id="task-Archival_20_search" data-source-line="5">
 <rect x="605.84" y="64" width="365.3" height="14" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 <rect x="606.84" y="65" width="363.3" height="12" fill="#5C788C"/>
 </g>
-<g class="task-Survey_20_images" id="task-Survey_20_images">
+<g class="task-Survey_20_images" id="task-Survey_20_images" data-source-line="8">
 <rect x="977.04" y="108" width="12.2" height="14" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="milestone-Report" id="milestone-Report">
+<g class="milestone-Report" id="milestone-Report" data-source-line="9">
 <polygon points="1002.64,129 1010.64,137 1002.64,145 994.64,137" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
@@ -123,12 +123,12 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="211.22" y="10.64" font-size="10" fill="#888888" textLength="40.11" lengthAdjust="spacing">Duration</tspan>
 </text>
-<g class="section-Discovery">
+<g class="section-Discovery" data-source-line="3">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="31.5" font-size="13" fill="#000000" font-weight="bold" textLength="64.47" lengthAdjust="spacing">Discovery</tspan>
 </text>
 </g>
-<g class="milestone-First_20_plates">
+<g class="milestone-First_20_plates" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="53.5" font-size="13" fill="#000000" textLength="67.57" lengthAdjust="spacing">First plates</tspan>
 </text>
@@ -142,7 +142,7 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="211.22" y="53.15" font-size="12" fill="#000000" textLength="38.11" lengthAdjust="spacing">0 days</tspan>
 </text>
-<g class="task-Archival_20_search">
+<g class="task-Archival_20_search" data-source-line="5">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="75.5" font-size="13" fill="#000000" textLength="95.26" lengthAdjust="spacing">Archival search</tspan>
 </text>
@@ -156,12 +156,12 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="211.22" y="75.15" font-size="12" fill="#000000" textLength="59.93" lengthAdjust="spacing">3653 days</tspan>
 </text>
-<g class="section-2026">
+<g class="section-2026" data-source-line="7">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="97.5" font-size="13" fill="#000000" font-weight="bold" textLength="33.58" lengthAdjust="spacing">2026</tspan>
 </text>
 </g>
-<g class="task-Survey_20_images">
+<g class="task-Survey_20_images" data-source-line="8">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="119.5" font-size="13" fill="#000000" textLength="91.01" lengthAdjust="spacing">Survey images</tspan>
 </text>
@@ -175,7 +175,7 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="211.22" y="119.15" font-size="12" fill="#000000" textLength="50.06" lengthAdjust="spacing">122 days</tspan>
 </text>
-<g class="milestone-Report">
+<g class="milestone-Report" data-source-line="9">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="141.5" font-size="13" fill="#000000" textLength="40.85" lengthAdjust="spacing">Report</tspan>
 </text>

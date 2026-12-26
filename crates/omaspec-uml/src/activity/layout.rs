@@ -346,6 +346,7 @@ impl Layout<'_> {
                 Shape::Start {
                     center: (10.0, 10.0),
                     lane,
+                    line: step.line,
                 },
                 20.0,
                 true,
@@ -354,6 +355,7 @@ impl Layout<'_> {
                 Shape::Stop {
                     center: (11.0, 11.0),
                     lane,
+                    line: step.line,
                 },
                 22.0,
                 false,
@@ -362,6 +364,7 @@ impl Layout<'_> {
                 Shape::End {
                     center: (10.0, 10.0),
                     lane,
+                    line: step.line,
                 },
                 20.0,
                 false,
@@ -404,18 +407,27 @@ impl Layout<'_> {
             Node::If {
                 branches,
                 otherwise,
-            } if branches.len() == 1 => self.if_else(&branches[0], otherwise, lane)?,
-            Node::If {
-                branches,
-                otherwise,
-            } if self.skin.vertical_if && branches.len() > 1 => {
-                self.if_column(branches, otherwise, lane)?
+                end_line,
+            } if branches.len() == 1 => {
+                self.if_else(&branches[0], otherwise, lane, step.line, *end_line)?
             }
             Node::If {
                 branches,
                 otherwise,
-            } => self.if_row(branches, otherwise, lane)?,
-            Node::Switch { test, cases } => self.switch(test, cases, lane)?,
+                end_line,
+            } if self.skin.vertical_if && branches.len() > 1 => {
+                self.if_column(branches, otherwise, lane, step.line, *end_line)?
+            }
+            Node::If {
+                branches,
+                otherwise,
+                end_line,
+            } => self.if_row(branches, otherwise, lane, step.line, *end_line)?,
+            Node::Switch {
+                test,
+                cases,
+                end_line,
+            } => self.switch(test, cases, lane, step.line, *end_line)?,
             Node::While {
                 test,
                 yes,
@@ -428,6 +440,7 @@ impl Layout<'_> {
                 body,
                 backward.as_deref(),
                 lane,
+                step.line,
             )?,
             Node::Repeat {
                 start,
@@ -436,19 +449,31 @@ impl Layout<'_> {
                 test,
                 yes,
                 out,
+                end_line,
             } => {
                 let labels = [test.as_ref(), yes.as_ref(), out.as_ref()];
-                self.repeat(start.as_ref(), body, backward.as_deref(), labels, lane)?
+                self.repeat(
+                    start.as_ref(),
+                    body,
+                    backward.as_deref(),
+                    labels,
+                    lane,
+                    step.line,
+                    *end_line,
+                )?
             }
-            Node::Parallel { kind, flows, label } => {
-                self.parallel(*kind, flows, label.as_ref(), lane)?
-            }
+            Node::Parallel {
+                kind,
+                flows,
+                label,
+                end_line,
+            } => self.parallel(*kind, flows, label.as_ref(), lane, step.line, *end_line)?,
             Node::Group {
                 title,
                 color,
                 flow,
                 kind,
-            } => self.group(title, color.as_deref(), flow, *kind, lane)?,
+            } => self.group(title, color.as_deref(), flow, *kind, lane, step.line)?,
         };
         if !step.notes.is_empty() {
             self.attach_step_notes(&mut tile, &step.notes, lane)?;
@@ -653,6 +678,7 @@ impl Layout<'_> {
         body: &Flow,
         backward: Option<&Backward>,
         lane: usize,
+        line: usize,
     ) -> Result<Tile, Declined> {
         let font = self.skin.arrow_font;
         let (dw, dh, text, beside) = self.test(Some(test))?;
@@ -666,6 +692,7 @@ impl Layout<'_> {
             rect: (-dw / 2.0, 0.0, dw, dh),
             text,
             lane,
+            line,
         }];
         // `conditionStyle diamond`: the test above, right of the line in.
         shapes.extend(self.test_words(beside, 0.0, lane));
@@ -803,6 +830,7 @@ impl Layout<'_> {
     /// it starts with, `start`), its body, its test, and the way back on
     /// the right, through its `backward` action if it has one, as PlantUML
     /// draws it.
+    #[allow(clippy::too_many_arguments)]
     fn repeat(
         &self,
         start: Option<&Text>,
@@ -810,6 +838,8 @@ impl Layout<'_> {
         backward: Option<&Backward>,
         [test, yes, out]: [Option<&Text>; 3],
         lane: usize,
+        line: usize,
+        end_line: usize,
     ) -> Result<Tile, Declined> {
         let font = self.skin.arrow_font;
         let yes = self.measure_opt(yes, font)?;
@@ -843,6 +873,7 @@ impl Layout<'_> {
                     rect: (-HALF, 0.0, 2.0 * HALF, 2.0 * HALF),
                     text: Block::empty(),
                     lane,
+                    line,
                 };
                 (shape, HALF, 2.0 * HALF)
             }
@@ -901,6 +932,7 @@ impl Layout<'_> {
             rect: (-dw / 2.0, test_top, dw, dh),
             text,
             lane,
+            line: end_line,
         });
         let cy = test_top + dh / 2.0;
         // `conditionStyle diamond`: the test right of the diamond, above
@@ -1016,6 +1048,7 @@ impl Layout<'_> {
         flow: &Flow,
         kind: FrameKind,
         lane: usize,
+        line: usize,
     ) -> Result<Tile, Declined> {
         let (look, _) = self.skin.frame_of(kind);
         let name = self.measure(title, look.font)?;
@@ -1050,17 +1083,17 @@ impl Layout<'_> {
             FrameKind::Package => 4.0,
             FrameKind::Rectangle | FrameKind::Card => (width - name.width) / 2.0,
         };
-        let line = inner.entry.x;
+        let entry_x = inner.entry.x;
         if matches!(kind, FrameKind::Rectangle | FrameKind::Card)
             && name.width > 0.0
-            && line > title_at - 4.0
-            && line < title_at + name.width + 4.0
+            && entry_x > title_at - 4.0
+            && entry_x < title_at + name.width + 4.0
         {
-            title_at = if line - 6.0 - name.width >= 4.0 {
-                line - 6.0 - name.width
+            title_at = if entry_x - 6.0 - name.width >= 4.0 {
+                entry_x - 6.0 - name.width
             } else {
-                width = width.max(line + 6.0 + name.width + 4.0);
-                line + 6.0
+                width = width.max(entry_x + 6.0 + name.width + 4.0);
+                entry_x + 6.0
             };
         }
         let height = inner.bounds.3 + 20.0;
@@ -1086,6 +1119,7 @@ impl Layout<'_> {
                 gradient,
                 kind,
                 lane,
+                line,
             }],
             edges,
             entry,

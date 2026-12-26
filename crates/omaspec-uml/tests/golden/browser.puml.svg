@@ -4,7 +4,7 @@
 <rect x="188.8" y="42.94" width="417.39" height="217.94" fill="#FFD700"/>
 </g>
 <g>
-<g class="robust-WB" id="robust-WB">
+<g class="robust-WB" id="robust-WB" data-source-line="5">
 <line x1="184.8" y1="76.9" x2="188.8" y2="76.9" fill="none" stroke="#888888" stroke-width="1"/>
 <line x1="184.8" y1="96.9" x2="188.8" y2="96.9" fill="none" stroke="#888888" stroke-width="1"/>
 <line x1="184.8" y1="116.9" x2="188.8" y2="116.9" fill="none" stroke="#888888" stroke-width="1"/>
@@ -16,16 +16,16 @@
 <line x1="606.19" y1="272.87" x2="606.19" y2="276.87" fill="none" stroke="#888888" stroke-width="1"/>
 </g>
 <g>
-<g class="concise-U" id="concise-U">
+<g class="concise-U" id="concise-U" data-source-line="6">
 <polygon points="103.54,184.87 178.8,184.87 188.8,198.87 178.8,212.87 103.54,212.87" fill="#F1F1F1"/>
 <polyline points="103.54,184.87 178.8,184.87 188.8,198.87 178.8,212.87 103.54,212.87" fill="none" stroke="#181818" stroke-width="1"/>
 <polygon points="198.8,184.87 668.8,184.87 668.8,212.87 198.8,212.87 188.8,198.87" fill="#F1F1F1"/>
 <polyline points="668.8,184.87 198.8,184.87 188.8,198.87 198.8,212.87 668.8,212.87" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="note-concise-U-top-1" id="note-concise-U-top-1">
+<g class="note-concise-U-top-1" id="note-concise-U-top-1" data-source-line="23">
 <rect x="0" y="153.9" width="44.44" height="19.97" rx="2" ry="2" fill="#FEFFDD" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="rectangle-C" id="rectangle-C">
+<g class="rectangle-C" id="rectangle-C" data-source-line="7">
 <rect x="103.54" y="232.89" width="43.74" height="19.97" rx="3" ry="3" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 <rect x="188.8" y="228.87" width="417.39" height="28" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 <rect x="606.19" y="228.87" width="62.61" height="28" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
@@ -35,7 +35,7 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="375.89" y="57.07" font-size="12" fill="#000000" textLength="43.2" lengthAdjust="spacing">request</tspan>
 </text>
-<g class="robust-WB">
+<g class="robust-WB" data-source-line="5">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="101.75" font-size="14" fill="#000000" textLength="89.54" lengthAdjust="spacing">Web Browser</tspan>
 </text>
@@ -49,7 +49,7 @@
 <tspan x="140.05" y="121.06" font-size="12" fill="#000000" textLength="42.74" lengthAdjust="spacing">Waiting</tspan>
 </text>
 </g>
-<g class="concise-U">
+<g class="concise-U" data-source-line="6">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="203.72" font-size="14" fill="#000000" textLength="31.23" lengthAdjust="spacing">User</tspan>
 </text>
@@ -60,12 +60,12 @@
 <tspan x="408.26" y="204.01" font-size="12" fill="#000000" textLength="45.36" lengthAdjust="spacing">Clicking</tspan>
 </text>
 </g>
-<g class="note-concise-U-top-1">
+<g class="note-concise-U-top-1" data-source-line="23">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="6" y="168.04" font-size="12" fill="#000000" textLength="32.44" lengthAdjust="spacing">clicks</tspan>
 </text>
 </g>
-<g class="rectangle-C">
+<g class="rectangle-C" data-source-line="7">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="247.72" font-size="14" fill="#000000" textLength="42.52" lengthAdjust="spacing">Cache</tspan>
 </text>
@@ -95,29 +95,29 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="476.6" y="127.07" font-size="12" fill="#000000" textLength="50.47" lengthAdjust="spacing">{100 ms}</tspan>
 </text>
-<g class="link-U-WB-URL" id="link-U-WB-URL">
+<g class="link-U-WB-URL" id="link-U-WB-URL" data-source-line="17">
 <line x1="397.49" y1="190.87" x2="397.49" y2="104.9" fill="none" stroke="#181818" stroke-width="1"/>
 <polygon points="397.49,96.9 400.99,104.9 393.99,104.9" fill="#181818" stroke="#181818" stroke-width="1"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="402.49" y="152.04" font-size="12" fill="#000000" textLength="23.44" lengthAdjust="spacing">URL</tspan>
 </text>
 </g>
-<g class="title" id="title">
+<g class="title" id="title" data-source-line="1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="305.73" y="29.63" font-size="14" fill="#000000" font-weight="bold" textLength="57.33" lengthAdjust="spacing">Browser</tspan>
 </text>
 </g>
-<g class="header" id="header">
+<g class="header" id="header" data-source-line="2">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="646.33" y="9.28" font-size="10" fill="#888888" textLength="22.47" lengthAdjust="spacing">draft</tspan>
 </text>
 </g>
-<g class="caption" id="caption">
+<g class="caption" id="caption" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="303.3" y="310.5" font-size="14" fill="#000000" textLength="62.2" lengthAdjust="spacing">a request</tspan>
 </text>
 </g>
-<g class="footer" id="footer">
+<g class="footer" id="footer" data-source-line="3">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="325.47" y="328.09" font-size="10" fill="#888888" textLength="17.86" lengthAdjust="spacing">end</tspan>
 </text>

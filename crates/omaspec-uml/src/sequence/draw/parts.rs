@@ -322,7 +322,7 @@ impl<'a> Drawer<'a> {
                 continue;
             }
             // A lifeline is its participant's.
-            canvas.part(&self.column_names[c], |canvas| {
+            canvas.part_at(&self.column_names[c], Some(self.cols[c].line), |canvas| {
                 self.lifeline(canvas, c, end, (dashed, dotted))
             });
         }
@@ -411,7 +411,7 @@ impl<'a> Drawer<'a> {
         if !linked {
             canvas.id_on(&self.column_names[c], Layer::Front);
         }
-        canvas.part(&self.column_names[c], |canvas| {
+        canvas.part_at(&self.column_names[c], Some(self.cols[c].line), |canvas| {
             self.head_shape_drawn(canvas, c, top, bottom, again)
         })
     }

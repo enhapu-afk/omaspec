@@ -149,11 +149,13 @@ pub(super) fn sync(out: &mut String, open: &mut Option<String>, part: Option<&st
 /// Gives the first group of each part in `layer` its name as its id too,
 /// where no layer before had one and the part's id may go on this layer
 /// (`here`): the group of its shape, which a page links to and finds
-/// (docs/adr/0037).
+/// (docs/adr/0037). Every group of a part whose zero-based source line is
+/// known (`source_line`) also carries `data-source-line` (REQ-240).
 pub(super) fn name_first(
     layer: &str,
     named: &mut std::collections::HashSet<String>,
     here: impl Fn(&str) -> bool,
+    source_line: impl Fn(&str) -> Option<usize>,
 ) -> String {
     let mut out = String::with_capacity(layer.len() + 64);
     let mut rest = layer;
@@ -167,10 +169,83 @@ pub(super) fn name_first(
         if here(name) && named.insert(name.to_owned()) {
             let _ = write!(out, r#" id="{name}""#);
         }
+        if let Some(line) = source_line(name) {
+            let _ = write!(out, r#" data-source-line="{line}""#);
+        }
         rest = &rest[start + length + 1..];
     }
     out.push_str(rest);
     out
+}
+
+/// Rewrites every `data-source-line="N"` attribute on opening SVG tags in
+/// `svg` through `map` (`None` drops the attribute), leaving text nodes,
+/// comments and `<metadata>` untouched.
+pub fn remap_source_lines(svg: &str, map: impl Fn(usize) -> Option<usize>) -> String {
+    const ATTR: &str = r#" data-source-line=""#;
+    if !svg.contains(ATTR) {
+        return svg.to_owned();
+    }
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while !rest.is_empty() {
+        let Some(open) = rest.find('<') else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..open]);
+        rest = &rest[open..];
+        if rest.starts_with("<!--") {
+            let end = rest.find("-->").map_or(rest.len(), |at| at + 3);
+            out.push_str(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
+        if rest.starts_with("<![CDATA[") {
+            let end = rest.find("]]>").map_or(rest.len(), |at| at + 3);
+            out.push_str(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
+        if rest.starts_with("<metadata") {
+            let end = rest.find("</metadata>").map_or(rest.len(), |at| at + 11);
+            out.push_str(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
+        let end = tag_end(rest);
+        let tag = &rest[..end];
+        if let Some(at) = tag.find(ATTR) {
+            let val_start = at + ATTR.len();
+            if let Some(val_len) = tag[val_start..].find('"')
+                && let Ok(line) = tag[val_start..val_start + val_len].parse::<usize>()
+            {
+                out.push_str(&tag[..at]);
+                if let Some(mapped) = map(line) {
+                    let _ = write!(out, r#"{ATTR}{mapped}""#);
+                }
+                out.push_str(&tag[val_start + val_len + 1..]);
+                rest = &rest[end..];
+                continue;
+            }
+        }
+        out.push_str(tag);
+        rest = &rest[end..];
+    }
+    out
+}
+
+fn tag_end(tag: &str) -> usize {
+    let mut quote = None;
+    for (at, c) in tag.char_indices() {
+        match (quote, c) {
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), _) if c == q => quote = None,
+            (None, '>') => return at + 1,
+            _ => {}
+        }
+    }
+    tag.len()
 }
 
 /// `svg` without the groups of its parts ([`Canvas::part`]): its ground,

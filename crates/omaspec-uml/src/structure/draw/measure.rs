@@ -477,6 +477,7 @@ pub(super) fn measure_element(
         children,
         item: Item {
             name: el.key.clone(),
+            line: el.line,
             shape,
             business: el.business,
             figure,

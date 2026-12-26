@@ -256,6 +256,7 @@ type PlacedEdge = graph::open::Wire<Look>;
 pub(super) struct Look {
     pub(super) stroke: Stroke,
     pub(super) own_color: bool,
+    pub(super) line: usize,
 }
 type PlacedNote = graph::open::Note;
 type Measured = graph::open::Measured<Item, Look>;
@@ -264,6 +265,8 @@ type Measured = graph::open::Measured<Item, Look>;
 struct Item {
     /// Its key: what the sketch look seeds its strokes with.
     name: String,
+    /// Zero-based line of the source that declares or first mentions it.
+    line: usize,
     kind: Kind,
     fill: Paint,
     border: Stroke,
@@ -434,6 +437,7 @@ fn measure_node(
             children,
             item: Item {
                 name: node.key.clone(),
+                line: node.line,
                 kind: node.kind,
                 fill,
                 border,
@@ -543,6 +547,7 @@ fn measure_node(
         children: Scene::empty(),
         item: Item {
             name: node.key.clone(),
+            line: node.line,
             kind: node.kind,
             fill,
             border,
@@ -797,6 +802,7 @@ pub(super) fn arrow_look(skin: &Skin, edge: &Transition) -> Result<Look, Decline
     Ok(Look {
         stroke: arrow_stroke(skin, edge)?,
         own_color: edge.color.is_some(),
+        line: edge.line,
     })
 }
 
@@ -1309,7 +1315,7 @@ fn paint_shapes(
 ) {
     for (index, node) in scene.nodes.iter().enumerate() {
         path.push(index);
-        canvas.part(&names.node(path), |canvas| {
+        canvas.part_at(&names.node(path), Some(node.item.line), |canvas| {
             canvas.named(&node.item.name, |canvas| {
                 paint_shape(canvas, skin, node);
                 if node.item.composite {
@@ -1585,7 +1591,7 @@ fn paint_edges(
         if edge.points.len() < 2 || hidden(edge) {
             continue;
         }
-        canvas.part(&names.edge(path, slot), |canvas| {
+        canvas.part_at(&names.edge(path, slot), Some(edge.look.line), |canvas| {
             canvas.curve(
                 Layer::Lines,
                 &shortened(&edge.points),
@@ -1641,7 +1647,7 @@ fn paint_notes(
                 false => (from, to),
             })
         });
-        canvas.part(&part, |canvas| {
+        canvas.part_at(&part, Some(note.line), |canvas| {
             note_box(canvas, skin, (note, tie), tail.as_ref())
         });
     }
@@ -1813,7 +1819,7 @@ fn paint_labels(
     for (index, node) in scene.nodes.iter().enumerate() {
         path.push(index);
         let written = container.and_then(|container| container.nodes.get(index));
-        canvas.part(&names.node(path), |canvas| {
+        canvas.part_at(&names.node(path), Some(node.item.line), |canvas| {
             canvas.linked(node.item.link.as_ref(), &[Layer::Front], |canvas| {
                 paint_words(canvas, node, written);
             });
@@ -1838,7 +1844,7 @@ fn paint_labels(
         if hidden(edge) {
             continue;
         }
-        canvas.part(&names.edge(path, slot), |canvas| {
+        canvas.part_at(&names.edge(path, slot), Some(edge.look.line), |canvas| {
             let before = canvas.tie(lines.get(slot).copied());
             if edge.label.lines.iter().any(|l| l.rule.is_some()) {
                 canvas.text(
@@ -1854,7 +1860,7 @@ fn paint_labels(
         });
     }
     for (note, part) in scene.notes.iter().zip(note_parts(scene, path, names)) {
-        canvas.part(&part, |canvas| {
+        canvas.part_at(&part, Some(note.line), |canvas| {
             canvas.text_across(
                 Layer::Front,
                 &note.text,
@@ -1961,7 +1967,7 @@ fn paint_heads(
         if hidden(edge) {
             continue;
         }
-        canvas.part(&names.edge(path, slot), |canvas| {
+        canvas.part_at(&names.edge(path, slot), Some(edge.look.line), |canvas| {
             arrow_head(canvas, skin, &edge.points, edge.look);
         });
     }

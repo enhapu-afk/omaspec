@@ -90,39 +90,47 @@ pub(super) fn paint(canvas: &mut Canvas, diagram: &Diagram, laid: &Laid) {
     let tile = tile_color(look);
     let glyph = glyph_ink(tile);
     for (index, group) in laid.groups.iter().enumerate() {
-        canvas.part(&name(&groups, index), |canvas| {
-            paint_group(canvas, group, look, (tile, glyph))
-        });
+        canvas.part_at(
+            &name(&groups, index),
+            Some(diagram.groups[index].line),
+            |canvas| paint_group(canvas, group, look, (tile, glyph)),
+        );
     }
     for (index, edge) in laid.edges.iter().enumerate() {
-        canvas.part(&name(&edges, index), |canvas| {
-            paint_edge(canvas, edge, look)
-        });
+        canvas.part_at(
+            &name(&edges, index),
+            Some(diagram.edges[index].line),
+            |canvas| paint_edge(canvas, edge, look),
+        );
     }
     for (index, node) in laid.nodes.iter().enumerate() {
-        canvas.part(&name(&nodes, index), |canvas| {
-            if diagram.nodes[index].junction {
-                canvas.ellipse(
-                    Layer::Bars,
-                    (node.tile.cx(), node.tile.cy()),
-                    (node.tile.w / 2.0, node.tile.h / 2.0),
-                    Some(look.line),
-                    None,
-                );
-                return;
-            }
-            paint_tile(canvas, node.tile, tile, diagram.nodes[index].icon, glyph);
-            if let Some(label) = &node.label {
-                canvas.text(
-                    Layer::Front,
-                    label,
-                    (node.tile.cx(), node.tile.bottom() + 4.0),
-                    Align::Center,
-                );
-            }
-        });
+        canvas.part_at(
+            &name(&nodes, index),
+            Some(diagram.nodes[index].line),
+            |canvas| {
+                if diagram.nodes[index].junction {
+                    canvas.ellipse(
+                        Layer::Bars,
+                        (node.tile.cx(), node.tile.cy()),
+                        (node.tile.w / 2.0, node.tile.h / 2.0),
+                        Some(look.line),
+                        None,
+                    );
+                    return;
+                }
+                paint_tile(canvas, node.tile, tile, diagram.nodes[index].icon, glyph);
+                if let Some(label) = &node.label {
+                    canvas.text(
+                        Layer::Front,
+                        label,
+                        (node.tile.cx(), node.tile.bottom() + 4.0),
+                        Align::Center,
+                    );
+                }
+            },
+        );
     }
-    paint_title(canvas, laid);
+    paint_title(canvas, diagram, laid);
 }
 
 /// A group's frame, its icon and its words.
@@ -182,7 +190,7 @@ fn paint_edge(canvas: &mut Canvas, edge: &super::lay::PlacedEdge, look: &super::
 }
 
 /// The title, over the middle of what is drawn.
-fn paint_title(canvas: &mut Canvas, laid: &Laid) {
+fn paint_title(canvas: &mut Canvas, diagram: &Diagram, laid: &Laid) {
     if let Some(title) = &laid.title {
         let right = laid
             .nodes
@@ -196,7 +204,7 @@ fn paint_title(canvas: &mut Canvas, laid: &Laid) {
             .map(|node| node.tile.x)
             .chain(laid.groups.iter().map(|group| group.rect.x))
             .fold(0.0_f32, f32::min);
-        canvas.part("title", |canvas| {
+        canvas.part_at("title", diagram.title.as_ref().map(|t| t.line), |canvas| {
             canvas.text(
                 Layer::Front,
                 title,

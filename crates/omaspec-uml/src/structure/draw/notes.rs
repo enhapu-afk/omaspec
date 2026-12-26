@@ -456,7 +456,7 @@ pub(super) fn paint_notes(
                 _ => (from, to),
             })
         });
-        canvas.part(&part, |canvas| {
+        canvas.part_at(&part, Some(note.line), |canvas| {
             if let Some((from, to)) = tie {
                 let line = Stroke::new(border, skin.note.thickness).dashed(4.0, 3.0);
                 canvas.line(Layer::Front, from, to, line);

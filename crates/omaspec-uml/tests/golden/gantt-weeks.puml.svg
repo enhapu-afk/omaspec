@@ -27,25 +27,25 @@
 </g>
 </g>
 <g>
-<g class="task-Design" id="task-Design">
+<g class="task-Design" id="task-Design" data-source-line="3">
 <rect x="214.48" y="32" width="84" height="14" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="task-Build" id="task-Build">
+<g class="task-Build" id="task-Build" data-source-line="4">
 <rect x="298.48" y="54" width="240" height="14" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="task-Review" id="task-Review">
+<g class="task-Review" id="task-Review" data-source-line="6">
 <rect x="538.47" y="76" width="40" height="14" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="milestone-Launch" id="milestone-Launch">
+<g class="milestone-Launch" id="milestone-Launch" data-source-line="7">
 <polygon points="578.47,97 586.47,105 578.47,113 570.47,105" fill="#8EB8D8" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Design-Build" id="link-Design-Build">
+<g class="link-Design-Build" id="link-Design-Build" data-source-line="4">
 <polygon points="298.48,61 292.98,64.2 292.98,57.8" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Build-Review" id="link-Build-Review">
+<g class="link-Build-Review" id="link-Build-Review" data-source-line="6">
 <polygon points="538.47,83 532.97,86.2 532.97,79.8" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Review-Launch" id="link-Review-Launch">
+<g class="link-Review-Launch" id="link-Review-Launch" data-source-line="7">
 <polygon points="578.47,97 575.27,91.5 581.67,91.5" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
@@ -110,7 +110,7 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="162.92" y="22.64" font-size="10" fill="#888888" textLength="40.11" lengthAdjust="spacing">Duration</tspan>
 </text>
-<g class="task-Design">
+<g class="task-Design" data-source-line="3">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="43.5" font-size="13" fill="#000000" textLength="42.63" lengthAdjust="spacing">Design</tspan>
 </text>
@@ -124,7 +124,7 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="162.92" y="43.15" font-size="12" fill="#000000" textLength="42.74" lengthAdjust="spacing">21 days</tspan>
 </text>
-<g class="task-Build">
+<g class="task-Build" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="65.5" font-size="13" fill="#000000" textLength="30.43" lengthAdjust="spacing">Build</tspan>
 </text>
@@ -138,7 +138,7 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="162.92" y="65.15" font-size="12" fill="#000000" textLength="45.55" lengthAdjust="spacing">60 days</tspan>
 </text>
-<g class="task-Review">
+<g class="task-Review" data-source-line="6">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="87.5" font-size="13" fill="#000000" textLength="44.62" lengthAdjust="spacing">Review</tspan>
 </text>
@@ -152,7 +152,7 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="162.92" y="87.15" font-size="12" fill="#000000" textLength="43" lengthAdjust="spacing">10 days</tspan>
 </text>
-<g class="milestone-Launch">
+<g class="milestone-Launch" data-source-line="7">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="109.5" font-size="13" fill="#000000" textLength="45.12" lengthAdjust="spacing">Launch</tspan>
 </text>
@@ -166,15 +166,15 @@
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="162.92" y="109.15" font-size="12" fill="#000000" textLength="38.11" lengthAdjust="spacing">0 days</tspan>
 </text>
-<g class="link-Design-Build">
+<g class="link-Design-Build" data-source-line="4">
 <line x1="290.48" y1="46" x2="290.48" y2="61" fill="none" stroke="#181818" stroke-width="1"/>
 <line x1="290.48" y1="61" x2="292.98" y2="61" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Build-Review">
+<g class="link-Build-Review" data-source-line="6">
 <line x1="530.47" y1="68" x2="530.47" y2="83" fill="none" stroke="#181818" stroke-width="1"/>
 <line x1="530.47" y1="83" x2="532.97" y2="83" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-Review-Launch">
+<g class="link-Review-Launch" data-source-line="7">
 <line x1="578.47" y1="90" x2="578.47" y2="91.5" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
 </g>

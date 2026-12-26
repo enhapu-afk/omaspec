@@ -90,6 +90,7 @@ pub(super) fn layout_group(group: &Group, skin: &Skin, family: Family) -> Result
         label_at: (0.0, 0.0),
         label_before: None,
         look: Look {
+            line: crate::NO_LINE,
             from_card: Block::empty(),
             to_card: Block::empty(),
             from_head: Head::None,

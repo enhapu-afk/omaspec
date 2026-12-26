@@ -20,9 +20,10 @@ fn drawn(source: &str, language: Language) -> String {
 
 /// What the group with the id `id` draws first in `svg`.
 fn first_drawn<'a>(svg: &'a str, id: &str) -> &'a str {
-    let own = format!(r#" id="{id}">"#);
+    let own = format!(r#" id="{id}""#);
     let at = svg.find(&own).unwrap_or_else(|| panic!("{id}: {svg}"));
-    &svg[at + own.len()..]
+    let close = svg[at..].find('>').unwrap() + at + 1;
+    &svg[close..]
 }
 
 /// `source` drawn has an element with each of `ids`, once, and its root
@@ -378,4 +379,147 @@ fn a_name_holds_when_what_the_source_calls_it_is_not_its_words() {
         Language::PlantUml,
     );
     assert!(svg.matches(r#"<g class="bar-Bread""#).count() >= 2, "{svg}");
+}
+
+/// Returns the `data-source-line` value on the `<g ... id="{id}" ...>` group.
+fn source_line_of(svg: &str, id: &str) -> Option<usize> {
+    let needle = format!(r#" id="{id}""#);
+    let at = svg.find(&needle)?;
+    let start = svg[..at].rfind('<')?;
+    let end = svg[at..].find('>')? + at;
+    let tag = &svg[start..=end];
+    let key = r#" data-source-line=""#;
+    let pos = tag.find(key)? + key.len();
+    let rest = &tag[pos..];
+    let close = rest.find('"')?;
+    rest[..close].parse().ok()
+}
+
+/// REQ-240 (plantuml#3173): PlantUML activity diagrams emit zero-based
+/// `data-source-line` on every element group, disambiguating duplicate action
+/// labels and textless shapes such as `fork` / `end fork` bars.
+#[test]
+fn activity_svg_carries_data_source_line_for_duplicates_and_textless_shapes() {
+    let source = concat!(
+        "@startuml\n",                // 0
+        "start\n",                    // 1
+        "partition Reading {\n",      // 2
+        "  :Read a page;\n",          // 3
+        "  note right: first read\n", // 4
+        "  fork\n",                   // 5
+        "    :Read a page;\n",        // 6
+        "  fork again\n",             // 7
+        "    if (ok?) then (yes)\n",  // 8
+        "      :Keep;\n",             // 9
+        "    else (no)\n",            // 10
+        "      :Retry;\n",            // 11
+        "    endif\n",                // 12
+        "  end fork\n",               // 13
+        "}\n",                        // 14
+        "stop\n",                     // 15
+        "@enduml\n",                  // 16
+    );
+    let svg = drawn(source, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "start"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "partition-Reading"), Some(2), "{svg}");
+    assert_eq!(
+        source_line_of(&svg, "action-Read_20_a_20_page"),
+        Some(3),
+        "{svg}"
+    );
+    assert_eq!(source_line_of(&svg, "note-first_20_read"), Some(4), "{svg}");
+    assert_eq!(source_line_of(&svg, "bar"), Some(5), "{svg}");
+    assert_eq!(
+        source_line_of(&svg, "action-Read_20_a_20_page-2"),
+        Some(6),
+        "{svg}"
+    );
+    assert_eq!(source_line_of(&svg, "test-ok_3f_"), Some(8), "{svg}");
+    assert_eq!(source_line_of(&svg, "label-yes"), Some(8), "{svg}");
+    assert_eq!(source_line_of(&svg, "action-Keep"), Some(9), "{svg}");
+    assert_eq!(source_line_of(&svg, "label-no"), Some(10), "{svg}");
+    assert_eq!(source_line_of(&svg, "action-Retry"), Some(11), "{svg}");
+    assert_eq!(source_line_of(&svg, "test"), Some(12), "{svg}");
+    assert_eq!(source_line_of(&svg, "bar-2"), Some(13), "{svg}");
+    assert_eq!(source_line_of(&svg, "stop"), Some(15), "{svg}");
+}
+
+/// REQ-240: Native drawers across diagram kinds emit `data-source-line`, and
+/// fenced Mermaid blocks report line numbers in the enclosing source.
+#[test]
+fn data_source_line_covers_state_structure_sequence_er_flow_and_flowchart() {
+    // State machine
+    let state = "@startuml\nstate Idle\nstate Busy\n[*] --> Idle\nIdle --> Busy : go\nnote right of Idle : waiting\n@enduml\n";
+    let svg = drawn(state, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "state-Idle"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "state-Busy"), Some(2), "{svg}");
+    assert_eq!(
+        source_line_of(&svg, "transition-start-Idle"),
+        Some(3),
+        "{svg}"
+    );
+    assert_eq!(
+        source_line_of(&svg, "transition-Idle-Busy-go"),
+        Some(4),
+        "{svg}"
+    );
+    assert_eq!(
+        source_line_of(&svg, "note-state-Idle-right-1"),
+        Some(5),
+        "{svg}"
+    );
+
+    // Structure / component diagram
+    let comp = "@startuml\ncomponent Api\ncomponent Db\nApi --> Db : queries\n@enduml\n";
+    let svg = drawn(comp, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "component-Api"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "component-Db"), Some(2), "{svg}");
+    assert_eq!(
+        source_line_of(&svg, "link-Api-Db-queries"),
+        Some(3),
+        "{svg}"
+    );
+
+    // Sequence diagram
+    let seq = "@startuml\nparticipant Alice\nparticipant Bob\nAlice -> Bob : hi\nalt ok\n  Bob --> Alice : ack\nend\n@enduml\n";
+    let svg = drawn(seq, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "participant-Alice"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "participant-Bob"), Some(2), "{svg}");
+    assert_eq!(
+        source_line_of(&svg, "message-Alice-Bob-hi"),
+        Some(3),
+        "{svg}"
+    );
+    assert_eq!(source_line_of(&svg, "alt-ok"), Some(4), "{svg}");
+    assert_eq!(
+        source_line_of(&svg, "message-Bob-Alice-ack"),
+        Some(5),
+        "{svg}"
+    );
+
+    // ER diagram
+    let er = "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n";
+    let svg = drawn(er, Language::Mermaid);
+    assert_eq!(source_line_of(&svg, "entity-CUSTOMER"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "entity-ORDER"), Some(1), "{svg}");
+    assert_eq!(
+        source_line_of(&svg, "link-CUSTOMER-ORDER-places"),
+        Some(1),
+        "{svg}"
+    );
+
+    // Signal flow diagram
+    let flow = "@startflow\nin x\nblock Gain\nout y\nx -> Gain.in\nGain.out -> y\n@endflow\n";
+    let svg = drawn(flow, Language::PlantUml);
+    assert_eq!(source_line_of(&svg, "input-x"), Some(1), "{svg}");
+    assert_eq!(source_line_of(&svg, "block-Gain"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "output-y"), Some(3), "{svg}");
+
+    // Mermaid flowchart inside a fenced Markdown block (offset = 1)
+    let fenced = "```mermaid\nflowchart TD\n  subgraph Core\n    A[Start]\n    B\n  end\n  A -->|go| B\n```\n";
+    let svg = drawn(fenced, Language::Mermaid);
+    assert_eq!(source_line_of(&svg, "subgraph-Core"), Some(2), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-A"), Some(3), "{svg}");
+    assert_eq!(source_line_of(&svg, "node-B"), Some(4), "{svg}");
+    assert_eq!(source_line_of(&svg, "link-A-B-go"), Some(6), "{svg}");
 }

@@ -253,13 +253,13 @@ fn paint(
     let names = super::names::Names::of(diagram);
     let n_blocks = diagram.blocks.len();
     for (index, port) in diagram.inputs.iter().enumerate() {
-        canvas.part(names.input(index), |canvas| {
+        canvas.part_at(names.input(index), Some(port.line), |canvas| {
             boundary(canvas, skin, family, port, &placed[index].rect, true)
         })?;
     }
     for (index, block) in diagram.blocks.iter().enumerate() {
         let path = &mut vec![index];
-        canvas.part(names.block(path), |canvas| {
+        canvas.part_at(names.block(path), Some(block.line), |canvas| {
             draw_block(
                 canvas,
                 (skin, family),
@@ -270,7 +270,7 @@ fn paint(
         })?;
     }
     for (index, port) in diagram.outputs.iter().enumerate() {
-        canvas.part(names.output(index), |canvas| {
+        canvas.part_at(names.output(index), Some(port.line), |canvas| {
             boundary(
                 canvas,
                 skin,
@@ -283,7 +283,7 @@ fn paint(
     }
     let mut junctions = Vec::new();
     for (index, wire) in paths.iter().enumerate() {
-        canvas.part(names.wire(&[], index), |canvas| {
+        canvas.part_at(names.wire(&[], index), Some(wire.line), |canvas| {
             if let Some(at) = wire.junction {
                 paint_junction(canvas, skin, at, &mut junctions);
             }
@@ -878,7 +878,7 @@ fn draw_frame(
         };
         path.push(index);
         let name = names.block(path).to_owned();
-        canvas.part(&name, |canvas| {
+        canvas.part_at(&name, Some(child.line), |canvas| {
             draw_block(canvas, (skin, family), child, &child_placed, (names, path))
         })?;
         path.pop();
@@ -890,7 +890,7 @@ fn draw_frame(
             .iter()
             .map(|(x, y)| (rect.x + x, rect.y + y))
             .collect();
-        canvas.part(names.wire(path, at), |canvas| {
+        canvas.part_at(names.wire(path, at), Some(wire.line), |canvas| {
             // Above the frame fill, which would hide a wire on the lifeline
             // layer.
             paint_path(

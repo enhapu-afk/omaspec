@@ -187,7 +187,7 @@
 </text>
 <polygon points="84.38,490.52 77.88,487.52 77.88,493.52" fill="#000000"/>
 </g>
-<g class="title" id="title">
+<g class="title" id="title" data-source-line="1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="123.79" y="11.14" font-size="12" fill="#000000" font-weight="bold" textLength="61.78" lengthAdjust="spacing">Arithmetic</tspan>
 </text>

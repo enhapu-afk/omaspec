@@ -190,7 +190,12 @@ impl App {
         self.pending
             .retain(|&(doc, id), _| doc != key.0 || id > key.1);
         match &mut answer.result {
-            Ok(drawn) => drawn.map = Arc::new(pending.shift.map(&drawn.map)),
+            Ok(drawn) => {
+                drawn.map = Arc::new(pending.shift.map(&drawn.map));
+                if pending.shift.added != 0 || pending.shift.replaced != 0 {
+                    drawn.svg = Arc::from(pending.shift.svg(&drawn.svg));
+                }
+            }
             Err(err) => pending.shift.remap(err),
         }
         answer.source = pending.original;

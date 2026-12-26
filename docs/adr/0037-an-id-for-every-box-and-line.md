@@ -105,8 +105,10 @@ Measured on a state machine of seven states, 16 part groups made its SVG
 
 ## Not now
 
-- `data-from`, `data-to` or a line's source line on the groups: the map
-  ties words to lines already, and a page finds a transition by its id.
+- `data-from`, `data-to` on the groups: a page finds a transition by its id.
+  (`data-source-line="<n>"`, zero-based line in the original source, was later
+  added across native drawers for external tooling on duplicate labels and
+  textless shapes, REQ-240.)
 - Ids for what the Java PlantUML draws: its pictures keep what it writes.
 - Ids inside a formula, a ditaa picture or a Salt wireframe: their
   source names nothing in them, and a name from their place in the

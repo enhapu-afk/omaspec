@@ -120,12 +120,16 @@ pub enum Node {
     If {
         branches: Vec<Branch>,
         otherwise: Branch,
+        /// Zero-based line of `endif` (for the closing merge diamond/bar).
+        end_line: usize,
     },
     /// `switch (test)` … `case (words)` … `endswitch`: one diamond, a
     /// flow below it for each case, its words as the branch's label.
     Switch {
         test: Text,
         cases: Vec<Branch>,
+        /// Zero-based line of `endswitch`.
+        end_line: usize,
     },
     /// `while (test) is (yes)` … `endwhile (no)`.
     While {
@@ -146,6 +150,8 @@ pub enum Node {
         test: Option<Text>,
         yes: Option<Text>,
         out: Option<Text>,
+        /// Zero-based line of `repeat while`.
+        end_line: usize,
     },
     /// `fork`, `split`: flows side by side.
     Parallel {
@@ -153,6 +159,8 @@ pub enum Node {
         flows: Vec<Flow>,
         /// `end fork {and}`: words beside the bar that joins the flows.
         label: Option<Text>,
+        /// Zero-based line of `end fork` / `end split` / `end merge`.
+        end_line: usize,
     },
     /// `partition name {` … `}`, `group name` … `end group`, and
     /// `package`, `rectangle` and `card`: a frame with its name.

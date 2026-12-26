@@ -350,6 +350,7 @@ pub fn draw_orbit(diagram: &Diagram) -> Result<(String, Map), Declined> {
         let look = super::draw::Look {
             stroke: drawn,
             own_color: way.own_color,
+            line: way.line,
         };
         super::draw::arrow_head(&mut canvas, &skin, &points, look);
         transitions.push(map::Route {

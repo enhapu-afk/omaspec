@@ -4425,10 +4425,11 @@ fn uncarried_layouts_warn_and_curved_spline_polyline_linetypes_render_natively()
     let spline = render_linetype("spline");
     let ortho = render_linetype("ortho");
     let polyline = render_linetype("polyline");
-    assert_eq!(plain, curved);
-    assert_eq!(plain, spline);
-    assert_ne!(polyline, ortho);
-    assert_ne!(polyline, plain);
+    let strip = |svg: &str| omaspec_uml::remap_source_lines(svg, |_| None);
+    assert_eq!(strip(&plain), strip(&curved));
+    assert_eq!(strip(&plain), strip(&spline));
+    assert_ne!(strip(&polyline), strip(&ortho));
+    assert_ne!(strip(&polyline), strip(&plain));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -4704,6 +4705,82 @@ fn req_241_require_declared_cli_project_and_fix() {
         stdout(&out).contains(r#""code": "undeclared-node""#),
         "{}",
         stdout(&out)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn render_emits_data_source_line_across_looks_and_id_prefix() {
+    let dir = scratch("source_line");
+    let file = dir.join("read.puml");
+    let code = concat!(
+        "@startuml\n",       // 0
+        "start\n",           // 1
+        ":Read a page;\n",   // 2
+        "fork\n",            // 3
+        "  :Read a page;\n", // 4
+        "fork again\n",      // 5
+        "  :Take notes;\n",  // 6
+        "end fork\n",        // 7
+        "stop\n",            // 8
+        "@enduml\n",         // 9
+    );
+    fs::write(&file, code).unwrap();
+    let path = file.to_str().unwrap();
+
+    for (name, extra) in [
+        ("file.svg", vec!["--look", "file"]),
+        ("dark.svg", vec!["--look", "dark"]),
+        ("auto.svg", vec!["--look", "auto"]),
+    ] {
+        let out_path = dir.join(name);
+        let mut args = vec!["render", path, "-o", out_path.to_str().unwrap()];
+        args.extend(extra);
+        let out = omaspec(&args);
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let svg = fs::read_to_string(&out_path).unwrap();
+        for expected in [
+            r#"id="start" data-source-line="1""#,
+            r#"id="action-Read_20_a_20_page" data-source-line="2""#,
+            r#"id="bar" data-source-line="3""#,
+            r#"id="action-Read_20_a_20_page-2" data-source-line="4""#,
+            r#"id="action-Take_20_notes" data-source-line="6""#,
+            r#"id="bar-2" data-source-line="7""#,
+            r#"id="stop" data-source-line="8""#,
+        ] {
+            assert!(svg.contains(expected), "{name} missing {expected}: {svg}");
+        }
+    }
+
+    let prefixed = dir.join("prefixed.svg");
+    let out = omaspec(&[
+        "render",
+        path,
+        "--id-prefix",
+        "act-",
+        "--look",
+        "dark",
+        "-o",
+        prefixed.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = fs::read_to_string(&prefixed).unwrap();
+    assert!(
+        svg.contains(r#"id="act-action-Read_20_a_20_page" data-source-line="2""#),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r#"id="act-bar" data-source-line="3""#),
+        "{svg}"
     );
 
     let _ = fs::remove_dir_all(&dir);

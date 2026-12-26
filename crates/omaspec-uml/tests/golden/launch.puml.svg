@@ -1,36 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="546" height="302" viewBox="0 0 546 302" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g id="lines">
-<g class="link-Website_20_launch-Content" id="link-Website_20_launch-Content">
+<g class="link-Website_20_launch-Content" id="link-Website_20_launch-Content" data-source-line="3">
 <line x1="32.49" y1="80.26" x2="32.49" y2="100.26" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
-<g class="link-Content-Write_20_the_20_pages" id="link-Content-Write_20_the_20_pages">
+<g class="link-Content-Write_20_the_20_pages" id="link-Content-Write_20_the_20_pages" data-source-line="4">
 <line x1="32.49" y1="166.22" x2="42.49" y2="166.22" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
-<g class="link-Content-Proofread" id="link-Content-Proofread">
+<g class="link-Content-Proofread" id="link-Content-Proofread" data-source-line="5">
 <line x1="32.49" y1="215.18" x2="42.49" y2="215.18" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
 <line x1="32.49" y1="134.23" x2="32.49" y2="215.18" fill="none" stroke="#181818" stroke-width="1.5"/>
-<g class="link-Website_20_launch-Design" id="link-Website_20_launch-Design">
+<g class="link-Website_20_launch-Design" id="link-Website_20_launch-Design" data-source-line="6">
 <line x1="201.86" y1="80.26" x2="201.86" y2="100.26" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
-<g class="link-Design-Pick_20_the_20_colors" id="link-Design-Pick_20_the_20_colors">
+<g class="link-Design-Pick_20_the_20_colors" id="link-Design-Pick_20_the_20_colors" data-source-line="7">
 <line x1="201.86" y1="166.22" x2="211.86" y2="166.22" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
-<g class="link-Design-Draw_20_the_20_icons" id="link-Design-Draw_20_the_20_icons">
+<g class="link-Design-Draw_20_the_20_icons" id="link-Design-Draw_20_the_20_icons" data-source-line="8">
 <line x1="201.86" y1="215.18" x2="211.86" y2="215.18" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
 <line x1="201.86" y1="134.23" x2="201.86" y2="215.18" fill="none" stroke="#181818" stroke-width="1.5"/>
-<g class="link-Website_20_launch-Release" id="link-Website_20_launch-Release">
+<g class="link-Website_20_launch-Release" id="link-Website_20_launch-Release" data-source-line="9">
 <line x1="369.08" y1="80.26" x2="369.08" y2="100.26" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
-<g class="link-Release-Buy_20_the_20_domain" id="link-Release-Buy_20_the_20_domain">
+<g class="link-Release-Buy_20_the_20_domain" id="link-Release-Buy_20_the_20_domain" data-source-line="10">
 <line x1="369.08" y1="166.22" x2="379.08" y2="166.22" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
-<g class="link-Release-Deploy" id="link-Release-Deploy">
+<g class="link-Release-Deploy" id="link-Release-Deploy" data-source-line="11">
 <line x1="369.08" y1="215.18" x2="379.08" y2="215.18" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
-<g class="link-Deploy-Check_20_the_20_links" id="link-Deploy-Check_20_the_20_links">
+<g class="link-Deploy-Check_20_the_20_links" id="link-Deploy-Check_20_the_20_links" data-source-line="12">
 <line x1="409.01" y1="264.15" x2="419.01" y2="264.15" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
 <line x1="409.01" y1="232.17" x2="409.01" y2="264.15" fill="none" stroke="#181818" stroke-width="1.5"/>
@@ -39,73 +39,73 @@
 <line x1="200.79" y1="60.26" x2="200.79" y2="80.26" fill="none" stroke="#181818" stroke-width="1.5"/>
 </g>
 <g>
-<g class="node-Content" id="node-Content">
+<g class="node-Content" id="node-Content" data-source-line="3">
 <rect x="0" y="100.26" width="64.99" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="10" y="121.4" font-size="12" fill="#000000" textLength="44.99" lengthAdjust="spacing">Content</tspan>
 </text>
 </g>
-<g class="node-Write_20_the_20_pages" id="node-Write_20_the_20_pages">
+<g class="node-Write_20_the_20_pages" id="node-Write_20_the_20_pages" data-source-line="4">
 <rect x="42.49" y="149.23" width="109.69" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="52.49" y="170.37" font-size="12" fill="#000000" textLength="89.69" lengthAdjust="spacing">Write the pages</tspan>
 </text>
 </g>
-<g class="node-Proofread" id="node-Proofread">
+<g class="node-Proofread" id="node-Proofread" data-source-line="5">
 <rect x="42.49" y="198.2" width="76.62" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="52.49" y="219.34" font-size="12" fill="#000000" textLength="56.62" lengthAdjust="spacing">Proofread</tspan>
 </text>
 </g>
-<g class="node-Design" id="node-Design">
+<g class="node-Design" id="node-Design" data-source-line="6">
 <rect x="172.18" y="100.26" width="59.35" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="182.18" y="121.4" font-size="12" fill="#000000" textLength="39.35" lengthAdjust="spacing">Design</tspan>
 </text>
 </g>
-<g class="node-Pick_20_the_20_colors" id="node-Pick_20_the_20_colors">
+<g class="node-Pick_20_the_20_colors" id="node-Pick_20_the_20_colors" data-source-line="7">
 <rect x="211.86" y="149.23" width="103.77" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="221.86" y="170.37" font-size="12" fill="#000000" textLength="83.77" lengthAdjust="spacing">Pick the colors</tspan>
 </text>
 </g>
-<g class="node-Draw_20_the_20_icons" id="node-Draw_20_the_20_icons">
+<g class="node-Draw_20_the_20_icons" id="node-Draw_20_the_20_icons" data-source-line="8">
 <rect x="211.86" y="198.2" width="104.88" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="221.86" y="219.34" font-size="12" fill="#000000" textLength="84.88" lengthAdjust="spacing">Draw the icons</tspan>
 </text>
 </g>
-<g class="node-Release" id="node-Release">
+<g class="node-Release" id="node-Release" data-source-line="9">
 <rect x="336.73" y="100.26" width="64.7" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="346.73" y="121.4" font-size="12" fill="#000000" textLength="44.7" lengthAdjust="spacing">Release</tspan>
 </text>
 </g>
-<g class="node-Buy_20_the_20_domain" id="node-Buy_20_the_20_domain">
+<g class="node-Buy_20_the_20_domain" id="node-Buy_20_the_20_domain" data-source-line="10">
 <rect x="379.08" y="149.23" width="108.24" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="389.08" y="170.37" font-size="12" fill="#000000" textLength="88.24" lengthAdjust="spacing">Buy the domain</tspan>
 </text>
 </g>
-<g class="node-Deploy" id="node-Deploy">
+<g class="node-Deploy" id="node-Deploy" data-source-line="11">
 <rect x="379.08" y="198.2" width="59.85" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="389.08" y="219.34" font-size="12" fill="#000000" textLength="39.85" lengthAdjust="spacing">Deploy</tspan>
 </text>
 </g>
-<g class="node-Check_20_the_20_links" id="node-Check_20_the_20_links">
+<g class="node-Check_20_the_20_links" id="node-Check_20_the_20_links" data-source-line="12">
 <rect x="419.01" y="247.17" width="106.87" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="429.01" y="268.3" font-size="12" fill="#000000" textLength="86.87" lengthAdjust="spacing">Check the links</tspan>
 </text>
 </g>
-<g class="node-Website_20_launch" id="node-Website_20_launch">
+<g class="node-Website_20_launch" id="node-Website_20_launch" data-source-line="2">
 <rect x="147.05" y="26.3" width="107.47" height="33.97" fill="#F1F1F1" stroke="#181818" stroke-width="1.5"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="157.05" y="47.43" font-size="12" fill="#000000" textLength="87.47" lengthAdjust="spacing">Website launch</tspan>
 </text>
 </g>
-<g class="title" id="title">
+<g class="title" id="title" data-source-line="1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="185.54" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="154.8" lengthAdjust="spacing">Launching the website</tspan>
 </text>

@@ -1735,20 +1735,21 @@ fn a_line_carries_its_id() {
     let lines_at = svg.find(r#"<g id="lines">"#).unwrap();
     let lines = &svg[lines_at..lines_at + crate::svg::group_length(&svg[lines_at..]).unwrap()];
     for name in ["link-A-B-uses", "link-A-B"] {
-        let own = format!(r#"<g class="{name}" id="{name}">"#);
+        let own = format!(r#"<g class="{name}" id="{name}""#);
         let at = lines
             .find(&own)
             .unwrap_or_else(|| panic!("{name}: {lines}"));
-        let drawn = &lines[at + own.len()..];
+        let close = lines[at..].find('>').unwrap() + at + 1;
+        let drawn = &lines[close..];
         assert!(
             drawn.starts_with("<path") || drawn.starts_with("<polyline"),
             "{name}: {lines}"
         );
         assert_eq!(svg.matches(&format!(r#"id="{name}""#)).count(), 1, "{name}");
     }
-    // Its head and its words: the class alone.
+    // Its path, its head and its words all carry the class.
     assert!(
-        svg.matches(r#"<g class="link-A-B-uses">"#).count() >= 2,
+        svg.matches(r#"<g class="link-A-B-uses""#).count() >= 3,
         "{svg}"
     );
 }
@@ -1916,8 +1917,17 @@ fn linetype_curved_spline_polyline_and_ortho() {
         "@startuml\nskinparam linetype spline\n{body}@enduml\n"
     ))
     .unwrap();
-    assert_eq!(curved, plain, "linetype curved must match default");
-    assert_eq!(spline, plain, "linetype spline must match default");
+    let plain_stripped = crate::remap_source_lines(&plain, |_| None);
+    assert_eq!(
+        crate::remap_source_lines(&curved, |_| None),
+        plain_stripped,
+        "linetype curved must match default"
+    );
+    assert_eq!(
+        crate::remap_source_lines(&spline, |_| None),
+        plain_stripped,
+        "linetype spline must match default"
+    );
 
     let ortho = crate::render(&format!(
         "@startuml\nskinparam linetype ortho\n{body}@enduml\n"

@@ -1,48 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="644" height="153" viewBox="0 0 644 153" data-omaspec="named">
 <g transform="translate(10,10)">
 <g>
-<g class="link-voltage-Charger.voltage" id="link-voltage-Charger.voltage">
+<g class="link-voltage-Charger.voltage" id="link-voltage-Charger.voltage" data-source-line="22">
 <polyline points="57.36,107.69 81.36,107.69" fill="none" stroke="#000000" stroke-width="1"/>
 </g>
-<g class="link-Charger.current-current" id="link-Charger.current-current">
+<g class="link-Charger.current-current" id="link-Charger.current-current" data-source-line="23">
 <polyline points="535.57,107.69 559.57,107.69" fill="none" stroke="#000000" stroke-width="1"/>
 </g>
 </g>
 <g>
-<g class="block-Charger" id="block-Charger">
+<g class="block-Charger" id="block-Charger" data-source-line="6">
 <rect x="89.36" y="26.3" width="446.22" height="106.4" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
 </g>
-<g class="block-Limit" id="block-Limit">
+<g class="block-Limit" id="block-Limit" data-source-line="9">
 <rect x="156.71" y="69.56" width="121.97" height="55.13" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
 </g>
-<g class="block-Measure" id="block-Measure">
+<g class="block-Measure" id="block-Measure" data-source-line="13">
 <rect x="348.17" y="69.56" width="121.01" height="55.13" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
 </g>
 </g>
 <g>
-<g class="link-Charger.voltage-Charger.Limit.voltage" id="link-Charger.voltage-Charger.Limit.voltage">
+<g class="link-Charger.voltage-Charger.Limit.voltage" id="link-Charger.voltage-Charger.Limit.voltage" data-source-line="17">
 <polyline points="89.36,107.69 148.71,107.69" fill="none" stroke="#000000" stroke-width="1"/>
 </g>
-<g class="link-Charger.Limit.limited-Charger.Measure.limited-limited" id="link-Charger.Limit.limited-Charger.Measure.limited-limited">
+<g class="link-Charger.Limit.limited-Charger.Measure.limited-limited" id="link-Charger.Limit.limited-Charger.Measure.limited-limited" data-source-line="18">
 <polyline points="278.68,107.69 340.17,107.69" fill="none" stroke="#000000" stroke-width="1"/>
 </g>
-<g class="link-Charger.Measure.current-Charger.current" id="link-Charger.Measure.current-Charger.current">
+<g class="link-Charger.Measure.current-Charger.current" id="link-Charger.Measure.current-Charger.current" data-source-line="19">
 <polyline points="469.18,107.69 527.57,107.69" fill="none" stroke="#000000" stroke-width="1"/>
 </g>
 </g>
 <g>
-<g class="input-voltage" id="input-voltage">
+<g class="input-voltage" id="input-voltage" data-source-line="3">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="0" y="112.19" font-size="13" fill="#000000" textLength="45.36" lengthAdjust="spacing">voltage</tspan>
 </text>
 <ellipse cx="57.36" cy="107.69" rx="2.5" ry="2.5" fill="#000000"/>
 </g>
-<g class="block-Charger">
+<g class="block-Charger" data-source-line="6">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="286.56" y="46.36" font-size="13" fill="#000000" font-weight="bold" textLength="51.82" lengthAdjust="spacing">Charger</tspan>
 </text>
 </g>
-<g class="block-Limit">
+<g class="block-Limit" data-source-line="9">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="202.19" y="89.62" font-size="13" fill="#000000" font-weight="bold" textLength="31.02" lengthAdjust="spacing">Limit</tspan>
 </text>
@@ -55,7 +55,7 @@
 <tspan x="230.07" y="112.19" font-size="13" fill="#000000" textLength="40.61" lengthAdjust="spacing">limited</tspan>
 </text>
 </g>
-<g class="block-Measure">
+<g class="block-Measure" data-source-line="13">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="380.76" y="89.62" font-size="13" fill="#000000" font-weight="bold" textLength="55.83" lengthAdjust="spacing">Measure</tspan>
 </text>
@@ -68,19 +68,19 @@
 <tspan x="416.78" y="112.19" font-size="13" fill="#000000" textLength="44.4" lengthAdjust="spacing">current</tspan>
 </text>
 </g>
-<g class="link-Charger.voltage-Charger.Limit.voltage">
+<g class="link-Charger.voltage-Charger.Limit.voltage" data-source-line="17">
 <polygon points="148.71,111.19 156.71,107.69 148.71,104.19" fill="#000000"/>
 </g>
-<g class="link-Charger.Limit.limited-Charger.Measure.limited-limited">
+<g class="link-Charger.Limit.limited-Charger.Measure.limited-limited" data-source-line="18">
 <polygon points="340.17,111.19 348.17,107.69 340.17,104.19" fill="#000000"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="290.68" y="96.86" font-size="12" fill="#000000" textLength="37.49" lengthAdjust="spacing">limited</tspan>
 </text>
 </g>
-<g class="link-Charger.Measure.current-Charger.current">
+<g class="link-Charger.Measure.current-Charger.current" data-source-line="19">
 <polygon points="527.57,111.19 535.57,107.69 527.57,104.19" fill="#000000"/>
 </g>
-<g class="block-Charger">
+<g class="block-Charger" data-source-line="6">
 <ellipse cx="89.36" cy="107.69" rx="2.5" ry="2.5" fill="#000000"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="97.36" y="96.62" font-size="13" fill="#000000" textLength="45.36" lengthAdjust="spacing">voltage</tspan>
@@ -90,19 +90,19 @@
 <tspan x="483.18" y="96.62" font-size="13" fill="#000000" textLength="44.4" lengthAdjust="spacing">current</tspan>
 </text>
 </g>
-<g class="output-current" id="output-current">
+<g class="output-current" id="output-current" data-source-line="4">
 <ellipse cx="567.57" cy="107.69" rx="2.5" ry="2.5" fill="#000000"/>
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="579.57" y="112.19" font-size="13" fill="#000000" textLength="44.4" lengthAdjust="spacing">current</tspan>
 </text>
 </g>
-<g class="link-voltage-Charger.voltage">
+<g class="link-voltage-Charger.voltage" data-source-line="22">
 <polygon points="81.36,111.19 89.36,107.69 81.36,104.19" fill="#000000"/>
 </g>
-<g class="link-Charger.current-current">
+<g class="link-Charger.current-current" data-source-line="23">
 <polygon points="559.57,111.19 567.57,107.69 559.57,104.19" fill="#000000"/>
 </g>
-<g class="title" id="title">
+<g class="title" id="title" data-source-line="1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="260.9" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="102.16" lengthAdjust="spacing">Charge control</tspan>
 </text>

@@ -1,208 +1,208 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="306" height="729" viewBox="0 0 306 729" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
-<g class="start" id="start">
+<g class="start" id="start" data-source-line="2">
 <ellipse cx="142.75" cy="37.3" rx="11" ry="11" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-Active" id="state-Active">
+<g class="state-Active" id="state-Active" data-source-line="2">
 <rect x="0" y="80.3" width="285.5" height="304.42" rx="8" ry="8" fill="#FBFBFB" stroke="#181818" stroke-width="1"/>
 <line x1="0" y1="115.59" x2="285.5" y2="115.59" fill="none" stroke="#181818" stroke-width="1"/>
 <line x1="0" y1="248.15" x2="285.5" y2="248.15" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="5,4"/>
 </g>
-<g class="start-Active.1" id="start-Active.1">
+<g class="start-Active.1" id="start-Active.1" data-source-line="4">
 <ellipse cx="27.73" cy="139.74" rx="11" ry="11" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-NumLockOff" id="state-NumLockOff">
+<g class="state-NumLockOff" id="state-NumLockOff" data-source-line="4">
 <rect x="82.73" y="123.59" width="114.95" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-NumLockOn" id="state-NumLockOn">
+<g class="state-NumLockOn" id="state-NumLockOn" data-source-line="5">
 <rect x="83.94" y="201.86" width="112.53" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="start-Active.2" id="start-Active.2">
+<g class="start-Active.2" id="start-Active.2" data-source-line="8">
 <ellipse cx="28.78" cy="278.3" rx="11" ry="11" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-CapsLockOff" id="state-CapsLockOff">
+<g class="state-CapsLockOff" id="state-CapsLockOff" data-source-line="8">
 <rect x="83.78" y="262.15" width="117.94" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-CapsLockOn" id="state-CapsLockOn">
+<g class="state-CapsLockOn" id="state-CapsLockOn" data-source-line="9">
 <rect x="84.99" y="340.42" width="115.51" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-Paused" id="state-Paused">
+<g class="state-Paused" id="state-Paused" data-source-line="12">
 <rect x="30" y="430.68" width="225.49" height="219.86" rx="8" ry="8" fill="#FBFBFB" stroke="#181818" stroke-width="1"/>
 <line x1="30" y1="465.98" x2="255.49" y2="465.98" fill="none" stroke="#181818" stroke-width="1"/>
 <line x1="136.95" y1="465.98" x2="136.95" y2="650.54" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="5,4"/>
 </g>
-<g class="start-Paused.1" id="start-Paused.1">
+<g class="start-Paused.1" id="start-Paused.1" data-source-line="13">
 <ellipse cx="82.48" cy="484.98" rx="11" ry="11" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-Waiting" id="state-Waiting">
+<g class="state-Waiting" id="state-Waiting" data-source-line="13">
 <rect x="42" y="527.98" width="80.95" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="start-Paused.2" id="start-Paused.2">
+<g class="start-Paused.2" id="start-Paused.2" data-source-line="15">
 <ellipse cx="197.22" cy="484.98" rx="11" ry="11" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-Buffering" id="state-Buffering">
+<g class="state-Buffering" id="state-Buffering" data-source-line="15">
 <rect x="150.95" y="527.98" width="92.54" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="state-Ready" id="state-Ready">
+<g class="state-Ready" id="state-Ready" data-source-line="16">
 <rect x="161.76" y="606.24" width="70.92" height="32.3" rx="8" ry="8" fill="#F1F1F1" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="end" id="end">
+<g class="end" id="end" data-source-line="19">
 <ellipse cx="142.75" cy="695.54" rx="13" ry="13" fill="none" stroke="#181818" stroke-width="1.5"/>
 <ellipse cx="142.75" cy="695.54" rx="5.46" ry="5.46" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g id="lines">
-<g class="transition-start-Active" id="transition-start-Active">
+<g class="transition-start-Active" id="transition-start-Active" data-source-line="2">
 <polyline points="142.75,48.3 142.75,70.3" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Active-Paused-pause" id="transition-Active-Paused-pause">
+<g class="transition-Active-Paused-pause" id="transition-Active-Paused-pause" data-source-line="18">
 <polyline points="142.75,384.71 142.75,420.68" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Paused-end" id="transition-Paused-end">
+<g class="transition-Paused-end" id="transition-Paused-end" data-source-line="19">
 <polyline points="142.75,650.54 142.75,672.54" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Active.1-NumLockOff" id="transition-start-Active.1-NumLockOff">
+<g class="transition-start-Active.1-NumLockOff" id="transition-start-Active.1-NumLockOff" data-source-line="4">
 <polyline points="38.73,139.74 72.73,139.74" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-NumLockOff-NumLockOn-EvNumLockPressed" id="transition-NumLockOff-NumLockOn-EvNumLockPressed">
+<g class="transition-NumLockOff-NumLockOn-EvNumLockPressed" id="transition-NumLockOff-NumLockOn-EvNumLockPressed" data-source-line="5">
 <polyline points="132.2,155.89 132.2,191.86" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-NumLockOn-NumLockOff-EvNumLockPressed" id="transition-NumLockOn-NumLockOff-EvNumLockPressed">
+<g class="transition-NumLockOn-NumLockOff-EvNumLockPressed" id="transition-NumLockOn-NumLockOff-EvNumLockPressed" data-source-line="6">
 <polyline points="148.2,201.86 148.2,165.89" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Active.2-CapsLockOff" id="transition-start-Active.2-CapsLockOff">
+<g class="transition-start-Active.2-CapsLockOff" id="transition-start-Active.2-CapsLockOff" data-source-line="8">
 <polyline points="39.78,278.3 73.78,278.3" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-CapsLockOff-CapsLockOn-EvCapsLockPressed" id="transition-CapsLockOff-CapsLockOn-EvCapsLockPressed">
+<g class="transition-CapsLockOff-CapsLockOn-EvCapsLockPressed" id="transition-CapsLockOff-CapsLockOn-EvCapsLockPressed" data-source-line="9">
 <polyline points="134.75,294.45 134.75,330.42" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-CapsLockOn-CapsLockOff-EvCapsLockPressed" id="transition-CapsLockOn-CapsLockOff-EvCapsLockPressed">
+<g class="transition-CapsLockOn-CapsLockOff-EvCapsLockPressed" id="transition-CapsLockOn-CapsLockOff-EvCapsLockPressed" data-source-line="10">
 <polyline points="150.75,340.42 150.75,304.45" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Paused.1-Waiting" id="transition-start-Paused.1-Waiting">
+<g class="transition-start-Paused.1-Waiting" id="transition-start-Paused.1-Waiting" data-source-line="13">
 <polyline points="82.48,495.98 82.48,517.98" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Paused.2-Buffering" id="transition-start-Paused.2-Buffering">
+<g class="transition-start-Paused.2-Buffering" id="transition-start-Paused.2-Buffering" data-source-line="15">
 <polyline points="197.22,495.98 197.22,517.98" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Buffering-Ready-full" id="transition-Buffering-Ready-full">
+<g class="transition-Buffering-Ready-full" id="transition-Buffering-Ready-full" data-source-line="16">
 <polyline points="197.22,560.27 197.22,596.24" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Active">
+<g class="transition-start-Active" data-source-line="2">
 <polygon points="138.75,70.3 142.75,80.3 146.75,70.3 142.75,74.3" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Active-Paused-pause">
+<g class="transition-Active-Paused-pause" data-source-line="18">
 <polygon points="138.75,420.68 142.75,430.68 146.75,420.68 142.75,424.68" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Paused-end">
+<g class="transition-Paused-end" data-source-line="19">
 <polygon points="138.75,672.54 142.75,682.54 146.75,672.54 142.75,676.54" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Active.1-NumLockOff">
+<g class="transition-start-Active.1-NumLockOff" data-source-line="4">
 <polygon points="72.73,143.74 82.73,139.74 72.73,135.74 76.73,139.74" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-NumLockOff-NumLockOn-EvNumLockPressed">
+<g class="transition-NumLockOff-NumLockOn-EvNumLockPressed" data-source-line="5">
 <polygon points="128.2,191.86 132.2,201.86 136.2,191.86 132.2,195.86" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-NumLockOn-NumLockOff-EvNumLockPressed">
+<g class="transition-NumLockOn-NumLockOff-EvNumLockPressed" data-source-line="6">
 <polygon points="152.2,165.89 148.2,155.89 144.2,165.89 148.2,161.89" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Active.2-CapsLockOff">
+<g class="transition-start-Active.2-CapsLockOff" data-source-line="8">
 <polygon points="73.78,282.3 83.78,278.3 73.78,274.3 77.78,278.3" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-CapsLockOff-CapsLockOn-EvCapsLockPressed">
+<g class="transition-CapsLockOff-CapsLockOn-EvCapsLockPressed" data-source-line="9">
 <polygon points="130.75,330.42 134.75,340.42 138.75,330.42 134.75,334.42" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-CapsLockOn-CapsLockOff-EvCapsLockPressed">
+<g class="transition-CapsLockOn-CapsLockOff-EvCapsLockPressed" data-source-line="10">
 <polygon points="154.75,304.45 150.75,294.45 146.75,304.45 150.75,300.45" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Paused.1-Waiting">
+<g class="transition-start-Paused.1-Waiting" data-source-line="13">
 <polygon points="78.48,517.98 82.48,527.98 86.48,517.98 82.48,521.98" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-start-Paused.2-Buffering">
+<g class="transition-start-Paused.2-Buffering" data-source-line="15">
 <polygon points="193.22,517.98 197.22,527.98 201.22,517.98 197.22,521.98" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="transition-Buffering-Ready-full">
+<g class="transition-Buffering-Ready-full" data-source-line="16">
 <polygon points="193.22,596.24 197.22,606.24 201.22,596.24 197.22,600.24" fill="#181818" stroke="#181818" stroke-width="1"/>
 </g>
 </g>
 <g>
-<g class="state-Active">
+<g class="state-Active" data-source-line="2">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="120.57" y="101.29" font-size="14" fill="#000000" font-weight="bold" textLength="44.35" lengthAdjust="spacing">Active</tspan>
 </text>
 </g>
-<g class="state-NumLockOff">
+<g class="state-NumLockOff" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="96.73" y="144.58" font-size="14" fill="#000000" font-weight="bold" textLength="86.95" lengthAdjust="spacing">NumLockOff</tspan>
 </text>
 </g>
-<g class="state-NumLockOn">
+<g class="state-NumLockOn" data-source-line="5">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="97.94" y="222.85" font-size="14" fill="#000000" font-weight="bold" textLength="84.53" lengthAdjust="spacing">NumLockOn</tspan>
 </text>
 </g>
-<g class="transition-NumLockOff-NumLockOn-EvNumLockPressed">
+<g class="transition-NumLockOff-NumLockOn-EvNumLockPressed" data-source-line="5">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="12" y="183.02" font-size="12" fill="#000000" textLength="114.2" lengthAdjust="spacing">EvNumLockPressed</tspan>
 </text>
 </g>
-<g class="transition-NumLockOn-NumLockOff-EvNumLockPressed">
+<g class="transition-NumLockOn-NumLockOff-EvNumLockPressed" data-source-line="6">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="154.2" y="183.02" font-size="12" fill="#000000" textLength="114.2" lengthAdjust="spacing">EvNumLockPressed</tspan>
 </text>
 </g>
-<g class="state-CapsLockOff">
+<g class="state-CapsLockOff" data-source-line="8">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="97.78" y="283.14" font-size="14" fill="#000000" font-weight="bold" textLength="89.94" lengthAdjust="spacing">CapsLockOff</tspan>
 </text>
 </g>
-<g class="state-CapsLockOn">
+<g class="state-CapsLockOn" data-source-line="9">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="98.99" y="361.41" font-size="14" fill="#000000" font-weight="bold" textLength="87.51" lengthAdjust="spacing">CapsLockOn</tspan>
 </text>
 </g>
-<g class="transition-CapsLockOff-CapsLockOn-EvCapsLockPressed">
+<g class="transition-CapsLockOff-CapsLockOn-EvCapsLockPressed" data-source-line="9">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="12" y="321.58" font-size="12" fill="#000000" textLength="116.75" lengthAdjust="spacing">EvCapsLockPressed</tspan>
 </text>
 </g>
-<g class="transition-CapsLockOn-CapsLockOff-EvCapsLockPressed">
+<g class="transition-CapsLockOn-CapsLockOff-EvCapsLockPressed" data-source-line="10">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="156.75" y="321.58" font-size="12" fill="#000000" textLength="116.75" lengthAdjust="spacing">EvCapsLockPressed</tspan>
 </text>
 </g>
-<g class="state-Paused">
+<g class="state-Paused" data-source-line="12">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="117.28" y="451.67" font-size="14" fill="#000000" font-weight="bold" textLength="50.93" lengthAdjust="spacing">Paused</tspan>
 </text>
 </g>
-<g class="state-Waiting">
+<g class="state-Waiting" data-source-line="13">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="56" y="548.97" font-size="14" fill="#000000" font-weight="bold" textLength="52.95" lengthAdjust="spacing">Waiting</tspan>
 </text>
 </g>
-<g class="state-Buffering">
+<g class="state-Buffering" data-source-line="15">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="164.95" y="548.97" font-size="14" fill="#000000" font-weight="bold" textLength="64.54" lengthAdjust="spacing">Buffering</tspan>
 </text>
 </g>
-<g class="state-Ready">
+<g class="state-Ready" data-source-line="16">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="175.76" y="627.23" font-size="14" fill="#000000" font-weight="bold" textLength="42.92" lengthAdjust="spacing">Ready</tspan>
 </text>
 </g>
-<g class="transition-Buffering-Ready-full">
+<g class="transition-Buffering-Ready-full" data-source-line="16">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="203.22" y="587.41" font-size="12" fill="#000000" textLength="17.34" lengthAdjust="spacing">full</tspan>
 </text>
 </g>
-<g class="transition-Active-Paused-pause">
+<g class="transition-Active-Paused-pause" data-source-line="18">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="148.75" y="411.85" font-size="12" fill="#000000" textLength="34.51" lengthAdjust="spacing">pause</tspan>
 </text>
 </g>
-<g class="title" id="title">
+<g class="title" id="title" data-source-line="1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="89.36" y="12.99" font-size="14" fill="#000000" font-weight="bold" textLength="106.78" lengthAdjust="spacing">Keyboard locks</tspan>
 </text>

@@ -349,10 +349,11 @@ flowchart LR
 
         let svg = crate::mermaid::render(source).unwrap();
         let rect_of = |node: &str| -> (f32, f32, f32, f32) {
-            let needle = format!(r#"id="node-{node}"><rect "#);
-            let start = svg
+            let needle = format!(r#"id="node-{node}""#);
+            let at = svg
                 .find(&needle)
                 .unwrap_or_else(|| panic!("missing {node} in {svg}"));
+            let start = svg[at..].find("<rect ").unwrap() + at;
             let tag = &svg[start..svg[start..].find("/>").unwrap() + start];
             let attr = |name: &str| -> f32 {
                 let key = format!(r#"{name}=""#);

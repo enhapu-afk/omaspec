@@ -43,12 +43,12 @@ pub(super) fn paint_diagram(
         })
         .collect();
     for (index, relation) in diagram.relations.iter().enumerate() {
-        canvas.part(&relations[index], |canvas| {
+        canvas.part_at(&relations[index], Some(relation.line), |canvas| {
             paint_relation(canvas, diagram, laid, relation, index)
         })?;
     }
     for (index, entity) in diagram.entities.iter().enumerate() {
-        canvas.part(&entities[index], |canvas| {
+        canvas.part_at(&entities[index], Some(entity.line), |canvas| {
             paint_entity(
                 canvas,
                 diagram,
@@ -64,7 +64,7 @@ pub(super) fn paint_diagram(
             .iter()
             .map(|rect| rect.right())
             .fold(title.width, f32::max);
-        canvas.part("title", |canvas| {
+        canvas.part_at("title", diagram.title.as_ref().map(|t| t.line), |canvas| {
             canvas.text(Layer::Front, title, (width / 2.0, 0.0), Align::Center);
         });
     }

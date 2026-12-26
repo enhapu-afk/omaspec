@@ -2,92 +2,92 @@
 <rect x="0" y="0" width="292" height="242" fill="#FFFFFF"/>
 <g transform="translate(10,10)">
 <g>
-<g class="subgraph-Build" id="subgraph-Build">
+<g class="subgraph-Build" id="subgraph-Build" data-source-line="1">
 <rect x="0" y="0" width="110.39" height="221.18" rx="4" ry="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
 </g>
-<g class="node-Fetch" id="node-Fetch">
+<g class="node-Fetch" id="node-Fetch" data-source-line="3">
 <rect x="20.56" y="36.3" width="69.27" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
 </g>
-<g class="node-Compile" id="node-Compile">
+<g class="node-Compile" id="node-Compile" data-source-line="3">
 <rect x="12" y="104.59" width="86.39" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
 </g>
-<g class="node-Test" id="node-Test">
+<g class="node-Test" id="node-Test" data-source-line="3">
 <rect x="24.61" y="172.89" width="61.18" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
 </g>
-<g class="subgraph-Ship" id="subgraph-Ship">
+<g class="subgraph-Ship" id="subgraph-Ship" data-source-line="5">
 <rect x="158.39" y="34.15" width="113.11" height="152.89" rx="4" ry="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
 </g>
-<g class="node-Package" id="node-Package">
+<g class="node-Package" id="node-Package" data-source-line="7">
 <rect x="170.39" y="70.44" width="89.11" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
 </g>
-<g class="node-Publish" id="node-Publish">
+<g class="node-Publish" id="node-Publish" data-source-line="7">
 <rect x="174.83" y="138.74" width="80.23" height="36.3" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
 </g>
 </g>
 <g id="lines">
-<g class="link-Test-Package" id="link-Test-Package">
+<g class="link-Test-Package" id="link-Test-Package" data-source-line="9">
 <path d="M85.78,182.89 L114.32,182.89 C132.03,182.89 146.39,168.53 146.39,150.81 L146.39,135.74 C146.39,126.35 154,118.74 163.39,118.74 L178.39,118.74 C179.49,118.74 180.39,117.84 180.39,116.74 L180.39,116.74" fill="none" stroke="#64748B" stroke-width="1"/>
 </g>
-<g class="link-Build-Ship" id="link-Build-Ship">
+<g class="link-Build-Ship" id="link-Build-Ship" data-source-line="10">
 <polyline points="110.39,110.59 148.39,110.59" fill="none" stroke="#64748B" stroke-width="1"/>
 </g>
-<g class="link-Fetch-Compile" id="link-Fetch-Compile">
+<g class="link-Fetch-Compile" id="link-Fetch-Compile" data-source-line="3">
 <polyline points="55.19,72.59 55.19,94.59" fill="none" stroke="#64748B" stroke-width="1"/>
 </g>
-<g class="link-Compile-Test" id="link-Compile-Test">
+<g class="link-Compile-Test" id="link-Compile-Test" data-source-line="3">
 <polyline points="55.19,140.89 55.19,162.89" fill="none" stroke="#64748B" stroke-width="1"/>
 </g>
-<g class="link-Package-Publish" id="link-Package-Publish">
+<g class="link-Package-Publish" id="link-Package-Publish" data-source-line="7">
 <polyline points="214.94,106.74 214.94,128.74" fill="none" stroke="#64748B" stroke-width="1"/>
 </g>
-<g class="link-Test-Package">
+<g class="link-Test-Package" data-source-line="9">
 <polygon points="184.39,116.74 180.39,106.74 176.39,116.74 180.39,112.74" fill="#64748B" stroke="#64748B" stroke-width="1"/>
 </g>
-<g class="link-Build-Ship">
+<g class="link-Build-Ship" data-source-line="10">
 <polygon points="148.39,114.59 158.39,110.59 148.39,106.59 152.39,110.59" fill="#64748B" stroke="#64748B" stroke-width="1"/>
 </g>
-<g class="link-Fetch-Compile">
+<g class="link-Fetch-Compile" data-source-line="3">
 <polygon points="51.19,94.59 55.19,104.59 59.19,94.59 55.19,98.59" fill="#64748B" stroke="#64748B" stroke-width="1"/>
 </g>
-<g class="link-Compile-Test">
+<g class="link-Compile-Test" data-source-line="3">
 <polygon points="51.19,162.89 55.19,172.89 59.19,162.89 55.19,166.89" fill="#64748B" stroke="#64748B" stroke-width="1"/>
 </g>
-<g class="link-Package-Publish">
+<g class="link-Package-Publish" data-source-line="7">
 <polygon points="210.94,128.74 214.94,138.74 218.94,128.74 214.94,132.74" fill="#64748B" stroke="#64748B" stroke-width="1"/>
 </g>
 </g>
 <g>
-<g class="subgraph-Build">
+<g class="subgraph-Build" data-source-line="1">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
 <tspan x="38.81" y="24.99" font-size="14" fill="#0F172A" textLength="32.77" lengthAdjust="spacing">Build</tspan>
 </text>
 </g>
-<g class="node-Fetch">
+<g class="node-Fetch" data-source-line="3">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
 <tspan x="36.56" y="59.29" font-size="14" fill="#0F172A" textLength="37.27" lengthAdjust="spacing">Fetch</tspan>
 </text>
 </g>
-<g class="node-Compile">
+<g class="node-Compile" data-source-line="3">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
 <tspan x="28" y="127.58" font-size="14" fill="#0F172A" textLength="54.39" lengthAdjust="spacing">Compile</tspan>
 </text>
 </g>
-<g class="node-Test">
+<g class="node-Test" data-source-line="3">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
 <tspan x="40.61" y="195.88" font-size="14" fill="#0F172A" textLength="29.18" lengthAdjust="spacing">Test</tspan>
 </text>
 </g>
-<g class="subgraph-Ship">
+<g class="subgraph-Ship" data-source-line="5">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
 <tspan x="200.33" y="59.14" font-size="14" fill="#0F172A" textLength="29.22" lengthAdjust="spacing">Ship</tspan>
 </text>
 </g>
-<g class="node-Package">
+<g class="node-Package" data-source-line="7">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
 <tspan x="186.39" y="93.44" font-size="14" fill="#0F172A" textLength="57.11" lengthAdjust="spacing">Package</tspan>
 </text>
 </g>
-<g class="node-Publish">
+<g class="node-Publish" data-source-line="7">
 <text font-family="Inter, ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;DejaVu Sans&quot;, &quot;Liberation Sans&quot;, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif, &quot;Noto Color Emoji&quot;, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;" xml:space="preserve">
 <tspan x="190.83" y="161.73" font-size="14" fill="#0F172A" textLength="48.23" lengthAdjust="spacing">Publish</tspan>
 </text>

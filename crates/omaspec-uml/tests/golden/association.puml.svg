@@ -1,31 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="412" height="197" viewBox="0 0 412 197" data-omaspec="parts">
 <g transform="translate(10,10)">
 <g>
-<g class="class-Student" id="class-Student">
+<g class="class-Student" id="class-Student" data-source-line="1">
 <rect x="0" y="0" width="101.42" height="64.3" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <line x1="0" y1="37" x2="101.42" y2="37" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="class-Course" id="class-Course">
+<g class="class-Course" id="class-Course" data-source-line="4">
 <rect x="293.42" y="13.15" width="97.71" height="38" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 </g>
-<g class="class-Enrollment" id="class-Enrollment">
+<g class="class-Enrollment" id="class-Enrollment" data-source-line="5">
 <rect x="137.22" y="96.3" width="120.41" height="80.59" rx="2.5" ry="2.5" fill="#F1F1F1" stroke="#181818" stroke-width="0.5"/>
 <line x1="137.22" y1="133.3" x2="257.62" y2="133.3" fill="none" stroke="#181818" stroke-width="0.5"/>
 </g>
 </g>
 <g id="lines">
-<g class="link-Student-_28_Student_2c__20_Course_29_" id="link-Student-_28_Student_2c__20_Course_29_">
+<g class="link-Student-_28_Student_2c__20_Course_29_" id="link-Student-_28_Student_2c__20_Course_29_" data-source-line="4">
 <path d="M101.42,32.15 L149.42,32.15 L149.42,32.15 L197.42,32.15" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-_28_Student_2c__20_Course_29_-Course" id="link-_28_Student_2c__20_Course_29_-Course">
+<g class="link-_28_Student_2c__20_Course_29_-Course" id="link-_28_Student_2c__20_Course_29_-Course" data-source-line="4">
 <path d="M197.42,32.15 L245.42,32.15 L245.42,32.15 L293.42,32.15" fill="none" stroke="#181818" stroke-width="1"/>
 </g>
-<g class="link-_28_Student_2c__20_Course_29_-Enrollment" id="link-_28_Student_2c__20_Course_29_-Enrollment">
+<g class="link-_28_Student_2c__20_Course_29_-Enrollment" id="link-_28_Student_2c__20_Course_29_-Enrollment" data-source-line="5">
 <polyline points="197.42,32.15 197.42,96.3" fill="none" stroke="#181818" stroke-width="1" stroke-dasharray="7,7"/>
 </g>
 </g>
 <g>
-<g class="class-Student">
+<g class="class-Student" data-source-line="1">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="38" y="23.84" font-size="14" fill="#000000" textLength="51.42" lengthAdjust="spacing">Student</tspan>
 </text>
@@ -39,7 +39,7 @@
 <tspan x="12" y="54.99" font-size="14" fill="#000000" textLength="38.84" lengthAdjust="spacing">Name</tspan>
 </text>
 </g>
-<g class="class-Course">
+<g class="class-Course" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="331.42" y="36.99" font-size="14" fill="#000000" textLength="47.71" lengthAdjust="spacing">Course</tspan>
 </text>
@@ -50,7 +50,7 @@
 </text>
 </g>
 </g>
-<g class="class-Enrollment">
+<g class="class-Enrollment" data-source-line="5">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="175.22" y="120.14" font-size="14" fill="#000000" textLength="70.41" lengthAdjust="spacing">Enrollment</tspan>
 </text>
@@ -67,12 +67,12 @@
 <tspan x="149.22" y="167.58" font-size="14" fill="#000000" textLength="53.9" lengthAdjust="spacing">cancel()</tspan>
 </text>
 </g>
-<g class="link-Student-_28_Student_2c__20_Course_29_.from" id="link-Student-_28_Student_2c__20_Course_29_.from">
+<g class="link-Student-_28_Student_2c__20_Course_29_.from" id="link-Student-_28_Student_2c__20_Course_29_.from" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="109.42" y="41.92" font-size="13" fill="#000000" textLength="22.2" lengthAdjust="spacing">0..*</tspan>
 </text>
 </g>
-<g class="link-_28_Student_2c__20_Course_29_-Course.to" id="link-_28_Student_2c__20_Course_29_-Course.to">
+<g class="link-_28_Student_2c__20_Course_29_-Course.to" id="link-_28_Student_2c__20_Course_29_-Course.to" data-source-line="4">
 <text font-family="Inter, Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans, sans-serif" xml:space="preserve">
 <tspan x="266.13" y="31.38" font-size="13" fill="#000000" textLength="19.29" lengthAdjust="spacing">1..*</tspan>
 </text>

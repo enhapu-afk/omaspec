@@ -36,7 +36,7 @@ fn outline(flow: &Flow) -> String {
                 Node::Label { name } => format!("label {name}"),
                 Node::Goto { name } => format!("goto {name}"),
                 Node::Connector { text, .. } => format!("({})", text.value),
-                Node::Switch { test, cases } => format!(
+                Node::Switch { test, cases, .. } => format!(
                     "switch({})[{}]",
                     test.value,
                     cases
@@ -56,6 +56,7 @@ fn outline(flow: &Flow) -> String {
                 Node::If {
                     branches,
                     otherwise,
+                    ..
                 } => {
                     let mut parts: Vec<String> = branches
                         .iter()
@@ -101,6 +102,7 @@ fn outline(flow: &Flow) -> String {
                     test,
                     yes,
                     out,
+                    ..
                 } => format!(
                     "repeat[{}{}{}:{}?{}:{}]",
                     start
@@ -117,7 +119,9 @@ fn outline(flow: &Flow) -> String {
                 Node::Group { title, flow, .. } => {
                     format!("group[{}:{}]", title.value, outline(flow))
                 }
-                Node::Parallel { kind, flows, label } => format!(
+                Node::Parallel {
+                    kind, flows, label, ..
+                } => format!(
                     "{kind:?}[{}]{}",
                     flows.iter().map(outline).collect::<Vec<_>>().join("|"),
                     label.as_ref().map_or(String::new(), |l| l.value.clone())
@@ -599,7 +603,13 @@ fn tells_activity_from_sequence() {
 #[test]
 fn a_block_left_open_ends_with_the_diagram() {
     let open = diagram("start\nif (a)\n:x;\nelse\nwhile (b)\n:y;");
-    let closed = diagram("start\nif (a)\n:x;\nelse\nwhile (b)\n:y;\nendwhile\nendif");
+    let mut closed = diagram("start\nif (a)\n:x;\nelse\nwhile (b)\n:y;\nendwhile\nendif");
+    // The unclosed `if` has no `endif` line, so its synthetic close carries
+    // the opening line rather than the explicit `endif` line.
+    if let Node::If { end_line, .. } = &mut closed.flow.steps[1].node {
+        assert_eq!(*end_line, 7);
+        *end_line = 1;
+    }
     assert_eq!(open.flow, closed.flow);
     let keywords: Vec<&str> = open.unclosed.iter().map(|(_, k)| *k).collect();
     assert_eq!(keywords, ["while", "if"]);

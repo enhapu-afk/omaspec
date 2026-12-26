@@ -241,20 +241,33 @@ pub(super) fn fold(
     }
     let mut nodes = written.nodes.clone();
     nodes.retain(|id, _| !hidden.contains(id));
+    let mut node_lines = written.node_lines.clone();
+    node_lines.retain(|id, _| !hidden.contains(id));
     for &index in &folded {
         if let (Some(id), Some(Some(at))) =
             (&graph.subgraphs[index].id, written.subgraphs.get(index))
         {
             nodes.insert(id.clone(), *at);
         }
+        if let (Some(id), Some(Some(line))) = (
+            &graph.subgraphs[index].id,
+            written.subgraph_lines.get(index),
+        ) {
+            node_lines.insert(id.clone(), *line);
+        }
     }
     let written = Written {
         edges: edges_written,
         ranks: edges_ranks,
         nodes,
+        node_lines,
         subgraphs: kept_subgraphs
             .iter()
             .map(|&index| written.subgraphs.get(index).copied().flatten())
+            .collect(),
+        subgraph_lines: kept_subgraphs
+            .iter()
+            .map(|&index| written.subgraph_lines.get(index).copied().flatten())
             .collect(),
     };
     let fix = Fix {

@@ -107,8 +107,12 @@ fn a_flowchart_s_padding_is_carried_out() {
         let numbers: Vec<f32> = view.split(' ').map(|n| n.parse().unwrap()).collect();
         (numbers[2], numbers[3])
     };
+    let strip_lines = |svg: &str| omaspec_uml::remap_source_lines(svg, |_| None);
     let plain = render(body).unwrap();
-    assert_eq!(with("\"flowchart\": {\"padding\": 15}"), plain);
+    assert_eq!(
+        strip_lines(&with("\"flowchart\": {\"padding\": 15}")),
+        strip_lines(&plain)
+    );
     let roomy = with("\"flowchart\": {\"padding\": 45}");
     let (box_plain, box_roomy) = (first_rect(&plain), first_rect(&roomy));
     assert!(
@@ -121,7 +125,10 @@ fn a_flowchart_s_padding_is_carried_out() {
         (large.0 - small.0 - 100.0).abs() < 0.5 && (large.1 - small.1 - 100.0).abs() < 0.5,
         "{small:?} {large:?}"
     );
-    assert_eq!(with("\"layout\": \"elk\""), plain);
+    assert_eq!(
+        strip_lines(&with("\"layout\": \"elk\"")),
+        strip_lines(&plain)
+    );
 }
 
 /// A flowchart's `nodeSpacing` moves the boxes of a rank apart, its
@@ -157,7 +164,12 @@ fn a_flowchart_s_spacing_is_carried_out() {
         (right.0 - left.0 - left.2, b.1 - a.1 - a.3)
     };
     let plain = render(body).unwrap();
-    assert_eq!(with("\"nodeSpacing\": 50, \"rankSpacing\": 50"), plain);
+    assert_eq!(
+        omaspec_uml::remap_source_lines(&with("\"nodeSpacing\": 50, \"rankSpacing\": 50"), |_| {
+            None
+        }),
+        omaspec_uml::remap_source_lines(&plain, |_| None)
+    );
     let (across, along) = gaps(&plain);
     let (wide, _) = gaps(&with("\"nodeSpacing\": 150"));
     assert!((wide - 3.0 * across).abs() < 1.0, "{across} {wide}");

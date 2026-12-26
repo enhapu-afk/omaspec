@@ -91,16 +91,20 @@ impl<'a> Drawer<'a> {
             let x = self.x[bar.column] - BAR / 2.0 + BAR_SHIFT * bar.depth as f32;
             let rect = (x, bar.start, BAR, (bar.end - bar.start).max(4.0));
             // A bar is its participant's.
-            canvas.part(&self.column_names[bar.column], |canvas| {
-                canvas.rect(
-                    Layer::Bars,
-                    rect,
-                    0.0,
-                    bar.fill,
-                    Some(Stroke::new(skin.lifeline, 1.0)),
-                );
-                canvas.shape_of(bar.line, rect);
-            });
+            canvas.part_at(
+                &self.column_names[bar.column],
+                Some(self.cols[bar.column].line),
+                |canvas| {
+                    canvas.rect(
+                        Layer::Bars,
+                        rect,
+                        0.0,
+                        bar.fill,
+                        Some(Stroke::new(skin.lifeline, 1.0)),
+                    );
+                    canvas.shape_of(bar.line, rect);
+                },
+            );
         }
         let mut bottom = end;
         if self.d.footbox {
@@ -137,7 +141,7 @@ impl<'a> Drawer<'a> {
             for (page, &(top, under)) in pages.iter().enumerate() {
                 let top = top + offset;
                 let rect = (left, top, right - left, under + 5.0 - top);
-                canvas.part(part, |canvas| {
+                canvas.part_at(part, Some(b.line), |canvas| {
                     canvas.rect(
                         Layer::Background,
                         rect,
@@ -162,7 +166,7 @@ impl<'a> Drawer<'a> {
                     ));
                 }
                 let before = canvas.echo(page > 0);
-                canvas.part(part, |canvas| {
+                canvas.part_at(part, Some(b.line), |canvas| {
                     canvas.text(
                         Layer::Background,
                         &b.title,
@@ -194,7 +198,7 @@ impl<'a> Drawer<'a> {
         let dividers = std::mem::take(&mut self.dividers);
         for (cy, label, line, part) in dividers {
             canvas.tie(Some(line));
-            canvas.part(&part, |canvas| {
+            canvas.part_at(&part, Some(line), |canvas| {
                 self.divider(canvas, cy, &label, left, right)
             });
         }
@@ -246,7 +250,24 @@ impl<'a> Drawer<'a> {
             _ => Some(self.names.item(k).to_owned()),
         }
         .unwrap_or_default();
-        let next = canvas.part(&part, |canvas| self.item_of(canvas, k));
+        let part_line = match item {
+            Item::Message(m) => Some(m.line),
+            Item::Note(note) => Some(note.line),
+            Item::GroupStart { line, .. } => Some(*line),
+            Item::GroupEnd { .. } => self.groups.last().map(|g| g.line),
+            Item::Divider { label } => Some(label.line),
+            Item::Delay { line, .. } => Some(*line),
+            Item::Ref { text, .. } => Some(text.line),
+            Item::Destroy { participant, .. } => self
+                .col_of
+                .get(*participant)
+                .copied()
+                .flatten()
+                .map(|c| self.cols[c].line),
+            Item::NewPage { line, .. } | Item::Duration { line, .. } => Some(*line),
+            _ => None,
+        };
+        let next = canvas.part_at(&part, part_line, |canvas| self.item_of(canvas, k));
         canvas.tie(None);
         next
     }
