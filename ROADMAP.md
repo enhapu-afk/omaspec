@@ -434,6 +434,16 @@ indentation-aware placement for PlantUML multi-line mind map items (`*:` / `#:`
 … `;`, REQ-225), readable light/dark label contrast on `#Color`-filled PlantUML
 `concise` and `rectangle` timing bars (REQ-236), and refusal of Mermaid
 flowchart `click … call` callbacks missing parentheses on their line (REQ-235).
+1.9.0 followed on 2026-12-27 with opt-in undeclared node linting
+(`--require-declared`, `[lint] require-declared = true`, and MCP
+`require_declared` / `undeclared-node`, REQ-241), `data-source-line` source-line
+attributes on exported `<g>` element groups across all native PlantUML and
+Mermaid drawers (REQ-240), multi-line Creole annotations and bar-overlap
+avoidance in PlantUML `@startchart` diagrams (REQ-237, REQ-238), hexagonal
+PlantUML `concise` timing states, version display in *Help* and *Settings*, six
+new gallery examples with `gitGraph` WCAG contrast, and eight visual parity
+fixes across ER, ArchiMate, timing, Gantt, class, pie, ZenUML, and JSON/YAML
+diagrams.
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.8.0 with their checksums and

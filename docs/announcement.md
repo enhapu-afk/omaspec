@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.8.0: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.9.0: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,37 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.9.0
+
+- **Opt-in undeclared node lint (REQ-241).** Pass `--require-declared` to
+  `omaspec lint` or `omaspec check`, set `[lint] require-declared = true` in
+  `omaspec-project.toml`, or pass `require_declared: true` to MCP `lint` and
+  `inspect` to flag any node, participant, state, class, entity, or block used
+  only in an edge, message, note, or style without an explicit declaration
+  (`undeclared-node` and strict `undeclared-participant`, with safe `--fix`
+  support).
+- **Source-line mapping on exported SVG elements (REQ-240).** Every native
+  PlantUML and Mermaid drawer wraps rendered diagram elements—including
+  duplicate labels and textless shapes like `fork`/`join` bars—in `<g>` groups
+  with zero-based `data-source-line="<n>"` attributes, preserved across
+  sanitization, `--look`, `--id-prefix`, project maps, and HTML exports.
+- **Multi-line Creole `@startchart` annotations & overlap avoidance (REQ-237,
+  REQ-238).** Annotations render `\n` line breaks and inline Creole markup,
+  reserve headroom below titles for `<<arrow>>` annotations, stop clamping
+  against open right edges, nudge clear of overlapping neighboring bars, and
+  account for right-side legends.
+- **Hexagonal `concise` timing states, version in *Help*/*Settings* & expanded
+  gallery.** PlantUML `concise` timing rows draw classic hexagons meeting
+  tip-to-tip; the *Help* menu (click to copy) and *Settings* show Omaspec's
+  version; six new showcase examples join the gallery; and `gitGraph` passes
+  WCAG contrast across every theme.
+- **Eight visual parity fixes.** ER `|{`/`}|` perpendicular `1` bars, ArchiMate
+  `Rel_Assignment` filled dot starts, cleaner `binary`/`robust`/message timing
+  layouts, PlantUML Gantt dependency arrows and `Start`/`End`/`Duration`
+  columns, automatic attribute/method class dividers, WCAG-contrasting Mermaid
+  pie percentage labels, hierarchical ZenUML call numbers and outer returns,
+  and JSON/YAML tree arrows that clear wider column cards.
 
 ## New in 1.8.0
 

@@ -7376,3 +7376,19 @@ was open.
       (`sequence/zenuml.rs`); and JSON/YAML tree arrows extend past the widest
       card in their column before curving through the column gap
       (`json/tree.rs`).
+- [x] Opt-in undeclared node lint (`--require-declared`, REQ-241, 2026-12-26):
+      `omaspec lint`, `omaspec check`, MCP `lint`/`inspect`, and project-wide
+      `[lint] require-declared = true` in `omaspec-project.toml` report nodes,
+      participants, states, classes, entities, and blocks referenced in an edge,
+      message, note, or style without an explicit declaration (`undeclared-node`
+      and strict `undeclared-participant`, with `--fix` suggestions where safe,
+      including edge-case hardening across multi-line labels, aliases,
+      subgraphs, and quoted names).
+- [x] Emit `data-source-line` on exported SVG `<g>` element groups (REQ-240,
+      2026-12-26): every native PlantUML and Mermaid drawer tags its rendered
+      element groups with zero-based `data-source-line="<n>"` attributes
+      (covering shapes, actions, forks/joins, bars, slices, arrows, notes, and
+      textless geometry), preserved through sanitization, `--look`,
+      `--id-prefix`, project maps/atlases, and HTML exports, and remapped back
+      to original source lines after pre-processing or fenced Markdown
+      extraction.
