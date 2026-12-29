@@ -109,6 +109,7 @@ pub(super) fn layout_group(group: &Group, skin: &Skin, family: Family) -> Result
     let mut edges: Vec<PlacedEdge> = (0..total_slots).map(|_| empty_edge()).collect();
     let mut fallback_links = Vec::new();
     let mut fallback_slots = Vec::new();
+    let mut placed_rays: Vec<((f32, f32), (f32, f32))> = Vec::new();
 
     for (slot, arrow) in group.edges.iter().enumerate() {
         if arrow.from >= nodes.len() || arrow.to >= nodes.len() {
@@ -149,13 +150,28 @@ pub(super) fn layout_group(group: &Group, skin: &Skin, family: Family) -> Result
             let cv = (rv.x + rv.w * 0.5, rv.y + rv.h * 0.5);
             let p0 = radial::border_point(ru, cv);
             let p1 = radial::border_point(rv, cu);
-            if is_tree || radial::segment_clear(p0, p1, &laid.rects, u, v, 6.0) {
-                let mut points = vec![p0, p1];
+            let non_self: Vec<Rect> = laid
+                .rects
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i != u && i != v)
+                .map(|(_, &r)| r)
+                .collect();
+            let direct = if is_tree {
+                Some(vec![p0, p1])
+            } else {
+                radial::direct_ray(ru, rv, &non_self, &placed_rays, 6.0)
+                    .map(|(s, t)| vec![s, t])
+                    .or_else(|| radial::visibility_ray(ru, rv, &non_self, &placed_rays, 6.0))
+            };
+            if let Some(mut points) = direct {
                 clip_end(&nodes[u], &mut points, true);
                 clip_end(&nodes[v], &mut points, false);
-                let label_at = radial::label_along(
-                    points[0],
-                    points[1],
+                for seg in points.windows(2) {
+                    placed_rays.push((seg[0], seg[1]));
+                }
+                let label_at = radial::label_along_path(
+                    &points,
                     (blocks.label.width, blocks.label.height),
                     arrow.label_before,
                 );

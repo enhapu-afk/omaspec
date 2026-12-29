@@ -56,10 +56,10 @@
 <polyline points="247.83,424.93 324.07,540.16" fill="none" stroke="#64748B" stroke-width="1"/>
 </g>
 <g class="link-Gateway-Orders" id="link-Gateway-Orders" data-source-line="29">
-<path d="M220.82,433.16 L220.82,475.84 C220.82,502.35 199.33,523.84 172.82,523.84 L131.47,523.84" fill="none" stroke="#64748B" stroke-width="1"/>
+<polyline points="192.69,424.18 127.22,517.45" fill="none" stroke="#64748B" stroke-width="1"/>
 </g>
 <g class="link-Gateway-CDN" id="link-Gateway-CDN" data-source-line="30">
-<path d="M220.82,335.05 L220.82,269.19 C220.82,242.68 199.33,221.19 172.82,221.19 L101.98,221.19" fill="none" stroke="#64748B" stroke-width="1"/>
+<polyline points="189.91,346.11 98.29,233.5" fill="none" stroke="#64748B" stroke-width="1"/>
 </g>
 <g class="link-Auth-SessionDB" id="link-Auth-SessionDB" data-source-line="31">
 <polyline points="350.74,181.78 425.74,64.98" fill="none" stroke="#64748B" stroke-width="1"/>
@@ -86,10 +86,10 @@
 <polygon points="320.74,542.37 329.59,548.5 327.41,537.95 326.28,543.5" fill="#64748B" stroke="#64748B" stroke-width="1"/>
 </g>
 <g class="link-Gateway-Orders" data-source-line="29">
-<polygon points="131.47,519.84 121.47,523.84 131.47,527.84 127.47,523.84" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+<polygon points="123.95,515.15 121.47,525.63 130.49,519.74 124.92,520.72" fill="#64748B" stroke="#64748B" stroke-width="1"/>
 </g>
 <g class="link-Gateway-CDN" data-source-line="30">
-<polygon points="101.98,217.19 91.98,221.19 101.98,225.19 97.98,221.19" fill="#64748B" stroke="#64748B" stroke-width="1"/>
+<polygon points="101.39,230.97 91.98,225.74 95.19,236.02 95.76,230.39" fill="#64748B" stroke="#64748B" stroke-width="1"/>
 </g>
 <g class="link-Auth-SessionDB" data-source-line="31">
 <polygon points="429.11,67.14 431.14,56.56 422.38,62.82 427.9,61.61" fill="#64748B" stroke="#64748B" stroke-width="1"/>

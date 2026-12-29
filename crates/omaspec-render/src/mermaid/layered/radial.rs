@@ -177,6 +177,26 @@ fn route_radial_edges(
 
     let mut fallback_links = Vec::new();
     let mut fallback_meta = Vec::new();
+    let mut placed_rays: Vec<((f32, f32), (f32, f32))> = Vec::new();
+    let mut blocked_crossings = Vec::new();
+
+    let is_ancestor =
+        |anc: &[usize], full: &[usize]| full.len() >= anc.len() && full.starts_with(anc);
+
+    let obstacles_for = |from_path: &[usize], to_path: &[usize]| -> Vec<Rect> {
+        let mut obstacles: Vec<Rect> = title_boxes.clone();
+        for (path, rect) in &leaf_boxes {
+            if path != from_path && path != to_path {
+                obstacles.push(*rect);
+            }
+        }
+        for (path, rect) in &cluster_boxes {
+            if !is_ancestor(path, from_path) && !is_ancestor(path, to_path) {
+                obstacles.push(*rect);
+            }
+        }
+        obstacles
+    };
 
     for (index, (edge, meet)) in tree.graph.edges.iter().zip(&tree.meets).enumerate() {
         if meet.hidden || meet.inward || meet.spot != Spot::Root {
@@ -189,10 +209,9 @@ fn route_radial_edges(
         let label_before = tree.labels.get(index).copied().flatten();
 
         if meet.crossing {
-            // REQ-216: route edges across subgraph borders in `elk.radial`.
-            // Use a clean straight radial segment when unobstructed by other
-            // nodes, unrelated subgraphs, and subgraph titles; otherwise
-            // leave a placeholder wire for `nest::link_crossings`.
+            // REQ-216: route edges across subgraph borders in `elk.radial` as
+            // uniform rays from the source toward the nearest clear border of
+            // the target, reserving blocked edges for Pass 2 visibility rays.
             let exact_key = if from_path <= to_path {
                 (from_path.clone(), to_path.clone())
             } else {
@@ -203,31 +222,17 @@ fn route_radial_edges(
             if single {
                 let ru = scene.placed_at(from_path)?.rect;
                 let rv = scene.placed_at(to_path)?.rect;
-                let cu = (ru.x + ru.w * 0.5, ru.y + ru.h * 0.5);
-                let cv = (rv.x + rv.w * 0.5, rv.y + rv.h * 0.5);
-                let p0 = radial::border_point(ru, cv);
-                let p1 = radial::border_point(rv, cu);
-                let is_ancestor = |anc: &[usize], full: &[usize]| {
-                    full.len() >= anc.len() && full.starts_with(anc)
-                };
-                let mut obstacles: Vec<Rect> = title_boxes.clone();
-                for (path, rect) in &leaf_boxes {
-                    if path != from_path && path != to_path {
-                        obstacles.push(*rect);
-                    }
-                }
-                for (path, rect) in &cluster_boxes {
-                    if !is_ancestor(path, from_path) && !is_ancestor(path, to_path) {
-                        obstacles.push(*rect);
-                    }
-                }
-                if radial::segment_clear(p0, p1, &obstacles, usize::MAX, usize::MAX, 4.0) {
+                let obstacles = obstacles_for(from_path, to_path);
+                if let Some((p0, p1)) = radial::direct_ray(ru, rv, &obstacles, &placed_rays, 4.0) {
                     let mut points = vec![p0, p1];
                     for (id, at_start) in [(&edge.from, true), (&edge.to, false)] {
                         let end = scene.placed_at(tree.paths.get(id)?)?;
                         if let Some(outline) = end.item.kind.outline(end.rect) {
                             shape::clip(&mut points, &outline, at_start);
                         }
+                    }
+                    for seg in points.windows(2) {
+                        placed_rays.push((seg[0], seg[1]));
                     }
                     let label_at = radial::label_along(
                         points[0],
@@ -248,6 +253,8 @@ fn route_radial_edges(
                     });
                     continue;
                 }
+                blocked_crossings.push((index, stroke, label, label_before));
+                continue;
             }
             scene.edges.push(PlacedEdge {
                 points: Vec::new(),
@@ -279,13 +286,28 @@ fn route_radial_edges(
             let cv = (rv.x + rv.w * 0.5, rv.y + rv.h * 0.5);
             let p0 = radial::border_point(ru, cv);
             let p1 = radial::border_point(rv, cu);
-            if is_tree || radial::segment_clear(p0, p1, &laid.rects, u, v, 6.0) {
-                let mut points = vec![p0, p1];
+            let non_self: Vec<Rect> = laid
+                .rects
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i != u && i != v)
+                .map(|(_, &r)| r)
+                .collect();
+            let chosen = if is_tree {
+                Some((p0, p1))
+            } else {
+                radial::direct_ray(ru, rv, &non_self, &placed_rays, 6.0)
+            };
+            if let Some((s, t)) = chosen {
+                let mut points = vec![s, t];
                 for (id, at_start) in [(&edge.from, true), (&edge.to, false)] {
                     let end = scene.placed_at(tree.paths.get(id)?)?;
                     if let Some(outline) = end.item.kind.outline(end.rect) {
                         shape::clip(&mut points, &outline, at_start);
                     }
+                }
+                for seg in points.windows(2) {
+                    placed_rays.push((seg[0], seg[1]));
                 }
                 let label_at = radial::label_along(
                     points[0],
@@ -319,6 +341,53 @@ fn route_radial_edges(
             closed: [false; 2],
         });
         fallback_meta.push((index, stroke, label, label_before));
+    }
+
+    // Pass 2: route blocked crossing edges with smooth radial visibility paths
+    // around the obstructing node instead of falling back to rectangular S-bends.
+    for (index, stroke, label, label_before) in blocked_crossings {
+        let edge = &tree.graph.edges[index];
+        let from_path = tree.paths.get(&edge.from)?;
+        let to_path = tree.paths.get(&edge.to)?;
+        let ru = scene.placed_at(from_path)?.rect;
+        let rv = scene.placed_at(to_path)?.rect;
+        let obstacles = obstacles_for(from_path, to_path);
+        if let Some(mut points) = radial::visibility_ray(ru, rv, &obstacles, &placed_rays, 4.0) {
+            for (id, at_start) in [(&edge.from, true), (&edge.to, false)] {
+                let end = scene.placed_at(tree.paths.get(id)?)?;
+                if let Some(outline) = end.item.kind.outline(end.rect) {
+                    shape::clip(&mut points, &outline, at_start);
+                }
+            }
+            for seg in points.windows(2) {
+                placed_rays.push((seg[0], seg[1]));
+            }
+            let label_at =
+                radial::label_along_path(&points, (label.width, label.height), label_before);
+            scene.edges.push(PlacedEdge {
+                points,
+                label,
+                label_at,
+                label_before,
+                look: Look {
+                    edge: index,
+                    stroke,
+                    caps: caps(edge),
+                },
+            });
+        } else {
+            scene.edges.push(PlacedEdge {
+                points: Vec::new(),
+                label: Block::empty(),
+                label_at: (0.0, 0.0),
+                label_before,
+                look: Look {
+                    edge: index,
+                    stroke,
+                    caps: caps(edge),
+                },
+            });
+        }
     }
 
     if !fallback_links.is_empty() {
@@ -585,6 +654,152 @@ flowchart TD
                 svg.contains(link_id),
                 "missing edge {link_id} in radial subgraph SVG: {svg}"
             );
+        }
+    }
+
+    fn link_segments(svg: &str, id: &str) -> Vec<((f32, f32), (f32, f32))> {
+        let needle = format!(r#"id="{id}""#);
+        let at = svg
+            .find(&needle)
+            .unwrap_or_else(|| panic!("missing {id} in {svg}"));
+        let close = svg[at..].find("</g>").unwrap() + at;
+        let group = &svg[at..close];
+        if let Some(p_at) = group.find("points=\"") {
+            let body = group[p_at + "points=\"".len()..].split('"').next().unwrap();
+            let pts: Vec<(f32, f32)> = body
+                .split_whitespace()
+                .filter_map(|pair| {
+                    let (x, y) = pair.split_once(',')?;
+                    Some((x.parse().ok()?, y.parse().ok()?))
+                })
+                .collect();
+            return pts.windows(2).map(|w| (w[0], w[1])).collect();
+        }
+        if let Some(d_at) = group.find(" d=\"") {
+            let body = group[d_at + " d=\"".len()..].split('"').next().unwrap();
+            // Extract endpoints and curve endpoints/control points from M/L/C commands.
+            let mut pts: Vec<(f32, f32)> = Vec::new();
+            let mut tokens = body.split_whitespace().peekable();
+            while let Some(tok) = tokens.next() {
+                let parse_pt = |s: &str| -> Option<(f32, f32)> {
+                    let (x, y) = s.split_once(',')?;
+                    Some((x.parse().ok()?, y.parse().ok()?))
+                };
+                if let Some(rest) = tok.strip_prefix('M').or_else(|| tok.strip_prefix('L')) {
+                    if let Some(pt) = parse_pt(rest) {
+                        pts.push(pt);
+                    }
+                } else if let Some(rest) = tok.strip_prefix('C') {
+                    let p1 = parse_pt(rest);
+                    let p2 = tokens.next().and_then(parse_pt);
+                    let p3 = tokens.next().and_then(parse_pt);
+                    if let (Some(a), Some(b), Some(c)) = (p1, p2, p3) {
+                        let p0 = *pts.last().unwrap_or(&a);
+                        for step in 1..=6 {
+                            let t = step as f32 / 6.0;
+                            let u = 1.0 - t;
+                            let x = u * u * u * p0.0
+                                + 3.0 * u * u * t * a.0
+                                + 3.0 * u * t * t * b.0
+                                + t * t * t * c.0;
+                            let y = u * u * u * p0.1
+                                + 3.0 * u * u * t * a.1
+                                + 3.0 * u * t * t * b.1
+                                + t * t * t * c.1;
+                            pts.push((x, y));
+                        }
+                    }
+                }
+            }
+            return pts.windows(2).map(|w| (w[0], w[1])).collect();
+        }
+        panic!("no geometry for {id} in {group}");
+    }
+
+    #[test]
+    fn comms_radial_mesh_center_edges_do_not_cross_and_use_rays() {
+        let source = "\
+---
+title: Comms Mesh
+config:
+  layout: elk.radial
+---
+flowchart TD
+  CoreRouter((\"Core Hub<br/>DTN Router\"))
+  subgraph Ground [Ground Station Network]
+    Goldstone[Station West-14]
+    Madrid[Station East-63]
+    Canberra[Station South-43]
+    Goldstone --> Madrid
+  end
+  subgraph Orbit [Orbital Relay Ring]
+    RelayNorth[Relay-North Polar]
+    RelaySouth[Relay-South Polar]
+    OpticalHub[Stationary Optical]
+    RelayNorth --> OpticalHub
+    RelaySouth --> OpticalHub
+  end
+  subgraph Surface [Surface Sensor Mesh]
+    Habitat[Habitat Core]
+    Rover[Field Rover]
+    Drone[Scout Drone]
+    Seismo[Seismometer Node]
+    Weather[Weather Mast]
+    Habitat --> Rover
+    Rover --> Drone
+  end
+  subgraph AvionicsBus [Onboard Network Bus]
+    FlightComp[TMR Flight Computer]
+    GNC[GNC Controller]
+    Recorder[(4 TB Flight Recorder)]
+    FlightComp --> Recorder
+  end
+  CoreRouter --> Goldstone
+  CoreRouter --> Canberra
+  CoreRouter --> OpticalHub
+  CoreRouter --> Habitat
+  CoreRouter --> Seismo
+  CoreRouter --> Weather
+  CoreRouter --> FlightComp
+  CoreRouter --> GNC
+";
+        let svg = crate::mermaid::render(source).unwrap();
+        let center_links = [
+            "link-CoreRouter-Goldstone",
+            "link-CoreRouter-Canberra",
+            "link-CoreRouter-OpticalHub",
+            "link-CoreRouter-Habitat",
+            "link-CoreRouter-Seismo",
+            "link-CoreRouter-Weather",
+            "link-CoreRouter-FlightComp",
+            "link-CoreRouter-GNC",
+        ];
+        let segs: Vec<_> = center_links
+            .iter()
+            .map(|&id| (id, link_segments(&svg, id)))
+            .collect();
+        let straight = segs.iter().filter(|(_, s)| s.len() == 1).count();
+        assert!(
+            straight >= 7,
+            "expected at least 7 straight rays from center, got {straight}"
+        );
+        for i in 0..segs.len() {
+            for j in (i + 1)..segs.len() {
+                for &(a0, a1) in &segs[i].1 {
+                    for &(b0, b1) in &segs[j].1 {
+                        assert!(
+                            !segments_cross(a0, a1, b0, b1),
+                            "{} crosses {}: {:?}->{:?} vs {:?}->{:?}",
+                            segs[i].0,
+                            segs[j].0,
+                            a0,
+                            a1,
+                            b0,
+                            b1
+                        );
+                    }
+                }
+            }
         }
     }
 }

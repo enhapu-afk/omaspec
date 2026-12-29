@@ -697,3 +697,167 @@ fn attr(svg: &str, key: &str) -> f32 {
         .parse()
         .unwrap()
 }
+
+fn named_polylines(svg: &str) -> Vec<(String, Vec<(f32, f32)>)> {
+    let mut out = Vec::new();
+    let mut rest = svg;
+    while let Some(at) = rest.find("<g class=\"link-") {
+        rest = &rest[at..];
+        let id_start = rest.find("id=\"").map(|i| i + 4);
+        let close = rest.find("</g>").unwrap_or(rest.len());
+        let group = &rest[..close];
+        if let Some(poly_at) = group.find("<polyline ") {
+            let id = id_start
+                .filter(|&s| s < close)
+                .map(|s| group[s..].split('"').next().unwrap_or("").to_owned())
+                .unwrap_or_default();
+            let sub = &group[poly_at..];
+            let pts_at = sub.find("points=\"").unwrap() + "points=\"".len();
+            let body = sub[pts_at..].split('"').next().unwrap();
+            let pts = body
+                .split_whitespace()
+                .filter_map(|pair| {
+                    let (x, y) = pair.split_once(',')?;
+                    Some((x.parse().ok()?, y.parse().ok()?))
+                })
+                .collect();
+            out.push((id, pts));
+        }
+        rest = &rest[close..];
+    }
+    out
+}
+
+fn seg_cuts_rect(a: (f32, f32), b: (f32, f32), (rx, ry, rw, rh): (f32, f32, f32, f32)) -> bool {
+    let left = rx + 0.5;
+    let right = rx + rw - 0.5;
+    let top = ry + 0.5;
+    let bot = ry + rh - 0.5;
+    if (a.1 - b.1).abs() < 0.25 {
+        let y = (a.1 + b.1) * 0.5;
+        y > top && y < bot && a.0.max(b.0) > left && a.0.min(b.0) < right
+    } else if (a.0 - b.0).abs() < 0.25 {
+        let x = (a.0 + b.0) * 0.5;
+        x > left && x < right && a.1.max(b.1) > top && a.1.min(b.1) < bot
+    } else {
+        false
+    }
+}
+
+fn segs_cross(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> bool {
+    let h1 = (a.1 - b.1).abs() < 0.25;
+    let v1 = (a.0 - b.0).abs() < 0.25;
+    let h2 = (c.1 - d.1).abs() < 0.25;
+    let v2 = (c.0 - d.0).abs() < 0.25;
+    if h1 && v2 {
+        c.0 > a.0.min(b.0) + 0.5
+            && c.0 < a.0.max(b.0) - 0.5
+            && a.1 > c.1.min(d.1) + 0.5
+            && a.1 < c.1.max(d.1) - 0.5
+    } else if v1 && h2 {
+        a.0 > c.0.min(d.0) + 0.5
+            && a.0 < c.0.max(d.0) - 0.5
+            && c.1 > a.1.min(b.1) + 0.5
+            && c.1 < a.1.max(b.1) - 0.5
+    } else {
+        false
+    }
+}
+
+#[test]
+fn gnc_control_loop_avoids_all_blocks_and_target_traj_has_zero_crossings() {
+    let body = "\
+title GNC Control Loop
+left to right direction
+in imu_rates
+in star_quat
+in lidar_alt
+in target_traj
+out gimbal_cmd
+out rcs_pulses
+out throttle_pct
+out nav_tlm
+block EKF \"Extended Kalman Filter\" {
+  in imu_rates
+  in star_quat
+  in lidar_alt
+  out state_6dof
+}
+block Guidance \"Powered Explicit Guidance\" {
+  in state_6dof
+  in target_traj
+  out steer_vec
+  out accel_cmd
+}
+block AttitudePID \"Attitude Control Law\" {
+  in state_6dof
+  in steer_vec
+  out torque_cmd
+}
+block ThrottleLaw \"Descent Throttle Law\" {
+  in accel_cmd
+  in lidar_alt
+  out thrust_req
+}
+block Mixer \"Actuator Mixer\" {
+  in torque_cmd
+  in thrust_req
+  out gimbal_cmd
+  out rcs_pulses
+  out throttle_pct
+}
+imu_rates -> EKF.imu_rates
+star_quat -> EKF.star_quat
+lidar_alt -> EKF.lidar_alt
+target_traj -> Guidance.target_traj
+EKF.state_6dof -> Guidance.state_6dof
+EKF.state_6dof -> AttitudePID.state_6dof
+EKF.state_6dof -> nav_tlm
+Guidance.steer_vec -> AttitudePID.steer_vec
+Guidance.accel_cmd -> ThrottleLaw.accel_cmd
+lidar_alt -> ThrottleLaw.lidar_alt
+AttitudePID.torque_cmd -> Mixer.torque_cmd
+ThrottleLaw.thrust_req -> Mixer.thrust_req
+Mixer.gimbal_cmd -> gimbal_cmd
+Mixer.rcs_pulses -> rcs_pulses
+Mixer.throttle_pct -> throttle_pct
+";
+    let svg = drawn(body).unwrap();
+    let rects = svg_rects(&svg);
+    assert_eq!(rects.len(), 5, "expected 5 block rects: {svg}");
+    let wires = named_polylines(&svg);
+    assert_eq!(wires.len(), 15, "expected 15 wires: {svg}");
+    for (id, pts) in &wires {
+        for seg in pts.windows(2) {
+            for &rect in &rects {
+                assert!(
+                    !seg_cuts_rect(seg[0], seg[1], rect),
+                    "wire {id} segment {:?}->{:?} cuts block rect {rect:?}",
+                    seg[0],
+                    seg[1]
+                );
+            }
+        }
+    }
+    let (_, target_pts) = wires
+        .iter()
+        .find(|(id, _)| id.contains("target_traj"))
+        .expect("target_traj wire");
+    for (other_id, other_pts) in &wires {
+        if other_id.contains("target_traj") {
+            continue;
+        }
+        for s1 in target_pts.windows(2) {
+            for s2 in other_pts.windows(2) {
+                assert!(
+                    !segs_cross(s1[0], s1[1], s2[0], s2[1]),
+                    "target_traj crosses {other_id}: {:?}->{:?} vs {:?}->{:?}",
+                    s1[0],
+                    s1[1],
+                    s2[0],
+                    s2[1]
+                );
+            }
+        }
+    }
+}

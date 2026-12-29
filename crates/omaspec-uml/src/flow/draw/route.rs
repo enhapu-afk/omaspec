@@ -379,72 +379,126 @@ pub(super) fn branch_point(spine: Option<f32>, points: &[(f32, f32)]) -> Option<
     }
 }
 
-/// The polyline from `from` to `to`, and the gutter offset after it.
-/// A forward wire bends in the gap. A wire that would cut another block,
-/// or that runs backwards, uses the gutter above the diagram. A wire
-/// between two ports of one block loops over that block.
-pub(super) fn route(
-    from: (f32, f32),
-    to: (f32, f32),
-    (from_i, to_i): (usize, usize),
-    rects: &[graph::Rect],
-    bump: f32,
-    (lane, lanes, spine): (usize, usize, Option<f32>),
-    (gutter, gutter_n): (f32, f32),
-) -> (Vec<(f32, f32)>, f32) {
-    if from_i == to_i && from_i != BOUNDARY {
-        let rect = rects[from_i];
-        let right = rect.x + rect.w + FORK + bump;
-        let left = rect.x - FORK - bump;
-        let y = rect.y - 16.0 - bump;
-        return (
-            vec![
-                from,
-                (right, from.1),
-                (right, y),
-                (left, y),
-                (left, to.1),
-                to,
-            ],
-            gutter_n,
-        );
+/// Pulls any top-level input boundary whose only targets lie two or more
+/// columns to the right into the column just before its earliest target
+/// (right-aligned to that column's right edge, symmetric with early outputs
+/// that sit in the column after their source). This keeps skip-inputs out of
+/// earlier columns' wires and avoids avoidable crossings.
+pub(super) fn pull_skip_inputs(diagram: &Diagram, placed: &mut [Placed]) {
+    let n_in = diagram.inputs.len();
+    if n_in == 0 || placed.len() <= n_in {
+        return;
     }
-    if to.0 > from.0 + FORK {
-        let gap_left = from.0 + 6.0;
-        let gap_right = to.0 - 6.0;
-        if gap_right > gap_left {
-            // A fan-out shares one vertical, so every branch leaves one stem.
-            // Several wires between the same two blocks take separate lanes.
-            let mid = if let Some(spine) = spine {
-                spine.clamp(gap_left, gap_right)
-            } else if lanes <= 1 {
-                ((from.0 + to.0) / 2.0 + bump).clamp(gap_left, gap_right)
-            } else {
-                let span = gap_right - gap_left;
-                gap_left + span * (lane as f32 + 0.5) / lanes as f32
-            };
-            if !vertical_hits(mid, from.1, to.1, rects, from_i, to_i) {
-                // A level wire is one segment. A midpoint would split it, and
-                // the label would sit on the longer piece, against the source.
-                if (from.1 - to.1).abs() < 0.5 {
-                    return (vec![from, to], gutter_n);
-                }
-                return (vec![from, (mid, from.1), (mid, to.1), to], gutter_n);
-            }
+    let cols = columns_of(placed);
+    if cols.len() < 3 {
+        return;
+    }
+    let mut col_of = vec![0usize; placed.len()];
+    for (ci, (_, _, members)) in cols.iter().enumerate() {
+        for &m in members {
+            col_of[m] = ci;
         }
     }
-    let y = gutter - gutter_n - bump;
-    (
-        vec![
-            from,
-            (from.0 + 12.0, from.1),
-            (from.0 + 12.0, y),
-            (to.0 - 12.0, y),
-            (to.0 - 12.0, to.1),
-            to,
-        ],
-        gutter_n + FORK,
-    )
+    let mut col_members: Vec<Vec<usize>> = cols.iter().map(|(_, _, m)| m.clone()).collect();
+    for i in 0..n_in {
+        if col_of[i] != 0 {
+            continue;
+        }
+        let mut min_target_col = usize::MAX;
+        let mut target_ys = Vec::new();
+        for wire in &diagram.wires {
+            if node_index(diagram, &wire.from) == i {
+                let to_i = node_index(diagram, &wire.to);
+                min_target_col = min_target_col.min(col_of[to_i]);
+                target_ys.push(pin(diagram, placed, &wire.to, false).1);
+            }
+        }
+        if target_ys.is_empty() || min_target_col < 2 || min_target_col == usize::MAX {
+            continue;
+        }
+        let dst_col = min_target_col - 1;
+        let new_x = cols[dst_col].1 - placed[i].rect.w;
+        if new_x < cols[dst_col - 1].1 + 16.0 {
+            continue;
+        }
+        let avg_y = target_ys.iter().sum::<f32>() / target_ys.len() as f32;
+        let h = placed[i].rect.h;
+        let want_y = avg_y - h / 2.0;
+        let mut occupied: Vec<(f32, f32)> = col_members[dst_col]
+            .iter()
+            .filter(|&&m| m != i)
+            .map(|&m| (placed[m].rect.y, placed[m].rect.y + placed[m].rect.h))
+            .collect();
+        occupied.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let gap = 14.0;
+        let mut candidates = Vec::new();
+        if !occupied
+            .iter()
+            .any(|&(top, bot)| want_y < bot + gap && want_y + h > top - gap)
+        {
+            candidates.push(want_y);
+        }
+        if let Some(&(first_top, _)) = occupied.first() {
+            candidates.push(first_top - gap - h);
+        }
+        if let Some(&(_, last_bot)) = occupied.last() {
+            candidates.push(last_bot + gap);
+        }
+        for pair in occupied.windows(2) {
+            let low = pair[0].1 + gap;
+            let high = pair[1].0 - gap - h;
+            if high >= low {
+                candidates.push(want_y.clamp(low, high));
+            }
+        }
+        let Some(&best_y) = candidates
+            .iter()
+            .min_by(|a, b| (*a - want_y).abs().total_cmp(&(*b - want_y).abs()))
+        else {
+            continue;
+        };
+        placed[i].rect.x = new_x;
+        placed[i].rect.y = best_y;
+        col_members[0].retain(|&m| m != i);
+        col_members[dst_col].push(i);
+        col_of[i] = dst_col;
+    }
+}
+
+fn columns_of(placed: &[Placed]) -> Vec<(f32, f32, Vec<usize>)> {
+    let n = placed.len();
+    let mut used = vec![false; n];
+    let mut cols = Vec::new();
+    for start in 0..n {
+        if used[start] {
+            continue;
+        }
+        let mut group = vec![start];
+        used[start] = true;
+        let mut left = placed[start].rect.x;
+        let mut right = placed[start].rect.x + placed[start].rect.w;
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for other in 0..n {
+                if used[other] {
+                    continue;
+                }
+                let ol = placed[other].rect.x;
+                let or = ol + placed[other].rect.w;
+                if ol < right + 1.0 && left < or + 1.0 {
+                    used[other] = true;
+                    group.push(other);
+                    left = left.min(ol);
+                    right = right.max(or);
+                    grew = true;
+                }
+            }
+        }
+        cols.push((left, right, group));
+    }
+    cols.sort_by(|a, b| a.0.total_cmp(&b.0));
+    cols
 }
 
 fn vertical_hits(

@@ -11,7 +11,8 @@
 //! - Disconnected components are packed side by side with generous spacing so
 //!   separate parts never overlap.
 
-use std::collections::VecDeque;
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, VecDeque};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::{Rect, Spacing};
@@ -525,6 +526,359 @@ pub fn label_along(
     }
     let offset = (nx.abs() * w + ny.abs() * h) * 0.5 + 4.0;
     (mx + nx * offset - w * 0.5, my + ny * offset - h * 0.5)
+}
+
+/// Top-left position for a label placed beside the longest segment of `points`.
+pub fn label_along_path(
+    points: &[(f32, f32)],
+    label: (f32, f32),
+    before: Option<bool>,
+) -> (f32, f32) {
+    if points.len() < 2 {
+        return points.first().copied().unwrap_or((0.0, 0.0));
+    }
+    let best = points
+        .windows(2)
+        .max_by(|a, b| {
+            let la = (a[1].0 - a[0].0).hypot(a[1].1 - a[0].1);
+            let lb = (b[1].0 - b[0].0).hypot(b[1].1 - b[0].1);
+            la.total_cmp(&lb)
+        })
+        .unwrap();
+    label_along(best[0], best[1], label, before)
+}
+
+/// Proper intersection test between two line segments (ignoring shared
+/// endpoints within 1 px).
+pub fn segments_cross(a0: (f32, f32), a1: (f32, f32), b0: (f32, f32), b1: (f32, f32)) -> bool {
+    let shared = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1) < 1.0;
+    if shared(a0, b0) || shared(a0, b1) || shared(a1, b0) || shared(a1, b1) {
+        return false;
+    }
+    let cross = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    let d1 = cross(a0, a1, b0);
+    let d2 = cross(a0, a1, b1);
+    let d3 = cross(b0, b1, a0);
+    let d4 = cross(b0, b1, a1);
+    ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
+        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+}
+
+type Segment = ((f32, f32), (f32, f32));
+type RayCandidate = (f32, (f32, f32), (f32, f32));
+
+fn count_crossings(a: (f32, f32), b: (f32, f32), existing: &[Segment]) -> usize {
+    existing
+        .iter()
+        .filter(|&&(c, d)| segments_cross(a, b, c, d))
+        .count()
+}
+
+/// True when the segment `a`–`b` passes through the strict interior of `r`
+/// (inset by 0.5 px so touching an endpoint on the border is allowed).
+fn cuts_interior(a: (f32, f32), b: (f32, f32), r: Rect) -> bool {
+    if r.w <= 1.0 || r.h <= 1.0 {
+        return false;
+    }
+    let inner = Rect {
+        x: r.x + 0.5,
+        y: r.y + 0.5,
+        w: r.w - 1.0,
+        h: r.h - 1.0,
+    };
+    segment_hits_rect(a, b, inner)
+}
+
+fn perimeter_samples(r: Rect) -> Vec<(f32, f32)> {
+    let mut pts = Vec::with_capacity(40);
+    let ix = (r.w * 0.15).min(6.0);
+    let iy = (r.h * 0.15).min(6.0);
+    let steps = 8usize;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let x = (r.x + ix) + ((r.right() - ix) - (r.x + ix)).max(0.0) * t;
+        let y = (r.y + iy) + ((r.bottom() - iy) - (r.y + iy)).max(0.0) * t;
+        pts.push((x, r.y));
+        pts.push((x, r.bottom()));
+        pts.push((r.x, y));
+        pts.push((r.right(), y));
+    }
+    pts
+}
+
+/// Finds the cleanest unobstructed straight radial ray from `ru` (leaving along
+/// a ray from `ru`'s center) to the nearest clear border point of `rv`,
+/// avoiding all `obstacles` (padded by `pad`) and preferring zero crossings
+/// against `existing` segments.
+pub fn direct_ray(
+    ru: Rect,
+    rv: Rect,
+    obstacles: &[Rect],
+    existing: &[Segment],
+    pad: f32,
+) -> Option<((f32, f32), (f32, f32))> {
+    let cu = (ru.x + ru.w * 0.5, ru.y + ru.h * 0.5);
+    let cv = (rv.x + rv.w * 0.5, rv.y + rv.h * 0.5);
+    let p0 = border_point(ru, cv);
+    let p1 = border_point(rv, cu);
+    if segment_clear(p0, p1, obstacles, usize::MAX, usize::MAX, pad)
+        && count_crossings(p0, p1, existing) == 0
+    {
+        return Some((p0, p1));
+    }
+
+    let mut best: Option<RayCandidate> = None;
+    for q in perimeter_samples(rv) {
+        let s = border_point(ru, q);
+        if cuts_interior(s, q, ru) || cuts_interior(s, q, rv) {
+            continue;
+        }
+        if !segment_clear(s, q, obstacles, usize::MAX, usize::MAX, pad) {
+            continue;
+        }
+        let crossings = count_crossings(s, q, existing);
+        let len = (q.0 - s.0).hypot(q.1 - s.1);
+        let off_center = (q.0 - p1.0).hypot(q.1 - p1.1);
+        let score = crossings as f32 * 100_000.0 + len + off_center * 0.15;
+        if best.as_ref().is_none_or(|(b, _, _)| score < *b) {
+            best = Some((score, s, q));
+        }
+    }
+    best.map(|(_, s, q)| (s, q))
+}
+
+/// Finds a smooth radial visibility-graph polyline around blocking obstacles
+/// when no straight ray clears them (e.g. a node seated behind a sibling inside
+/// a subgraph). Prefers 1-bend radial deflections with zero crossings against
+/// `existing`, falling back to multi-bend visibility Dijkstra before callers
+/// resort to orthogonal routing.
+pub fn visibility_ray(
+    ru: Rect,
+    rv: Rect,
+    obstacles: &[Rect],
+    existing: &[Segment],
+    pad: f32,
+) -> Option<Vec<(f32, f32)>> {
+    let clearance = pad + 10.0;
+    let mut waypoints: Vec<(f32, f32)> = Vec::new();
+    for r in obstacles {
+        for pt in [
+            (r.x - clearance, r.y - clearance),
+            (r.right() + clearance, r.y - clearance),
+            (r.x - clearance, r.bottom() + clearance),
+            (r.right() + clearance, r.bottom() + clearance),
+        ] {
+            let inside_any = obstacles.iter().any(|o| {
+                pt.0 > o.x - pad
+                    && pt.0 < o.right() + pad
+                    && pt.1 > o.y - pad
+                    && pt.1 < o.bottom() + pad
+            }) || (pt.0 > ru.x - pad
+                && pt.0 < ru.right() + pad
+                && pt.1 > ru.y - pad
+                && pt.1 < ru.bottom() + pad)
+                || (pt.0 > rv.x - pad
+                    && pt.0 < rv.right() + pad
+                    && pt.1 > rv.y - pad
+                    && pt.1 < rv.bottom() + pad);
+            if !inside_any {
+                waypoints.push(pt);
+            }
+        }
+    }
+
+    // Bound waypoint count before 1-corner and Dijkstra checks so large radial
+    // graphs stay fast.
+    let cu = (ru.x + ru.w * 0.5, ru.y + ru.h * 0.5);
+    let cv = (rv.x + rv.w * 0.5, rv.y + rv.h * 0.5);
+    waypoints.sort_by(|a, b| {
+        let da = (a.0 - cu.0).hypot(a.1 - cu.1) + (a.0 - cv.0).hypot(a.1 - cv.1);
+        let db = (b.0 - cu.0).hypot(b.1 - cu.1) + (b.0 - cv.0).hypot(b.1 - cv.1);
+        da.total_cmp(&db)
+    });
+    waypoints.truncate(64);
+
+    let targets = {
+        let mut t = vec![border_point(rv, cu)];
+        t.extend([
+            (rv.x + rv.w * 0.5, rv.y),
+            (rv.x + rv.w * 0.5, rv.bottom()),
+            (rv.x, rv.y + rv.h * 0.5),
+            (rv.right(), rv.y + rv.h * 0.5),
+        ]);
+        t
+    };
+
+    // Fast path: 1-corner radial deflection `[p0, w, p1]`.
+    let mut best_one: Option<(f32, Vec<(f32, f32)>)> = None;
+    for &w in &waypoints {
+        let p0 = border_point(ru, w);
+        if cuts_interior(p0, w, ru)
+            || cuts_interior(p0, w, rv)
+            || !segment_clear(p0, w, obstacles, usize::MAX, usize::MAX, pad)
+        {
+            continue;
+        }
+        let c1 = count_crossings(p0, w, existing);
+        let d1 = (w.0 - p0.0).hypot(w.1 - p0.1);
+        let p1_auto = border_point(rv, w);
+        for &p1 in std::iter::once(&p1_auto).chain(targets.iter()) {
+            if cuts_interior(w, p1, ru)
+                || cuts_interior(w, p1, rv)
+                || !segment_clear(w, p1, obstacles, usize::MAX, usize::MAX, pad)
+            {
+                continue;
+            }
+            let c2 = count_crossings(w, p1, existing);
+            let d2 = (p1.0 - w.0).hypot(p1.1 - w.1);
+            let score = (c1 + c2) as f32 * 100_000.0 + d1 + d2;
+            if best_one.as_ref().is_none_or(|(b, _)| score < *b) {
+                best_one = Some((score, vec![p0, w, p1]));
+            }
+        }
+    }
+    if let Some((score, pts)) = &best_one
+        && *score < 100_000.0
+    {
+        return Some(pts.clone());
+    }
+
+    // General multi-corner visibility graph Dijkstra (capped to nearest 48 waypoints).
+    waypoints.truncate(48);
+
+    let n_wp = waypoints.len();
+    let start_id = n_wp;
+    let goal_id = n_wp + 1;
+    let total = n_wp + 2;
+
+    #[derive(Clone, Copy)]
+    struct State {
+        cost: f32,
+        node: usize,
+    }
+    impl PartialEq for State {
+        fn eq(&self, other: &Self) -> bool {
+            self.cost.to_bits() == other.cost.to_bits()
+        }
+    }
+    impl Eq for State {}
+    impl Ord for State {
+        fn cmp(&self, other: &Self) -> Ordering {
+            other.cost.total_cmp(&self.cost)
+        }
+    }
+    impl PartialOrd for State {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+
+    let mut dist = vec![f32::INFINITY; total];
+    let mut prev: Vec<Option<usize>> = vec![None; total];
+    let mut heap = BinaryHeap::new();
+    dist[start_id] = 0.0;
+    heap.push(State {
+        cost: 0.0,
+        node: start_id,
+    });
+
+    while let Some(State { cost, node }) = heap.pop() {
+        if cost > dist[node] + 0.01 {
+            continue;
+        }
+        if node == goal_id {
+            break;
+        }
+        if node == start_id {
+            for (wi, &w) in waypoints.iter().enumerate() {
+                let p0 = border_point(ru, w);
+                if cuts_interior(p0, w, ru)
+                    || cuts_interior(p0, w, rv)
+                    || !segment_clear(p0, w, obstacles, usize::MAX, usize::MAX, pad)
+                {
+                    continue;
+                }
+                let c = count_crossings(p0, w, existing) as f32 * 100_000.0
+                    + (w.0 - p0.0).hypot(w.1 - p0.1)
+                    + 25.0;
+                if c < dist[wi] {
+                    dist[wi] = c;
+                    prev[wi] = Some(start_id);
+                    heap.push(State { cost: c, node: wi });
+                }
+            }
+        } else {
+            let p = waypoints[node];
+            // Direct edge to rv border.
+            let p1 = border_point(rv, p);
+            if !cuts_interior(p, p1, ru)
+                && !cuts_interior(p, p1, rv)
+                && segment_clear(p, p1, obstacles, usize::MAX, usize::MAX, pad)
+            {
+                let nc = cost
+                    + count_crossings(p, p1, existing) as f32 * 100_000.0
+                    + (p1.0 - p.0).hypot(p1.1 - p.1);
+                if nc < dist[goal_id] {
+                    dist[goal_id] = nc;
+                    prev[goal_id] = Some(node);
+                    heap.push(State {
+                        cost: nc,
+                        node: goal_id,
+                    });
+                }
+            }
+            for (wi, &q) in waypoints.iter().enumerate() {
+                if wi == node {
+                    continue;
+                }
+                if cuts_interior(p, q, ru)
+                    || cuts_interior(p, q, rv)
+                    || !segment_clear(p, q, obstacles, usize::MAX, usize::MAX, pad)
+                {
+                    continue;
+                }
+                let nc = cost
+                    + count_crossings(p, q, existing) as f32 * 100_000.0
+                    + (q.0 - p.0).hypot(q.1 - p.1)
+                    + 25.0;
+                if nc < dist[wi] {
+                    dist[wi] = nc;
+                    prev[wi] = Some(node);
+                    heap.push(State { cost: nc, node: wi });
+                }
+            }
+        }
+    }
+
+    let dijkstra_path = prev[goal_id].and_then(|mut cur| {
+        let mut chain = Vec::new();
+        while cur != start_id {
+            chain.push(waypoints[cur]);
+            cur = prev[cur]?;
+        }
+        chain.reverse();
+        let first = *chain.first()?;
+        let last = *chain.last()?;
+        let mut out = Vec::with_capacity(chain.len() + 2);
+        out.push(border_point(ru, first));
+        out.extend(chain);
+        out.push(border_point(rv, last));
+        Some((dist[goal_id], out))
+    });
+    match (dijkstra_path, best_one) {
+        (Some((d_cost, d_pts)), Some((o_cost, o_pts))) => {
+            if o_cost <= d_cost {
+                Some(o_pts)
+            } else {
+                Some(d_pts)
+            }
+        }
+        (Some((_, d_pts)), None) => Some(d_pts),
+        (None, Some((_, o_pts))) => Some(o_pts),
+        (None, None) => None,
+    }
 }
 
 #[cfg(test)]

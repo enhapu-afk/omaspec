@@ -11,14 +11,16 @@ use crate::graph::{self, Direction, Edge, Node};
 use crate::svg::{Align, Canvas, Layer, Stroke};
 use crate::text::{self, Family, Font};
 
+mod channel;
 mod route;
 #[cfg(test)]
 mod tests;
 
+use channel::{WireSpec, route_all};
 use route::{
     align_children, align_left_edges, align_left_edges_at, align_placed, branch_point, fan_spines,
-    hop_paths, lane_of, longest_horizontal, paint_head, paint_junction, route, shaft_and_head,
-    simplify, snap_frame_dots,
+    hop_paths, lane_of, longest_horizontal, paint_head, paint_junction, pull_skip_inputs,
+    shaft_and_head, snap_frame_dots,
 };
 const MARGIN: f32 = 10.0;
 const PAD_X: f32 = 14.0;
@@ -189,6 +191,7 @@ fn paint(
 
     align_left_edges(&mut placed);
     align_placed(diagram, &mut placed);
+    pull_skip_inputs(diagram, &mut placed);
     let rects: Vec<graph::Rect> = placed.iter().map(|p| p.rect).collect();
     let spines = fan_spines(diagram.wires.len(), &rects, |index| {
         let wire = &diagram.wires[index];
@@ -198,26 +201,55 @@ fn paint(
             node_index(diagram, &wire.from),
         )
     });
-    let scene = Scene {
-        diagram,
-        placed: &placed,
-        rects: &rects,
-        spines: &spines,
-        gutter: rects.iter().map(|r| r.y).fold(f32::INFINITY, f32::min) - GUTTER,
-    };
-    let mut gutter_n = 0.0;
-    let mut paths = Vec::new();
-    for (index, wire) in diagram.wires.iter().enumerate() {
-        let (points, next) = wire_points(&scene, wire, index, gutter_n)?;
-        gutter_n = next;
-        let junction = branch_point(spines[index], &points);
-        paths.push(WirePath {
-            points,
-            label: wire.label.clone(),
-            line: wire.line,
-            junction,
-        });
-    }
+    let gutter = rects.iter().map(|r| r.y).fold(f32::INFINITY, f32::min) - GUTTER;
+    let specs: Vec<WireSpec> = diagram
+        .wires
+        .iter()
+        .enumerate()
+        .map(|(index, wire)| {
+            let from_i = node_index(diagram, &wire.from);
+            let to_i = node_index(diagram, &wire.to);
+            let from = pin(diagram, &placed, &wire.from, true);
+            let to = pin(diagram, &placed, &wire.to, false);
+            let bump = diagram.wires[..index]
+                .iter()
+                .filter(|other| other.from == wire.from)
+                .count() as f32
+                * FORK;
+            let lane = lane_of(&diagram.wires, index, (from_i, to_i), |other| {
+                (
+                    node_index(diagram, &other.from),
+                    node_index(diagram, &other.to),
+                )
+            });
+            WireSpec {
+                from,
+                to,
+                from_i,
+                to_i,
+                bump,
+                lane: lane.0,
+                lanes: lane.1,
+                spine: spines[index],
+            }
+        })
+        .collect();
+    let routed = route_all(&specs, &rects, gutter);
+    let mut paths: Vec<WirePath> = diagram
+        .wires
+        .iter()
+        .zip(routed)
+        .enumerate()
+        .map(|(index, (wire, points))| {
+            let junction = branch_point(spines[index], &points);
+            WirePath {
+                points,
+                label: wire.label.clone(),
+                line: wire.line,
+                junction,
+            }
+        })
+        .collect();
     // A wire over the top would otherwise run through the title, which
     // occupies everything above `top`.
     let min_y = paths
@@ -299,15 +331,6 @@ fn paint(
         })?;
     }
     Ok(())
-}
-
-struct Scene<'a> {
-    diagram: &'a Diagram,
-    placed: &'a [Placed],
-    rects: &'a [graph::Rect],
-    /// One shared bend x per wire that leaves a fanned output. `None` otherwise.
-    spines: &'a [Option<f32>],
-    gutter: f32,
 }
 
 struct Measured {
@@ -500,45 +523,56 @@ fn measure_subsystem(block: &Block, skin: &Skin, family: Family) -> Result<Block
             end_index(&block.blocks, &wire.from),
         )
     });
-    let mut gutter_n = 0.0;
-    let mut wires = Vec::new();
-    for (index, wire) in block.wires.iter().enumerate() {
-        let from = inner_pin(block, &children, &input_at, &output_at, &wire.from, true);
-        let to = inner_pin(block, &children, &input_at, &output_at, &wire.to, false);
-        let bump = block.wires[..index]
-            .iter()
-            .filter(|other| other.from == wire.from)
-            .count() as f32
-            * FORK;
-        let ends = (
-            end_index(&block.blocks, &wire.from),
-            end_index(&block.blocks, &wire.to),
-        );
-        let lane = lane_of(&block.wires, index, ends, |wire| {
-            (
+    let specs: Vec<WireSpec> = block
+        .wires
+        .iter()
+        .enumerate()
+        .map(|(index, wire)| {
+            let from = inner_pin(block, &children, &input_at, &output_at, &wire.from, true);
+            let to = inner_pin(block, &children, &input_at, &output_at, &wire.to, false);
+            let bump = block.wires[..index]
+                .iter()
+                .filter(|other| other.from == wire.from)
+                .count() as f32
+                * FORK;
+            let ends = (
                 end_index(&block.blocks, &wire.from),
                 end_index(&block.blocks, &wire.to),
-            )
-        });
-        let (points, next) = route(
-            from,
-            to,
-            ends,
-            &rects,
-            bump,
-            (lane.0, lane.1, spines[index]),
-            (gutter, gutter_n),
-        );
-        gutter_n = next;
-        let points = simplify(points);
-        let junction = branch_point(spines[index], &points);
-        wires.push(WirePath {
-            points,
-            label: wire.label.clone(),
-            line: wire.line,
-            junction,
-        });
-    }
+            );
+            let lane = lane_of(&block.wires, index, ends, |other| {
+                (
+                    end_index(&block.blocks, &other.from),
+                    end_index(&block.blocks, &other.to),
+                )
+            });
+            WireSpec {
+                from,
+                to,
+                from_i: ends.0,
+                to_i: ends.1,
+                bump,
+                lane: lane.0,
+                lanes: lane.1,
+                spine: spines[index],
+            }
+        })
+        .collect();
+    let routed = route_all(&specs, &rects, gutter);
+    let mut wires: Vec<WirePath> = block
+        .wires
+        .iter()
+        .zip(routed)
+        .enumerate()
+        .map(|(index, (wire, points))| {
+            let junction = branch_point(spines[index], &points);
+            WirePath {
+                points,
+                label: wire.label.clone(),
+                line: wire.line,
+                junction,
+            }
+        })
+        .collect();
     // Keep every wire below the block's name.
     let mut min_x = 0.0_f32;
     let mut min_y = band;
@@ -994,40 +1028,6 @@ fn centers_at(n: usize, rows: usize, top: f32, pitch: f32) -> Vec<f32> {
     (0..n)
         .map(|i| top + offset + (i as f32 + 0.5) * pitch)
         .collect()
-}
-
-/// One wire's polyline, and the gutter offset after it.
-fn wire_points(
-    scene: &Scene<'_>,
-    wire: &Wire,
-    index: usize,
-    gutter_n: f32,
-) -> Result<(Vec<(f32, f32)>, f32), Declined> {
-    let from_i = node_index(scene.diagram, &wire.from);
-    let to_i = node_index(scene.diagram, &wire.to);
-    let from = pin(scene.diagram, scene.placed, &wire.from, true);
-    let to = pin(scene.diagram, scene.placed, &wire.to, false);
-    let bump = scene.diagram.wires[..index]
-        .iter()
-        .filter(|other| other.from == wire.from)
-        .count() as f32
-        * FORK;
-    let lane = lane_of(&scene.diagram.wires, index, (from_i, to_i), |wire| {
-        (
-            node_index(scene.diagram, &wire.from),
-            node_index(scene.diagram, &wire.to),
-        )
-    });
-    let (points, gutter_n) = route(
-        from,
-        to,
-        (from_i, to_i),
-        scene.rects,
-        bump,
-        (lane.0, lane.1, scene.spines[index]),
-        (scene.gutter, gutter_n),
-    );
-    Ok((simplify(points), gutter_n))
 }
 
 fn paint_path(
