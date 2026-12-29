@@ -7421,3 +7421,43 @@ was open.
       and tick labels (REQ-243), and auto-map reversed `h-axis`/`v-axis` with a
       new `swapped-axes` lint rule and autofix (`plot/{mod,read,draw}.rs`,
       `omaspec-core/src/lint.rs`, REQ-244).
+- [x] Mermaid `theme: base` contrast & `themeVariables` faint-color lint
+      (REQ-245, Mermaid #9565, 2026-12-29): `contrast_text` in
+      `omaspec-render/src/mermaid.rs` keeps node labels on dark `primaryColor`
+      light while choosing WCAG AA (≥ 4.5:1) ink for subgraph/swimlane titles,
+      diagram titles, boxless text nodes, edge-label pills, Gantt sections,
+      class namespaces, sequence headers/actors, mind-map titles, and state
+      labels (`layered/`, `gantt.rs`, `class.rs`, `state.rs`, `sequence.rs`,
+      `mindmap.rs`), preserving native rendering when `background` is
+      `transparent`. `omaspec-core/src/faint.rs` reuses `settings::front` and
+      `settings::init` (with JSON5 comment-aware nesting guards) to warn on
+      faint `themeVariables` pairs across YAML front matter, fences, and
+      `%%{init}%%` directives without false positives on valid `theme: dark`
+      configurations.
+- [x] Native Mermaid `ishikawa` / `ishikawa-beta` fishbone diagrams (REQ-246,
+      Mermaid #9578, 2026-12-29): new `omaspec-uml/src/ishikawa/` engine
+      (`mod.rs`, `read.rs`, `layout.rs`, `draw.rs`) and `NATIVE` entry in
+      `omaspec-render/src/mermaid/ishikawa.rs` render indentation-driven
+      cause-and-effect fishbone diagrams natively with wrapped multi-line
+      labels, deep nested sub-cause trees, and exact 2D rib clearance so long
+      causes never overlap. Integrated into `mermaid_head`, `lang`, `kind`,
+      indentation-preserving `format`, `lint`, `ids` (`data-source-line`),
+      `sketch` (`look: handDrawn`), and `robust` stack-safety tests.
+- [x] Nested PlantUML `<<part>>` undirected ports & `skinparam wrapWidth`
+      (REQ-247, PlantUML #3180, 2026-12-29): `Shape::Port` attaches to the
+      facing border on any side (including horizontal sibling ports and
+      `left to right direction` packages) with wires anchored to port square
+      centers regardless of port-name length; `enclose_port_names` in
+      `structure/draw/ports.rs` expands enclosing composite frames clear of
+      siblings, notes, attached wires, and locked parent walls so long internal
+      port labels stay inside their frame; and `skinparam wrapWidth` (`0` to
+      disable) wraps element labels, attached notes, and link notes while
+      preserving Creole tags, URLs, literal `\n` escapes, and single-line
+      `Tied::span` (`text.rs`, `common.rs`, `structure/skin.rs`,
+      `structure/draw/{measure,open,link_note,radial}.rs`).
+- [x] ISO 8601 timestamps in PlantUML `@startchart` (REQ-248, PlantUML #3184,
+      2026-12-29): `plot/date.rs` and `plot/read.rs` extend REQ-232 to full
+      timestamps (`YYYY-MM-DD[T| ]HH:MM[:SS[.fff]][Z|±HH:MM|±HHMM]`) with
+      chronological placement, sub-day ranges and clean second/minute/hour
+      ticks, quoted timestamp ranges, explicit timestamp `ticks [...]`,
+      sub-day `spacing`, and bulleted `* TIMESTAMP : value` points.

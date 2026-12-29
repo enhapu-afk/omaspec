@@ -453,7 +453,13 @@ straight departure stems for ArchiMate hollow-triangle arrows, horizontal
 `@startchart` annotation placement (REQ-242), `\n` category breaks (REQ-243),
 automatic axis mapping plus `swapped-axes` lint and autofix (REQ-244),
 project-map arrival comb bundling, and faster interactive zooming via viewport
-culling and raster hysteresis.
+culling and raster hysteresis. 1.11.0 followed on 2026-12-29 with WCAG AA text
+contrast under Mermaid's `theme: base` with light `primaryTextColor` plus
+`faint-color` linting for `themeVariables` (REQ-245), native Mermaid `ishikawa`
+/ `ishikawa-beta` fishbone diagrams with 2D non-overlapping cause and sub-cause
+layout (REQ-246), native nested PlantUML `<<part>>` undirected ports with
+container frame enclosure and `skinparam wrapWidth` (REQ-247), and full ISO
+8601 timestamp support with sub-day ticks in PlantUML `@startchart` (REQ-248).
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.8.0 with their checksums and

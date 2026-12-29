@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.10.0: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.11.0: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,29 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.11.0
+
+- **Native Mermaid `ishikawa` / `ishikawa-beta` fishbone diagrams (REQ-246).**
+  Draw indentation-driven cause-and-effect diagrams natively with wrapped
+  multi-line causes, nested sub-cause trees, `look: handDrawn`, and exact 2D
+  rib clearance so long causes never overlap (avoiding Mermaid #9578).
+- **Readable contrast under Mermaid `theme: base` & `themeVariables` lint
+  (REQ-245).** With a dark `primaryColor` and light `primaryTextColor`, node
+  text stays light while subgraph/swimlane titles, Gantt sections, class
+  namespaces, sequence headers, and edge labels automatically keep WCAG AA
+  contrast against their true background (avoiding Mermaid #9565), and
+  `omaspec lint` warns on faint `themeVariables` pairs.
+- **Nested PlantUML `<<part>>` ports & `skinparam wrapWidth` (REQ-247).**
+  Undirected `port` declarations attach cleanly to whichever border their wire
+  crosses with endpoints anchored to port square centers regardless of
+  port-name length (avoiding PlantUML #3180), enclosing frames expand around
+  long internal port labels, and `skinparam wrapWidth` wraps labels and notes
+  natively.
+- **ISO 8601 timestamps in `@startchart` (REQ-248).** Plot full timestamps
+  (`2026-12-28T07:20:47`, fractional seconds, and timezone offsets)
+  chronologically on `h-axis` with automatic sub-day ticks, explicit timestamp
+  ranges/ticks, and bulleted `* TIMESTAMP : value` points (PlantUML #3184).
 
 ## New in 1.10.0
 
