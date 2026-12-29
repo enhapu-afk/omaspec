@@ -29,7 +29,11 @@ pub(super) fn title(
     line: Option<usize>,
     family: Family,
 ) {
-    let font = Font::new(palette.size * crate::mermaid::TITLE_SCALE, palette.text).bold();
+    let font = Font::new(
+        palette.size * crate::mermaid::TITLE_SCALE,
+        palette.page_text,
+    )
+    .bold();
     let block = super::label::measure(title, font, family, None);
     let (left, right) = canvas.width_span();
     let at = (
@@ -294,8 +298,23 @@ fn edge_words(canvas: &mut Canvas, scene: &Scene, edge: &super::PlacedEdge, grou
     // its label may sit in a subgraph inside it.
     let (x, y) = edge.label_at;
     let center = (x + edge.label.width / 2.0, y + edge.label.height / 2.0);
-    let ground = ground_at(scene, center, ground);
-    if ground.is_some() {
+    let frame_ground = ground_at(scene, center, ground);
+    let pill = match (frame_ground, ground) {
+        (Some(fill), Some(page))
+            if edge
+                .label
+                .lines
+                .first()
+                .and_then(|l| l.runs.first())
+                .is_some_and(|p| {
+                    p.style.color.contrast(fill) < 4.5 && p.style.color.contrast(page) >= 4.5
+                }) =>
+        {
+            Some(page)
+        }
+        _ => frame_ground,
+    };
+    if pill.is_some() {
         let bounds = (
             x - LABEL_PAD,
             y - LABEL_PAD,
@@ -304,7 +323,7 @@ fn edge_words(canvas: &mut Canvas, scene: &Scene, edge: &super::PlacedEdge, grou
         );
         // The ground keeps its form, so it still covers the line under the words.
         canvas.plain(|canvas| {
-            canvas.rect(Layer::Front, bounds, 2.0, ground, None);
+            canvas.rect(Layer::Front, bounds, 2.0, pill, None);
         });
     }
     canvas.text(Layer::Front, &edge.label, edge.label_at, Align::Left);

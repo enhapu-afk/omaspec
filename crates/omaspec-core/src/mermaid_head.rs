@@ -49,6 +49,7 @@ const KINDS: &[(&str, &[&str])] = &[
     ("xychart", &["xychart-beta", "xychart"]),
     ("swimlane", &["swimlane-beta"]),
     ("marble", &["marble-beta"]),
+    ("ishikawa", &["ishikawa", "ishikawa-beta"]),
 ];
 
 /// What mmdr makes of a Mermaid diagram's first line.
@@ -385,6 +386,8 @@ mod tests {
             "gitGraph:",
             "C4Context",
             "swimlane-beta LR",
+            "ishikawa",
+            "ishikawa-beta",
         ] {
             assert_eq!(head_of(kind), Head::Kind, "{kind}");
         }

@@ -752,6 +752,7 @@ fn deep_diagrams(depth: usize) -> Vec<(&'static str, Language, String)> {
             format!("zenuml\n{}", nest("A.m() {\n", "B.n()\n", "}\n")),
         ),
         ("kanban", format!("kanban\n{}", indented(" "))),
+        ("ishikawa", format!("ishikawa-beta\n{}", indented(" "))),
         (
             "init",
             format!(

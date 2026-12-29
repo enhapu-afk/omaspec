@@ -36,6 +36,7 @@ pub mod gitgraph;
 pub mod graph;
 pub mod hand;
 mod icons;
+pub mod ishikawa;
 pub mod journey;
 pub mod json;
 pub mod kanban;

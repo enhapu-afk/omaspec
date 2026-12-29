@@ -44,15 +44,45 @@ fn skin_of(theme: &Theme, source: &str) -> Option<Vec<Skinparam>> {
             declared: None,
         });
     };
+    let solid = |value: &str| omaspec_uml::parse_color(value).ok().flatten();
+    let bg = omaspec_uml::parse_color(&theme.background)
+        .ok()?
+        .unwrap_or(omaspec_uml::Color::WHITE);
+    let primary_text = solid(&theme.primary_text_color)?;
+    let fallback_text = solid(&theme.text_color);
+    let page_ink = super::contrast_text(primary_text, fallback_text, bg).to_string();
+    let actor_fill = omaspec_uml::parse_color(&theme.sequence_actor_fill)
+        .ok()?
+        .unwrap_or(bg);
+    let actor_ink = super::contrast_text(primary_text, fallback_text, actor_fill).to_string();
+    let group_fill = omaspec_uml::parse_color(&theme.secondary_color)
+        .ok()?
+        .unwrap_or(bg);
+    let group_ink = super::contrast_text(
+        fallback_text.unwrap_or(primary_text),
+        Some(primary_text),
+        group_fill,
+    )
+    .to_string();
+    let note_fill = omaspec_uml::parse_color(&theme.sequence_note_fill)
+        .ok()?
+        .unwrap_or(bg);
+    let note_ink = super::contrast_text(
+        fallback_text.unwrap_or(primary_text),
+        Some(primary_text),
+        note_fill,
+    )
+    .to_string();
+
     if let Some(name) = font_name(&theme.font_family) {
         add("defaultFontName", &name);
     }
     add("defaultFontSize", &plain_number(theme.font_size));
     add("titleFontSize", &plain_number(super::title_size(theme)));
-    add("defaultFontColor", &theme.primary_text_color);
+    add("defaultFontColor", &page_ink);
     add("backgroundColor", &theme.background);
     add("arrowColor", &theme.line_color);
-    add("arrowFontColor", &theme.text_color);
+    add("arrowFontColor", &page_ink);
     add("sequenceMessageAlignment", "center");
     add("sequenceLifelineBorderColor", &theme.sequence_actor_line);
     add(
@@ -61,8 +91,8 @@ fn skin_of(theme: &Theme, source: &str) -> Option<Vec<Skinparam>> {
     );
     add("sequenceGroupBorderColor", &theme.cluster_border);
     add("sequenceGroupHeaderBackgroundColor", &theme.secondary_color);
-    add("sequenceGroupHeaderFontColor", &theme.text_color);
-    add("sequenceGroupFontColor", &theme.text_color);
+    add("sequenceGroupHeaderFontColor", &group_ink);
+    add("sequenceGroupFontColor", &page_ink);
     for element in [
         "participant",
         "actor",
@@ -80,11 +110,11 @@ fn skin_of(theme: &Theme, source: &str) -> Option<Vec<Skinparam>> {
             &format!("{element}BorderColor"),
             &theme.sequence_actor_border,
         );
-        add(&format!("{element}FontColor"), &theme.primary_text_color);
+        add(&format!("{element}FontColor"), &actor_ink);
     }
     add("noteBackgroundColor", &theme.sequence_note_fill);
     add("noteBorderColor", &theme.sequence_note_border);
-    add("noteFontColor", &theme.text_color);
+    add("noteFontColor", &note_ink);
     if omaspec_core::skin::current(source) == Some(omaspec_core::skin::Pack::Editorial) {
         add("shadowing", "false");
         add("arrowThickness", "1");

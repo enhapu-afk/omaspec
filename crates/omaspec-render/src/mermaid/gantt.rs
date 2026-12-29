@@ -36,9 +36,25 @@ fn skin_of(theme: &Theme) -> Option<Vec<Skinparam>> {
     if let Some(name) = font_name(&theme.font_family) {
         add("defaultFontName", &name);
     }
+    let bg = omaspec_uml::parse_color(&theme.background)
+        .ok()?
+        .unwrap_or(omaspec_uml::Color::WHITE);
+    let primary_text = solid(&theme.primary_text_color)?;
+    let fallback_text = solid(&theme.text_color);
+    let page_ink = crate::mermaid::contrast_text(primary_text, fallback_text, bg);
+    let section_bg = if bg.is_dark() {
+        bg.mix(page_ink, 0.1)
+    } else {
+        Color::hex(0xEEEEEE)
+    };
+    let section_ink = crate::mermaid::contrast_text(primary_text, fallback_text, section_bg);
     add("defaultFontSize", &plain_number(theme.font_size));
     add("titleFontSize", &plain_number(super::title_size(theme)));
-    add("defaultFontColor", &theme.primary_text_color);
+    add("defaultFontColor", &page_ink.to_string());
+    if section_ink != page_ink {
+        add("separatorFontColor", &section_ink.to_string());
+        add("separatorFontSize", &plain_number(theme.font_size));
+    }
     add("backgroundColor", &theme.background);
     add("arrowColor", &theme.line_color);
     for param in &params {
@@ -206,5 +222,37 @@ Ship :milestone, m, 2026-01-06, 0d
                 && !svg.contains("#181818"),
             "{svg}"
         );
+    }
+
+    #[test]
+    fn req_245_base_theme_light_primary_text_keeps_gantt_sections_readable() {
+        let source = "\
+---
+config:
+  theme: base
+  themeVariables:
+    primaryColor: \"#1e3a5f\"
+    primaryTextColor: \"#ffffff\"
+---
+gantt
+  title Release Plan
+  dateFormat YYYY-MM-DD
+  section Core
+  Build :a1, 2026-01-05, 3d
+";
+        let svg = crate::mermaid::render(source).unwrap();
+        // Neither the section name ("Core"), title ("Release Plan"), nor task
+        // name ("Build") may be drawn white-on-light.
+        for needle in [">Core<", ">Release Plan<", ">Build<"] {
+            let at = svg
+                .find(needle)
+                .unwrap_or_else(|| panic!("missing {needle}"));
+            let open = svg[..at].rfind("<text ").unwrap();
+            let tag = &svg[open..at];
+            assert!(
+                !tag.contains("fill=\"#FFFFFF\"") && !tag.contains("fill=\"#ffffff\""),
+                "{needle} drawn white on light background: {tag}"
+            );
+        }
     }
 }

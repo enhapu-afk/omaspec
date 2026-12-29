@@ -72,19 +72,38 @@ pub(super) fn skin_of(theme: &Theme) -> Option<Vec<Skinparam>> {
     add("packageFontStyle", "plain");
     // Mermaid writes a member's visibility as its sign.
     add("classAttributeIconSize", "0");
+    let solid = |value: &str| omaspec_uml::parse_color(value).ok().flatten();
+    let bg = omaspec_uml::parse_color(&theme.background)
+        .ok()?
+        .unwrap_or(omaspec_uml::Color::WHITE);
+    let primary_text = solid(&theme.primary_text_color)?;
+    let fallback_text = solid(&theme.text_color);
+    let page_ink = crate::mermaid::contrast_text(primary_text, fallback_text, bg);
+    let cluster_bg = solid(&theme.cluster_background).unwrap_or(bg);
+    let cluster_ink = crate::mermaid::contrast_text(primary_text, fallback_text, cluster_bg);
+    let arrow_ink = fallback_text
+        .map(|t| crate::mermaid::contrast_text(t, Some(primary_text), bg))
+        .unwrap_or(page_ink);
+    let note_bg = solid(&theme.sequence_note_fill).unwrap_or(bg);
+    let note_ink = crate::mermaid::contrast_text(primary_text, fallback_text, note_bg);
+
     add("titleFontSize", &plain_number(super::title_size(theme)));
-    add("defaultFontColor", &theme.primary_text_color);
+    add("defaultFontColor", &page_ink.to_string());
     add("backgroundColor", &theme.background);
     add("arrowColor", &theme.line_color);
-    add("arrowFontColor", &theme.text_color);
+    add("arrowFontColor", &arrow_ink.to_string());
     add("classBackgroundColor", &theme.primary_color);
     add("classBorderColor", &theme.primary_border_color);
+    add("classFontColor", &theme.primary_text_color);
     add("interfaceBackgroundColor", &theme.primary_color);
     add("interfaceBorderColor", &theme.primary_border_color);
+    add("interfaceFontColor", &theme.primary_text_color);
     add("packageBackgroundColor", &theme.cluster_background);
     add("packageBorderColor", &theme.cluster_border);
+    add("packageFontColor", &cluster_ink.to_string());
     add("noteBackgroundColor", &theme.sequence_note_fill);
     add("noteBorderColor", &theme.sequence_note_border);
+    add("noteFontColor", &note_ink.to_string());
     // A color the engine cannot read would decline the drawing. Check
     // first, so a bad theme falls back instead of drawing the wrong look.
     for param in &params {
@@ -233,5 +252,53 @@ classDiagram
             !svg.contains("1. double price") && !svg.contains("• String name"),
             "Creole list formatting must not corrupt Mermaid visibility markers: {svg}"
         );
+    }
+
+    #[test]
+    fn req_245_base_theme_light_primary_text_keeps_namespace_and_title_readable() {
+        let source = "\
+---
+title: Domain Model
+config:
+  theme: base
+  themeVariables:
+    primaryColor: \"#1e3a5f\"
+    primaryTextColor: \"#ffffff\"
+---
+classDiagram
+  namespace Domain {
+    class Order
+  }
+";
+        let svg = crate::mermaid::render(source).unwrap();
+        for needle in [">Domain<", ">Domain Model<"] {
+            let at = svg
+                .find(needle)
+                .unwrap_or_else(|| panic!("missing {needle}"));
+            let open = svg[..at].rfind("<text ").unwrap();
+            let tag = &svg[open..at];
+            assert!(
+                !tag.contains("fill=\"#FFFFFF\"") && !tag.contains("fill=\"#ffffff\""),
+                "{needle} drawn white on light background: {tag}"
+            );
+        }
+        // Class box text itself stays light on the dark primaryColor fill.
+        let at = svg.find(">Order<").unwrap();
+        let open = svg[..at].rfind("<text ").unwrap();
+        let tag = &svg[open..at];
+        assert!(
+            tag.contains("fill=\"#FFFFFF\"") || tag.contains("fill=\"#ffffff\""),
+            "class text should remain light on dark fill: {tag}"
+        );
+        // Transparent background stays native across class, gantt, state, and sequence.
+        for diag in [
+            "---\nconfig:\n  themeVariables:\n    background: transparent\n---\nclassDiagram\n  class A\n",
+            "---\nconfig:\n  themeVariables:\n    background: transparent\n---\ngantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :2026-01-01, 2d\n",
+            "---\nconfig:\n  themeVariables:\n    background: transparent\n---\nstateDiagram-v2\n  [*] --> Idle\n",
+            "---\nconfig:\n  themeVariables:\n    background: transparent\n---\nsequenceDiagram\n  Alice->>Bob: hi\n",
+        ] {
+            let (_, engine, _) = crate::mermaid::render_mapped(diag).unwrap();
+            assert_eq!(engine, crate::Engine::NativeMermaid, "{diag}");
+        }
     }
 }

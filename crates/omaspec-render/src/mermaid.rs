@@ -11,6 +11,7 @@ mod failure;
 mod gantt;
 mod gitgraph;
 mod head;
+mod ishikawa;
 mod journey;
 mod kanban;
 mod layered;
@@ -420,7 +421,15 @@ fn draw_with_mode(source: &str, over: Over, draw_mmdr: bool) -> Result<Drawn, Re
     let joined = one_line_init(fenced);
     // A note over several lines (`note right of X` … `end note`) is not a
     // construct mmdr reads. Joined onto one line, the same note is drawn.
-    let folded = fold_multiline_notes(&joined);
+    // Skip for indentation-driven kinds (`ishikawa`, `marble`) where an
+    // indented line starting with `note over …` is plain node text.
+    let preserve_lines = head::header(&joined)
+        .is_some_and(|h| head::names(&h, "ishikawa") || head::names(&h, "marble"));
+    let folded = if preserve_lines {
+        Cow::Borrowed(joined.as_ref())
+    } else {
+        fold_multiline_notes(&joined)
+    };
     let body = folded.as_ref();
 
     // mmdr is young and has panicking code paths; a bad diagram must not
@@ -684,6 +693,18 @@ const NATIVE: &[Native] = &[
         draw: |i| marble::try_draw(i.theme, i.fenced),
         refusal: |_| None,
         wrong: omaspec_uml::marble::mermaid_wrong,
+        as_read: |_| None,
+    },
+    // Mermaid 11.13+/13 Ishikawa (fishbone) diagrams (REQ-246): mmdr does
+    // not read them; drawn natively from `fenced` to preserve indentation,
+    // with `body` supplying single-line folded `%%{init}%%` for `handDrawn`.
+    Native {
+        kind: None,
+        headers: &["ishikawa"],
+        noun: "ishikawa diagram",
+        draw: |i| ishikawa::try_draw(i.theme, i.fenced, i.body),
+        refusal: |_| None,
+        wrong: omaspec_uml::ishikawa::mermaid_wrong,
         as_read: |_| None,
     },
     Native {
@@ -1210,6 +1231,30 @@ fn apply_init(options: &mut RenderOptions, init: &serde_json::Value) {
 /// A font size: `16` or `"16px"`, from 4 to 96.
 fn font_size(value: Option<&serde_json::Value>) -> Option<f32> {
     json_number(value).filter(|size| (4.0..=96.0).contains(size))
+}
+
+/// Picks a readable text color against `ground` (WCAG AA 4.5:1): keeps
+/// `preferred` when it already contrasts, otherwise tries `fallback` (such as
+/// `theme.text_color`), and finally falls back to black or white, whichever
+/// reads better (REQ-245).
+pub(crate) fn contrast_text(
+    preferred: omaspec_uml::Color,
+    fallback: Option<omaspec_uml::Color>,
+    ground: omaspec_uml::Color,
+) -> omaspec_uml::Color {
+    if preferred.contrast(ground) >= 4.5 {
+        return preferred;
+    }
+    if let Some(alt) = fallback
+        && alt.contrast(ground) >= 4.5
+    {
+        return alt;
+    }
+    if omaspec_uml::Color::WHITE.contrast(ground) >= omaspec_uml::Color::BLACK.contrast(ground) {
+        omaspec_uml::Color::WHITE
+    } else {
+        omaspec_uml::Color::BLACK
+    }
 }
 
 /// The room Mermaid keeps around a flowchart box's words by default

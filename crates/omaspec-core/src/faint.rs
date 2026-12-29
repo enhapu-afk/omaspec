@@ -210,10 +210,11 @@ fn set(key: &str, value: &str, line: usize, written: String) -> Option<Set> {
     })
 }
 
-/// The faint pairs of a Mermaid diagram's `classDef` and `style` lines: a
-/// text color too close to the fill.
+/// The faint pairs of a Mermaid diagram's `classDef`, `style`, and
+/// `themeVariables` (in YAML front matter or `%%{init: ...}%%`): a text or
+/// line color too close to its fill or page background.
 pub fn mermaid(lines: &[&str]) -> Vec<Faint> {
-    let mut out = Vec::new();
+    let mut out = mermaid_theme_vars(lines);
     for (no, raw) in lines.iter().enumerate() {
         let line = raw.trim().trim_end_matches(';');
         let Some(rest) = strip_word(line, "classDef").or_else(|| strip_word(line, "style")) else {
@@ -259,6 +260,197 @@ pub fn mermaid(lines: &[&str]) -> Vec<Faint> {
                 line: no,
                 message: faint(&format!("color:{text}"), &format!("fill:{fill}"), ratio),
                 fix,
+            });
+        }
+    }
+    out.sort_by_key(|f| f.line);
+    out.dedup();
+    out
+}
+
+#[derive(Clone)]
+struct ThemeVar {
+    line: usize,
+    raw: String,
+    color: Color,
+}
+
+/// Inspects Mermaid YAML front matter (`--- ... ---`) and `%%{init: ...}%%`
+/// directives for faint `themeVariables` pairs (REQ-245 / Mermaid #9565).
+fn mermaid_theme_vars(lines: &[&str]) -> Vec<Faint> {
+    let joined = lines.join("\n");
+    let (body, offset) = crate::lang::mermaid_body(&joined);
+    let mut theme_name = String::from("default");
+    let mut vars: std::collections::BTreeMap<String, ThemeVar> = std::collections::BTreeMap::new();
+
+    for setting in crate::settings::front(body)
+        .into_iter()
+        .chain(crate::settings::init(body))
+    {
+        if setting.path.len() == 1
+            && setting.path[0] == "theme"
+            && let Some(t) = setting.value.as_str()
+        {
+            theme_name = t.to_ascii_lowercase();
+        } else if setting.path.len() == 2
+            && setting.path[0] == "themeVariables"
+            && let Some(raw) = setting.value.as_str()
+            && let Ok(Some(color)) = parse_color(raw)
+        {
+            vars.insert(
+                setting.path[1].clone(),
+                ThemeVar {
+                    line: setting.line + offset,
+                    raw: raw.to_owned(),
+                    color,
+                },
+            );
+        }
+    }
+
+    if vars.is_empty() {
+        return Vec::new();
+    }
+
+    let (
+        def_bg,
+        def_bg_name,
+        def_cluster,
+        def_cluster_name,
+        def_primary,
+        def_primary_name,
+        def_text,
+    ) = match theme_name.as_str() {
+        "dark" => (
+            Color::hex(0x333333),
+            "dark theme background",
+            Color::hex(0x302f3d),
+            "dark theme clusterBkg",
+            Color::hex(0x1f2020),
+            "dark theme primaryColor",
+            Some(Color::hex(0xcccccc)),
+        ),
+        "forest" => (
+            Color::WHITE,
+            "forest theme background",
+            Color::hex(0xffffde),
+            "forest theme clusterBkg",
+            Color::hex(0xcde498),
+            "forest theme primaryColor",
+            None,
+        ),
+        "neutral" => (
+            Color::WHITE,
+            "neutral theme background",
+            Color::hex(0xf4f4f4),
+            "neutral theme clusterBkg",
+            Color::hex(0xeeeeee),
+            "neutral theme primaryColor",
+            None,
+        ),
+        "base" => (
+            Color::WHITE,
+            "base theme background",
+            Color::hex(0xffffde),
+            "base theme clusterBkg",
+            Color::hex(0xfff4dd),
+            "base theme primaryColor",
+            None,
+        ),
+        _ => (
+            Color::WHITE,
+            "theme background",
+            Color::hex(0xffffde),
+            "theme clusterBkg",
+            Color::hex(0xececff),
+            "theme primaryColor",
+            None,
+        ),
+    };
+
+    let (bg_color, bg_label, bg_line) = match vars.get("background") {
+        Some(v) => (v.color, format!("background {}", v.raw), v.line),
+        None => (def_bg, def_bg_name.to_owned(), 0),
+    };
+    let (cluster_color, cluster_label, cluster_line) = match vars.get("clusterBkg") {
+        Some(v) => (v.color, format!("clusterBkg {}", v.raw), v.line),
+        None => (def_cluster, def_cluster_name.to_owned(), 0),
+    };
+    let (primary_color, primary_label, primary_line) = match vars.get("primaryColor") {
+        Some(v) => (v.color, format!("primaryColor {}", v.raw), v.line),
+        None => (def_primary, def_primary_name.to_owned(), 0),
+    };
+
+    let mut out = Vec::new();
+    if let Some(pt) = vars.get("primaryTextColor") {
+        let on_primary = pt.color.contrast(primary_color);
+        if on_primary < LEAST {
+            out.push(Faint {
+                line: pt.line.max(primary_line),
+                message: faint(
+                    &format!("primaryTextColor {}", pt.raw),
+                    &primary_label,
+                    on_primary,
+                ),
+                fix: None,
+            });
+        } else {
+            // REQ-245 / Mermaid #9565: even when `primaryTextColor` reads on a
+            // dark `primaryColor`, Mermaid's `base` (and light) themes also
+            // apply it to titles outside nodes (subgraphs, namespaces, Gantt
+            // sections) unless a readable `textColor` (explicit or theme
+            // default, as in `theme: dark`) is available.
+            let effective_text = vars.get("textColor").map(|v| v.color).or(def_text);
+            let text_ok = effective_text.is_some_and(|tc| {
+                tc.contrast(bg_color) >= LEAST && tc.contrast(cluster_color) >= LEAST
+            });
+            if !text_ok {
+                let on_bg = pt.color.contrast(bg_color);
+                let on_cluster = pt.color.contrast(cluster_color);
+                if on_bg < LEAST {
+                    out.push(Faint {
+                        line: pt.line.max(bg_line),
+                        message: faint(&format!("primaryTextColor {}", pt.raw), &bg_label, on_bg),
+                        fix: None,
+                    });
+                } else if on_cluster < LEAST {
+                    out.push(Faint {
+                        line: pt.line.max(cluster_line),
+                        message: faint(
+                            &format!("primaryTextColor {}", pt.raw),
+                            &cluster_label,
+                            on_cluster,
+                        ),
+                        fix: None,
+                    });
+                }
+            }
+        }
+    }
+    if let Some(tc) = vars.get("textColor") {
+        let on_bg = tc.color.contrast(bg_color);
+        let on_cluster = tc.color.contrast(cluster_color);
+        if on_bg < LEAST {
+            out.push(Faint {
+                line: tc.line.max(bg_line),
+                message: faint(&format!("textColor {}", tc.raw), &bg_label, on_bg),
+                fix: None,
+            });
+        } else if on_cluster < LEAST {
+            out.push(Faint {
+                line: tc.line.max(cluster_line),
+                message: faint(&format!("textColor {}", tc.raw), &cluster_label, on_cluster),
+                fix: None,
+            });
+        }
+    }
+    if let Some(lc) = vars.get("lineColor") {
+        let ratio = lc.color.contrast(bg_color);
+        if ratio < LEAST {
+            out.push(Faint {
+                line: lc.line.max(bg_line),
+                message: faint(&format!("lineColor {}", lc.raw), &bg_label, ratio),
+                fix: None,
             });
         }
     }
@@ -326,5 +518,86 @@ skinparam ArrowColor #111111
                 .message
                 .starts_with("`color:#eeeeee` on `fill:#f9f9f9`")
         );
+    }
+
+    #[test]
+    fn req_245_base_theme_with_light_primary_text_is_reported_as_faint() {
+        let code = "\
+---
+config:
+  theme: base
+  themeVariables:
+    primaryColor: \"#1e3a5f\"
+    primaryTextColor: \"#ffffff\"
+---
+flowchart TD
+  subgraph S [\"Services\"]
+    A --> B
+  end
+";
+        let found = mermaid(&lines(code));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].line, 5);
+        assert!(
+            found[0]
+                .message
+                .contains("`primaryTextColor #ffffff` on `base theme background`"),
+            "{}",
+            found[0].message
+        );
+        // Setting a dark background or dark `textColor` clears the finding.
+        let with_dark_bg = "\
+---
+config:
+  theme: base
+  themeVariables:
+    background: \"#111827\"
+    clusterBkg: \"#1f2937\"
+    primaryColor: \"#1e3a5f\"
+    primaryTextColor: \"#ffffff\"
+---
+flowchart TD
+  subgraph S [\"Services\"]
+    A --> B
+  end
+";
+        assert!(mermaid(&lines(with_dark_bg)).is_empty());
+        // `%%{init}%%` directives are checked the same way.
+        let init = "%%{init: {\"theme\": \"base\", \"themeVariables\": {\"primaryColor\": \"#1e3a5f\", \"primaryTextColor\": \"#ffffff\"}}}%%\ngantt\n  section Alpha\n  A :2026-01-01, 2d\n";
+        let found_init = mermaid(&lines(init));
+        assert_eq!(found_init.len(), 1, "{found_init:?}");
+        assert_eq!(found_init[0].line, 0);
+
+        // Fenced diagram with unquoted hex colors is checked on the real line.
+        let fenced = "```mermaid\n---\nconfig:\n  theme: base\n  themeVariables:\n    primaryColor: #1e3a5f\n    primaryTextColor: #ffffff\n---\nflowchart LR\n  A --> B\n```\n";
+        let found_fenced = mermaid(&lines(fenced));
+        assert_eq!(found_fenced.len(), 1, "{found_fenced:?}");
+        assert_eq!(found_fenced[0].line, 6);
+
+        // Valid `theme: dark` with light primaryColor + dark primaryTextColor is NOT a false positive.
+        let valid_dark = "\
+---
+config:
+  theme: dark
+  themeVariables:
+    primaryColor: \"#fef08a\"
+    primaryTextColor: \"#111827\"
+---
+flowchart TD
+  A[Warning] --> B[Done]
+";
+        assert!(
+            mermaid(&lines(valid_dark)).is_empty(),
+            "{:?}",
+            mermaid(&lines(valid_dark))
+        );
+
+        // Deeply nested JSON5 hidden behind a comment with an apostrophe stays stack-safe.
+        let evil = format!(
+            "%%{{init: // don't\n{}1{}}}%%\nflowchart LR\n  A --> B\n",
+            "{\"a\":".repeat(500),
+            "}".repeat(500)
+        );
+        assert!(mermaid(&lines(&evil)).is_empty());
     }
 }

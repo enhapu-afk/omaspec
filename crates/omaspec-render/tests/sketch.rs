@@ -150,6 +150,7 @@ const KINDS: &[&str] = &[
     "C4Context\n  Person(user, \"User\")\n  System(app, \"App\")\n  Rel(user, app, \"Uses\")\n",
     "architecture-beta\n  service db(database)[Database]\n  service api(server)[API]\n  db:L -- R:api\n",
     "block-beta\n  columns 2\n  a b\n",
+    "ishikawa-beta\nSlow API\n  Code\n    N+1 queries\n",
     "flowchart LR\n  A[Edit] --> B{Saved?}\n  B -->|yes| C((Render))\n",
 ];
 

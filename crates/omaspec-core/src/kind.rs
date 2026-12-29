@@ -213,7 +213,7 @@ fn structure_name(code: &str) -> &'static str {
     }
 }
 
-const MERMAID_KINDS: [(&str, Kind, &str); 24] = [
+const MERMAID_KINDS: [(&str, Kind, &str); 25] = [
     ("sequenceDiagram", Kind::Sequence, "Sequence diagram"),
     ("swimlane-beta", Kind::Activity, "Swimlane diagram"),
     ("zenuml", Kind::Sequence, "ZenUML sequence diagram"),
@@ -239,6 +239,7 @@ const MERMAID_KINDS: [(&str, Kind, &str); 24] = [
     ("gitGraph", Kind::Other, "Git graph"),
     // `marble-beta`, and `marble`, which Omaspec draws as well.
     ("marble", Kind::Other, "Marble diagram"),
+    ("ishikawa", Kind::Other, "Ishikawa diagram"),
 ];
 
 /// A head word: the keyword followed by a non-word character or the end.
@@ -451,6 +452,8 @@ mod tests {
         assert_eq!(m("C4Context\ntitle x").name, "C4 diagram");
         assert_eq!(m("marble-beta\n  a : -a-|").name, "Marble diagram");
         assert_eq!(m("marble\n  a : -a-|").name, "Marble diagram");
+        assert_eq!(m("ishikawa\nEffect\n  Cause").name, "Ishikawa diagram");
+        assert_eq!(m("ishikawa-beta\nEffect\n  Cause").name, "Ishikawa diagram");
         assert_eq!(m("stateDiagram-v2\n[*] --> A").kind, Kind::State);
         assert_eq!(m("pie\n\"a\": 1").name, "Pie chart");
         let lanes = m("swimlane-beta LR\n  subgraph Desk\n    a\n  end\n");

@@ -479,7 +479,7 @@ fn max_crossing_label_width(
             continue;
         }
         if depth_of.get(&edge.from) != depth_of.get(&edge.to) {
-            let color = edge_look(tree.graph, index, palette).map_or(palette.text, |(_, c)| c);
+            let color = edge_look(tree.graph, index, palette).map_or(palette.page_text, |(_, c)| c);
             let block = measure_edge(tree, index, Font::new(palette.size, color), family, palette);
             max_w = max_w.max(block.width);
         }

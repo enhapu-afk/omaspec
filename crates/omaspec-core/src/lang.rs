@@ -111,7 +111,7 @@ pub(crate) fn puml_end() -> &'static Regex {
 /// [`crate::mermaid_head`]'s).
 pub(crate) fn mermaid_head() -> &'static Regex {
     re!(
-        r"^(flowchart|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie|gitGraph|mindmap|timeline|quadrantChart|requirementDiagram|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|sankey-beta|xychart-beta|block-beta|packet-beta|kanban|architecture-beta|zenuml|radar-beta|treemap-beta|swimlane-beta|marble-beta)\b"
+        r"^(flowchart|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie|gitGraph|mindmap|timeline|quadrantChart|requirementDiagram|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|sankey-beta|xychart-beta|block-beta|packet-beta|kanban|architecture-beta|zenuml|radar-beta|treemap-beta|swimlane-beta|marble-beta|ishikawa(?:-beta)?)\b"
     )
 }
 
@@ -120,7 +120,7 @@ pub(crate) fn mermaid_head() -> &'static Regex {
 /// to the line, so `block = parse(x)` is no diagram.
 pub(crate) fn mermaid_bare() -> &'static Regex {
     re!(
-        r"^(?:(sankey|xychart|block|packet|architecture|radar|treemap|marble)(?:-beta)?|(?i:sysml(?:-v2|v2|-beta|Diagram(?:-v2)?)?|bdd(?:-beta)?|ibd(?:-beta)?|blockDefinitionDiagram|blockDefDiagram|internalBlockDiagram))(?:\s+[A-Za-z]+)?\s*$"
+        r"^(?:(sankey|xychart|block|packet|architecture|radar|treemap|marble|ishikawa)(?:-beta)?|(?i:sysml(?:-v2|v2|-beta|Diagram(?:-v2)?)?|bdd(?:-beta)?|ibd(?:-beta)?|blockDefinitionDiagram|blockDefDiagram|internalBlockDiagram))(?:\s+[A-Za-z]+)?\s*$"
     )
 }
 
@@ -251,6 +251,8 @@ mod tests {
             detect("---\ntitle: T\n---\nmarble-beta\n  a : -a-|", None),
             Mermaid
         );
+        assert_eq!(detect("ishikawa\n  Effect\n    Cause", None), Mermaid);
+        assert_eq!(detect("ishikawa-beta\nEffect\n  Cause", None), Mermaid);
         assert!(looks_like_diagram("xychart horizontal\n  bar [1, 2]"));
         assert!(!looks_like_diagram("block = parse(x)\nprint(block)"));
         assert!(!looks_like_diagram(

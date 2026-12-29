@@ -191,6 +191,16 @@ pub fn lint_with(code: &str, lang: Language, options: Options) -> Vec<Finding> {
                     said,
                 ));
             }
+            // What Mermaid refuses in an Ishikawa diagram (REQ-246): missing
+            // effect line, multiple unindented roots, or trailing header tokens.
+            if let Some((line, said)) = omaspec_uml::ishikawa::mermaid_wrong(body) {
+                findings.push(Finding::new(
+                    "refused",
+                    line + offset,
+                    Severity::Error,
+                    said,
+                ));
+            }
             // A flowchart's or a swimlane diagram's lines that Mermaid refuses
             // and mmdr reads otherwise: a box named with a space (REQ-112) or
             // a `click ... call` without parentheses (REQ-235).
@@ -912,6 +922,10 @@ fn close(stack: &mut Vec<(usize, String)>, matches: impl Fn(&str) -> bool) {
 }
 
 fn mermaid_syntax(lines: &[&str]) -> Vec<Finding> {
+    let joined = lines.join("\n");
+    let (body, offset) = crate::lang::mermaid_body(&joined);
+    let body_lines: Vec<&str> = body.split('\n').collect();
+    let lines = &body_lines[..];
     let mut findings = Vec::new();
     // The head, found and judged as mmdr finds and reads it (REQ-089).
     if let Some(i) = crate::mermaid_head::head_line(lines)
@@ -969,6 +983,8 @@ fn mermaid_syntax(lines: &[&str]) -> Vec<Finding> {
     let head_kind = crate::mermaid_head::head_line(lines)
         .and_then(|i| crate::mermaid_head::kind_of(lines[i]))
         .unwrap_or_default();
+    let subgraph_blocks =
+        head_kind.is_empty() || matches!(head_kind, "flowchart" | "graph" | "swimlane");
     let sequence_blocks = head_kind.is_empty() || head_kind == "sequencediagram";
     let note_blocks = head_kind.is_empty()
         || matches!(
@@ -991,7 +1007,8 @@ fn mermaid_syntax(lines: &[&str]) -> Vec<Finding> {
         if t.is_empty() || t.starts_with("%%") {
             continue;
         }
-        if let Some(c) = re!(r"(?i)^(subgraph)\b").captures(&t)
+        if subgraph_blocks
+            && let Some(c) = re!(r"(?i)^(subgraph)\b").captures(&t)
             && !re!(r"^(?:[(\[{]|\s*[-<.:])").is_match(&t[c[0].len()..])
         {
             stack.push((row, first_word(&t)));
@@ -1020,6 +1037,14 @@ fn mermaid_syntax(lines: &[&str]) -> Vec<Finding> {
             )
             .with(closed(lines, row, &kind, closer)),
         );
+    }
+    if offset > 0 {
+        for f in &mut findings {
+            f.line += offset;
+            if let Some(fix) = &mut f.fix {
+                fix.line += offset;
+            }
+        }
     }
     findings
 }
@@ -2281,6 +2306,28 @@ mod tests {
             lint(unclosed_puml, Language::PlantUml)
                 .iter()
                 .any(|f| f.code == "unclosed-block" && f.message == "Unclosed note")
+        );
+    }
+
+    #[test]
+    fn ishikawa_lint_passes_valid_and_flags_errors() {
+        let valid = "ishikawa-beta\nSlow API\n  Code\n    Subgraph layout bug\n    Loop overhead\n";
+        assert!(
+            lint(valid, Language::Mermaid).is_empty(),
+            "{:?}",
+            lint(valid, Language::Mermaid)
+        );
+        let fenced_valid = format!("```mermaid\n{valid}```\n");
+        assert!(
+            lint(&fenced_valid, Language::Mermaid).is_empty(),
+            "{:?}",
+            lint(&fenced_valid, Language::Mermaid)
+        );
+        let invalid = "ishikawa\nFirst\n  Cat\nSecond\n";
+        let findings = lint(invalid, Language::Mermaid);
+        assert!(
+            findings.iter().any(|f| f.code == "refused" && f.line == 3),
+            "{findings:?}"
         );
     }
 }

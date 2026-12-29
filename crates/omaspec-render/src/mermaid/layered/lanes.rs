@@ -95,7 +95,7 @@ pub(super) fn place(
         }
     }
 
-    let font = Font::new(palette.size, palette.text).bold();
+    let font = Font::new(palette.size, palette.cluster_text).bold();
     let titles: Vec<Block> = lanes
         .lanes
         .iter()

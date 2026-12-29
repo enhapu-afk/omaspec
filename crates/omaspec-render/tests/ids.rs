@@ -338,6 +338,15 @@ fn a_grammar_names_its_rules_and_a_marble_diagram_its_lanes() {
         Language::Mermaid,
         &["lane-keys", "lane-results"],
     );
+    named(
+        "ishikawa-beta\nSlow API\n  Code\n    N+1 queries\n",
+        Language::Mermaid,
+        &[
+            "effect-Slow_20_API",
+            "category-Code",
+            "cause-N_2b_1_20_queries",
+        ],
+    );
 }
 
 #[test]

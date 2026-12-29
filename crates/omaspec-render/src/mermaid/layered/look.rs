@@ -20,10 +20,16 @@ pub(super) struct Palette {
     pub wrap: Option<f32>,
     pub fill: Paint,
     pub text: Color,
+    /// Text drawn on the page background (diagram title, edge labels),
+    /// guaranteed to contrast against `background` (REQ-245).
+    pub page_text: Color,
     pub border: Color,
     pub line: Color,
     pub background: Color,
     pub cluster_fill: Paint,
+    /// Text drawn on subgraph / swimlane headers, guaranteed to contrast
+    /// against `cluster_fill` (or `background` when clear, REQ-245).
+    pub cluster_text: Color,
     pub cluster_border: Color,
     /// Fill and border of the decisions (diamonds, hexagons), the
     /// terminals (stadiums, circles) and the stores (cylinders), when a
@@ -78,6 +84,10 @@ pub(super) fn palette(theme: &Theme, source: &str) -> Option<Palette> {
     };
     // A cluster color mmdr stores as `rgba(...)` cannot be read. The frame
     // then uses the state colors; the diagram is still drawn.
+    let fallback_text = must_color(&theme.text_color);
+    let cluster_bg = must_color(&theme.cluster_background).unwrap_or(fill);
+    let page_text = crate::mermaid::contrast_text(text, fallback_text, background);
+    let cluster_text = crate::mermaid::contrast_text(text, fallback_text, cluster_bg);
     Some(Palette {
         size: theme.font_size.clamp(4.0, 96.0),
         padding: 1.0,
@@ -85,10 +95,12 @@ pub(super) fn palette(theme: &Theme, source: &str) -> Option<Palette> {
         wrap: None,
         fill: Some(fill),
         text,
+        page_text,
         border,
         line,
         background,
-        cluster_fill: Some(must_color(&theme.cluster_background).unwrap_or(fill)),
+        cluster_fill: Some(cluster_bg),
+        cluster_text,
         cluster_border: must_color(&theme.cluster_border).unwrap_or(border),
         decision,
         terminal,
@@ -287,7 +299,7 @@ pub(super) fn edge_look(graph: &Graph, index: usize, palette: &Palette) -> Optio
         None => None,
     };
     let label = match &style.label_color {
-        None => palette.text,
+        None => palette.page_text,
         Some(value) => match ink(value)? {
             Ink::Color(color) => color,
             Ink::Clear => return None,

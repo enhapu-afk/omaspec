@@ -125,7 +125,7 @@ pub fn front(code: &str) -> Vec<Setting> {
         };
         let key = key.trim().trim_matches(['"', '\'']).to_owned();
         // A comment after the value; a `#` inside quotes or a color stays.
-        let value = outside_quotes(value, " #")
+        let value = outside_quotes(value.trim_start(), " #")
             .next()
             .unwrap_or_default()
             .trim();
@@ -184,11 +184,11 @@ const MAX_LINES: usize = 500;
 /// Values nested deeper than this are not read.
 const MAX_NESTING: usize = 100;
 
-/// How deep the brackets of `text` nest, outside its quotes.
+/// How deep the brackets of `text` nest, outside quotes and JSON5 comments.
 fn depth(text: &str) -> usize {
     let (mut now, mut most) = (0usize, 0usize);
     let mut quote = None;
-    let mut chars = text.chars();
+    let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         match (quote, c) {
             (Some(_), '\\') => {
@@ -196,6 +196,24 @@ fn depth(text: &str) -> usize {
             }
             (Some(q), _) if c == q => quote = None,
             (Some(_), _) => {}
+            (None, '/') if chars.peek() == Some(&'/') => {
+                chars.next();
+                for ch in chars.by_ref() {
+                    if ch == '\n' {
+                        break;
+                    }
+                }
+            }
+            (None, '/') if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut prev = '\0';
+                for ch in chars.by_ref() {
+                    if prev == '*' && ch == '/' {
+                        break;
+                    }
+                    prev = ch;
+                }
+            }
             (None, '"' | '\'') => quote = Some(c),
             (None, '{' | '[') => {
                 now += 1;

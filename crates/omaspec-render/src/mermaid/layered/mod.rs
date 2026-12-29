@@ -394,7 +394,7 @@ fn style_decline(graph: &Graph, palette: &Palette, source: &str) -> Option<Decli
             &style,
             palette.cluster_fill,
             palette.cluster_border,
-            palette.text,
+            palette.cluster_text,
         )
         .is_none()
         {
@@ -407,7 +407,7 @@ fn style_decline(graph: &Graph, palette: &Palette, source: &str) -> Option<Decli
                         s,
                         palette.cluster_fill,
                         palette.cluster_border,
-                        palette.text,
+                        palette.cluster_text,
                     )
                     .is_none()
                 });
@@ -1286,7 +1286,7 @@ fn measure_group(
         &style,
         palette.cluster_fill,
         palette.cluster_border,
-        palette.text,
+        palette.cluster_text,
     )?;
     let font = Font::new(palette.size, look.text);
     let (kind, title, description) = (
@@ -1311,7 +1311,7 @@ fn measure_group(
             meet.inward && !meet.hidden && !id.is_empty() && (edge.from == id || edge.to == id)
         })
         .map(|(index, _)| {
-            let color = edge_look(tree.graph, index, palette).map_or(palette.text, |(_, c)| c);
+            let color = edge_look(tree.graph, index, palette).map_or(palette.page_text, |(_, c)| c);
             measure_edge(tree, index, Font::new(palette.size, color), family, palette).height
         })
         .fold(None, |most: Option<f32>, height| {
@@ -1395,7 +1395,11 @@ fn measure_leaf(tree: &Tree, id: &str, palette: &Palette, family: Family) -> Opt
         Kind::Node(shape) => palette.of(shape),
         Kind::Cluster => (palette.fill, palette.border),
     };
-    let look = look_for(&style, fill, border, palette.text)?;
+    let default_text = match kind {
+        Kind::Node(Shape::Label) => palette.page_text,
+        _ => palette.text,
+    };
+    let look = look_for(&style, fill, border, default_text)?;
     let (title, description, width, height) = match kind {
         Kind::Node(shape) => {
             let font = Font::new(palette.size, look.text);
@@ -1643,4 +1647,45 @@ fn split_css_props(props: &str) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod req_245_tests {
+    #[test]
+    fn base_theme_light_primary_text_keeps_subgraph_and_edge_labels_readable() {
+        let source = "\
+---
+title: Service Topology
+config:
+  theme: base
+  themeVariables:
+    primaryColor: \"#1e3a5f\"
+    primaryTextColor: \"#ffffff\"
+---
+flowchart TD
+  subgraph Core [\"Core Services\"]
+    A[Gateway] -->|calls| B[Worker]
+  end
+";
+        let svg = crate::mermaid::render(source).unwrap();
+        for needle in [">Core Services<", ">Service Topology<", ">calls<"] {
+            let at = svg
+                .find(needle)
+                .unwrap_or_else(|| panic!("missing {needle}"));
+            let open = svg[..at].rfind("<text ").unwrap();
+            let tag = &svg[open..at];
+            assert!(
+                !tag.contains("fill=\"#FFFFFF\"") && !tag.contains("fill=\"#ffffff\""),
+                "{needle} drawn white on light background: {tag}"
+            );
+        }
+        // Node labels stay white on the dark `#1e3a5f` box fill.
+        let at = svg.find(">Gateway<").unwrap();
+        let open = svg[..at].rfind("<text ").unwrap();
+        let tag = &svg[open..at];
+        assert!(
+            tag.contains("fill=\"#FFFFFF\"") || tag.contains("fill=\"#ffffff\""),
+            "node label should stay white on dark primaryColor: {tag}"
+        );
+    }
 }

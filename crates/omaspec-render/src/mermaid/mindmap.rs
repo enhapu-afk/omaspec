@@ -42,7 +42,14 @@ fn skin_of(theme: &Theme) -> Option<Vec<Skinparam>> {
     }
     add("defaultFontSize", &plain_number(theme.font_size));
     add("titleFontSize", &plain_number(super::title_size(theme)));
-    add("defaultFontColor", &theme.primary_text_color);
+    let bg = omaspec_uml::parse_color(&theme.background)
+        .ok()?
+        .unwrap_or(Color::WHITE);
+    let page_ink = match solid(&theme.primary_text_color) {
+        Some(pt) => super::contrast_text(pt, solid(&theme.text_color), bg).to_string(),
+        None => theme.primary_text_color.clone(),
+    };
+    add("defaultFontColor", &page_ink);
     add("defaultTextAlignment", "center");
     add("backgroundColor", &theme.background);
     add("nodeBackgroundColor", &theme.primary_color);

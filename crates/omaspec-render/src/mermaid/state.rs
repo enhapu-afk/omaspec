@@ -70,16 +70,28 @@ fn skin_of(theme: &Theme) -> Option<Vec<Skinparam>> {
     if let Some(name) = font_name(&theme.font_family) {
         add("defaultFontName", &name);
     }
+    let solid = |value: &str| omaspec_uml::parse_color(value).ok().flatten();
+    let bg = omaspec_uml::parse_color(&theme.background)
+        .ok()?
+        .unwrap_or(omaspec_uml::Color::WHITE);
+    let primary_text = solid(&theme.primary_text_color)?;
+    let fallback_text = solid(&theme.text_color);
+    let page_ink = crate::mermaid::contrast_text(primary_text, fallback_text, bg);
+    let note_bg = solid(&theme.sequence_note_fill).unwrap_or(bg);
+    let note_ink = crate::mermaid::contrast_text(primary_text, fallback_text, note_bg);
+
     add("defaultFontSize", &plain_number(theme.font_size));
     add("titleFontSize", &plain_number(super::title_size(theme)));
-    add("defaultFontColor", &theme.primary_text_color);
+    add("defaultFontColor", &page_ink.to_string());
     add("backgroundColor", &theme.background);
     add("arrowColor", &theme.line_color);
-    add("arrowFontColor", &theme.primary_text_color);
+    add("arrowFontColor", &page_ink.to_string());
     add("stateBackgroundColor", &theme.primary_color);
     add("stateBorderColor", &theme.primary_border_color);
+    add("stateFontColor", &theme.primary_text_color);
     add("noteBackgroundColor", &theme.sequence_note_fill);
     add("noteBorderColor", &theme.sequence_note_border);
+    add("noteFontColor", &note_ink.to_string());
     // A color the engine cannot read would decline the drawing. Check
     // first, so a bad theme falls back instead of drawing the wrong look.
     for param in &params {

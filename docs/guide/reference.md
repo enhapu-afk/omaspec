@@ -1052,7 +1052,11 @@ Mermaid's the flowcharts, state, sequence, class, ER, C4, architecture and block
 packets, radars, treemaps, sankeys, XY and quadrant charts, ZenUML,
 mind maps, Gantt and pie charts, user journeys, timelines, git graphs, kanban boards,
 requirement diagrams, swimlanes (`swimlane-beta`: each subgraph at the top a lane, drawn
-as bands of one size with their names, the lines running from lane to lane around them) and
+as bands of one size with their names, the lines running from lane to lane around them),
+Ishikawa fishbone diagrams (`ishikawa` / `ishikawa-beta`, Mermaid 11.13+/13: an
+indentation-driven cause-and-effect tree with the main effect at the fish head, primary
+categories alternating above and below the spine, and wrapped causes/sub-causes spaced by
+exact 2D clearance so long labels never overlap) and
 marble diagrams (`marble-beta`, proposed in mermaid-js/mermaid#8864): lanes of events over
 time, each written in RxJS's marble syntax after its name and a colon (`input : -a-b-|`),
 one column of the source for each frame, so lanes lined up in the source line up in the
@@ -1102,7 +1106,9 @@ PlantUML draws it. A grammar in EBNF (`@startebnf`) and a regular expression
 repetition looping back over itself. A chart (`@startchart`) draws bars, lines, areas
 and scatter points over two axes as PlantUML reads them: `h-axis` and `v-axis` with a
 title, categories (`[Q1, Q2]`) or a range (`0 --> 100`), `spacing`, `ticks [0:"Poor"]`,
-`label-top`, `label-right` and `grid`; a `v2-axis` on the right for the series marked
+`label-top`, `label-right` and `grid`; ISO calendar dates (`YYYY-MM-DD`) and timestamps
+(`YYYY-MM-DDTHH:MM:SS[Z|±HH:MM]`) placed chronologically along `h-axis` (including bulleted
+`* TIMESTAMP : value` points and sub-day ticks); a `v2-axis` on the right for the series marked
 `v2`; points `[(1, 2), (3, 4)]` for a line or a scatter on a range; `stackMode stacked`,
 `orientation horizontal`, `legend left|right|top|bottom`, `labels`, and `annotation
 "text" at (Q4, 98) <<arrow>>`. Areas stack in the order written; a series without a color
@@ -1296,7 +1302,7 @@ source line.
 | Timing | `concise-P`, `binary-L`, `note-concise-P-top-1`, `link-P-L-lock` |
 | Gantt | `section-Plan`, `task-D`, `milestone-Review`, `vert-f` (by its words where it has no id), `link-D-B` |
 | Charts | `slice-Sleep`, `node-Solar`, `link-Solar-Grid`, `quadrant-1`, `point-…`, `axis-m`, `curve-ada`, `field-…`, `bar`, `line`, `bar-Bread` |
-| EBNF, regex, marble | `rule-value`, `rule`, `lane-keys` |
+| EBNF, regex, marble, ishikawa | `rule-value`, `rule`, `lane-keys`, `effect-…`, `category-…`, `cause-…` |
 | A title and the like | `title`, `header`, `footer`, `caption`, `legend` |
 
 A formula, a ditaa picture and a Salt wireframe carry only their frame's ids: their source

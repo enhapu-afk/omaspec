@@ -300,7 +300,11 @@ fn mermaid(code: &str) -> String {
 
     let mut out = Output::new();
     // Indentation is part of the language for these types: only tidy.
-    if ["mindmap", "kanban", "sankey", "packet", "pie", "treemap"].contains(&kind) {
+    if [
+        "mindmap", "kanban", "sankey", "packet", "pie", "treemap", "ishikawa",
+    ]
+    .contains(&kind)
+    {
         for line in &lines {
             let line = line.trim_end();
             if line.trim().is_empty() {
@@ -397,6 +401,7 @@ mod tests {
         for code in [
             "```mermaid\nmindmap\n  root\n    child\n```\n",
             "treemap-beta\n\"A\"\n    \"A1\": 10\n    \"A2\": 5\n\"B\": 3\n",
+            "ishikawa-beta\nSlow API\n    Code\n        N+1 queries\n",
         ] {
             assert_eq!(format(code, Language::Mermaid), code, "{code}");
         }
