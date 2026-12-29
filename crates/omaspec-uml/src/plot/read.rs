@@ -380,19 +380,24 @@ fn axis(rest: &str, no: usize) -> Result<Axis, Declined> {
     let wrong = || Declined::at(no, format!("`{rest}` is no axis Omaspec reads yet"));
     while at < tokens.len() {
         match tokens[at] {
-            Token::Quoted(title) if axis.title.is_none() => axis.title = Some(title.to_owned()),
+            Token::Quoted(title)
+                if axis.title.is_none() && tokens.get(at + 1) != Some(&Token::Word("-->")) =>
+            {
+                axis.title = Some(title.to_owned());
+            }
             Token::List(list) if axis.categories.is_empty() && axis.range.is_none() => {
                 axis.categories = items(list)
                     .into_iter()
                     .map(|item| unquoted(item).to_owned())
                     .collect();
             }
-            Token::Word(low_word)
+            Token::Word(low_word) | Token::Quoted(low_word)
                 if tokens.get(at + 1) == Some(&Token::Word("-->"))
                     && axis.categories.is_empty()
                     && axis.range.is_none() =>
             {
-                let Some(Token::Word(high_word)) = tokens.get(at + 2) else {
+                let Some(Token::Word(high_word) | Token::Quoted(high_word)) = tokens.get(at + 2)
+                else {
                     return Err(wrong());
                 };
                 let (low, low_is_date) = x_value(low_word, no)?;
@@ -468,7 +473,12 @@ fn axis(rest: &str, no: usize) -> Result<Axis, Declined> {
         ));
     }
     axis.dates = range_dates.or(ticks_dates).unwrap_or(false);
+    let has_time = axis
+        .range
+        .is_some_and(|(lo, hi)| lo.fract() != 0.0 || hi.fract() != 0.0)
+        || axis.ticks.iter().any(|(v, _)| v.fract() != 0.0);
     if axis.dates
+        && !has_time
         && let Some(step) = axis.spacing
         && step < 1.0
     {
@@ -490,17 +500,18 @@ fn axis(rest: &str, no: usize) -> Result<Axis, Declined> {
 
 type ParsedTicks = (Vec<(f64, String)>, Option<bool>);
 
-/// `[0:"Poor", 50:"Average"]` or `[1984-07-20:"First", 2024-07-07:"Now"]`.
+/// `[0:"Poor", 50:"Average"]` or `[2026-12-28T07:00:00:"07:00 Start"]`.
 fn ticks(list: &str, no: usize) -> Result<ParsedTicks, Declined> {
     let mut out = Vec::new();
     let mut is_date: Option<bool> = None;
     for item in items(list) {
-        let (value, words) = item.split_once(':').ok_or_else(|| {
-            Declined::refused(
+        let Some(at) = last_colon_outside_quotes(item) else {
+            return Err(Declined::refused(
                 no,
                 format!("`{item}`: a tick is a value, `:` and its words"),
-            )
-        })?;
+            ));
+        };
+        let (value, words) = (&item[..at], &item[at + 1..]);
         let (val, item_date) = x_value(unquoted(value), no)?;
         if let Some(prev) = is_date
             && prev != item_date
@@ -514,6 +525,19 @@ fn ticks(list: &str, no: usize) -> Result<ParsedTicks, Declined> {
         out.push((val, unquoted(words).to_owned()));
     }
     Ok((out, is_date))
+}
+
+fn last_colon_outside_quotes(text: &str) -> Option<usize> {
+    let mut quoted = false;
+    let mut split_at = None;
+    for (at, c) in text.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            ':' if !quoted => split_at = Some(at),
+            _ => {}
+        }
+    }
+    split_at
 }
 
 fn series(
@@ -599,7 +623,8 @@ fn series(
     Ok((series, x_dates, next))
 }
 
-/// `* 1984-07-20 : 2.07` or `* 1.5 : 3.2` under a `scatter` or `line`.
+/// `* 1984-07-20 : 2.07`, `* 2026-12-28T07:20:47 : 42.5`, or `* 1.5 : 3.2`
+/// under a `scatter` or `line`.
 fn bullet_point(text: &str, no: usize) -> Result<Option<(f64, f64, bool)>, Declined> {
     let Some(rest) = text.strip_prefix('*') else {
         return Ok(None);
@@ -610,12 +635,35 @@ fn bullet_point(text: &str, no: usize) -> Result<Option<(f64, f64, bool)>, Decli
             format!("`{text}` is no point `* x : y`"),
         ));
     }
-    let Some((x, y)) = rest.split_once(':') else {
+    // Reject a bare timestamp like `* 2026-12-28T07:20:47` (missing `: y`)
+    // before splitting on the last `:` outside quotes.
+    if date::parse_iso(unquoted(rest)).is_ok_and(|d| d.is_some()) {
+        return Err(Declined::refused(
+            no,
+            format!("`{text}`: a point is `* x : y`"),
+        ));
+    }
+    let Some(at) = last_colon_outside_quotes(rest) else {
         return Err(Declined::refused(
             no,
             format!("`{text}`: a point is `* x : y`"),
         ));
     };
+    let (x, y) = (&rest[..at], &rest[at + 1..]);
+    // Do not split a malformed bare timestamp like `* 2026-12-28T07:20:60`
+    // into `x = 2026-12-28T07:20` and `y = 60`.
+    let tight_colon = !x.ends_with(char::is_whitespace) && !y.starts_with(char::is_whitespace);
+    let trimmed_x = x.trim();
+    if tight_colon
+        && !trimmed_x.starts_with('"')
+        && trimmed_x.len() == 16
+        && date::parse_iso(trimmed_x).is_ok_and(|d| d.is_some())
+    {
+        return Err(Declined::refused(
+            no,
+            format!("`{text}`: a point is `* x : y`"),
+        ));
+    }
     let (x, is_date) = x_value(unquoted(x), no)?;
     let y = number(y, no)?;
     Ok(Some((x, y, is_date)))
@@ -884,7 +932,17 @@ fn check(
             ));
         }
     }
+    let has_time =
+        d.h.range
+            .is_some_and(|(lo, hi)| lo.fract() != 0.0 || hi.fract() != 0.0)
+            || d.h.ticks.iter().any(|(v, _)| v.fract() != 0.0)
+            || d.h.date_places.iter().any(|v| v.fract() != 0.0)
+            || d.series.iter().any(|s| match &s.values {
+                Values::Points(pts) => pts.iter().any(|(x, _)| x.fract() != 0.0),
+                Values::Each(_) => false,
+            });
     if d.h.dates
+        && !has_time
         && let Some(step) = d.h.spacing
         && step < 1.0
     {

@@ -1,24 +1,30 @@
-//! ISO dates (`YYYY-MM-DD`) on a chart's horizontal axis: strict calendar
-//! parsing, chronological ranges and calendar-aligned ticks.
+//! ISO dates (`YYYY-MM-DD`) and timestamps (`YYYY-MM-DDTHH:MM:SS`, REQ-232,
+//! REQ-248) on a chart's horizontal axis: strict calendar and clock parsing,
+//! chronological ranges, and calendar-/time-aligned ticks.
 
 use super::Axis;
 use super::read::MOST_TICKS;
 use crate::gantt::date::{checked, civil_from_days, days_from_civil, format};
 
-/// Parses a strict ISO calendar date `YYYY-MM-DD` into days since 1970-01-01.
+const SECS_PER_DAY: f64 = 86_400.0;
+
+/// Parses a strict ISO calendar date `YYYY-MM-DD` or ISO timestamp
+/// `YYYY-MM-DD[T| ]HH:MM[:SS[.fff]][Z|±HH:MM|±HHMM]` into (possibly fractional)
+/// days since 1970-01-01.
 ///
 /// Returns:
-/// - `Ok(Some(days))` for a valid calendar date,
-/// - `Ok(None)` when `text` is not shaped like `YYYY-MM-DD`,
-/// - `Err(())` when `text` has the `YYYY-MM-DD` shape but is not a real
-///   calendar date (for instance `2024-02-30` or `2023-02-29`).
+/// - `Ok(Some(days))` for a valid calendar date or timestamp,
+/// - `Ok(None)` when `text` does not start with a `YYYY-MM-DD` shape,
+/// - `Err(())` when `text` has an ISO date/timestamp shape but an invalid
+///   calendar date, clock time, or timezone offset (e.g. `2024-02-30` or
+///   `2026-12-28T25:00:00`).
 pub(super) fn parse_iso(text: &str) -> Result<Option<f64>, ()> {
     let text = text.trim();
     let bytes = text.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+    if bytes.len() < 10 || bytes[4] != b'-' || bytes[7] != b'-' {
         return Ok(None);
     }
-    if !bytes
+    if !bytes[..10]
         .iter()
         .enumerate()
         .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
@@ -28,25 +34,142 @@ pub(super) fn parse_iso(text: &str) -> Result<Option<f64>, ()> {
     let y: i32 = text[0..4].parse().map_err(|_| ())?;
     let m: u32 = text[5..7].parse().map_err(|_| ())?;
     let d: u32 = text[8..10].parse().map_err(|_| ())?;
-    checked(y, m, d).map(|days| Some(days as f64)).ok_or(())
+    if bytes.len() == 10 {
+        return checked(y, m, d).map(|days| Some(days as f64)).ok_or(());
+    }
+    // Timestamp separator: `T`/`t` always starts a timestamp attempt; a space
+    // only starts one when followed by an `HH:` clock prefix so category labels
+    // like `"2026-12-28 1st run"` stay plain strings.
+    let sep = bytes[10];
+    if !matches!(sep, b'T' | b't' | b' ') {
+        return Ok(None);
+    }
+    let rest = &text[11..];
+    if sep == b' ' {
+        let rb = rest.as_bytes();
+        if rb.len() < 5 || !rb[0].is_ascii_digit() || !rb[1].is_ascii_digit() || rb[2] != b':' {
+            return Ok(None);
+        }
+    }
+    let days = checked(y, m, d).ok_or(())? as f64;
+    let seconds = parse_clock(rest)?;
+    Ok(Some(days + seconds / SECS_PER_DAY))
 }
 
-/// Formats a day count as `YYYY-MM-DD`.
+/// Parses `HH:MM[:SS[.fff]][Z|z|±HH:MM|±HHMM]` into UTC seconds from midnight.
+fn parse_clock(s: &str) -> Result<f64, ()> {
+    let b = s.as_bytes();
+    if b.len() < 5
+        || b[2] != b':'
+        || !b[0].is_ascii_digit()
+        || !b[1].is_ascii_digit()
+        || !b[3].is_ascii_digit()
+        || !b[4].is_ascii_digit()
+    {
+        return Err(());
+    }
+    let hour: u32 = s[0..2].parse().map_err(|_| ())?;
+    let min: u32 = s[3..5].parse().map_err(|_| ())?;
+    if hour > 23 || min > 59 {
+        return Err(());
+    }
+    let mut pos = 5;
+    let mut sec: f64 = 0.0;
+    if b.get(pos) == Some(&b':') {
+        if b.len() < pos + 3 || !b[pos + 1].is_ascii_digit() || !b[pos + 2].is_ascii_digit() {
+            return Err(());
+        }
+        let whole_sec: u32 = s[pos + 1..pos + 3].parse().map_err(|_| ())?;
+        if whole_sec > 59 {
+            return Err(());
+        }
+        sec = f64::from(whole_sec);
+        pos += 3;
+        if b.get(pos) == Some(&b'.') {
+            pos += 1;
+            let frac_start = pos;
+            while pos < b.len() && b[pos].is_ascii_digit() {
+                pos += 1;
+            }
+            if pos == frac_start {
+                return Err(());
+            }
+            let frac_str = &s[frac_start - 1..pos];
+            let frac: f64 = frac_str.parse().map_err(|_| ())?;
+            sec += frac;
+        }
+    }
+    let mut offset_secs: f64 = 0.0;
+    let tz = &s[pos..];
+    if !tz.is_empty() {
+        let tb = tz.as_bytes();
+        if tz.eq_ignore_ascii_case("z") {
+            // UTC, zero offset.
+        } else if matches!(tb[0], b'+' | b'-') {
+            let sign = if tb[0] == b'+' { 1.0 } else { -1.0 };
+            let (oh, om) = if tb.len() == 6 && tb[3] == b':' {
+                if !tb[1].is_ascii_digit()
+                    || !tb[2].is_ascii_digit()
+                    || !tb[4].is_ascii_digit()
+                    || !tb[5].is_ascii_digit()
+                {
+                    return Err(());
+                }
+                (
+                    tz[1..3].parse::<u32>().map_err(|_| ())?,
+                    tz[4..6].parse::<u32>().map_err(|_| ())?,
+                )
+            } else if tb.len() == 5 && tb[1..5].iter().all(u8::is_ascii_digit) {
+                (
+                    tz[1..3].parse::<u32>().map_err(|_| ())?,
+                    tz[3..5].parse::<u32>().map_err(|_| ())?,
+                )
+            } else {
+                return Err(());
+            };
+            if oh > 23 || om > 59 {
+                return Err(());
+            }
+            offset_secs = sign * (f64::from(oh) * 3600.0 + f64::from(om) * 60.0);
+        } else {
+            return Err(());
+        }
+    }
+    Ok(f64::from(hour) * 3600.0 + f64::from(min) * 60.0 + sec - offset_secs)
+}
+
+/// Formats a day count as `YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM:SS` when it
+/// carries a sub-day time component.
 pub(super) fn format_day(days: f64) -> String {
-    format(days.round() as i64)
+    if (days - days.round()).abs() < 1e-6 {
+        return format(days.round() as i64);
+    }
+    let total_secs = (days * SECS_PER_DAY).round() as i64;
+    let d = total_secs.div_euclid(86_400);
+    let rem = total_secs.rem_euclid(86_400);
+    if rem == 0 {
+        return format(d);
+    }
+    let h = rem / 3600;
+    let m = (rem % 3600) / 60;
+    let s = rem % 60;
+    format!("{}T{h:02}:{m:02}:{s:02}", format(d))
 }
 
-/// The chronological range for date values when no explicit `h-axis` range
-/// was written: snapped to clean calendar boundaries around `[min, max]` so
-/// data points sit clearly inside the plot without crowding the axes.
+/// The chronological range for date/timestamp values when no explicit `h-axis`
+/// range was written: snapped to clean calendar or time boundaries around
+/// `[min, max]` so data points sit clearly inside the plot without crowding
+/// the axes.
 pub(super) fn range_of(values: &[f64]) -> (f64, f64) {
     let Some(least) = values.iter().copied().reduce(f64::min) else {
         return (0.0, 365.0);
     };
     let most = values.iter().copied().reduce(f64::max).unwrap_or(least);
+    let has_time = values.iter().any(|v| (v - v.round()).abs() > 1e-6);
     let span = most - least;
     if span <= 0.0 {
-        return (least - 1.0, least + 1.0);
+        let pad = if has_time { 1.0 / 24.0 } else { 1.0 };
+        return (least - pad, least + pad);
     }
     if span >= 730.0 {
         let (y0, _, _) = civil_from_days(least.floor() as i64);
@@ -74,11 +197,19 @@ pub(super) fn range_of(values: &[f64]) -> (f64, f64) {
             return (low, high);
         }
     }
-    let pad = (span * 0.05).ceil().max(1.0);
+    if has_time && span < 2.0 {
+        let pad = (span * 0.05).max(1.0 / SECS_PER_DAY);
+        return (least - pad, most + pad);
+    }
+    let pad = if has_time {
+        (span * 0.05).max(0.25)
+    } else {
+        (span * 0.05).ceil().max(1.0)
+    };
     (least - pad, most + pad)
 }
 
-/// Calendar-aligned ticks on a date axis from `low` to `high`.
+/// Calendar- or time-aligned ticks on a date axis from `low` to `high`.
 pub(super) fn ticks(axis: &Axis, low: f64, high: f64) -> Vec<(f64, String)> {
     if !axis.ticks.is_empty() {
         return axis
@@ -115,7 +246,85 @@ pub(super) fn ticks(axis: &Axis, low: f64, high: f64) -> Vec<(f64, String)> {
             return monthly;
         }
     }
+    let has_time = (low - low.round()).abs() > 1e-6 || (high - high.round()).abs() > 1e-6;
+    if span < 2.0 || (has_time && span < 3.0) {
+        return time_ticks(low, high);
+    }
     day_ticks(low, high)
+}
+
+fn time_ticks(low: f64, high: f64) -> Vec<(f64, String)> {
+    let start_s = (low * SECS_PER_DAY).ceil() as i64;
+    let end_s = (high * SECS_PER_DAY).floor() as i64;
+    let span_s = (end_s - start_s).max(1);
+    const STEPS: [i64; 19] = [
+        1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10_800, 14_400, 21_600,
+        43_200, 86_400,
+    ];
+    let step = STEPS
+        .into_iter()
+        .find(|&s| span_s / s <= 5)
+        .unwrap_or(((span_s + 4) / 5).max(1));
+    let mut first = start_s.div_euclid(step) * step;
+    if first < start_s {
+        first += step;
+    }
+    let mut raw = Vec::new();
+    let mut cur = first;
+    while cur <= end_s {
+        raw.push(cur);
+        if raw.len() as f64 >= MOST_TICKS {
+            break;
+        }
+        cur += step;
+    }
+    if raw.len() < 2 {
+        let mut prev_day: Option<i64> = None;
+        let mut fmt_exact = |day: f64| {
+            let s = (day * SECS_PER_DAY).round() as i64;
+            let d = s.div_euclid(86_400);
+            let rem = s.rem_euclid(86_400);
+            let h = rem / 3600;
+            let m = (rem % 3600) / 60;
+            let sec = rem % 60;
+            let clock = format!("{h:02}:{m:02}:{sec:02}");
+            let label = if prev_day != Some(d) {
+                prev_day = Some(d);
+                format!("{}\n{clock}", format(d))
+            } else {
+                clock
+            };
+            (day, label)
+        };
+        let mut out = vec![fmt_exact(low)];
+        if high > low {
+            out.push(fmt_exact(high));
+        }
+        return out;
+    }
+    let show_secs = step < 60 || raw.iter().any(|&s| s.rem_euclid(60) != 0);
+    let mut prev_day: Option<i64> = None;
+    raw.into_iter()
+        .map(|s| {
+            let d = s.div_euclid(86_400);
+            let rem = s.rem_euclid(86_400);
+            let h = rem / 3600;
+            let m = (rem % 3600) / 60;
+            let sec = rem % 60;
+            let clock = if show_secs {
+                format!("{h:02}:{m:02}:{sec:02}")
+            } else {
+                format!("{h:02}:{m:02}")
+            };
+            let label = if prev_day != Some(d) {
+                prev_day = Some(d);
+                format!("{}\n{clock}", format(d))
+            } else {
+                clock
+            };
+            (s as f64 / SECS_PER_DAY, label)
+        })
+        .collect()
 }
 
 fn year_ticks(low: f64, high: f64) -> Vec<(f64, String)> {
@@ -220,6 +429,96 @@ mod tests {
         assert_eq!(parse_iso("42.5"), Ok(None));
         assert_eq!(parse_iso("Q1"), Ok(None));
         assert_eq!(parse_iso("2024-7-5"), Ok(None));
+    }
+
+    #[test]
+    fn req_248_parses_iso_timestamps_and_plots_chronologically() {
+        let t0 = parse_iso("2026-12-28T07:20:47").unwrap().unwrap();
+        let t1 = parse_iso("2026-12-28T07:21:47").unwrap().unwrap();
+        let t2 = parse_iso("2026-12-28T08:20:47").unwrap().unwrap();
+        assert!(((t1 - t0) * SECS_PER_DAY - 60.0).abs() < 1e-4);
+        assert!(((t2 - t0) * SECS_PER_DAY - 3600.0).abs() < 1e-4);
+        assert_eq!(format_day(t0), "2026-12-28T07:20:47");
+        // Space separator, fractional seconds, and timezone offsets.
+        let space = parse_iso("2026-12-28 07:20:47").unwrap().unwrap();
+        assert!((space - t0).abs() < 1e-9);
+        let tz_eq = parse_iso("2026-12-28T08:20:47+01:00").unwrap().unwrap();
+        assert!((tz_eq - t0).abs() < 1e-9);
+        let frac = parse_iso("2026-12-28T07:20:47.500Z").unwrap().unwrap();
+        assert!(((frac - t0) * SECS_PER_DAY - 0.5).abs() < 1e-4);
+        // Impossible clock values fail strictly.
+        assert!(parse_iso("2026-12-28T24:00:00").is_err());
+        assert!(parse_iso("2026-12-28T07:60:00").is_err());
+        assert!(parse_iso("2026-12-28T07:20:60").is_err());
+        assert!(parse_iso("2026-12-28T07:20:47+25:00").is_err());
+
+        // End-to-end bulleted scatter and explicit timestamp range + annotation.
+        let source = "\
+@startchart
+title Telemetry Window
+h-axis 2026-12-28T07:00:00 --> 2026-12-28T09:00:00
+v-axis 0 --> 100
+line \"Temp\"
+  * 2026-12-28T07:20:47 : 42.5
+  * 2026-12-28T07:50:47 : 55.0
+  * 2026-12-28T08:50:47 : 61.0
+annotation \"Peak\" at (2026-12-28T08:50:47, 61.0) <<arrow>>
+@endchart
+";
+        let svg = crate::render(source).unwrap();
+        assert!(svg.contains(">2026-12-28<"), "{svg}");
+        assert!(svg.contains(">07:00<") && svg.contains(">09:00<"), "{svg}");
+        assert!(svg.contains(">Peak<"), "{svg}");
+        let poly = svg.split("<polyline points=\"").nth(1).unwrap();
+        let pts: Vec<(f32, f32)> = poly
+            .split('"')
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .map(|p| {
+                let (x, y) = p.split_once(',').unwrap();
+                (x.parse().unwrap(), y.parse().unwrap())
+            })
+            .collect();
+        assert_eq!(pts.len(), 3, "{pts:?}");
+        // 07:50:47 -> 08:50:47 (60 min) must be ~2x 07:20:47 -> 07:50:47 (30 min).
+        let d01 = pts[1].0 - pts[0].0;
+        let d12 = pts[2].0 - pts[1].0;
+        assert!(
+            (d12 / d01 - 2.0).abs() < 0.05,
+            "timestamp spacing must be proportional: d01={d01}, d12={d12}"
+        );
+
+        // Review regressions:
+        // 1. Quoted timestamp range without an axis title + explicit timestamp ticks.
+        let quoted_range = "\
+@startchart
+h-axis \"2026-12-28 07:00:00\" --> \"2026-12-28 09:00:00\" ticks [2026-12-28T07:00:00:\"07:00 Start\", 2026-12-28T09:00:00:\"09:00 End\"]
+v-axis 0 --> 100
+line \"Temp\"
+  * 2026-12-28T07:30:00 : 40
+@endchart
+";
+        let svg_q = crate::render(quoted_range).unwrap();
+        assert!(
+            svg_q.contains("07:00 Start") && svg_q.contains("09:00 End"),
+            "{svg_q}"
+        );
+
+        // 2. Malformed bare timestamp `* 2026-12-28T07:20:60` is refused (not split into HH:MM + 60).
+        let bad_bullet = "@startchart\nscatter\n  * 2026-12-28T07:20:60\n@endchart\n";
+        assert!(crate::render(bad_bullet).is_err());
+
+        // 3. Space-prefixed category labels stay plain strings, while malformed `T` timestamps error.
+        assert_eq!(parse_iso("2026-12-28 1st run"), Ok(None));
+        assert!(parse_iso("2026-12-28T9:00").is_err());
+
+        // 4. Sub-second range keeps fallback ticks strictly within [low, high].
+        let lo = parse_iso("2026-12-28T07:00:00.100").unwrap().unwrap();
+        let hi = parse_iso("2026-12-28T07:00:00.400").unwrap().unwrap();
+        let sub_ticks = ticks(&Axis::default(), lo, hi);
+        assert_eq!(sub_ticks.len(), 2, "{sub_ticks:?}");
+        assert!(sub_ticks.iter().all(|(v, _)| *v >= lo && *v <= hi));
     }
 
     #[test]
