@@ -927,6 +927,7 @@ fn is_flat(shape: Shape) -> bool {
             | Shape::Storage
             | Shape::Hexagon
             | Shape::Lollipop
+            | Shape::Port
             | Shape::PortIn
             | Shape::PortOut
             | Shape::Diamond

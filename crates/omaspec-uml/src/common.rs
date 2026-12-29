@@ -35,11 +35,39 @@ impl Text {
         crate::text::block(&self.value, font, family).map_err(|err| Declined::at(self.line, err))
     }
 
+    /// Like [`measure`], wrapping lines at `wrap` pixels when set.
+    pub fn measure_wrapped(
+        &self,
+        font: Font,
+        family: Family,
+        wrap: Option<f32>,
+    ) -> Result<Block, Declined> {
+        if self.value.is_empty() {
+            return Ok(Block::empty());
+        }
+        match wrap {
+            Some(width) => crate::text::wrapped(&self.value, font, family, width)
+                .map_err(|err| Declined::at(self.line, err)),
+            None => self.measure(font, family),
+        }
+    }
+
     /// The words measured as the ones their line alone writes, where they
     /// stand on it if the reader kept that ([`Block::written_at`]): drawn,
     /// they are tied to that line.
     pub fn measure_written(&self, font: Font, family: Family) -> Result<Block, Declined> {
         self.measure(font, family)
+            .map(|block| block.written_at(self.line, self.col))
+    }
+
+    /// Like [`measure_written`], wrapping lines at `wrap` pixels when set.
+    pub fn measure_written_wrapped(
+        &self,
+        font: Font,
+        family: Family,
+        wrap: Option<f32>,
+    ) -> Result<Block, Declined> {
+        self.measure_wrapped(font, family, wrap)
             .map(|block| block.written_at(self.line, self.col))
     }
 }

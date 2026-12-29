@@ -526,7 +526,10 @@ pub enum Shape {
     /// several classes meet, a small diamond without its name, as
     /// PlantUML draws it.
     Diamond,
-    /// `port` or `portin` in a component: a small square on its top
+    /// `port` in a component or container: a small square on whichever border
+    /// its external wire crosses (top, bottom, left, or right; REQ-247).
+    Port,
+    /// `portin` in a component: a small square on its top
     /// border, its name over it, where lines from outside come in.
     PortIn,
     /// `portout` in a component: a small square on its bottom border,

@@ -232,6 +232,7 @@ pub(super) fn text_area(node: &Placed) -> (Rect, Place) {
             | Shape::Queue
             | Shape::Actor
             | Shape::Robust(_)
+            | Shape::Port
             | Shape::PortIn
             | Shape::PortOut
             | Shape::Lollipop => Place::Center,
@@ -252,7 +253,7 @@ pub(super) fn text_area(node: &Placed) -> (Rect, Place) {
             ..rect
         },
         Shape::Lollipop => lollipop_name(node),
-        Shape::PortIn | Shape::PortOut => port_name(node),
+        Shape::Port | Shape::PortIn | Shape::PortOut => port_name(node),
         Shape::Person => shapes::body_of(rect),
         Shape::Queue => shapes::queue_area(rect),
         Shape::Action | Shape::Process => {

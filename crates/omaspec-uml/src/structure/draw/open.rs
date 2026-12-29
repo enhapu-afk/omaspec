@@ -57,7 +57,9 @@ impl Elements<'_> {
             legible_on(&mut font, &crate::color::grounds(own.fill, own.gradient));
         }
         // A note's words are its line's, from the line it begins on.
-        let text = note.text.measure_written(font, self.family)?;
+        let text = note
+            .text
+            .measure_written_wrapped(font, self.family, self.skin.wrap_width)?;
         let (w, h) = note_size(&text);
         // A member's row among the members' rows: one for each member
         // before it that draws one, plus any automatic compartment divider.

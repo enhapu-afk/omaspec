@@ -386,51 +386,138 @@ pub(crate) fn wrapped(
     family: Family,
     width: f32,
 ) -> Result<Block, String> {
-    let mut lines: Vec<String> = Vec::new();
-    for paragraph in words.split('\n') {
-        // What is open where the line at hand starts, and its words.
-        let mut carried: Vec<String> = Vec::new();
-        let mut line = String::new();
-        let words = wrap_words(paragraph);
-        for (at, word) in words.iter().enumerate() {
-            let longer = if line.is_empty() {
-                word.clone()
-            } else {
-                format!("{line} {word}")
-            };
-            let past = words[at + 1..].join(" ");
-            if !line.is_empty()
-                && block(&with_markup(&carried, &longer, &past), font, family)?.width > width
-            {
-                let after = words[at..].join(" ");
-                lines.push(with_markup(&carried, &line, &after));
-                carried = open_after(carried, &line, &after);
-                line = word.clone();
-            } else {
-                line = longer;
+    let raw_lines: Vec<&str> = words.split('\n').collect();
+    let mut out_lines: Vec<Line> = Vec::new();
+    let reading = READING.get();
+    let creole = reading == Reading::PlantUml;
+    let mut at = 0;
+    while at < raw_lines.len() {
+        let raw = raw_lines[at];
+        // Pass through fenced `<code>...</code>` and embedded `{{...}}` blocks untouched.
+        if creole && raw.trim().eq_ignore_ascii_case("<code>") {
+            let mut end = at + 1;
+            while end < raw_lines.len() && !raw_lines[end].trim().eq_ignore_ascii_case("</code>") {
+                end += 1;
             }
+            let slice_end = (end + 1).min(raw_lines.len());
+            out_lines.extend(block(&raw_lines[at..slice_end].join("\n"), font, family)?.lines);
+            at = slice_end;
+            continue;
         }
-        lines.push(with_markup(&carried, &line, ""));
+        if let Some(_kind) = crate::embedded::opens(raw)
+            && let Some(rel_end) = crate::embedded::closes(&raw_lines[at + 1..])
+        {
+            let slice_end = at + 2 + rel_end;
+            out_lines.extend(block(&raw_lines[at..slice_end].join("\n"), font, family)?.lines);
+            at = slice_end;
+            continue;
+        }
+        // Pass through Creole tables as a whole block.
+        if is_table_line(raw) {
+            let mut end = at + 1;
+            while end < raw_lines.len() && is_table_line(raw_lines[end]) {
+                end += 1;
+            }
+            out_lines.extend(block(&raw_lines[at..end].join("\n"), font, family)?.lines);
+            at = end;
+            continue;
+        }
+        // Split literal `\n` escapes within the source line; keep `rows` summed to 1
+        // for the whole source line so `Tied::span` matches source lines.
+        let pieces = split_lines(raw);
+        let several = raw_lines.len() > 1 || pieces.len() > 1;
+        let mut first_visual = true;
+        for paragraph in pieces {
+            // Preserve Creole block lines (headings, rules, lists) verbatim.
+            let is_block_line = creole
+                && (heading(paragraph).is_some()
+                    || rule(paragraph, several).is_some()
+                    || list_item(paragraph).is_some());
+            if is_block_line {
+                let mut b = block(paragraph, font, family)?;
+                for line in &mut b.lines {
+                    if !first_visual {
+                        line.rows = 0;
+                    }
+                    first_visual = false;
+                }
+                out_lines.extend(b.lines);
+                continue;
+            }
+            let mut wrapped_lines: Vec<String> = Vec::new();
+            let mut carried: Vec<String> = Vec::new();
+            let mut line = String::new();
+            let tokens = wrap_words(paragraph);
+            for (idx, word) in tokens.iter().enumerate() {
+                let longer = if line.is_empty() {
+                    word.clone()
+                } else {
+                    format!("{line} {word}")
+                };
+                let past = tokens[idx + 1..].join(" ");
+                if !line.is_empty()
+                    && block(&with_markup(&carried, &longer, &past), font, family)?.width > width
+                {
+                    let after = tokens[idx..].join(" ");
+                    wrapped_lines.push(with_markup(&carried, &line, &after));
+                    carried = open_after(carried, &line, &after);
+                    line = word.clone();
+                } else {
+                    line = longer;
+                }
+            }
+            wrapped_lines.push(with_markup(&carried, &line, ""));
+            let mut b = block(&wrapped_lines.join("\n"), font, family)?;
+            for line in &mut b.lines {
+                if !first_visual {
+                    line.rows = 0;
+                }
+                first_visual = false;
+            }
+            out_lines.extend(b.lines);
+        }
+        at += 1;
     }
-    block(&lines.join("\n"), font, family)
+    Ok(stack(out_lines))
 }
 
-/// The words of `text` at its spaces, a link (`[[…]]`) held as one.
+/// The words of `text` at its spaces, keeping links (`[[…]]`) and tags
+/// (`<font color=red size=12>`, `<span style="…">`) intact as one token.
 fn wrap_words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut link = false;
+    let mut tag = false;
+    let mut tag_quote: Option<char> = None;
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
-        if !link && rest.starts_with("[[") {
+        if !link && !tag && rest.starts_with("[[") {
             link = true;
         } else if link && rest.starts_with("]]") {
             link = false;
             word.push_str("]]");
             rest = &rest[2..];
             continue;
+        } else if !link && !tag && c == '<' && rest[1..].contains('>') {
+            // Keep `<tag attr=val>` intact only when it looks like markup
+            // (`<letter`, `</letter`, `<&`, `<$`, `<:`), not `a < b > c`.
+            let after = rest[1..].chars().next();
+            if after
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || matches!(ch, '/' | '&' | '$' | ':'))
+            {
+                tag = true;
+                tag_quote = None;
+            }
+        } else if tag {
+            match (tag_quote, c) {
+                (Some(q), ch) if ch == q => tag_quote = None,
+                (Some(_), _) => {}
+                (None, '"' | '\'') => tag_quote = Some(c),
+                (None, '>') => tag = false,
+                _ => {}
+            }
         }
-        if c.is_whitespace() && !link {
+        if c.is_whitespace() && !link && !tag {
             if !word.is_empty() {
                 words.push(std::mem::take(&mut word));
             }
@@ -471,47 +558,57 @@ fn with_markup(carried: &[String], line: &str, after: &str) -> String {
 /// `<color:red>`), in the order they opened. A link's insides and an
 /// escaped mark (`~**`) open nothing.
 fn open_after(mut open: Vec<String>, text: &str, after: &str) -> Vec<String> {
-    const TAGS: [&str; 14] = [
+    const TAGS: [&str; 15] = [
         "b", "i", "u", "s", "strike", "color", "size", "font", "back", "w", "sub", "sup", "code",
-        "plain",
+        "plain", "span",
     ];
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
+    let mut pos = 0usize;
+    while pos < text.len() {
+        let rest = &text[pos..];
+        let c = rest.chars().next().unwrap();
         // `~~waved~~` opens and closes as a toggle does, where a `~~`
         // closes it later in its paragraph.
         if rest.starts_with("~~") && READING.get() != Reading::Mermaid {
             let at = open.iter().rposition(|o| o == "~~");
             if let Some(at) = at {
                 open.remove(at);
-                rest = &rest[2..];
+                pos += 2;
                 continue;
             }
             if rest[2..].contains("~~") || after.contains("~~") {
                 open.push("~~".to_owned());
-                rest = &rest[2..];
+                pos += 2;
                 continue;
             }
         }
         if c == '~' {
-            rest = &rest[1..];
-            if let Some(next) = rest.chars().next() {
-                rest = &rest[next.len_utf8()..];
+            pos += 1;
+            if let Some(next) = text[pos..].chars().next() {
+                pos += next.len_utf8();
             }
             continue;
         }
         if rest.starts_with("[[") {
-            rest = rest.find("]]").map_or("", |end| &rest[end + 2..]);
+            pos = rest.find("]]").map_or(text.len(), |end| pos + end + 2);
             continue;
         }
         if let Some((mark, _)) = TOGGLES.iter().find(|(mark, _)| rest.starts_with(mark)) {
-            match open.iter().rposition(|o| o == mark) {
-                Some(at) => {
-                    open.remove(at);
+            let is_url_slashes = *mark == "//" && text[..pos].ends_with(':');
+            if !is_url_slashes {
+                match open.iter().rposition(|o| o == mark) {
+                    Some(at) => {
+                        open.remove(at);
+                        pos += mark.len();
+                        continue;
+                    }
+                    None if rest[mark.len()..].contains(mark) || after.contains(mark) => {
+                        open.push((*mark).to_owned());
+                        pos += mark.len();
+                        continue;
+                    }
+                    None => {}
                 }
-                None => open.push((*mark).to_owned()),
             }
-            rest = &rest[mark.len()..];
-            continue;
         }
         if c == '<'
             && let Some(end) = rest.find('>')
@@ -543,10 +640,10 @@ fn open_after(mut open: Vec<String>, text: &str, after: &str) -> Vec<String> {
                     None => open.push(rest[..=end].to_owned()),
                 }
             }
-            rest = &rest[end + 1..];
+            pos += end + 1;
             continue;
         }
-        rest = &rest[c.len_utf8()..];
+        pos += c.len_utf8();
     }
     open
 }

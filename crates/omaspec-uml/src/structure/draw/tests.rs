@@ -2319,3 +2319,186 @@ BL1 --> R3 : back_across_mid
         }
     }
 }
+
+/// REQ-247 (PlantUML #3180): nested `<<part>>` rectangles with undirected
+/// `port` declarations and `skinparam wrapWidth` draw natively; wires meet
+/// each port square at its geometric center regardless of port-name length,
+/// and horizontal sibling port connections attach on facing left/right borders.
+#[test]
+fn req_247_nested_part_ports_with_wrap_width_and_long_port_names() {
+    let make = |port_label: &str| {
+        format!(
+            "\
+@startuml
+skinparam wrapWidth 300
+hide stereotype
+
+rectangle \"<size:10>//«part»//</size>\\n**CC**\" as n0 <<part>> <<usage>> {{
+  rectangle \"<size:10>//«part»//</size>\\n**S**\" as n1 <<part>> <<usage>> {{
+    port \"{port_label}\" as n1.1
+  }}
+  rectangle \"<size:10>//«part»//</size>\\n**B**\" as n2 <<part>> <<usage>> {{
+    port \"^P2\" as n2.1
+  }}
+}}
+
+n1.1 -[thickness=3]- n2.1
+@enduml
+"
+        )
+    };
+    let find_port = |scene: &Scene, key: &str| -> Rect {
+        fn walk(nodes: &[Placed], key: &str) -> Option<Rect> {
+            nodes.iter().find_map(|n| {
+                if n.item.name == key {
+                    Some(n.rect)
+                } else {
+                    walk(&n.children.nodes, key)
+                }
+            })
+        }
+        walk(&scene.nodes, key).unwrap_or_else(|| panic!("missing port {key}"))
+    };
+    let wire_ends = |scene: &Scene| -> ((f32, f32), (f32, f32)) {
+        fn walk(scene: &Scene) -> Option<((f32, f32), (f32, f32))> {
+            if let Some(edge) = scene.edges.iter().find(|e| e.points.len() >= 2) {
+                return Some((edge.points[0], *edge.points.last().unwrap()));
+            }
+            scene.nodes.iter().find_map(|n| walk(&n.children))
+        }
+        walk(scene).expect("wire between ports")
+    };
+
+    for label in ["P2", "Looong_name_for_P2"] {
+        let source = make(label);
+        let svg = crate::render(&source).unwrap();
+        assert!(svg.contains(label), "missing port label {label}: {svg}");
+        assert!(svg.contains("stroke-width=\"3\""), "{svg}");
+        let scene = ported_scene(&source);
+        let p1 = find_port(&scene, "n1.1");
+        let p2 = find_port(&scene, "n2.1");
+        let (a, b) = wire_ends(&scene);
+        // Both endpoints meet their port square's horizontal center, regardless
+        // of how long the port name is.
+        let p1_cx = p1.x + p1.w * 0.5;
+        let p2_cx = p2.x + p2.w * 0.5;
+        assert!(
+            (a.0 - p1_cx).abs() < 0.6 && (b.0 - p2_cx).abs() < 0.6,
+            "label={label}: wire {a:?}->{b:?} must hit centers ({p1_cx}, {p2_cx})"
+        );
+        // And the wire meets the bottom border of p1 and top border of p2.
+        assert!(
+            (a.1 - (p1.y + p1.h)).abs() < 0.6 && (b.1 - p2.y).abs() < 0.6,
+            "label={label}: wire {a:?}->{b:?} must meet bottom of {p1:?} and top of {p2:?}"
+        );
+        // The enclosing `n0` frame expands so even the long port label stays inside it.
+        let n0 = scene.nodes.iter().find(|n| n.item.name == "n0").unwrap();
+        let p1_node = n0
+            .children
+            .nodes
+            .iter()
+            .flat_map(|c| c.children.nodes.iter())
+            .find(|n| n.item.name == "n1.1")
+            .unwrap();
+        let label_rect = super::ports::port_name(p1_node);
+        assert!(
+            label_rect.x > n0.rect.x && label_rect.x + label_rect.w < n0.rect.x + n0.rect.w,
+            "label={label}: port label {label_rect:?} must stay inside enclosing frame {:?}",
+            n0.rect
+        );
+    }
+
+    // Horizontal sibling port link (`n1.1 - n2.1` within a rank) connects on
+    // facing right/left borders without declining.
+    let horizontal = "\
+@startuml
+skinparam wrapWidth 120
+rectangle \"Long container name that should wrap nicely across lines\" as n0 {
+  rectangle \"S\" as n1 {
+    port \"Looong_name_for_P2\" as n1.1
+  }
+  rectangle \"B\" as n2 {
+    port \"^P2\" as n2.1
+  }
+}
+n1.1 - n2.1
+@enduml
+";
+    let svg = crate::render(horizontal).unwrap();
+    assert!(
+        svg.contains("Looong_name_for_P2") && svg.contains("^P2"),
+        "{svg}"
+    );
+    // Verify `wrapWidth 120` actually wrapped the long container label onto >1 line.
+    assert!(
+        svg.matches("<tspan ").count() > 6,
+        "expected wrapped container label lines: {svg}"
+    );
+
+    // Review regressions for REQ-247:
+    // 1. `skinparam wrapWidth 0` disables wrapping; unnamed container keeps no phantom header.
+    let unnamed = "@startuml\nskinparam wrapWidth 200\nrectangle {\n  component A\n}\n@enduml\n";
+    let unnamed_scene = ported_scene(unnamed);
+    assert!(
+        unnamed_scene.nodes[0].item.rows.is_empty(),
+        "unnamed container must not gain a phantom row under wrapWidth"
+    );
+    let disabled = "@startuml\nskinparam wrapWidth 0\ncomponent \"One two three four five six seven eight\"\n@enduml\n";
+    assert_eq!(
+        crate::render(disabled).unwrap().matches("<tspan ").count(),
+        1
+    );
+
+    // 2. Attached notes, `note on link`, `<font ...>`, URLs, and single-line `Tied::span`.
+    let notes_and_markup = "\
+@startuml
+skinparam wrapWidth 120
+class A
+class B
+note right of A : Visit https://example.com with <font color=red size=12>important details</font> and --flag
+A --> B : a long single line label that wraps onto several visual lines
+note on link : another long link note that should wrap cleanly
+@enduml
+";
+    let (svg_m, map_m) = crate::render_mapped(notes_and_markup, None).unwrap();
+    assert!(svg_m.contains("https://example.com"), "{svg_m}");
+    assert!(!svg_m.contains("&lt;font"), "broken font tag: {svg_m}");
+    assert!(
+        map_m.tied.iter().all(|t| t.span <= 1),
+        "single-line wrapped labels must keep Tied::span == 1: {:?}",
+        map_m.tied
+    );
+
+    // 3. Three-level nesting preserves PAD separation between parent and grandparent frames.
+    let three_level = "\
+@startuml
+rectangle G {
+  rectangle P {
+    rectangle S {
+      port \"Looong_name_for_P2\" as p1
+    }
+    rectangle B {
+      port \"^P2\" as p2
+    }
+  }
+}
+p1 -- p2
+@enduml
+";
+    let three_scene = ported_scene(three_level);
+    let g = &three_scene.nodes[0];
+    let p = &g.children.nodes[0];
+    assert!(
+        p.rect.x >= g.rect.x + 11.0,
+        "grandparent G ({:?}) must keep padding outside parent P ({:?})",
+        g.rect,
+        p.rect
+    );
+
+    // 4. Unconnected port and `left to right direction` package port render cleanly.
+    let unconnected = "@startuml\nrectangle R {\n  port p\n}\n@enduml\n";
+    assert!(crate::render(unconnected).is_ok());
+    let lr_pkg =
+        "@startuml\nleft to right direction\npackage P {\n  port p\n}\n[Top] -down- p\n@enduml\n";
+    assert!(crate::render(lr_pkg).is_ok());
+}

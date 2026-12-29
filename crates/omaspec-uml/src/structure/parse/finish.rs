@@ -157,6 +157,7 @@ pub(super) fn leaf_described(group: &Group) -> bool {
                     | Shape::Lollipop
                     | Shape::Rectangle
                     | Shape::Frame
+                    | Shape::Port
                     | Shape::PortIn
                     | Shape::PortOut
             ))
@@ -262,7 +263,7 @@ pub(super) fn lollipops(root: &mut Group, classes: bool) {
             if node.shape == Shape::Lollipop {
                 node.members.clear();
             }
-            if matches!(node.shape, Shape::PortIn | Shape::PortOut) {
+            if matches!(node.shape, Shape::Port | Shape::PortIn | Shape::PortOut) {
                 let gone = std::mem::take(&mut node.stereotypes);
                 node.hidden_stereotypes
                     .extend(gone.into_iter().map(|text| text.value));

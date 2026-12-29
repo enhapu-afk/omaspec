@@ -48,7 +48,9 @@ pub(super) fn measure(
     if note.fill.is_some() {
         legible_on(&mut font, &color::grounds(fill, gradient));
     }
-    let text = note.text.measure_written(font, family)?;
+    let text = note
+        .text
+        .measure_written_wrapped(font, family, skin.wrap_width)?;
     let (nw, nh) = note_size(&text);
     let (lw, lh) = (words.width, words.height);
     let gap = if words.is_empty() { 0.0 } else { GAP };

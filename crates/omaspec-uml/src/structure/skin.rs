@@ -149,6 +149,9 @@ pub struct Skin {
     /// `skinparam nodesep` and `skinparam ranksep`: how far apart boxes and
     /// ranks stand.
     pub spacing: crate::graph::Spacing,
+    /// `skinparam wrapWidth`: wraps multi-word labels and notes at this pixel
+    /// width (REQ-247).
+    pub wrap_width: Option<f32>,
 }
 
 /// The kinds whose fill, border, its width or the style of their name's
@@ -196,7 +199,7 @@ fn kind_of(shape: Shape) -> &'static str {
         Shape::Diamond => "diamond",
         Shape::Lollipop => "interface",
         Shape::Component => "component",
-        Shape::PortIn | Shape::PortOut => "port",
+        Shape::Port | Shape::PortIn | Shape::PortOut => "port",
         Shape::UseCase => "usecase",
         Shape::Actor | Shape::Agent => "actor",
         Shape::Person => "person",
@@ -281,7 +284,7 @@ impl Skin {
         let kind = kind_of(shape);
         // A port's square is drawn stronger than its component, but where
         // a skinparam or a style gave the component its border's width.
-        if matches!(shape, Shape::PortIn | Shape::PortOut)
+        if matches!(shape, Shape::Port | Shape::PortIn | Shape::PortOut)
             && !self.set.thickness.contains(&"component")
         {
             look.thickness = 1.5;
@@ -364,7 +367,7 @@ impl Skin {
             // A class diagram's interface is a class's box; the circle of
             // one beside components is the interface's own.
             Shape::Lollipop => &self.lollipop,
-            Shape::Component | Shape::PortIn | Shape::PortOut => &self.component,
+            Shape::Component | Shape::Port | Shape::PortIn | Shape::PortOut => &self.component,
             Shape::UseCase => &self.usecase,
             Shape::Actor | Shape::Agent => &self.actor,
             Shape::Person => &self.rectangle,
@@ -429,6 +432,7 @@ impl Default for Skin {
             page_gradient: None,
             round: 2.5,
             min_class: 0.0,
+            wrap_width: None,
             icon_size: 10.0,
             group_inheritance: 0,
             component_style: ComponentStyle::Uml2,
@@ -887,6 +891,10 @@ impl Skin {
                 }
                 "roundcorner" => skin.round = p.corner()?,
                 "minclasswidth" => skin.min_class = p.number(0.0, 2000.0)?,
+                "wrapwidth" => {
+                    let w = p.number(0.0, 10_000.0)?;
+                    skin.wrap_width = (w > 0.0).then_some(w);
+                }
                 "groupinheritance" => {
                     let count = p.number(0.0, 1000.0)?;
                     if count.fract() != 0.0 {

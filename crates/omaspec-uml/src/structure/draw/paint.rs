@@ -112,7 +112,7 @@ pub(super) fn paint_box(canvas: &mut Canvas, skin: &Skin, node: &Placed) {
             }
             Shape::Lollipop => paint_lollipop(canvas, rect, node.item.fill, node.item.border),
             // Its square, on the border its lines meet ([`ports`]).
-            Shape::PortIn | Shape::PortOut => canvas.rect(
+            Shape::Port | Shape::PortIn | Shape::PortOut => canvas.rect(
                 Layer::Frames,
                 (rect.x, rect.y, rect.w, rect.h),
                 0.0,

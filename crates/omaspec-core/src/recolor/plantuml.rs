@@ -504,6 +504,7 @@ pub(super) fn structure_at(code: &str, row: usize, col: usize) -> Option<Target>
                 node.shape,
                 Shape::Note
                     | Shape::Point
+                    | Shape::Port
                     | Shape::PortIn
                     | Shape::PortOut
                     | Shape::Diamond
@@ -546,7 +547,7 @@ fn element_line(shape: Shape, business: bool, name: &str) -> Option<String> {
         Shape::Actor if business => "actor/",
         // A port is declared in its component, not where a color is
         // added.
-        Shape::Note | Shape::Point | Shape::PortIn | Shape::PortOut => return None,
+        Shape::Note | Shape::Point | Shape::Port | Shape::PortIn | Shape::PortOut => return None,
         Shape::Class | Shape::Abstract => "class",
         Shape::Interface | Shape::Lollipop => "interface",
         // PlantUML gives a diamond no color of its own.

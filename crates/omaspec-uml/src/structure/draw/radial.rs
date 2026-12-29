@@ -248,7 +248,9 @@ pub(super) fn layout_group(group: &Group, skin: &Skin, family: Family) -> Result
             {
                 super::legible_on(&mut font, &crate::color::grounds(own.fill, own.gradient));
             }
-            let text = note.text.measure_written(font, family)?;
+            let text = note
+                .text
+                .measure_written_wrapped(font, family, skin.wrap_width)?;
             let (w, h) = note_size(&text);
             drafts.push(super::Draft {
                 target: note.target,

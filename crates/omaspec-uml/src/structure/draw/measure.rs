@@ -112,6 +112,7 @@ pub(super) fn measure_element(
             el.shape,
             Shape::Actor
                 | Shape::Lollipop
+                | Shape::Port
                 | Shape::PortIn
                 | Shape::PortOut
                 | Shape::Robust(_)
@@ -177,7 +178,15 @@ pub(super) fn measure_element(
             (skin.monochrome, family),
         )?
     } else {
-        rows_of(el, &look, family, left, marks, skin.upright)?
+        rows_of(
+            el,
+            &look,
+            family,
+            left,
+            marks,
+            skin.upright,
+            skin.wrap_width,
+        )?
     };
     // A figure's band between its stereotypes and its name, as PlantUML
     // 1.2026 draws an actor's and a boundary's.
@@ -362,7 +371,7 @@ pub(super) fn measure_element(
             Shape::Lollipop => (LOLLIPOP, LOLLIPOP, 0.0, 0.0),
             // A port's square, with room for its name beside it, but for
             // what the room beside the box takes ([`port_name`]).
-            Shape::PortIn | Shape::PortOut => {
+            Shape::Port | Shape::PortIn | Shape::PortOut => {
                 if direction == Direction::Right {
                     let name =
                         (all_h + PORT / 2.0 + PORT_GAP - PORT_NAME_ROOM).clamp(0.0, PORT_NAME_CAP);
@@ -641,6 +650,7 @@ pub(super) fn rows_of(
     left: bool,
     marks: Option<(&[Color], f32)>,
     mermaid: bool,
+    wrap_width: Option<f32>,
 ) -> Result<(Vec<Row>, usize), Declined> {
     let head = |block| {
         if left {
@@ -672,10 +682,12 @@ pub(super) fn rows_of(
     } else {
         look.font
     };
+    let wrap =
+        wrap_width.filter(|_| !matches!(el.shape, Shape::Port | Shape::PortIn | Shape::PortOut));
     let mut name = if el.shape == Shape::Note || el.described {
-        el.label.measure_written(name_font, family)?
+        el.label.measure_written_wrapped(name_font, family, wrap)?
     } else {
-        el.label.measure(name_font, family)?
+        el.label.measure_wrapped(name_font, family, wrap)?
     };
     // Words in brackets (`node n [ … ]`): their rules in the border's
     // color, and at the box's left where the box has straight sides.
@@ -1155,11 +1167,11 @@ pub(super) fn link_blocks(link: &Link, skin: &Skin, family: Family) -> Result<La
             }
         };
     }
-    let block = |text: &Option<crate::common::Text>, font| match text {
-        Some(text) if !link.hidden => text.measure_written(font, family),
+    let block = |text: &Option<crate::common::Text>, font, wrap: Option<f32>| match text {
+        Some(text) if !link.hidden => text.measure_written_wrapped(font, family, wrap),
         _ => Ok(Block::empty()),
     };
-    let words = block(&link.label, font)?;
+    let words = block(&link.label, font, skin.wrap_width)?;
     let (label, note) = match &link.note {
         Some(note) if !link.hidden => {
             let (room, drawn) = link_note::measure(note, words, skin, family)?;
@@ -1169,12 +1181,12 @@ pub(super) fn link_blocks(link: &Link, skin: &Skin, family: Family) -> Result<La
     };
     Ok(Labeled {
         label,
-        from_card: block(&link.from_card, plain)?,
-        to_card: block(&link.to_card, plain)?,
+        from_card: block(&link.from_card, plain, None)?,
+        to_card: block(&link.to_card, plain, None)?,
         note,
         qualifiers: [
-            block(&link.qualifiers[0], skin.class_box.member)?,
-            block(&link.qualifiers[1], skin.class_box.member)?,
+            block(&link.qualifiers[0], skin.class_box.member, None)?,
+            block(&link.qualifiers[1], skin.class_box.member, None)?,
         ],
     })
 }
