@@ -26,6 +26,9 @@ type Point = (f32, f32);
 const LEAST: f32 = 8.0;
 /// How far the shared run stays from the box when a line had no bend.
 const STEM: f32 = 12.0;
+/// Same for a departure trunk (`<|--`, ArchiMate realization), whose hollow
+/// triangle or diamond head is 14 px tall and must sit on a straight stem.
+const DEPART_STEM: f32 = 22.0;
 /// How far a trunk meets a flat side from its corners.
 const INSET: f32 = 10.0;
 
@@ -54,7 +57,7 @@ pub(super) struct Drawn<'a> {
 /// they end at or at the one they start at with a head. The lines are in
 /// the order of the edges, already freed of small steps.
 pub(super) fn share(drawn: &mut Drawn<'_>) {
-    arrive(drawn);
+    arrive(drawn, STEM);
     depart(drawn);
 }
 
@@ -96,12 +99,15 @@ fn depart(drawn: &mut Drawn<'_>) {
     for &index in &turned {
         drawn.routes[index].reverse();
     }
-    arrive(&mut Drawn {
-        routes: &mut *drawn.routes,
-        edges: &edges,
-        back: &back,
-        ..*drawn
-    });
+    arrive(
+        &mut Drawn {
+            routes: &mut *drawn.routes,
+            edges: &edges,
+            back: &back,
+            ..*drawn
+        },
+        DEPART_STEM,
+    );
     for &index in &turned {
         drawn.routes[index].reverse();
     }
@@ -109,7 +115,7 @@ fn depart(drawn: &mut Drawn<'_>) {
 
 /// Gives the lines of `drawn` that arrive together at the box they end at
 /// one trunk.
-fn arrive(drawn: &mut Drawn<'_>) {
+fn arrive(drawn: &mut Drawn<'_>, stem: f32) {
     // Each arriving line, by where it arrives and how it looks there.
     let arrivals: Vec<(usize, (usize, Side, u32))> = (0..drawn.edges.len())
         .filter_map(|index| {
@@ -141,7 +147,7 @@ fn arrive(drawn: &mut Drawn<'_>) {
         }
     }
     for group in groups {
-        share_group(&group, drawn);
+        share_group(&group, drawn, stem);
     }
 }
 
@@ -201,7 +207,7 @@ fn neighbor(edge: usize, chains: &[Vec<usize>], back: &[bool]) -> usize {
     }
 }
 
-fn share_group(group: &[usize], drawn: &mut Drawn<'_>) {
+fn share_group(group: &[usize], drawn: &mut Drawn<'_>, stem: f32) {
     let target = drawn.edges[group[0]].to;
     let rect = drawn.rects[target];
     let Some(side) = arrival_side(&drawn.routes[group[0]], rect, drawn.direction) else {
@@ -288,7 +294,7 @@ fn share_group(group: &[usize], drawn: &mut Drawn<'_>) {
             chunks.push(chunk);
         }
         for chunk in chunks.into_iter().filter(|chunk| chunk.len() >= 2) {
-            lay_trunk(&chunk, rect, side, drawn);
+            lay_trunk(&chunk, rect, side, drawn, stem);
         }
     }
 }
@@ -304,7 +310,7 @@ fn span(values: &[f32]) -> (f32, f32) {
 
 /// One trunk for `chunk`, at the point of the line in the middle of the
 /// row, clamped to the side of the box.
-fn lay_trunk(chunk: &[usize], rect: Rect, side: Side, drawn: &mut Drawn<'_>) {
+fn lay_trunk(chunk: &[usize], rect: Rect, side: Side, drawn: &mut Drawn<'_>, stem: f32) {
     let mut order: Vec<usize> = chunk.to_vec();
     order.sort_by(|&a, &b| {
         super::center(&drawn.slots[neighbor(a, drawn.chains, drawn.back)]).total_cmp(
@@ -354,7 +360,7 @@ fn lay_trunk(chunk: &[usize], rect: Rect, side: Side, drawn: &mut Drawn<'_>) {
     }
     if blocked {
         for sub in subs {
-            lay_trunk(&sub, rect, side, drawn);
+            lay_trunk(&sub, rect, side, drawn, stem);
         }
         return;
     }
@@ -363,7 +369,7 @@ fn lay_trunk(chunk: &[usize], rect: Rect, side: Side, drawn: &mut Drawn<'_>) {
     let before = involved(drawn.routes, &order);
     let mut draft = drawn.routes.to_vec();
     for &index in &order {
-        let join = join_at(rect, side, drawn.direction);
+        let join = join_at(rect, side, drawn.direction, stem);
         retarget(&mut draft[index], trunk, join, drawn.direction);
     }
     if involved(&draft, &order) > before {
@@ -414,12 +420,12 @@ pub(super) fn crossed(a: Point, b: Point, c: Point, d: Point) -> bool {
 
 /// Where every line of a trunk turns onto it: a short stem off the box, so
 /// the run through the ranks, and a label on it, stays where it was.
-fn join_at(rect: Rect, side: Side, direction: Direction) -> f32 {
+fn join_at(rect: Rect, side: Side, direction: Direction, stem: f32) -> f32 {
     match (direction, side) {
-        (Direction::Down, Side::Before) => rect.y - STEM,
-        (Direction::Down, Side::After) => rect.bottom() + STEM,
-        (Direction::Right, Side::Before) => rect.x - STEM,
-        (Direction::Right, Side::After) => rect.right() + STEM,
+        (Direction::Down, Side::Before) => rect.y - stem,
+        (Direction::Down, Side::After) => rect.bottom() + stem,
+        (Direction::Right, Side::Before) => rect.x - stem,
+        (Direction::Right, Side::After) => rect.right() + stem,
     }
 }
 

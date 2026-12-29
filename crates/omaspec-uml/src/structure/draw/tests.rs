@@ -2121,3 +2121,201 @@ fn right_down_left_cycle_places_third_box_below_top_row() {
         "state cycle must keep A and B on top row with C below: a={sa:?} b={sb:?} c={sc:?}"
     );
 }
+
+/// Long cross-package edges must neither stretch an upper package with empty
+/// horizontal space nor cut across unrelated sibling packages standing between
+/// their endpoints.
+#[test]
+fn large_packages_stay_compact_and_edges_avoid_foreign_packages() {
+    let source = r#"@startuml
+package Upper {
+  [U1]
+  [U2]
+  [U3]
+  [U4]
+  U1 --> U3
+  U2 --> U4
+}
+package LeftPkg {
+  [L1]
+  [L2]
+  [L3]
+  [L4]
+  L1 --> L2
+  L2 --> L3
+  L3 --> L4
+}
+package MidPkg {
+  [M1]
+  [M2]
+  [M3]
+  M1 --> M2
+  M2 --> M3
+}
+package RightPkg {
+  [R1]
+  [R2]
+  [R3]
+  [R4]
+  R1 --> R2
+  R2 --> R3
+  R3 --> R4
+}
+package BottomLeft {
+  [BL1]
+  [BL2]
+  [BL3]
+}
+package BottomRight {
+  [BR1]
+  [BR2]
+  [BR3]
+}
+U3 --> L1
+U3 --> M1
+U4 --> R1
+U4 --> BR3 : long_optical
+L4 --> BL1
+L2 --> R2 : cross_left_to_right
+M3 --> BL2
+R4 --> BR1
+BL1 --> R3 : back_across_mid
+@enduml
+"#;
+    let scene = ported_scene(source);
+    // 1. Upper package must not be bloated by the long edge U4 --> BR3.
+    let upper = scene
+        .nodes
+        .iter()
+        .find(|n| n.item.name == "Upper")
+        .expect("Upper package");
+    let upper_children: Vec<Rect> = upper
+        .children
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.item.name.as_str(), "U1" | "U2" | "U3" | "U4"))
+        .map(|n| n.rect)
+        .collect();
+    assert_eq!(upper_children.len(), 4);
+    let min_x = upper_children
+        .iter()
+        .map(|r| r.x)
+        .fold(f32::INFINITY, f32::min);
+    let max_x = upper_children
+        .iter()
+        .map(|r| r.right())
+        .fold(f32::NEG_INFINITY, f32::max);
+    let real_span = max_x - min_x;
+    assert!(
+        upper.rect.w <= real_span + 180.0,
+        "Upper package bloated: width={} real_span={real_span}",
+        upper.rect.w
+    );
+
+    // 2. No edge segment may cut through an unrelated sibling package.
+    let pkg_names = [
+        "Upper",
+        "LeftPkg",
+        "MidPkg",
+        "RightPkg",
+        "BottomLeft",
+        "BottomRight",
+    ];
+    let pkgs: Vec<(&str, Rect)> = pkg_names
+        .iter()
+        .map(|&name| {
+            let rect = scene
+                .nodes
+                .iter()
+                .find(|n| n.item.name == name)
+                .unwrap_or_else(|| panic!("missing package {name}"))
+                .rect;
+            (name, rect)
+        })
+        .collect();
+    let contains = |r: Rect, p: (f32, f32)| {
+        p.0 >= r.x - 10.0
+            && p.0 <= r.right() + 10.0
+            && p.1 >= r.y - 10.0
+            && p.1 <= r.bottom() + 10.0
+    };
+    let seg_cuts = |r: Rect, a: (f32, f32), b: (f32, f32)| {
+        let inset = Rect {
+            x: r.x + 3.0,
+            y: r.y + 3.0,
+            w: (r.w - 6.0).max(0.0),
+            h: (r.h - 6.0).max(0.0),
+        };
+        let dx = b.0 - a.0;
+        let dy = b.1 - a.1;
+        let (mut t0, mut t1) = (0.0f32, 1.0f32);
+        for (p, q) in [
+            (-dx, a.0 - inset.x),
+            (dx, inset.right() - a.0),
+            (-dy, a.1 - inset.y),
+            (dy, inset.bottom() - a.1),
+        ] {
+            if p.abs() < 1e-6 {
+                if q < 0.0 {
+                    return false;
+                }
+            } else {
+                let t = q / p;
+                if p < 0.0 {
+                    t0 = t0.max(t);
+                } else {
+                    t1 = t1.min(t);
+                }
+            }
+        }
+        t0 < t1 - 1e-4
+    };
+    let leaf_rects: Vec<(String, Rect)> = scene
+        .nodes
+        .iter()
+        .flat_map(|node| {
+            let mut out = Vec::new();
+            fn collect_leaves(n: &graph::open::Placed<Item, Look>, out: &mut Vec<(String, Rect)>) {
+                if n.children.nodes.is_empty() {
+                    out.push((n.item.name.clone(), n.rect));
+                } else {
+                    for child in &n.children.nodes {
+                        collect_leaves(child, out);
+                    }
+                }
+            }
+            collect_leaves(node, &mut out);
+            out
+        })
+        .collect();
+    for edge in &scene.edges {
+        if edge.points.len() < 2 {
+            continue;
+        }
+        let start = edge.points[0];
+        let end = *edge.points.last().unwrap();
+        for &(name, rect) in &pkgs {
+            if contains(rect, start) || contains(rect, end) {
+                continue;
+            }
+            for seg in edge.points.windows(2) {
+                assert!(
+                    !seg_cuts(rect, seg[0], seg[1]),
+                    "edge {:?} cuts foreign package {name} ({rect:?}) on segment {:?}",
+                    edge.points,
+                    seg
+                );
+            }
+        }
+        for (name, rect) in &leaf_rects {
+            for seg in edge.points.windows(2) {
+                assert!(
+                    !seg_cuts(*rect, seg[0], seg[1]),
+                    "edge {:?} cuts leaf box {name} ({rect:?}) on segment {:?}",
+                    edge.points,
+                    seg
+                );
+            }
+        }
+    }
+}

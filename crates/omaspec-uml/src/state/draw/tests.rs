@@ -1582,3 +1582,149 @@ fn note_colors_and_gradients_work_across_state_sequence_and_activity() {
         "activity skinparam gradient missing: {svg}"
     );
 }
+
+/// Multiple transitions ending at `[*]` keep distinct ports on the end circle
+/// instead of merging into one horizontal line with stacked labels.
+#[test]
+fn multiple_transitions_into_end_circle_stay_apart() {
+    let source = concat!(
+        "@startuml\n",
+        "left to right direction\n",
+        "[*] --> Launch\n",
+        "Launch --> Orbital : orbit_verified\n",
+        "Launch --> SafeMode : engine_out\n",
+        "Orbital --> [*] : handover_complete\n",
+        "SafeMode --> [*] : abort_recovered\n",
+        "@enduml\n",
+    );
+    let (_, scene) = laid(source);
+    let has_word = |block: &crate::text::Block, word: &str| {
+        block
+            .lines
+            .iter()
+            .any(|l| l.runs.iter().any(|p| p.text.contains(word)))
+    };
+    let to_end: Vec<_> = scene
+        .edges
+        .iter()
+        .filter(|e| {
+            has_word(&e.label, "handover_complete") || has_word(&e.label, "abort_recovered")
+        })
+        .collect();
+    assert_eq!(to_end.len(), 2);
+    let end_y0 = to_end[0].points.last().unwrap().1;
+    let end_y1 = to_end[1].points.last().unwrap().1;
+    assert!(
+        (end_y0 - end_y1).abs() >= 6.0,
+        "end ports must stay apart: y0={end_y0} y1={end_y1}"
+    );
+    // Their labels must not overlap vertically.
+    let l0 = to_end[0].label_at;
+    let l1 = to_end[1].label_at;
+    let h0 = to_end[0].label.height;
+    let h1 = to_end[1].label.height;
+    let overlap_y = (l0.1 + h0).min(l1.1 + h1) - l0.1.max(l1.1);
+    assert!(
+        overlap_y < 0.0,
+        "labels into [*] must not stack: l0={l0:?} h0={h0} l1={l1:?} h1={h1}"
+    );
+}
+
+/// Parallel long transitions into the same abort state flatten open-space
+/// staircases instead of stepping through multiple unused intermediate tracks.
+#[test]
+fn parallel_transitions_flatten_open_space_staircases() {
+    let source = concat!(
+        "@startuml\n",
+        "left to right direction\n",
+        "[*] --> Standby\n",
+        "Standby --> Armed : arm\n",
+        "Standby --> EvaMonitor : start_eva\n",
+        "Standby --> [*] : power_down\n",
+        "Armed --> GuidedBurn : engage_guidance\n",
+        "Armed --> AbortGuidance : trigger_abort\n",
+        "GuidedBurn --> TerminalHover : hover_lock\n",
+        "GuidedBurn --> AbortGuidance : trigger_abort\n",
+        "TerminalHover --> SurfaceIdle : confirm_touchdown\n",
+        "TerminalHover --> AbortGuidance : trigger_abort\n",
+        "SurfaceIdle --> EvaMonitor : start_eva\n",
+        "SurfaceIdle --> Standby : standby\n",
+        "EvaMonitor --> SurfaceIdle : end_eva\n",
+        "AbortGuidance --> SafeHold : orbit_achieved\n",
+        "SafeHold --> Standby : recover\n",
+        "@enduml\n",
+    );
+    let (_, scene) = laid(source);
+    let aborts: Vec<_> = scene
+        .edges
+        .iter()
+        .filter(|e| {
+            e.label
+                .lines
+                .iter()
+                .any(|l| l.runs.iter().any(|p| p.text.contains("trigger_abort")))
+        })
+        .collect();
+    assert_eq!(aborts.len(), 3);
+    for edge in aborts {
+        // Each orthogonal polyline has at most 6 vertices (2 corners), never a
+        // 3- or 4-step staircase in open space.
+        assert!(
+            edge.points.len() <= 6,
+            "unexpected staircase in trigger_abort edge: {:?}",
+            edge.points
+        );
+    }
+}
+
+/// A back-edge arching above a state with `note top of State` stays above the
+/// note's reserved room instead of slicing across the note's dashed tether.
+#[test]
+fn back_edge_keeps_clear_of_top_note_room() {
+    let source = concat!(
+        "@startuml\n",
+        "left to right direction\n",
+        "[*] --> Habitat\n",
+        "Habitat --> Airlock : eva\n",
+        "Habitat --> Rover : drive\n",
+        "Habitat --> Standby : dust\n",
+        "Airlock --> Cache : done\n",
+        "Airlock --> Standby : recall\n",
+        "Rover --> Cache : done\n",
+        "Rover --> Standby : shelter\n",
+        "Cache --> Habitat : next_sol_plan\n",
+        "Standby --> Habitat : clear\n",
+        "note top of Airlock\n",
+        "  opens Airlock\n",
+        "  state machine\n",
+        "end note\n",
+        "@enduml\n",
+    );
+    let (_, scene) = laid(source);
+    let note = scene.notes.first().expect("top note on Airlock");
+    let back_edge = scene
+        .edges
+        .iter()
+        .find(|e| {
+            e.label
+                .lines
+                .iter()
+                .any(|l| l.runs.iter().any(|p| p.text.contains("next_sol_plan")))
+        })
+        .expect("next_sol_plan edge");
+    assert!(
+        note.tether.is_none(),
+        "top note should stay attached to Airlock without a stretched tether: {note:?}"
+    );
+    // Horizontal arch of `next_sol_plan` stays above the note box.
+    let min_y = back_edge
+        .points
+        .iter()
+        .map(|p| p.1)
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        min_y <= note.y,
+        "back edge (min_y={min_y}) should arch above the top note (note.y={})",
+        note.y
+    );
+}

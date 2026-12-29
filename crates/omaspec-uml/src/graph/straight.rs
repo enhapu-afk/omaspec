@@ -192,18 +192,26 @@ fn snap(
             continue;
         }
         // The label follows its run, onto nothing else and clear of other lines.
+        // In horizontal flow (`!flat_x`), labels sit 4 px from their own line,
+        // so keep at least `LABEL_CLEAR` (8 px) from foreign parallel lines so
+        // a label never lands nearly equidistant between two lines.
         if let Some(rect) = label(&moved) {
-            let roomy = Rect {
-                x: rect.x - MARGIN,
-                y: rect.y - MARGIN,
-                w: rect.w + 2.0 * MARGIN,
-                h: rect.h + 2.0 * MARGIN,
+            let pad = if flat_x {
+                MARGIN
+            } else {
+                super::place::LABEL_CLEAR
+            };
+            let line_room = Rect {
+                x: rect.x - pad,
+                y: rect.y - pad,
+                w: rect.w + 2.0 * pad,
+                h: rect.h + 2.0 * pad,
             };
             let lined = lines
                 .iter()
                 .enumerate()
                 .filter(|&(other, _)| other != index)
-                .any(|(_, line)| line.windows(2).any(|s| cuts(s[0], s[1], roomy)));
+                .any(|(_, line)| line.windows(2).any(|s| cuts(s[0], s[1], line_room)));
             if lined || boxes.iter().any(|&solid| overlap(solid, rect)) {
                 continue;
             }
@@ -228,42 +236,115 @@ pub(super) fn merge(
 ) {
     let mut labels: Vec<Option<Rect>> = (0..lines.len()).map(|i| label(i, &lines[i])).collect();
     let mut spans: Vec<Span> = lines.iter().map(|line| span(line)).collect();
-    for index in 0..lines.len() {
-        // What the line keeps out of: the other labels, which stay as they
-        // are while this line moves, and the boxes.
-        let solids: Vec<Rect> = labels
-            .iter()
-            .enumerate()
-            .filter(|&(other, _)| other != index)
-            .filter_map(|(_, label)| label.map(around))
-            .chain(boxes.iter().copied())
-            .collect();
-        // The shortest step first, into a longer one beside it; each step
-        // taken out leaves fewer, so this ends.
-        'again: loop {
-            let own = |points: &[Point]| label(index, points);
-            let points = &lines[index];
-            let mut steps: Vec<(f32, usize)> = (1..points.len().saturating_sub(2))
-                .map(|k| {
-                    let (a, b) = (points[k], points[k + 1]);
-                    ((a.0 - b.0).abs() + (a.1 - b.1).abs(), k)
-                })
+    let max_passes = if lines.len() > 150 { 1 } else { 4 };
+    let is_cross = |a: Point, b: Point| {
+        let len = (a.0 - b.0).abs() + (a.1 - b.1).abs();
+        if len < 0.01 {
+            return false;
+        }
+        if sideways {
+            (a.1 - b.1).abs() < 0.01
+        } else {
+            (a.0 - b.0).abs() < 0.01
+        }
+    };
+    // Several outer passes let a line flatten once a neighbor that blocked it
+    // has itself moved out of the way.
+    for _ in 0..max_passes {
+        let mut moved_any = false;
+        for index in 0..lines.len() {
+            // What the line keeps out of: the other labels, which stay as they
+            // are while this line moves, and the boxes.
+            let solids: Vec<Rect> = labels
+                .iter()
+                .enumerate()
+                .filter(|&(other, _)| other != index)
+                .filter_map(|(_, label)| label.map(around))
+                .chain(boxes.iter().copied())
                 .collect();
-            steps.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (_, k) in steps {
-                let near = Near {
-                    solids: &solids,
-                    boxes,
-                    frames,
-                    spans: &spans,
-                };
-                if let Some(moved) = absorb(lines, index, k, near, &own, sideways) {
-                    labels[index] = label(index, &moved);
-                    spans[index] = span(&moved);
-                    lines[index] = moved;
-                    continue 'again;
+            // The shortest step first, into a longer one beside it; each step
+            // taken out leaves fewer, so this ends.
+            'again: loop {
+                let own = |points: &[Point]| label(index, points);
+                let mut steps: Vec<(f32, usize)> = (1..lines[index].len().saturating_sub(2))
+                    .filter_map(|k| {
+                        let (a, b) = (lines[index][k], lines[index][k + 1]);
+                        is_cross(a, b).then_some(((a.0 - b.0).abs() + (a.1 - b.1).abs(), k))
+                    })
+                    .collect();
+                steps.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for &(_, k) in &steps {
+                    let near = Near {
+                        solids: &solids,
+                        boxes,
+                        frames,
+                        spans: &spans,
+                    };
+                    if let Some(moved) = absorb(lines, index, k, near, &own, sideways, false) {
+                        labels[index] = label(index, &moved);
+                        spans[index] = span(&moved);
+                        lines[index] = moved;
+                        moved_any = true;
+                        continue 'again;
+                    }
                 }
+                // Also try flattening a U-dip (two opposite steps whose sum is
+                // smaller than `SNAP`): absorb the first only when the tiny
+                // cross-flow residual jog can itself be absorbed immediately,
+                // leaving no `< SNAP` jog behind.
+                for &(_, k) in &steps {
+                    let near = Near {
+                        solids: &solids,
+                        boxes,
+                        frames,
+                        spans: &spans,
+                    };
+                    let Some(mid) = absorb(lines, index, k, near, &own, sideways, true) else {
+                        continue;
+                    };
+                    // Reject if the residual landed on a boundary segment
+                    // (`0` or `len - 2`), which `absorb` cannot flatten.
+                    let boundary_jog = mid.len() >= 2
+                        && [0, mid.len() - 2].into_iter().any(|j| {
+                            let (a, b) = (mid[j], mid[j + 1]);
+                            let len = (a.0 - b.0).abs() + (a.1 - b.1).abs();
+                            is_cross(a, b) && len > 0.01 && len < SNAP
+                        });
+                    if boundary_jog {
+                        continue;
+                    }
+                    let old_line = std::mem::replace(&mut lines[index], mid);
+                    let old_span = std::mem::replace(&mut spans[index], span(&lines[index]));
+                    let residuals: Vec<usize> = (1..lines[index].len().saturating_sub(2))
+                        .filter(|&j| {
+                            let (a, b) = (lines[index][j], lines[index][j + 1]);
+                            let len = (a.0 - b.0).abs() + (a.1 - b.1).abs();
+                            is_cross(a, b) && len > 0.01 && len < SNAP
+                        })
+                        .collect();
+                    let finished = residuals.into_iter().find_map(|j| {
+                        let near2 = Near {
+                            solids: &solids,
+                            boxes,
+                            frames,
+                            spans: &spans,
+                        };
+                        absorb(lines, index, j, near2, &own, sideways, false)
+                    });
+                    if let Some(moved) = finished {
+                        labels[index] = label(index, &moved);
+                        spans[index] = span(&moved);
+                        lines[index] = moved;
+                        moved_any = true;
+                        continue 'again;
+                    }
+                    lines[index] = old_line;
+                    spans[index] = old_span;
+                }
+                break;
             }
+        }
+        if !moved_any {
             break;
         }
     }
@@ -289,6 +370,7 @@ fn absorb(
     near: Near,
     label: &dyn Fn(&[Point]) -> Option<Rect>,
     sideways: bool,
+    allow_residual: bool,
 ) -> Option<Vec<Point>> {
     let Near {
         solids,
@@ -318,10 +400,15 @@ fn absorb(
     let step = |p: Point, q: Point| if flat_x { q.0 - p.0 } else { q.1 - p.1 };
     let this = step(a, b);
     // A step the other way takes this one in too, as long as what is left
-    // of it is no jog: a straight run, or a step as large as the layout's.
+    // of it is no jog: a straight run, or a step as large as the layout's
+    // (or a temporary residual when flattening a U-dip in two steps).
     let takes = |other: f32| {
         let left = (other + this).abs();
-        other.abs() > 0.01 && (other * this > 0.0 || left < 0.01 || left >= SNAP)
+        if allow_residual {
+            other.abs() > 0.01 && other * this < 0.0 && left > 0.01 && left < SNAP
+        } else {
+            other.abs() > 0.01 && (other * this > 0.0 || left < 0.01 || left >= SNAP)
+        }
     };
     // (length of the step absorbing this one, the run that moves, by how much)
     let mut ways: Vec<(f32, [usize; 2], Point)> = Vec::new();
@@ -337,7 +424,11 @@ fn absorb(
             ways.push((prev.abs(), [k - 1, k], across));
         }
     }
+    if ways.is_empty() {
+        return None;
+    }
     ways.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let prev_label = label(points);
     let others: Vec<&Vec<Point>> = lines
         .iter()
         .enumerate()
@@ -419,8 +510,16 @@ fn absorb(
             continue;
         }
         // The label follows its run, onto nothing else and not up against
-        // other lines, other words or a box.
-        if let Some(rect) = label(&moved) {
+        // other lines, other words or a box. If the moved run did not change
+        // the label's own position, do not reject on pre-existing spacing.
+        if let Some(rect) = label(&moved)
+            && prev_label.is_none_or(|prev| {
+                (prev.x - rect.x).abs() > 0.01
+                    || (prev.y - rect.y).abs() > 0.01
+                    || (prev.w - rect.w).abs() > 0.01
+                    || (prev.h - rect.h).abs() > 0.01
+            })
+        {
             let roomy = Rect {
                 x: rect.x - MARGIN,
                 y: rect.y - MARGIN,

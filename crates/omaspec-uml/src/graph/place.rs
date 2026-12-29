@@ -93,7 +93,8 @@ pub(super) fn place_framed(
             (0..rows.len().saturating_sub(1)).rev().collect()
         };
         for rank in ranks {
-            let wants = row_wants(slots, &rows[rank], down, &flat, &follows, held_real);
+            let mut wants = row_wants(slots, &rows[rank], down, &flat, &follows, held_real);
+            nest::clamp_in_frame_dummies(&mut wants, slots, frames, tree.count());
             placer.fit(slots, &mut borders, &wants);
         }
     }
@@ -107,7 +108,8 @@ pub(super) fn place_framed(
         &mut borders,
         held_real,
     );
-    placer.settle(slots, nest::HELD)
+    let settled = placer.settle(slots, nest::HELD);
+    placer.compact(slots, &settled, rows)
 }
 
 /// Where the slots of `row` want to lie, as [`fit_row`] reckons it: the
@@ -283,11 +285,13 @@ pub(super) fn tracks(
                 into_box[gap] |= step + 1 == last && slots[chain[last]].real.is_some();
                 // A line back up runs from its source below to its target
                 // above, its chain from the target down: its head is at
-                // the box before its first gap.
+                // the box before its first gap. A forward line with a head
+                // where it leaves (e.g. ArchiMate realization/inheritance
+                // drawn upward) has a head at that same box too.
                 // A step the line is straightened by is no bend.
                 arrive[gap] |= step == 0
                     && (end - start).abs() >= straight::SNAP
-                    && back.get(index).is_some_and(|&b| b)
+                    && (back.get(index).is_some_and(|&b| b) || edges[index].departure != 0)
                     && slots[chain[0]].real.is_some();
             }
         }

@@ -82,9 +82,131 @@ pub(super) fn leave_as_one(pill: Rect, lines: &mut [Vec<Point>]) {
     }
 }
 
+/// The lines that arrive at the top of `pill` from above share one vertical
+/// trunk into the middle of the pill, turning onto it along the horizontal run
+/// they already have, provided the trunk and adjusted horizontal approaches
+/// stay clear of every card and other pill. This collapses dense parallel
+/// vertical bundles between folders into a single clean comb bus.
+pub(super) fn arrive_as_one(pill: Rect, lines: &mut [Vec<Point>], obstacles: &[Rect]) {
+    if lines.len() < 2 {
+        return;
+    }
+    let level = |a: f32, b: f32| (a - b).abs() < 0.5;
+    let cuts = |a: Point, b: Point, pad: f32| -> bool {
+        let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
+        let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
+        obstacles.iter().any(|r| {
+            x1 > r.x - pad && x0 < r.x + r.w + pad && y1 > r.y - pad && y0 < r.y + r.h + pad
+        })
+    };
+    let straight = lines
+        .iter()
+        .find(|line| {
+            line.len() == 2
+                && level(line[0].0, line[1].0)
+                && line[0].1 < line[1].1
+                && level(line[1].1, pill.y)
+        })
+        .map(|line| line[0].0);
+    let trunk = straight.unwrap_or(pill.x + pill.w / 2.0);
+    for line in lines.iter_mut() {
+        let n = line.len();
+        if n < 3 {
+            continue;
+        }
+        let prev = line[n - 3];
+        let corner = line[n - 2];
+        let tip = line[n - 1];
+        // Horizontal run into a downward vertical drop onto the top of `pill`.
+        if !level(tip.1, pill.y)
+            || !level(corner.0, tip.0)
+            || corner.1 >= tip.1 - 0.5
+            || !level(prev.1, corner.1)
+        {
+            continue;
+        }
+        let new_corner = (trunk, corner.1);
+        let new_tip = (trunk, tip.1);
+        // Keep the shared vertical trunk clear of card borders (`pad = 2.0`),
+        // while the horizontal approach may leave a source card's edge (`-0.5`).
+        if cuts(prev, new_corner, -0.5) || cuts(new_corner, new_tip, 2.0) {
+            continue;
+        }
+        line[n - 2] = new_corner;
+        line[n - 1] = new_tip;
+        // Collapse zero-length horizontal stub if `prev` already lies on `trunk`.
+        if level(prev.0, trunk) {
+            line.remove(n - 2);
+            if n >= 4 && level(line[n - 4].0, trunk) {
+                line.remove(n - 3);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_that_arrive_at_a_pill_share_one_vertical_trunk() {
+        let pill = Rect {
+            x: 300.0,
+            y: 1740.0,
+            w: 60.0,
+            h: 22.0,
+        };
+        let mut lines = vec![
+            vec![
+                (815.0, 834.0),
+                (815.0, 860.0),
+                (315.0, 860.0),
+                (315.0, 1740.0),
+            ],
+            vec![
+                (471.0, 1129.0),
+                (471.0, 1141.0),
+                (327.0, 1141.0),
+                (327.0, 1740.0),
+            ],
+            vec![
+                (653.0, 1672.0),
+                (653.0, 1684.0),
+                (304.0, 1684.0),
+                (304.0, 1740.0),
+            ],
+        ];
+        arrive_as_one(pill, &mut lines, &[]);
+        for line in &lines {
+            let n = line.len();
+            assert_eq!(line[n - 2].0, 330.0);
+            assert_eq!(line[n - 1], (330.0, 1740.0));
+        }
+        // An obstacle blocking the trunk leaves that line untouched.
+        let mut blocked = vec![
+            vec![
+                (815.0, 834.0),
+                (815.0, 860.0),
+                (315.0, 860.0),
+                (315.0, 1740.0),
+            ],
+            vec![
+                (471.0, 1129.0),
+                (471.0, 1141.0),
+                (327.0, 1141.0),
+                (327.0, 1740.0),
+            ],
+        ];
+        let wall = Rect {
+            x: 325.0,
+            y: 1000.0,
+            w: 20.0,
+            h: 50.0,
+        };
+        arrive_as_one(pill, &mut blocked, &[wall]);
+        assert_eq!(blocked[0][2].0, 315.0);
+        assert_eq!(blocked[1][2].0, 330.0);
+    }
 
     #[test]
     fn lines_that_leave_a_pill_start_in_one_place() {

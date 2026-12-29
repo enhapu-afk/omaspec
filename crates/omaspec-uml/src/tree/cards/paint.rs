@@ -377,10 +377,19 @@ fn relations(lines: &mut String, top: &mut String, layout: &Layout, p: &Palette)
             RelationKind::Includes => (p.quiet, r#" stroke-dasharray="1.5,3.5""#, 1.4),
         };
         for (line, head) in &arrow.lines {
+            // Draw headless arrival tails from the shared pill outward so
+            // dashed trunks (`Opens`/`Includes`) share identical dash phases.
+            let reversed: Vec<(f32, f32)>;
+            let pts: &[(f32, f32)] = if *head {
+                line
+            } else {
+                reversed = line.iter().copied().rev().collect();
+                &reversed
+            };
             let _ = write!(
                 lines,
                 r#"<path d="{}" fill="none" stroke="{color}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round"{dash}/>"#,
-                crate::curve::path(line, ROUND),
+                crate::curve::path(pts, ROUND),
                 n(width)
             );
             let [.., before, end] = line[..] else {

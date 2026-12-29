@@ -302,4 +302,69 @@ mod tests {
             "expected filled assignment dot polygon in {svg}"
         );
     }
+
+    /// An upward ArchiMate realization (`Rel_Realization_Up`) has its 14 px
+    /// hollow triangle at the upper target box; any horizontal bend must lie
+    /// past the base of that triangle, never inside it.
+    #[test]
+    fn upward_realization_bends_past_its_hollow_triangle() {
+        let source = concat!(
+            "@startuml\n",
+            "!include <archimate/Archimate>\n",
+            "Business_Service(svc, \"Autonomous Service\")\n",
+            "Business_Role(ops, \"Operations\")\n",
+            "Business_Process(p1, \"Plan Uplink\")\n",
+            "Business_Process(p2, \"Execute Surface Ops\")\n",
+            "Rel_Serving(svc, ops, \"delivers\")\n",
+            "Rel_Realization_Up(p1, svc)\n",
+            "Rel_Realization_Up(p2, svc)\n",
+            "@enduml\n",
+        );
+        let (_, map) = crate::render_mapped(source, None).unwrap();
+        let svc = map
+            .places
+            .iter()
+            .find(|p| p.name == "svc" || p.name.contains("Autonomous Service"))
+            .unwrap_or_else(|| panic!("service box missing in {:?}", map.places))
+            .rect;
+        // Every bent realization touching the bottom of `svc` must keep its
+        // horizontal track below the 14 px hollow triangle base (`svc.bottom() + 14`).
+        let mut checked = 0;
+        for wire in &map.wires {
+            if wire.points.len() < 4 {
+                continue;
+            }
+            let first = wire.points[0];
+            let last = *wire.points.last().unwrap();
+            let touches_svc =
+                (first.1 - svc.bottom()).abs() < 2.0 || (last.1 - svc.bottom()).abs() < 2.0;
+            if !touches_svc {
+                continue;
+            }
+            // Find the horizontal run closest to `svc.bottom()`.
+            let horiz_y = wire
+                .points
+                .windows(2)
+                .filter(|seg| {
+                    (seg[0].1 - seg[1].1).abs() < 0.2
+                        && (seg[0].0 - seg[1].0).abs() > 4.0
+                        && seg[0].1 > svc.bottom() + 0.5
+                })
+                .map(|seg| seg[0].1)
+                .fold(f32::INFINITY, f32::min);
+            if horiz_y.is_finite() {
+                checked += 1;
+                let below = horiz_y - svc.bottom();
+                assert!(
+                    below >= 18.0,
+                    "realization horizontal bend lies inside 14 px triangle: below={below} pts={:?}",
+                    wire.points
+                );
+            }
+        }
+        assert!(
+            checked >= 1,
+            "expected at least one bent upward realization"
+        );
+    }
 }

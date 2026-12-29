@@ -839,6 +839,10 @@ fn in_ranks(
             }
         }
     }
+    // Keep the original per-node note room before `roomy` folds in level-edge
+    // spans and lollipop overhangs so `straight::merge` and frame detours treat
+    // only real reserved note rooms as solid obstacles.
+    let orig_before: Vec<f32> = nodes.iter().map(|node| node.before).collect();
     let (nodes, edges) = (roomy.as_slice(), inner.as_slice());
     // A box of rank r takes rank 2r: every line passes a rank between its
     // boxes, where a label takes room (docs/adr/0020).
@@ -885,7 +889,8 @@ fn in_ranks(
                 );
                 ports = self::ports(nodes, &slots, &chains, edges, &labels);
                 let placer = nest::Placer::new(&slots, &rows, &held, tree, &cross_gaps);
-                for wants in doubled::point_wants(&slots, &rows, &chains, &ports, &flat) {
+                for mut wants in doubled::point_wants(&slots, &rows, &chains, &ports, &flat) {
+                    nest::clamp_in_frame_dummies(&mut wants, &slots, &held, tree.count());
                     placer.fit(&mut slots, &mut borders, &wants);
                 }
                 // Where a line meets a frame's border follows it.
@@ -1282,19 +1287,48 @@ fn in_ranks(
     // Then one step where there were several: a run moved keeps off the
     // boxes and the names of the frames, and out of frames it was not in.
     // The label of a line within a rank is in the way like a box.
-    let level_labels = level_routes.iter().flatten().filter_map(|route| {
-        (route.label_width > 0.0).then_some(Rect {
-            x: route.label_at.0,
-            y: route.label_at.1,
-            w: route.label_width,
-            h: route.label_height,
+    let level_labels: Vec<Rect> = level_routes
+        .iter()
+        .flatten()
+        .filter_map(|route| {
+            (route.label_width > 0.0).then_some(Rect {
+                x: route.label_at.0,
+                y: route.label_at.1,
+                w: route.label_width,
+                h: route.label_height,
+            })
         })
-    });
+        .collect();
+    let note_rooms: Vec<Rect> = orig_before
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &before)| {
+            if before <= 0.0 {
+                return None;
+            }
+            let r = rects[i];
+            Some(match direction {
+                Direction::Down => Rect {
+                    x: r.x - before,
+                    y: r.y,
+                    w: before,
+                    h: r.h,
+                },
+                Direction::Right => Rect {
+                    x: r.x,
+                    y: r.y - before,
+                    w: r.w,
+                    h: before,
+                },
+            })
+        })
+        .collect();
     let solids: Vec<Rect> = rects
         .iter()
         .copied()
-        .chain(names)
-        .chain(level_labels)
+        .chain(note_rooms.iter().copied())
+        .chain(names.iter().copied())
+        .chain(level_labels.iter().copied())
         .collect();
     straight::merge(
         &mut lines,
@@ -1315,8 +1349,29 @@ fn in_ranks(
         direction,
     });
     join::trees(&mut lines, edges, &rects, direction);
+    let mut detoured_labels: Vec<Option<(f32, f32)>> = vec![None; edges.len()];
+    if let Some(ref tree) = tree
+        && !frame_rects.is_empty()
+    {
+        detour_foreign_frames(
+            &mut lines,
+            &mut detoured_labels,
+            edges,
+            nodes,
+            &rects,
+            &frame_rects,
+            &names,
+            &note_rooms,
+            &level_routes,
+            &level_labels,
+            &label_rect,
+            tree,
+        );
+    }
     for (index, (route, line)) in routes.iter_mut().zip(lines).enumerate() {
-        if let Some(rect) = label_rect(index, &line) {
+        if let Some(at) = detoured_labels[index] {
+            route.label_at = at;
+        } else if let Some(rect) = label_rect(index, &line) {
             route.label_at = (rect.x, rect.y);
         }
         route.points = line;
@@ -1329,6 +1384,299 @@ fn in_ranks(
     Layout {
         unheld,
         ..normalize(rects, routes, frame_rects, &kept)
+    }
+}
+
+type LabelRect<'a> = &'a dyn Fn(usize, &[(f32, f32)]) -> Option<Rect>;
+
+/// Re-routes any cross-frame edge whose horizontal track sliced through an
+/// unrelated sibling frame (for example a long edge between two packages that
+/// shares a rank gap with a third package standing between them) using the
+/// obstacle-avoiding orthogonal router (`route::route`).
+#[allow(clippy::too_many_arguments)]
+fn detour_foreign_frames(
+    lines: &mut [Vec<(f32, f32)>],
+    label_spots: &mut [Option<(f32, f32)>],
+    edges: &[Edge],
+    nodes: &[Node],
+    rects: &[Rect],
+    frame_rects: &[Rect],
+    frame_names: &[Rect],
+    note_rooms: &[Rect],
+    level_routes: &[Option<Route>],
+    level_labels: &[Rect],
+    label_rect: LabelRect<'_>,
+    tree: &nest::Tree,
+) {
+    const MAX_DETOURS: usize = 24;
+    let n = nodes.len();
+    let own_frames = |end_idx: usize| -> Vec<usize> {
+        let Some(end) = tree.end(end_idx) else {
+            return Vec::new();
+        };
+        let mut owned = tree.around_end(end).to_vec();
+        if let nest::End::Frame(f) = end {
+            owned.push(f);
+        }
+        owned
+    };
+    let ancestor_frames = |end_idx: usize| -> Vec<usize> {
+        tree.end(end_idx)
+            .map_or_else(Vec::new, |end| tree.around_end(end).to_vec())
+    };
+    let end_geom = |end_idx: usize| -> Option<route::End> {
+        if end_idx < n {
+            Some(route::End {
+                rect: rects[end_idx],
+                flat: nodes[end_idx].flat,
+            })
+        } else {
+            frame_rects
+                .get(end_idx - n)
+                .map(|&rect| route::End { rect, flat: true })
+        }
+    };
+
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    for r in rects {
+        min_x = min_x.min(r.x);
+        min_y = min_y.min(r.y);
+    }
+    for r in frame_rects {
+        if r.w > 0.0 || r.h > 0.0 {
+            min_x = min_x.min(r.x);
+            min_y = min_y.min(r.y);
+        }
+    }
+    let origin = (
+        if min_x.is_finite() { min_x - 36.0 } else { 0.0 },
+        if min_y.is_finite() { min_y - 36.0 } else { 0.0 },
+    );
+
+    // Identify offending edges first so re-routing them sees stable geometry.
+    let mut offenders: Vec<(usize, Rect)> = Vec::new();
+    for (index, edge) in edges.iter().enumerate() {
+        if edge.hidden || edge.from == edge.to || lines[index].len() < 2 {
+            continue;
+        }
+        let own_from = own_frames(edge.from);
+        let own_to = own_frames(edge.to);
+        let cut_frame = frame_rects.iter().enumerate().find_map(|(f, &fr)| {
+            if fr.w <= 0.0 || fr.h <= 0.0 || own_from.contains(&f) || own_to.contains(&f) {
+                return None;
+            }
+            lines[index]
+                .windows(2)
+                .any(|seg| route::cuts(fr, seg[0], seg[1]))
+                .then_some(fr)
+        });
+        if let Some(fr) = cut_frame {
+            offenders.push((index, fr));
+        }
+    }
+    if offenders.is_empty() {
+        return;
+    }
+    offenders.truncate(MAX_DETOURS);
+    let offending: std::collections::HashSet<usize> = offenders.iter().map(|&(i, _)| i).collect();
+
+    // Seed known labels with level-edge labels and every non-offending edge's
+    // label so detoured routes and labels stay clear of existing text.
+    let mut placed_labels: Vec<Rect> = level_labels.to_vec();
+    for (oi, pts) in lines.iter().enumerate() {
+        if !offending.contains(&oi)
+            && pts.len() >= 2
+            && let Some(r) = label_rect(oi, pts)
+        {
+            placed_labels.push(r);
+        }
+    }
+
+    let collinear_overlap = |a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)| -> f32 {
+        let ah = (a.1 - b.1).abs() < 0.25;
+        let av = (a.0 - b.0).abs() < 0.25;
+        let ch = (c.1 - d.1).abs() < 0.25;
+        let cv = (c.0 - d.0).abs() < 0.25;
+        if ah && ch && (a.1 - c.1).abs() < 0.5 {
+            (a.0.max(b.0).min(c.0.max(d.0)) - a.0.min(b.0).max(c.0.min(d.0))).max(0.0)
+        } else if av && cv && (a.0 - c.0).abs() < 0.5 {
+            (a.1.max(b.1).min(c.1.max(d.1)) - a.1.min(b.1).max(c.1.min(d.1))).max(0.0)
+        } else {
+            0.0
+        }
+    };
+
+    for (index, cut_fr) in offenders {
+        let edge = &edges[index];
+        let (Some(from_end), Some(to_end)) = (end_geom(edge.from), end_geom(edge.to)) else {
+            continue;
+        };
+        let own_from = own_frames(edge.from);
+        let own_to = own_frames(edge.to);
+        let anc_from = ancestor_frames(edge.from);
+        let anc_to = ancestor_frames(edge.to);
+        // `route::route` expects the endpoint rects themselves to be present in
+        // `obstacles` so paths leave outward from their ports and never cut back
+        // through their own source/target boxes (and labels avoid endpoints too).
+        let mut obstacles: Vec<Rect> = Vec::with_capacity(
+            rects.len() + frame_rects.len() + frame_names.len() + note_rooms.len(),
+        );
+        for &r in rects {
+            if r.w > 0.0 || r.h > 0.0 {
+                obstacles.push(r);
+            }
+        }
+        let mut own = Vec::new();
+        for (fi, &fr) in frame_rects.iter().enumerate() {
+            if fr.w <= 0.0 || fr.h <= 0.0 {
+                continue;
+            }
+            if anc_from.contains(&fi) || anc_to.contains(&fi) {
+                own.push(fr);
+            } else {
+                obstacles.push(fr);
+            }
+        }
+        obstacles.extend(frame_names.iter().copied());
+        obstacles.extend(note_rooms.iter().copied());
+
+        let mut other_lines = Vec::new();
+        let mut used = Vec::new();
+        for (oi, pts) in lines.iter().enumerate() {
+            if oi == index || pts.len() < 2 {
+                continue;
+            }
+            for seg in pts.windows(2) {
+                other_lines.push((seg[0], seg[1]));
+            }
+            used.push(pts[0]);
+            if let Some(&last) = pts.last() {
+                used.push(last);
+            }
+        }
+        for level in level_routes.iter().flatten() {
+            if level.points.len() < 2 {
+                continue;
+            }
+            for seg in level.points.windows(2) {
+                other_lines.push((seg[0], seg[1]));
+            }
+            used.push(level.points[0]);
+            if let Some(&last) = level.points.last() {
+                used.push(last);
+            }
+        }
+
+        let around = route::Surroundings {
+            obstacles,
+            frames: own,
+            lines: other_lines,
+            labels: placed_labels.clone(),
+            used,
+            origin,
+        };
+        let still_cuts = |pts: &[(f32, f32)]| -> bool {
+            frame_rects.iter().enumerate().any(|(fi, &fr)| {
+                if fr.w <= 0.0 || fr.h <= 0.0 || own_from.contains(&fi) || own_to.contains(&fi) {
+                    return false;
+                }
+                pts.windows(2).any(|seg| route::cuts(fr, seg[0], seg[1]))
+            })
+        };
+        let eval = |pts: &[(f32, f32)]| -> (usize, f32, f32) {
+            let mut crossings = 0usize;
+            let mut overlap = 0.0f32;
+            let mut length = 0.0f32;
+            for seg in pts.windows(2) {
+                length += (seg[1].0 - seg[0].0).abs() + (seg[1].1 - seg[0].1).abs();
+                for &(oa, ob) in &around.lines {
+                    if bundle::crossed(seg[0], seg[1], oa, ob) {
+                        crossings += 1;
+                    }
+                    overlap += collinear_overlap(seg[0], seg[1], oa, ob);
+                }
+            }
+            let bends = pts.len().saturating_sub(2) as f32;
+            let score = crossings as f32 * 350.0 + overlap * 10.0 + bends * 30.0 + length;
+            (crossings, overlap, score)
+        };
+
+        let mut best: Option<(f32, Vec<(f32, f32)>)> = None;
+        let mut try_corners = true;
+        if let Some(pts) = route::route(from_end, to_end, &around)
+            && !still_cuts(&pts)
+        {
+            let (crossings, overlap, score) = eval(&pts);
+            best = Some((score, pts));
+            if crossings == 0 && overlap < 0.5 {
+                try_corners = false;
+            }
+        }
+        if try_corners {
+            // Compare the direct obstacle-avoiding route against detours around
+            // the cut frame's free clearance corners so a slightly longer wrap
+            // around a frame beats slicing straight across several lines.
+            const PAD: f32 = 14.0;
+            let corners = [
+                (cut_fr.x - PAD, cut_fr.y - PAD),
+                (cut_fr.right() + PAD, cut_fr.y - PAD),
+                (cut_fr.x - PAD, cut_fr.bottom() + PAD),
+                (cut_fr.right() + PAD, cut_fr.bottom() + PAD),
+            ];
+            for corner in corners {
+                let blocked = around.obstacles.iter().any(|&r| {
+                    corner.0 >= r.x
+                        && corner.0 <= r.right()
+                        && corner.1 >= r.y
+                        && corner.1 <= r.bottom()
+                });
+                if blocked {
+                    continue;
+                }
+                if let Some(pts) = route::route_via(from_end, to_end, &[corner], &around)
+                    && !still_cuts(&pts)
+                {
+                    let (_, _, score) = eval(&pts);
+                    if best.as_ref().is_none_or(|(b, _)| score < *b) {
+                        best = Some((score, pts));
+                    }
+                }
+            }
+        }
+        if let Some((_, new_pts)) = best {
+            if edge.label_width > 0.0 || edge.label_height > 0.0 {
+                let mut solids = around.obstacles.clone();
+                solids.extend(placed_labels.iter().copied());
+                let room = route::LabelRoom {
+                    solids: &solids,
+                    frames: &around.frames,
+                    lines: &around.lines,
+                    origin,
+                    on_line: false,
+                };
+                if let Some(center) = route::label_spot_sided(
+                    &new_pts,
+                    (edge.label_width, edge.label_height),
+                    &room,
+                    None,
+                    edge.label_before,
+                ) {
+                    let tl = (
+                        center.0 - edge.label_width * 0.5,
+                        center.1 - edge.label_height * 0.5,
+                    );
+                    label_spots[index] = Some(tl);
+                    placed_labels.push(Rect {
+                        x: tl.0,
+                        y: tl.1,
+                        w: edge.label_width,
+                        h: edge.label_height,
+                    });
+                }
+            }
+            lines[index] = new_pts;
+        }
     }
 }
 
@@ -1658,9 +2006,41 @@ fn sweep(rows: &mut [Vec<usize>], slots: &[Slot]) {
             best = (now, rows.to_vec());
         }
     }
+    if best.0 > 0 && slots.len() <= 200 {
+        let mut work = best.1.clone();
+        order::sift(&mut work, slots, |_, _| true);
+        let now = order::crossings(&work, slots);
+        if now < best.0 {
+            best = (now, work.clone());
+        }
+        for round in 0..4 {
+            if best.0 == 0 {
+                break;
+            }
+            order::transpose_ties(&mut work, slots, |_, _| true);
+            let rev_ties = round % 2 == 1;
+            for rank in 1..work.len() {
+                let pos = positions(&work, slots.len());
+                sort_row_ties(&mut work[rank], slots, &pos, true, false, rev_ties);
+            }
+            for rank in (0..work.len().saturating_sub(1)).rev() {
+                let pos = positions(&work, slots.len());
+                sort_row_ties(&mut work[rank], slots, &pos, false, false, rev_ties);
+            }
+            order::transpose(&mut work, slots, |_, _| true);
+            order::sift(&mut work, slots, |_, _| true);
+            let now = order::crossings(&work, slots);
+            if now < best.0 {
+                best = (now, work.clone());
+            }
+        }
+    }
     order::keep_best(rows, slots, best);
     order::transpose(rows, slots, |_, _| true);
     order::reroute(rows, slots, |_, _| true);
+    if slots.len() <= 200 && order::crossings(rows, slots) > 0 {
+        order::sift(rows, slots, |_, _| true);
+    }
 }
 
 /// The same with frames: each rank keeps the slots of a frame together,
@@ -1789,6 +2169,17 @@ fn positions(rows: &[Vec<usize>], n: usize) -> Vec<f32> {
 }
 
 fn sort_row(row: &mut [usize], slots: &[Slot], pos: &[f32], by_preds: bool, clamp_dead: bool) {
+    sort_row_ties(row, slots, pos, by_preds, clamp_dead, false);
+}
+
+fn sort_row_ties(
+    row: &mut [usize],
+    slots: &[Slot],
+    pos: &[f32],
+    by_preds: bool,
+    clamp_dead: bool,
+    rev_ties: bool,
+) {
     let mut bary: Vec<(f32, bool)> = row
         .iter()
         .enumerate()
@@ -1833,7 +2224,15 @@ fn sort_row(row: &mut [usize], slots: &[Slot], pos: &[f32], by_preds: bool, clam
         .enumerate()
         .map(|(index, &slot)| (bary[index].0, index, slot))
         .collect();
-    keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    keyed.sort_by(|a, b| {
+        a.0.total_cmp(&b.0).then_with(|| {
+            if rev_ties {
+                b.1.cmp(&a.1)
+            } else {
+                a.1.cmp(&b.1)
+            }
+        })
+    });
     for (index, (_, _, slot)) in keyed.into_iter().enumerate() {
         row[index] = slot;
     }

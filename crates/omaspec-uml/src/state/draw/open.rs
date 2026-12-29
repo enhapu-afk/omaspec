@@ -97,6 +97,30 @@ impl<'a> Nested for States<'a> {
         })
     }
 
+    /// Multiple transitions arriving at a final state (`[*]`) keep separate
+    /// ports on its circle outline instead of collapsing onto one line with
+    /// stacked labels. A single arrival keeps the center of the circle.
+    fn shares(&self, container: &'a Container, index: usize) -> bool {
+        let is_end = container
+            .nodes
+            .get(index)
+            .is_some_and(|node| node.kind == Kind::End);
+        if !is_end {
+            return false;
+        }
+        let incoming = container
+            .edges
+            .iter()
+            .filter(|edge| edge.to == index && edge.dash != Dash::Hidden)
+            .count()
+            + container
+                .crossings
+                .iter()
+                .filter(|c| c.to.as_slice() == [index] && c.arrow.dash != Dash::Hidden)
+                .count();
+        incoming > 1
+    }
+
     /// A line's end on a diamond or a circle, where it meets the box
     /// around it off the middle of a side (as several lines on one side
     /// do), moved along its last run onto the outline.

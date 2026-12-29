@@ -1316,6 +1316,211 @@ impl Placer {
             }
         }
     }
+
+    /// Compacts frames whose drawn width significantly exceeds the tight width
+    /// of their widest rank (for instance when long cross-package edges stretch
+    /// a package sideways with empty air). Leaves already-compact diagrams
+    /// untouched.
+    pub fn compact(
+        &self,
+        slots: &mut [Slot],
+        borders: &[(f32, f32)],
+        rows: &[Vec<usize>],
+    ) -> Vec<(f32, f32)> {
+        let count = self.pads.len();
+        if count == 0 {
+            return borders.to_vec();
+        }
+        // Tight cross-flow width of each frame: widest rank of its contained
+        // slots (including inner child-frame pads and minimum widths) plus its
+        // own padding.
+        let mut tight = vec![0.0f32; count];
+        for &f in &self.inside_out {
+            let mut max_row = 0.0f32;
+            for row in rows {
+                let mut sum = 0.0f32;
+                let mut child_sum = 0.0f32;
+                let mut prev: Option<usize> = None;
+                let mut seen_children: Vec<usize> = Vec::new();
+                for &s in row {
+                    if let Some(pos_f) = self.holders[s].iter().position(|&h| h == f) {
+                        if let Some(p) = prev {
+                            let (leaving, entering) = parting(&self.holders[p], &self.holders[s]);
+                            sum += gap(slots, p, s, leaving.is_some() || entering.is_some());
+                            for &lf in &self.holders[p] {
+                                if lf != f
+                                    && !self.holders[s].contains(&lf)
+                                    && self.holders[p].contains(&f)
+                                {
+                                    sum += self.pads[lf].right;
+                                }
+                            }
+                            for &ef in &self.holders[s] {
+                                if ef != f && !self.holders[p].contains(&ef) {
+                                    sum += self.pads[ef].left;
+                                }
+                            }
+                        } else {
+                            for &ef in &self.holders[s][pos_f + 1..] {
+                                sum += self.pads[ef].left;
+                            }
+                        }
+                        if let Some(&direct_child) = self.holders[s].get(pos_f + 1)
+                            && !seen_children.contains(&direct_child)
+                        {
+                            if !seen_children.is_empty() {
+                                child_sum += slots[s].gap;
+                            }
+                            child_sum += tight[direct_child];
+                            seen_children.push(direct_child);
+                        }
+                        sum += slots[s].pack_cross;
+                        prev = Some(s);
+                    }
+                }
+                if let Some(last_s) = prev
+                    && let Some(pos_f) = self.holders[last_s].iter().position(|&h| h == f)
+                {
+                    for &lf in &self.holders[last_s][pos_f + 1..] {
+                        sum += self.pads[lf].right;
+                    }
+                    max_row = max_row.max(sum.max(child_sum));
+                }
+            }
+            let child_w: f32 = self.children[f]
+                .iter()
+                .map(|&c| tight[c])
+                .fold(0.0, f32::max);
+            let pad = self.pads[f];
+            tight[f] = (max_row.max(child_w) + pad.left + pad.right).max(pad.min_cross);
+        }
+
+        let bloated: Vec<bool> = (0..count)
+            .map(|f| {
+                let w = borders[f].1 - borders[f].0;
+                tight[f] > 0.0 && w > tight[f] + 200.0 && w > tight[f] * 1.25
+            })
+            .collect();
+        if !bloated.iter().any(|&b| b) {
+            return borders.to_vec();
+        }
+
+        let mut cur_borders = borders.to_vec();
+        for _ in 0..2 {
+            // Median center of real nodes inside each frame.
+            let mut med = vec![0.0f32; count];
+            for f in 0..count {
+                let mut centers: Vec<f32> = (0..self.slots)
+                    .filter(|&s| slots[s].real.is_some() && self.holders[s].contains(&f))
+                    .map(|s| slots[s].cross + slots[s].pack_cross * 0.5)
+                    .collect();
+                if centers.is_empty() {
+                    med[f] = (cur_borders[f].0 + cur_borders[f].1) * 0.5;
+                } else {
+                    centers.sort_by(|a, b| a.total_cmp(b));
+                    let m = centers.len() / 2;
+                    med[f] = if centers.len().is_multiple_of(2) {
+                        (centers[m - 1] + centers[m]) * 0.5
+                    } else {
+                        centers[m]
+                    };
+                }
+            }
+
+            let mut targets = Vec::with_capacity(self.slots + 2 * count);
+            let mut weights = Vec::with_capacity(self.slots + 2 * count);
+            for (s, slot) in slots.iter().enumerate() {
+                if let Some(&f) = self.holders[s].last()
+                    && bloated[f]
+                {
+                    let half = (tight[f] * 0.5).max(slot.pack_cross * 0.5);
+                    let lo = med[f] - half;
+                    let hi = (med[f] + half - slot.pack_cross).max(lo);
+                    let clamped = slot.cross.clamp(lo, hi);
+                    let outlier = (slot.cross - clamped).abs() > 1.0;
+                    targets.push(if outlier { clamped } else { slot.cross });
+                    weights.push(if outlier { 2.0 } else { 0.4 });
+                } else {
+                    // Hold non-bloated slots at their aligned positions so
+                    // straight vertical tracks inside healthy frames stay intact.
+                    targets.push(slot.cross);
+                    weights.push(HELD);
+                }
+            }
+            for f in 0..count {
+                if bloated[f] {
+                    let half = tight[f] * 0.5;
+                    targets.extend([med[f] - half, med[f] + half]);
+                    weights.extend([0.3, 0.3]);
+                } else {
+                    targets.extend([cur_borders[f].0, cur_borders[f].1]);
+                    weights.extend([LOOSE, LOOSE]);
+                }
+            }
+            let mut problem = Problem::new(targets, weights);
+            problem.joins.clone_from(&self.joins);
+            let x = problem.solve();
+            for (slot, &val) in slots.iter_mut().zip(&x) {
+                slot.cross = val;
+            }
+            cur_borders = (0..count)
+                .map(|f| (x[self.slots + 2 * f], x[self.slots + 2 * f + 1]))
+                .collect();
+        }
+        cur_borders
+    }
+}
+
+/// Clamps any in-frame dummy slot's target position near the current span of
+/// its frame's real nodes so a long cross-frame edge never inflates a package
+/// with empty space.
+pub(super) fn clamp_in_frame_dummies(
+    wants: &mut [(usize, f32, f32)],
+    slots: &[Slot],
+    frames: &[Vec<usize>],
+    count: usize,
+) {
+    if count == 0
+        || wants.is_empty()
+        || !wants.iter().any(|&(slot, ..)| {
+            let s = &slots[slot];
+            s.real.is_none() && s.anchor.is_none() && !frames[slot].is_empty()
+        })
+    {
+        return;
+    }
+    let mut lo = vec![f32::INFINITY; count];
+    let mut hi = vec![f32::NEG_INFINITY; count];
+    for (s, slot) in slots.iter().enumerate() {
+        if slot.real.is_none() {
+            continue;
+        }
+        let s_lo = slot.cross;
+        let s_hi = slot.cross + slot.pack_cross;
+        for &f in &frames[s] {
+            if f < count {
+                lo[f] = lo[f].min(s_lo);
+                hi[f] = hi[f].max(s_hi);
+            }
+        }
+    }
+    const SLACK: f32 = 120.0;
+    for (slot, want, _) in wants.iter_mut() {
+        let s = &slots[*slot];
+        if s.real.is_some() || s.anchor.is_some() || !want.is_finite() {
+            continue;
+        }
+        if let Some(&f) = frames[*slot].last()
+            && f < count
+            && lo[f].is_finite()
+        {
+            let min_x = lo[f] - SLACK - s.pack_cross.max(0.0);
+            let max_x = hi[f] + SLACK;
+            if min_x <= max_x {
+                *want = want.clamp(min_x, max_x);
+            }
+        }
+    }
 }
 
 /// How a line passes the name of a frame it comes into from above, in

@@ -150,6 +150,115 @@ pub(super) fn transpose(
     }
 }
 
+/// One tie-breaking pass: swaps adjacent neighbors whose crossing count is
+/// equal (or strictly better), escaping symmetric local minima as Graphviz
+/// `dot`'s alternating transpose does. Callers keep the result only when a
+/// subsequent sweep strictly improves total crossings.
+pub(super) fn transpose_ties(
+    rows: &mut [Vec<usize>],
+    slots: &[Slot],
+    together: impl Fn(usize, usize) -> bool,
+) {
+    let mut place = places(rows, slots.len());
+    let rank = ranks(rows, slots.len());
+    for (r, row) in rows.iter_mut().enumerate() {
+        for i in 0..row.len().saturating_sub(1) {
+            let (a, b) = (row[i], row[i + 1]);
+            if !together(a, b) {
+                continue;
+            }
+            let (now, swapped) = pair(a, b, r, slots, &place, &rank);
+            if swapped <= now {
+                row.swap(i, i + 1);
+                (place[a], place[b]) = (i + 1, i);
+            }
+        }
+    }
+}
+
+/// Moves each slot across its contiguous `together` block within its rank
+/// whenever a non-adjacent position strictly reduces crossings (sifting).
+pub(super) fn sift(
+    rows: &mut [Vec<usize>],
+    slots: &[Slot],
+    together: impl Fn(usize, usize) -> bool,
+) {
+    const SIFT_MAX_ROW: usize = 48;
+    const SIFT_BUDGET: usize = 200_000;
+    let mut place = places(rows, slots.len());
+    let rank = ranks(rows, slots.len());
+    let mut work = 0usize;
+    for _ in 0..3 {
+        let mut improved = false;
+        for (r, row) in rows.iter_mut().enumerate() {
+            if row.len() < 3 || row.len() > SIFT_MAX_ROW || work >= SIFT_BUDGET {
+                continue;
+            }
+            let members: Vec<usize> = row.clone();
+            for v in members {
+                if work >= SIFT_BUDGET {
+                    break;
+                }
+                let start = place[v];
+                // Walk left to the start of v's contiguous `together` block,
+                // then sweep right to the end of the block, tracking exact
+                // crossing delta relative to `start`.
+                let mut cur = start;
+                let mut delta: isize = 0;
+                let mut best_pos = start;
+                let mut best_delta: isize = 0;
+
+                while cur > 0 && together(row[cur - 1], v) {
+                    let left = row[cur - 1];
+                    work += (slots[left].preds.len() * slots[v].preds.len()
+                        + slots[left].succs.len() * slots[v].succs.len())
+                    .max(1);
+                    let (now, swapped) = pair(left, v, r, slots, &place, &rank);
+                    row.swap(cur - 1, cur);
+                    (place[left], place[v]) = (cur, cur - 1);
+                    delta += swapped as isize - now as isize;
+                    cur -= 1;
+                    if delta < best_delta {
+                        best_delta = delta;
+                        best_pos = cur;
+                    }
+                }
+                while cur + 1 < row.len() && together(v, row[cur + 1]) {
+                    let right = row[cur + 1];
+                    work += (slots[v].preds.len() * slots[right].preds.len()
+                        + slots[v].succs.len() * slots[right].succs.len())
+                    .max(1);
+                    let (now, swapped) = pair(v, right, r, slots, &place, &rank);
+                    row.swap(cur, cur + 1);
+                    (place[v], place[right]) = (cur + 1, cur);
+                    delta += swapped as isize - now as isize;
+                    cur += 1;
+                    if delta < best_delta {
+                        best_delta = delta;
+                        best_pos = cur;
+                    }
+                }
+                // Slide `v` back to `best_pos` (which is `start` if no position
+                // strictly improved crossings). `cur` is at the right end of
+                // the block, so `cur >= target` always holds.
+                let target = if best_delta < 0 { best_pos } else { start };
+                while cur > target {
+                    let left = row[cur - 1];
+                    row.swap(cur - 1, cur);
+                    (place[left], place[v]) = (cur, cur - 1);
+                    cur -= 1;
+                }
+                if best_delta < 0 {
+                    improved = true;
+                }
+            }
+        }
+        if !improved || work >= SIFT_BUDGET {
+            break;
+        }
+    }
+}
+
 /// Keeps the order with the fewest crossings: `rows` as they are, unless
 /// `best` crossed less.
 pub(super) fn keep_best(rows: &mut [Vec<usize>], slots: &[Slot], best: (usize, Vec<Vec<usize>>)) {

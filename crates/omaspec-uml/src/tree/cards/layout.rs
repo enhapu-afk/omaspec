@@ -645,11 +645,30 @@ impl Plan {
             };
             let mut heads = of(true);
             arrows::leave_as_one(pill, &mut heads);
+            let mut tails = of(false);
+            let obstacles: Vec<Rect> = scene
+                .cards
+                .iter()
+                .map(|&(_, r)| r)
+                .chain(
+                    pills
+                        .iter()
+                        .filter(|&(&other, _)| other != net)
+                        .map(|(_, &r)| r),
+                )
+                .chain(
+                    scene
+                        .arrows
+                        .iter()
+                        .map(|arrow| arrows::chip_rect(&arrow.words, arrow.chip)),
+                )
+                .collect();
+            arrows::arrive_as_one(pill, &mut tails, &obstacles);
             let kinds = self.nets[net].kinds.clone();
             scene.arrows.push(Arrow {
                 words: arrows::words(&kinds),
                 kinds,
-                lines: of(false)
+                lines: tails
                     .into_iter()
                     .map(|line| (line, false))
                     .chain(heads.into_iter().map(|line| (line, true)))

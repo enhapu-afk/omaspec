@@ -649,4 +649,92 @@ mod tests {
         assert_eq!(mermaid_refusal("classDiagram\n  class A\n"), None);
         assert_eq!(mermaid_refusal(BRAKES), None);
     }
+
+    #[test]
+    fn safety_requirements_orders_columns_to_minimize_crossings() {
+        let source = "\
+---
+title: Safety Requirements
+---
+requirementDiagram
+  direction LR
+  requirement mission_safety {
+    id: REQ-100
+    text: The vehicle shall land within a 100 m target zone with zero single-point failures.
+    risk: high
+    verifymethod: test
+  }
+  performanceRequirement landing_accuracy {
+    id: REQ-100.1
+    text: Optical navigation shall maintain 3-sigma touchdown error under 50 m.
+    risk: high
+    verifymethod: analysis
+  }
+  designConstraint tmr_voting {
+    id: REQ-100.2
+    text: Flight computing shall operate 2-of-3 lockstep voting across redundant cores.
+    risk: high
+    verifymethod: inspection
+  }
+  designConstraint sterilization {
+    id: REQ-100.3
+    text: Sample return canisters shall pass 500 C thermal sterilization.
+    risk: medium
+    verifymethod: demonstration
+  }
+  functionalRequirement contract_trace {
+    id: REQ-100.4
+    text: Every state transition shall emit a verified JSONL trace record for audit.
+    risk: medium
+    verifymethod: test
+  }
+  element tmr_avionics {
+    type: flight hardware
+    docref: architecture/system-overview.puml
+  }
+  element hil_campaign {
+    type: verification suite
+    docref: traces/landing-runs.jsonl
+  }
+  mission_safety - contains -> landing_accuracy
+  mission_safety - contains -> tmr_voting
+  mission_safety - contains -> sterilization
+  mission_safety - contains -> contract_trace
+  tmr_avionics - satisfies -> tmr_voting
+  tmr_avionics - satisfies -> contract_trace
+  hil_campaign - verifies -> landing_accuracy
+  hil_campaign - verifies -> contract_trace
+  hil_campaign - verifies -> sterilization
+";
+        let diagram = from_mermaid(source).unwrap();
+        let (_, map) = super::super::draw_mapped(&diagram).unwrap();
+        // Count crossings between the drawn routes.
+        let cross = |a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)| {
+            let side = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
+                (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+            };
+            let (d1, d2) = (side(c, d, a), side(c, d, b));
+            let (d3, d4) = (side(a, b, c), side(a, b, d));
+            ((d1 > 0.5 && d2 < -0.5) || (d1 < -0.5 && d2 > 0.5))
+                && ((d3 > 0.5 && d4 < -0.5) || (d3 < -0.5 && d4 > 0.5))
+        };
+        let mut crossings = 0usize;
+        for i in 0..map.wires.len() {
+            for j in i + 1..map.wires.len() {
+                for a in map.wires[i].points.windows(2) {
+                    for b in map.wires[j].points.windows(2) {
+                        if cross(a[0], a[1], b[0], b[1]) {
+                            crossings += 1;
+                        }
+                    }
+                }
+            }
+        }
+        // The bipartite crossing number of this 3x4 graph is mathematically 4
+        // (down from ~10 in the stuck local minimum).
+        assert!(
+            crossings <= 4,
+            "expected at most 4 crossings (global bipartite minimum), got {crossings}"
+        );
+    }
 }
