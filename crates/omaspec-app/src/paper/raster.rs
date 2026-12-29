@@ -22,8 +22,16 @@ use crate::worker::blocking;
 
 /// Largest overview, in pixels.
 pub(super) const OVERVIEW_PIXELS: f32 = 16_000_000.0;
-/// The detail reaches this share of the visible size beyond each edge.
+/// The detail reaches up to this share of the visible size beyond each edge.
 const MARGIN: f32 = 0.25;
+/// Soft pixel ceiling for the pan margin around [`Plan::detail`]: the visible
+/// viewport itself is always rasterized at full `scale`, while the extra
+/// margin shrinks on very large or HiDPI viewports to keep CPU rasterization
+/// and GPU upload fast.
+const DETAIL_MARGIN_BUDGET: f32 = 8_000_000.0;
+/// Step factor when growing a large diagram's overview on zoom-in, so
+/// consecutive zoom steps reuse it without re-rasterizing on every notch.
+const OVERVIEW_STEP: f32 = 1.5;
 
 /// Pixels to draw: `part` of the diagram drawn at `scale` pixels per unit.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,6 +47,34 @@ impl Plan {
         let scale = scale.min(overview_limit(diagram));
         let part = pixels(Rectangle::with_size(diagram), diagram, scale)?;
         Some(Self { scale, part })
+    }
+
+    /// The whole diagram for an interactive view at `scale`, keeping `current`
+    /// on large diagrams whenever it is already sharp enough and not more than
+    /// twice as dense as the view (so bilinear GPU downscaling stays crisp and
+    /// zooming in or out avoids redundant multi-megapixel re-rasterizations).
+    pub fn overview_for(
+        diagram: Size,
+        scale: f32,
+        sharper_pixels: f32,
+        current: Option<Self>,
+    ) -> Option<Self> {
+        let sharper = scale * 2.0;
+        let pixels = diagram.width * diagram.height * sharper * sharper;
+        if pixels <= sharper_pixels {
+            return Self::overview(diagram, sharper);
+        }
+        let limit = overview_limit(diagram);
+        let wanted = scale.min(limit);
+        if let Some(current) = current {
+            if current.scale >= wanted && current.scale <= sharper {
+                return Some(current);
+            }
+            if current.scale < wanted {
+                return Self::overview(diagram, (scale * OVERVIEW_STEP).min(limit));
+            }
+        }
+        Self::overview(diagram, wanted)
     }
 
     /// The `visible` part of the diagram at `scale`, when the overview is
@@ -60,7 +96,10 @@ impl Plan {
         {
             return Some(current);
         }
-        let margin = Vector::new(visible.width * MARGIN, visible.height * MARGIN);
+        let seen_area = seen.width() as f32 * seen.height() as f32;
+        let max_linear = (DETAIL_MARGIN_BUDGET / seen_area.max(1.0)).sqrt();
+        let margin_share = ((max_linear - 1.0) * 0.5).clamp(0.0, MARGIN);
+        let margin = Vector::new(visible.width * margin_share, visible.height * margin_share);
         let wide = Rectangle::new(
             visible.position() - margin,
             visible.size() + Size::new(margin.x, margin.y) * 2.0,
@@ -421,7 +460,8 @@ impl Layer {
             self.before = None;
             return Task::none();
         };
-        let latest = Arc::clone(&self.latest);
+        let latest_worker = Arc::clone(&self.latest);
+        let latest_upload = Arc::clone(&self.latest);
         // A recording runs its tasks at once, on a clock of its own: no
         // newer request can come while this one waits.
         let delay = if crate::clock::recording() {
@@ -430,16 +470,25 @@ impl Layer {
             delay
         };
         Task::perform(
-            blocking(move || {
-                std::thread::sleep(delay);
-                if latest.load(Ordering::Relaxed) != seq {
+            async move {
+                if !crate::worker::wait_while_latest(delay, Arc::clone(&latest_worker), seq).await {
                     return None;
                 }
-                draw(plan)
-            }),
-            Option::flatten,
+                blocking(move || {
+                    if latest_worker.load(Ordering::Relaxed) != seq {
+                        return None;
+                    }
+                    draw(plan)
+                })
+                .await
+                .flatten()
+            },
+            std::convert::identity,
         )
-        .then(|raster| raster.map_or_else(|| Task::done(None), upload))
+        .then(move |raster| match raster {
+            Some(raster) if latest_upload.load(Ordering::Relaxed) == seq => upload(raster),
+            _ => Task::done(None),
+        })
         .map(move |raster| done(seq, raster))
     }
 
@@ -652,5 +701,103 @@ mod tests {
         let plan = Plan::overview(Size::new(100.5, 50.25), 1.0).unwrap();
         assert_eq!((plan.part.width(), plan.part.height()), (101, 51));
         assert_eq!(plan.region().size(), Size::new(101.0, 51.0));
+    }
+
+    #[test]
+    fn large_diagram_overview_reuses_within_band_and_steps_up() {
+        let huge = Size::new(12_534.0, 11_147.0);
+        let limit = overview_limit(huge);
+        let sharper = 4_000_000.0;
+        // Initial fitted view (~0.08): within sharper budget, gets 2× headroom.
+        let fitted = Plan::overview_for(huge, 0.08, sharper, None).unwrap();
+        assert!((fitted.scale - 0.16).abs() < 1e-4);
+        // Zooming in to 0.12 stays inside existing 0.16 overview -> reused!
+        let mid = Plan::overview_for(huge, 0.12, sharper, Some(fitted)).unwrap();
+        assert_eq!(mid, fitted);
+        // Zooming past 0.16 steps up by 1.5× -> 0.27, reused for subsequent steps.
+        let grown = Plan::overview_for(huge, 0.18, sharper, Some(mid)).unwrap();
+        assert!((grown.scale - 0.27).abs() < 1e-4);
+        assert_eq!(
+            Plan::overview_for(huge, 0.24, sharper, Some(grown)).unwrap(),
+            grown
+        );
+        // Zooming past overview_limit caps at limit and stays there.
+        let capped = Plan::overview_for(huge, 0.5, sharper, Some(grown)).unwrap();
+        assert!((capped.scale - limit).abs() < 1e-4);
+        assert_eq!(
+            Plan::overview_for(huge, 1.5, sharper, Some(capped)).unwrap(),
+            capped
+        );
+        // Zooming back out within 2× (down to limit/2 ≈ 0.17) reuses capped!
+        assert_eq!(
+            Plan::overview_for(huge, 0.20, sharper, Some(capped)).unwrap(),
+            capped
+        );
+        // Zooming far out (< limit/2) drops cleanly to the smaller scale.
+        let far_out = Plan::overview_for(huge, 0.12, sharper, Some(capped)).unwrap();
+        assert!((far_out.scale - 0.12).abs() < 1e-4);
+        // Small diagrams keep full 2× sharpness on every step.
+        let small_a = Plan::overview_for(SMALL, 1.0, sharper, None).unwrap();
+        let small_b = Plan::overview_for(SMALL, 1.2, sharper, Some(small_a)).unwrap();
+        assert!((small_a.scale - 2.0).abs() < 1e-4);
+        assert!((small_b.scale - 2.4).abs() < 1e-4);
+    }
+
+    #[test]
+    fn detail_margin_tapers_on_large_viewports_without_clipping_visible() {
+        let huge = Size::new(12_534.0, 11_147.0);
+        // 4K-sized visible area (3840 × 2160 at scale 1.0 = 8.29 MP > budget):
+        // margin tapers to 0 so we don't allocate 18.6 MP, while covering 100 % of visible.
+        let vis_4k = Rectangle::new(Point::new(2000.0, 2000.0), Size::new(3840.0, 2160.0));
+        let detail = Plan::detail(huge, 1.0, vis_4k, None).unwrap();
+        let seen = pixels(vis_4k, huge, 1.0).unwrap();
+        assert!(detail.part.contains(&seen));
+        assert_eq!(detail.part, seen);
+        // 1440p visible area (2560 × 1440 = 3.69 MP): keeps most margin within ~8 MP.
+        let vis_1440 = Rectangle::new(Point::new(2000.0, 2000.0), Size::new(2560.0, 1440.0));
+        let detail = Plan::detail(huge, 1.0, vis_1440, None).unwrap();
+        let area = f64::from(detail.part.width()) * f64::from(detail.part.height());
+        assert!(
+            area <= f64::from(DETAIL_MARGIN_BUDGET) * 1.05,
+            "1440p detail area stayed bounded: {area}"
+        );
+        assert!(detail.part.width() > 2560 && detail.part.height() > 1440);
+    }
+
+    #[test]
+    fn rapid_requests_coalesce_without_blocking_the_worker_pool() {
+        use std::sync::atomic::AtomicUsize;
+        let mut layer = Layer::default();
+        let draws = Arc::new(AtomicUsize::new(0));
+        let delay = Duration::from_millis(60);
+        let start = std::time::Instant::now();
+        let mut tasks = Vec::new();
+        for step in 1..=40u32 {
+            let plan = Plan::overview(SMALL, 0.5 + step as f32 * 0.05).unwrap();
+            let draws = Arc::clone(&draws);
+            tasks.push(
+                layer.request(Some(plan), delay, Message::Overview, move |_| {
+                    draws.fetch_add(1, Ordering::Relaxed);
+                    Some(Raster::blank(4, 4))
+                }),
+            );
+        }
+        let mut received = 0usize;
+        crate::at_once::here(Task::batch(tasks), |msg| {
+            if let Message::Overview(seq, raster) = msg
+                && layer.receive(seq, raster)
+            {
+                received += 1;
+            }
+            Task::none()
+        });
+        let elapsed = start.elapsed();
+        assert_eq!(received, 1);
+        assert_eq!(draws.load(Ordering::Relaxed), 1, "only the final step drew");
+        // With the old 4-thread FIFO sleep queue, 40 jobs × 60 ms / 4 = 600 ms+.
+        assert!(
+            elapsed < Duration::from_millis(300),
+            "40 superseded requests stalled for {elapsed:?}"
+        );
     }
 }

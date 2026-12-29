@@ -276,20 +276,10 @@ impl Paper {
         };
         let scale = self.view.zoom * self.scale_factor;
         let visible = self.view.visible(self.viewport);
-        // Twice as sharp as the view while that is cheap: a zoom into a
-        // link magnifies what lies around it up to five times before the
-        // veil covers it, and a glide shows it sharp before the detail
-        // comes.
-        let sharper = scale * 2.0;
-        let pixels = diagram.size.width * diagram.size.height * sharper * sharper;
-        let overview = Plan::overview(
-            diagram.size,
-            if pixels <= SHARPER_PIXELS {
-                sharper
-            } else {
-                scale
-            },
-        );
+        // Twice as sharp as the view while that is cheap (for dives into
+        // links); on large diagrams reuse the current overview within a 2×
+        // band so zooming in or out does not re-rasterize on every step.
+        let overview = Plan::overview_for(diagram.size, scale, SHARPER_PIXELS, self.overview.asked);
         let detail = Plan::detail(diagram.size, scale, visible, self.detail.asked);
         // The headings held at the edges, sharp too: the first band across
         // the top and the first down the left.

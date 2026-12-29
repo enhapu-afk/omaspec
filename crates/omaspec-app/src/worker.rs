@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self as std_mpsc, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -628,6 +629,92 @@ pub fn blocking<T: Send + 'static>(
         drop(tx);
     }
     async move { rx.await.ok() }
+}
+
+struct PendingDelay {
+    at: Instant,
+    latest: Arc<AtomicU64>,
+    seq: u64,
+    wake: iced::futures::channel::oneshot::Sender<bool>,
+}
+
+fn delay_queue() -> Option<&'static std_mpsc::Sender<PendingDelay>> {
+    static QUEUE: std::sync::LazyLock<Option<std_mpsc::Sender<PendingDelay>>> =
+        std::sync::LazyLock::new(|| {
+            let (tx, rx) = std_mpsc::channel::<PendingDelay>();
+            std::thread::Builder::new()
+                .name("omaspec-delay".into())
+                .spawn(move || {
+                    let mut pending: Vec<PendingDelay> = Vec::new();
+                    let push = |pending: &mut Vec<PendingDelay>, entry: PendingDelay| {
+                        if entry.latest.load(Ordering::Relaxed) == entry.seq {
+                            pending.push(entry);
+                        } else {
+                            let _ = entry.wake.send(false);
+                        }
+                    };
+                    loop {
+                        let received = match pending.iter().map(|d| d.at).min() {
+                            Some(at) => {
+                                rx.recv_timeout(at.saturating_duration_since(Instant::now()))
+                            }
+                            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                        };
+                        match received {
+                            Ok(entry) => push(&mut pending, entry),
+                            Err(RecvTimeoutError::Timeout) => {}
+                            Err(RecvTimeoutError::Disconnected) => return,
+                        }
+                        while let Ok(entry) = rx.try_recv() {
+                            push(&mut pending, entry);
+                        }
+                        let now = Instant::now();
+                        let mut i = 0;
+                        while i < pending.len() {
+                            if pending[i].latest.load(Ordering::Relaxed) != pending[i].seq {
+                                let entry = pending.swap_remove(i);
+                                let _ = entry.wake.send(false);
+                            } else if pending[i].at <= now {
+                                let entry = pending.swap_remove(i);
+                                let _ = entry.wake.send(true);
+                            } else {
+                                i += 1;
+                            }
+                        }
+                    }
+                })
+                .ok()?;
+            Some(tx)
+        });
+    QUEUE.as_ref()
+}
+
+/// Waits `delay` on a lightweight timer thread (never occupying the worker
+/// pool), returning `true` if `latest` still equals `seq` when the wait ends
+/// and `false` as soon as a newer request supersedes it.
+pub async fn wait_while_latest(delay: Duration, latest: Arc<AtomicU64>, seq: u64) -> bool {
+    if latest.load(Ordering::Relaxed) != seq {
+        return false;
+    }
+    if delay.is_zero() {
+        return true;
+    }
+    let (tx, rx) = iced::futures::channel::oneshot::channel();
+    let Some(queue) = delay_queue() else {
+        return false;
+    };
+    if queue
+        .send(PendingDelay {
+            at: Instant::now() + delay,
+            latest,
+            seq,
+            wake: tx,
+        })
+        .is_err()
+    {
+        return false;
+    }
+    rx.await.unwrap_or(false)
 }
 
 /// Changes to `files` (absolute paths). Editors often save by writing a new

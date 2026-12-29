@@ -563,8 +563,143 @@ pub fn rasterize_part(
     pixmap.fill(tiny_skia::Color::WHITE);
     let transform = tiny_skia::Transform::from_scale(scale, scale)
         .post_translate(-part.x() as f32, -part.y() as f32);
-    resvg::render(tree, transform, &mut pixmap.as_mut());
+    if should_cull(tree, scale, part) {
+        let clip = ClipRect::from_part(scale, part);
+        if !render_culled_children(tree.root(), transform, clip, &mut pixmap.as_mut()) {
+            pixmap.fill(tiny_skia::Color::WHITE);
+            resvg::render(tree, transform, &mut pixmap.as_mut());
+        }
+    } else {
+        resvg::render(tree, transform, &mut pixmap.as_mut());
+    }
     Ok(pixmap)
+}
+
+/// Parts covering less than this share of the full diagram benefit from
+/// bounding-box culling before invoking `resvg`.
+const CULL_SHARE: f32 = 0.75;
+
+fn should_cull(tree: &usvg::Tree, scale: f32, part: tiny_skia::IntRect) -> bool {
+    let size = tree.size();
+    let total =
+        f64::from(size.width()) * f64::from(size.height()) * f64::from(scale) * f64::from(scale);
+    let area = f64::from(part.width()) * f64::from(part.height());
+    total > 0.0 && area < total * f64::from(CULL_SHARE)
+}
+
+#[derive(Clone, Copy)]
+struct ClipRect {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+impl ClipRect {
+    fn from_part(scale: f32, part: tiny_skia::IntRect) -> Self {
+        let pad = 4.0 / scale.max(f32::EPSILON) + 4.0;
+        Self {
+            left: part.x() as f32 / scale - pad,
+            top: part.y() as f32 / scale - pad,
+            right: (part.x() + part.width() as i32) as f32 / scale + pad,
+            bottom: (part.y() + part.height() as i32) as f32 / scale + pad,
+        }
+    }
+
+    fn intersects_rect(self, r: usvg::Rect) -> bool {
+        r.right() >= self.left
+            && r.left() <= self.right
+            && r.bottom() >= self.top
+            && r.top() <= self.bottom
+    }
+
+    fn intersects_non_zero(self, r: usvg::NonZeroRect) -> bool {
+        r.right() >= self.left
+            && r.left() <= self.right
+            && r.bottom() >= self.top
+            && r.top() <= self.bottom
+    }
+}
+
+/// Renders the children of `group` whose bounding boxes intersect `clip`,
+/// skipping off-screen subtrees in O(1) while preserving `resvg::render`
+/// semantics. Returns `false` if a zero-area path with a non-solid stroke
+/// requires falling back to `resvg::render`.
+fn render_culled_children(
+    group: &usvg::Group,
+    parent_ts: tiny_skia::Transform,
+    clip: ClipRect,
+    pixmap: &mut tiny_skia::PixmapMut,
+) -> bool {
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(inner) => {
+                if !clip.intersects_non_zero(inner.abs_layer_bounding_box()) {
+                    continue;
+                }
+                if inner.should_isolate() {
+                    let bbox = inner.abs_layer_bounding_box();
+                    let ts = parent_ts.pre_translate(bbox.x(), bbox.y());
+                    let _ = resvg::render_node(node, ts, pixmap);
+                } else {
+                    let child_ts = parent_ts.pre_concat(inner.transform());
+                    if !render_culled_children(inner, child_ts, clip, pixmap) {
+                        return false;
+                    }
+                }
+            }
+            usvg::Node::Path(path) => {
+                if !path.is_visible() || !clip.intersects_rect(path.abs_stroke_bounding_box()) {
+                    continue;
+                }
+                if let Some(bbox) = node.abs_layer_bounding_box() {
+                    let ts = parent_ts.pre_translate(bbox.x(), bbox.y());
+                    let _ = resvg::render_node(node, ts, pixmap);
+                } else if !stroke_flat_path(path, parent_ts, pixmap) {
+                    return false;
+                }
+            }
+            usvg::Node::Text(text) => {
+                if !clip.intersects_rect(text.abs_stroke_bounding_box()) {
+                    continue;
+                }
+                if let Some(bbox) = node.abs_layer_bounding_box() {
+                    let ts = parent_ts.pre_translate(bbox.x(), bbox.y());
+                    let _ = resvg::render_node(node, ts, pixmap);
+                }
+            }
+            usvg::Node::Image(image) => {
+                if !image.is_visible() || !clip.intersects_rect(image.abs_bounding_box()) {
+                    continue;
+                }
+                if let Some(bbox) = node.abs_layer_bounding_box() {
+                    let ts = parent_ts.pre_translate(bbox.x(), bbox.y());
+                    let _ = resvg::render_node(node, ts, pixmap);
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Strokes a horizontal or vertical `path` whose zero-area fill bounding box
+/// causes `resvg::render_node` to return `None`.
+fn stroke_flat_path(
+    path: &usvg::Path,
+    transform: tiny_skia::Transform,
+    pixmap: &mut tiny_skia::PixmapMut,
+) -> bool {
+    let Some(stroke) = path.stroke() else {
+        return true;
+    };
+    let usvg::Paint::Color(c) = stroke.paint() else {
+        return false;
+    };
+    let mut paint = tiny_skia::Paint::default();
+    paint.set_color_rgba8(c.red, c.green, c.blue, stroke.opacity().to_u8());
+    paint.anti_alias = path.rendering_mode().use_shape_antialiasing();
+    pixmap.stroke_path(path.data(), &paint, &stroke.to_tiny_skia(), transform, None);
+    true
 }
 
 /// Rasterizes `tree` at `scale` on a clear pixmap, so a rounded icon keeps
@@ -1374,6 +1509,89 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn culled_rasterize_part_matches_full_resvg_render() {
+        let rich = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900">
+          <defs>
+            <clipPath id="c1"><rect x="100" y="100" width="220" height="160"/></clipPath>
+          </defs>
+          <rect x="0" y="0" width="1200" height="900" fill="#fafafa"/>
+          <g transform="translate(80, 60)">
+            <rect x="40" y="50" width="180" height="90" rx="8" fill="#fff3cd" stroke="#b7791f" stroke-width="3"/>
+            <line x1="40" y1="95" x2="220" y2="95" stroke="#1f1600" stroke-width="2"/>
+            <line x1="130" y1="50" x2="130" y2="140" stroke="#1f1600" stroke-width="2"/>
+            <text x="55" y="82" font-family="sans-serif" font-size="16" fill="#1f1600">Alpha</text>
+          </g>
+          <g opacity="0.55" clip-path="url(#c1)">
+            <circle cx="200" cy="180" r="95" fill="#1d4ed8" stroke="#0f1e3e" stroke-width="6"/>
+          </g>
+          <g transform="translate(820, 620) scale(1.2)">
+            <rect x="0" y="0" width="200" height="100" fill="#dcfce7" stroke="#15803d" stroke-width="4"/>
+            <text x="20" y="58" font-family="sans-serif" font-size="18" fill="#0b2e16">Omega</text>
+          </g>
+          <path d="M 220 140 C 500 140 500 660 820 660" fill="none" stroke="#64748b" stroke-width="2.5"/>
+        </svg>"##;
+        let flowchart = crate::mermaid::render(
+            "flowchart TD\n  subgraph G1[Top]\n    A[One] --> B[Two]\n    B --> C[Three]\n  end\n  subgraph G2[Bottom]\n    C --> D[Four]\n    D --> E[Five]\n  end\n",
+        )
+        .expect("flowchart renders");
+        let sequence = omaspec_uml::render(
+            "@startuml\nparticipant Alice\nparticipant Bob\nAlice -> Bob : hello\nBob --> Alice : world\n@enduml\n",
+        )
+        .expect("sequence renders");
+
+        for (label, svg) in [
+            ("rich", rich),
+            ("flowchart", &flowchart),
+            ("sequence", &sequence),
+        ] {
+            let tree = parse(svg).expect("parse svg");
+            let size = tree.size();
+            let scale = 1.5f32;
+            let full_w = (size.width() * scale).ceil() as i32;
+            let full_h = (size.height() * scale).ceil() as i32;
+            // Four quarter crops so `should_cull` is guaranteed active (25 % area < 75 %).
+            let crops = [
+                tiny_skia::IntRect::from_xywh(
+                    0,
+                    0,
+                    (full_w / 2).max(1) as u32,
+                    (full_h / 2).max(1) as u32,
+                ),
+                tiny_skia::IntRect::from_xywh(
+                    full_w / 4,
+                    full_h / 4,
+                    (full_w / 2).max(1) as u32,
+                    (full_h / 2).max(1) as u32,
+                ),
+                tiny_skia::IntRect::from_xywh(
+                    full_w / 2,
+                    full_h / 2,
+                    (full_w - full_w / 2).max(1) as u32,
+                    (full_h - full_h / 2).max(1) as u32,
+                ),
+            ];
+            for (idx, part) in crops.into_iter().flatten().enumerate() {
+                assert!(
+                    should_cull(&tree, scale, part),
+                    "{label}[{idx}] should cull"
+                );
+                let got = rasterize_part(&tree, scale, part).expect("culled render");
+                let mut expected =
+                    tiny_skia::Pixmap::new(part.width(), part.height()).expect("pixmap");
+                expected.fill(tiny_skia::Color::WHITE);
+                let ts = tiny_skia::Transform::from_scale(scale, scale)
+                    .post_translate(-part.x() as f32, -part.y() as f32);
+                resvg::render(&tree, ts, &mut expected.as_mut());
+                assert_eq!(
+                    got.data(),
+                    expected.data(),
+                    "{label}[{idx}] culled pixels differed from full resvg::render"
+                );
             }
         }
     }

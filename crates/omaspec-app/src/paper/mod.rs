@@ -74,8 +74,9 @@ use raster::{Layer, Raster};
 pub use view::{Glide, View};
 
 /// Wait this long after the last zoom or pan step before rasterizing sharp
-/// again.
-const RASTER_DELAY: Duration = Duration::from_millis(120);
+/// again. Short enough that a fast detail raster finishes inside the 160 ms
+/// zoom glide, while still coalescing wheel notches and touchpad bursts.
+const RASTER_DELAY: Duration = Duration::from_millis(90);
 
 #[derive(Debug, Clone)]
 pub enum Message {
