@@ -157,6 +157,7 @@ pub const RULES: &[Rule] = &[
         "out-of-range",
         Never("whether to widen the axis range or change the value is the writer's choice"),
     ),
+    rule("swapped-axes", Always),
     rule(
         "embedded-diagram",
         Never("the engine lacks the diagram inside, not the text"),

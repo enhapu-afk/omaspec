@@ -171,6 +171,24 @@ const EXAMPLES: &[(&str, Language, bool, &str)] = &[
         false,
         "flowchart TD\n  A[a|b] --> B\n",
     ),
+    (
+        "swapped-axes",
+        PlantUml,
+        false,
+        "@startchart\norientation horizontal\nh-axis [\"Video\\n1080p60\", \"Idle\"]\nv-axis 0 --> 60 spacing 10\nbar [41.9, 12.0]\n@endchart\n",
+    ),
+    (
+        "swapped-axes",
+        PlantUml,
+        false,
+        "@startchart\norientation horizontal\n  /' a— '/ h-axis [A, B]\nbar [10, 20]\n@endchart\n",
+    ),
+    (
+        "swapped-axes",
+        PlantUml,
+        false,
+        "@startchart\norientation horizontal\nv-axis 0 --> 50\ntitle \"Power\u{200b} Budget\"\nh-axis [A, B]\nbar [10, 20]\n@endchart\n",
+    ),
 ];
 
 fn findings_for(text: &str, lang: Language, require_declared: bool) -> Vec<Finding> {

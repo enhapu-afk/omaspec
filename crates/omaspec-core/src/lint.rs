@@ -317,30 +317,41 @@ pub fn lint_with(code: &str, lang: Language, options: Options) -> Vec<Finding> {
         // about names hold back once it runs, and the engine's word with
         // them ([`drawing`] has it, where the preprocessor has run).
         Language::PlantUml if lines.iter().any(|l| l.trim_start().starts_with('!')) => {
-            if options.require_declared
-                && only_builtin_directives(&code)
+            if only_builtin_directives(&code)
                 && let Ok(parsed) = omaspec_uml::parse(&code)
             {
-                match &parsed {
-                    omaspec_uml::Diagram::Structure(d) => {
-                        check_structure_pages(d, &lines, &mut findings);
+                if let omaspec_uml::Diagram::Chart(chart) = &parsed
+                    && let Some((h_lines, v_lines)) = &chart.swapped_axes
+                {
+                    swapped_chart_axes(&lines, h_lines, v_lines, &mut findings);
+                }
+                if options.require_declared {
+                    match &parsed {
+                        omaspec_uml::Diagram::Structure(d) => {
+                            check_structure_pages(d, &lines, &mut findings);
+                        }
+                        omaspec_uml::Diagram::State(d) => {
+                            undeclared::check(&d.names, &lines, false, &mut findings);
+                        }
+                        omaspec_uml::Diagram::Sequence(d) => {
+                            sequence(&d.names, &lines, true, &mut findings);
+                        }
+                        omaspec_uml::Diagram::Flow(d) => {
+                            undeclared::check(&d.names, &lines, true, &mut findings);
+                        }
+                        _ => {}
                     }
-                    omaspec_uml::Diagram::State(d) => {
-                        undeclared::check(&d.names, &lines, false, &mut findings);
-                    }
-                    omaspec_uml::Diagram::Sequence(d) => {
-                        sequence(&d.names, &lines, true, &mut findings);
-                    }
-                    omaspec_uml::Diagram::Flow(d) => {
-                        undeclared::check(&d.names, &lines, true, &mut findings);
-                    }
-                    _ => {}
                 }
             }
         }
         Language::PlantUml => {
             let read = omaspec_uml::parse(&code);
             plantuml_names(&code, kind, read.as_ref().ok(), options, &mut findings);
+            if let Ok(omaspec_uml::Diagram::Chart(chart)) = read.as_ref()
+                && let Some((h_lines, v_lines)) = &chart.swapped_axes
+            {
+                swapped_chart_axes(&lines, h_lines, v_lines, &mut findings);
+            }
             // A line the rules already name needs no second word.
             if let Some(said) = read.err().and_then(said)
                 && !findings
@@ -354,6 +365,128 @@ pub fn lint_with(code: &str, lang: Language, options: Options) -> Vec<Finding> {
     findings.sort_by_key(|f| f.line);
     nested(&mut findings);
     findings
+}
+
+/// Byte offset past leading UTF-8 BOMs, whitespace, and inline PlantUML block
+/// comments (`/' ... '/`), always landing on a valid UTF-8 char boundary.
+fn chart_keyword_offset(line: &str) -> usize {
+    let mut i = 0;
+    loop {
+        let rest = &line[i..];
+        let trimmed = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        i = line.len() - trimmed.len();
+        if let Some(after) = line[i..].strip_prefix("/'")
+            && let Some(end) = after.find("'/")
+        {
+            i += 2 + end + 2;
+            continue;
+        }
+        return i;
+    }
+}
+
+fn swap_axis_keyword(line: &str, from: &str, to: &str) -> Option<String> {
+    let start = chart_keyword_offset(line);
+    let rest = &line[start..];
+    if rest
+        .as_bytes()
+        .get(..from.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(from.as_bytes()))
+        && rest[from.len()..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace)
+    {
+        Some(format!("{}{to}{}", &line[..start], &rest[from.len()..]))
+    } else {
+        None
+    }
+}
+
+fn swapped_chart_axes(
+    lines: &[&str],
+    h_lines: &[usize],
+    v_lines: &[usize],
+    findings: &mut Vec<Finding>,
+) {
+    const MSG: &str = "with `orientation horizontal`, categories belong on `v-axis` and the value scale on `h-axis`";
+    let mut targets: Vec<(usize, &str, &str)> = Vec::new();
+    for &i in h_lines {
+        if i < lines.len() && !targets.iter().any(|&(l, _, _)| l == i) {
+            targets.push((i, "h-axis", "v-axis"));
+        }
+    }
+    for &i in v_lines {
+        if i < lines.len() && !targets.iter().any(|&(l, _, _)| l == i) {
+            targets.push((i, "v-axis", "h-axis"));
+        }
+    }
+    if targets.is_empty() {
+        return;
+    }
+    targets.sort_by_key(|&(line, _, _)| line);
+    let lo = targets[0].0;
+    let hi = targets[targets.len() - 1].0;
+
+    let rewritten: Vec<(usize, &str, Option<String>)> = targets
+        .iter()
+        .map(|&(i, from, to)| (i, from, swap_axis_keyword(lines[i], from, to)))
+        .collect();
+
+    // If another finding already holds a fix on a line strictly between `lo`
+    // and `hi`, emit independent single-line fixes instead of a multi-line
+    // replacement so neither `fix_all` nor bottom-up manual application can
+    // skip or overwrite the intervening fix.
+    let has_intervening_fix = hi > lo
+        && findings.iter().any(|f| {
+            f.fix.as_ref().is_some_and(|fix| {
+                let end = fix.line + fix.remove.saturating_sub(1);
+                (fix.line > lo && fix.line < hi) || (end > lo && end < hi)
+            })
+        });
+
+    if has_intervening_fix {
+        for (line, from, new_line) in rewritten {
+            let title = if from == "h-axis" {
+                "Change h-axis to v-axis for horizontal orientation"
+            } else {
+                "Change v-axis to h-axis for horizontal orientation"
+            };
+            let fix = new_line.map(|with| Fix::replace(title, line, with));
+            findings.push(Finding::new("swapped-axes", line, Severity::Warning, MSG).with(fix));
+        }
+        return;
+    }
+
+    let all_matched = rewritten.iter().all(|(_, _, new_line)| new_line.is_some());
+    let fix = if all_matched {
+        let insert: Vec<String> = (lo..=hi)
+            .map(|i| {
+                rewritten
+                    .iter()
+                    .find(|&&(line, _, _)| line == i)
+                    .and_then(|(_, _, s)| s.clone())
+                    .unwrap_or_else(|| lines[i].to_owned())
+            })
+            .collect();
+        let has_h = targets.iter().any(|&(_, from, _)| from == "h-axis");
+        let has_v = targets.iter().any(|&(_, from, _)| from == "v-axis");
+        let title = match (has_h, has_v) {
+            (true, true) => "Swap h-axis and v-axis for horizontal orientation",
+            (true, false) => "Change h-axis to v-axis for horizontal orientation",
+            (false, true) => "Change v-axis to h-axis for horizontal orientation",
+            (false, false) => unreachable!(),
+        };
+        Some(Fix {
+            title: title.to_owned(),
+            line: lo,
+            remove: hi - lo + 1,
+            insert,
+        })
+    } else {
+        None
+    };
+    findings.push(Finding::new("swapped-axes", lo, Severity::Warning, MSG).with(fix));
 }
 
 fn mermaid_structure_undeclared(

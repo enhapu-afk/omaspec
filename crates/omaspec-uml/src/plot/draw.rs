@@ -180,17 +180,21 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         .max(cat_axis.date_places.len())
         .max(1);
     let label = |text: &str, font: Font| words(text, font, family);
+    let multiline = |text: &str, font: Font| multiline_words(text, font, family);
     // What each axis says along it: its place (0 to 1) and its words.
     let category_labels: Vec<(f32, Block)> = match &places {
         Some(scale) => scale
             .ticks
             .iter()
-            .map(|(v, t)| (scale.at(*v), label(t, look.tick_font)))
+            .map(|(v, t)| (scale.at(*v), multiline(t, look.tick_font)))
             .collect(),
         None => (0..count)
             .map(|i| {
                 let name = cat_axis.categories.get(i).map_or("", String::as_str);
-                ((i as f32 + 0.5) / count as f32, label(name, look.tick_font))
+                (
+                    (i as f32 + 0.5) / count as f32,
+                    multiline(name, look.tick_font),
+                )
             })
             .collect(),
     };
@@ -198,7 +202,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         scale
             .ticks
             .iter()
-            .map(|(v, t)| (scale.at(*v), label(t, look.tick_font)))
+            .map(|(v, t)| (scale.at(*v), multiline(t, look.tick_font)))
             .collect()
     };
     let value_labels = ticks_of(&primary);
@@ -208,13 +212,30 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     } else {
         (&value_labels, &category_labels)
     };
+    let note_blocks: Vec<Block> = d
+        .annotations
+        .iter()
+        .map(|note| {
+            crate::text::block(&note.text, look.note_font, family)
+                .map(|block| block.written_on(note.line))
+                .map_err(|reason| Declined::at(note.line, reason))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let widest = |labels: &[(f32, Block)]| labels.iter().map(|l| l.1.width).fold(0.0, f32::max);
     let tallest = |labels: &[(f32, Block)]| labels.iter().map(|l| l.1.height).fold(0.0, f32::max);
     // The plot's room: each category room for its words, and enough width on
     // continuous axes so adjacent tick labels (such as `YYYY-MM-DD`) never
-    // overlap.
+    // overlap. On horizontal charts, also give category rows enough height for
+    // multi-line annotations so neighboring annotations do not stack (REQ-242).
     let (width, height) = if d.horizontal {
-        let slot = (tallest(&category_labels) + 14.0).max(36.0);
+        let note_slot = d
+            .annotations
+            .iter()
+            .zip(&note_blocks)
+            .filter(|(n, b)| !n.arrow && b.lines.len() > 1)
+            .map(|(_, b)| b.height + 10.0)
+            .fold(0.0f32, f32::max);
+        let slot = (tallest(&category_labels) + 14.0).max(36.0).max(note_slot);
         (PLOT_W, (slot * count as f32).max(PLOT_H))
     } else if places.is_none() {
         let slot = (widest(&category_labels) + 12.0).max(SLOT);
@@ -248,15 +269,6 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         (Some(t), true) => t.width + GAP,
         _ => 0.0,
     };
-    let note_blocks: Vec<Block> = d
-        .annotations
-        .iter()
-        .map(|note| {
-            crate::text::block(&note.text, look.note_font, family)
-                .map(|block| block.written_on(note.line))
-                .map_err(|reason| Declined::at(note.line, reason))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
     // Reserve headroom above `y0` when an `<<arrow>>` annotation targets a
     // data point near the top of the plot so its label and downward arrow
     // fit cleanly below any title or top legend without flipping upward
@@ -479,6 +491,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
         });
     }
     // The values the series write at them.
+    let mut val_boxes: Vec<(f32, f32, f32, f32)> = Vec::new();
     for (k, s) in drawn.iter().enumerate().filter(|(_, s)| s.series.labels) {
         let scale = scale_of(s.series);
         let lanes = lanes_of(&lanes, &drawn, s);
@@ -520,6 +533,12 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
                 } else {
                     Align::Center
                 };
+                let vx = match align {
+                    Align::Left => at.0,
+                    Align::Center => at.0 - block.width / 2.0,
+                    Align::Right => at.0 - block.width,
+                };
+                val_boxes.push((vx, at.1, block.width, block.height));
                 canvas.text(Layer::Front, &block, at, align);
             }
         });
@@ -612,12 +631,12 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     }
     if let Some(t) = &bottom_title {
         if d.h.label_right {
-            canvas.text(
-                Layer::Front,
-                t,
-                (x1 + GAP, y1 - t.height / 2.0),
-                Align::Left,
-            );
+            let title_x = x1 + GAP;
+            let title_y = y1 - t.height / 2.0;
+            canvas.text(Layer::Front, t, (title_x, title_y), Align::Left);
+            if d.horizontal {
+                val_boxes.push((title_x, title_y, t.width, t.height));
+            }
         } else {
             let y = y1 + TICK + GAP / 2.0 + tallest(bottom_labels) + GAP / 2.0;
             canvas.text(Layer::Front, t, (x0 + width / 2.0, y), Align::Center);
@@ -626,6 +645,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
 
     // The annotations, at their places.
     let mut note_overhang = 0.0_f32;
+    let mut placed_notes: Vec<(f32, f32, f32, f32)> = Vec::new();
     for (note, block) in d.annotations.iter().zip(&note_blocks) {
         let c = match (&note.at, &places) {
             (Place::Category(i), _) => place_of(*i, None),
@@ -638,81 +658,94 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
             }
         };
         let point = pos(c, within(&primary, note.value));
-        let text_y = if note.arrow {
-            // Always place above the data point with the arrow pointing down
-            // toward it (`arrow_headroom` guarantees room above `y0` even at
-            // peak values, REQ-202 / REQ-203).
-            let tip_y = point.1 - 3.0;
-            let tail_y = point.1 - ARROW;
-            canvas.line(
-                Layer::Front,
-                (point.0, tail_y),
-                (point.0, tip_y - 7.0),
-                Stroke::new(look.note_line, 1.0),
-            );
-            canvas.polygon(
-                Layer::Front,
-                &[
-                    (point.0, tip_y),
-                    (point.0 - 4.0, tip_y - 8.0),
-                    (point.0 + 4.0, tip_y - 8.0),
-                ],
-                Some(look.note_line),
-                None,
-            );
-            tail_y - block.height - 2.0
-        } else {
-            let above_y = point.1 - block.height - 4.0;
-            if above_y >= y0 + 1.0 {
-                above_y
-            } else {
-                (point.1 + 4.0).min((y1 - block.height - 2.0).max(y0 + 1.0))
-            }
-        };
         let half_w = block.width / 2.0 + 3.0;
-        let box_y = (text_y - 1.0, text_y + block.height + 1.0);
-        // Always stay clear of the left y-axis at `x0`. Only clamp against
-        // `x1` when a right axis (`v2`) or a right-end `h-axis` title stands
-        // there; otherwise leave the right edge open (matching PlantUML) so an
-        // edge annotation is not pushed left into a neighboring bar (REQ-237).
         let min_cx = x0 + half_w + 1.0;
-        let max_cx = if second.is_some() {
-            Some(x1 - half_w - 1.0)
-        } else if d.h.label_right
-            && let Some(bt) = &bottom_title
-            && box_y.1 > y1 - bt.height / 2.0 - 2.0
-        {
-            Some(x1 + GAP - half_w - 2.0)
-        } else {
-            None
-        };
-        let initial_x = match max_cx {
-            Some(max) if min_cx <= max => point.0.clamp(min_cx, max),
-            Some(_) => point.0,
-            None => point.0.max(min_cx),
-        };
-        let label_x = if d.horizontal {
-            initial_x
-        } else {
-            let neighbors: Vec<&BarBox> = bar_boxes
-                .iter()
-                .filter(|b| {
-                    let own = match note.at {
-                        Place::Category(cat) => b.category == Some(cat),
-                        _ => b.x - 0.5 <= point.0 && point.0 <= b.x + b.w + 0.5,
-                    };
-                    !own && b.y < box_y.1 + 1.0 && b.y + b.h > box_y.0 - 1.0
-                })
-                .collect();
-            avoid_neighbor_bars(
-                initial_x,
-                point.0,
-                half_w,
-                (min_cx, max_cx),
-                note.arrow,
-                &neighbors,
+        let (label_x, text_y) = if d.horizontal && !note.arrow {
+            place_horizontal_annotation(
+                point,
+                block,
+                (x0, y0, x1, y1),
+                &bar_boxes,
+                &val_boxes,
+                &placed_notes,
             )
+        } else {
+            let text_y = if note.arrow {
+                // Always place above the data point with the arrow pointing down
+                // toward it (`arrow_headroom` guarantees room above `y0` even at
+                // peak values, REQ-202 / REQ-203).
+                let tip_y = point.1 - 3.0;
+                let tail_y = point.1 - ARROW;
+                canvas.line(
+                    Layer::Front,
+                    (point.0, tail_y),
+                    (point.0, tip_y - 7.0),
+                    Stroke::new(look.note_line, 1.0),
+                );
+                canvas.polygon(
+                    Layer::Front,
+                    &[
+                        (point.0, tip_y),
+                        (point.0 - 4.0, tip_y - 8.0),
+                        (point.0 + 4.0, tip_y - 8.0),
+                    ],
+                    Some(look.note_line),
+                    None,
+                );
+                tail_y - block.height - 2.0
+            } else {
+                let above_y = point.1 - block.height - 4.0;
+                if above_y >= y0 + 1.0 {
+                    above_y
+                } else {
+                    (point.1 + 4.0).min((y1 - block.height - 2.0).max(y0 + 1.0))
+                }
+            };
+            let box_y = (text_y - 1.0, text_y + block.height + 1.0);
+            // Always stay clear of the left y-axis at `x0`. Only clamp against
+            // `x1` when a right axis (`v2`) or a right-end `h-axis` title stands
+            // there; otherwise leave the right edge open (matching PlantUML) so an
+            // edge annotation is not pushed left into a neighboring bar (REQ-237).
+            let max_cx = if second.is_some() {
+                Some(x1 - half_w - 1.0)
+            } else if d.h.label_right
+                && let Some(bt) = &bottom_title
+                && box_y.1 > y1 - bt.height / 2.0 - 2.0
+            {
+                Some(x1 + GAP - half_w - 2.0)
+            } else {
+                None
+            };
+            let initial_x = match max_cx {
+                Some(max) if min_cx <= max => point.0.clamp(min_cx, max),
+                Some(_) => point.0,
+                None => point.0.max(min_cx),
+            };
+            let label_x = if d.horizontal {
+                initial_x
+            } else {
+                let neighbors: Vec<&BarBox> = bar_boxes
+                    .iter()
+                    .filter(|b| {
+                        let own = match note.at {
+                            Place::Category(cat) => b.category == Some(cat),
+                            _ => b.x - 0.5 <= point.0 && point.0 <= b.x + b.w + 0.5,
+                        };
+                        !own && b.y < box_y.1 + 1.0 && b.y + b.h > box_y.0 - 1.0
+                    })
+                    .collect();
+                avoid_neighbor_bars(
+                    initial_x,
+                    point.0,
+                    half_w,
+                    (min_cx, max_cx),
+                    note.arrow,
+                    &neighbors,
+                )
+            };
+            (label_x, text_y)
         };
+        let box_y = (text_y - 1.0, text_y + block.height + 1.0);
         note_overhang = note_overhang.max((label_x + half_w - x1).max(0.0));
         // The words on the page's color, so they read over a bar or grid line.
         let ground = look.page.unwrap_or(Color::WHITE);
@@ -722,6 +755,7 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
             block.width + 6.0,
             block.height + 2.0,
         );
+        placed_notes.push(room);
         canvas.rect(Layer::Front, room, 3.0, Some(ground), None);
         canvas.text(Layer::Front, block, (label_x, text_y), Align::Center);
     }
@@ -753,6 +787,206 @@ pub fn draw_mapped(d: &Diagram) -> Result<(String, Map), Declined> {
     annotations.draw(&mut canvas);
     let map = canvas.place(Map::default(), MARGIN);
     Ok((canvas.finish(MARGIN, look.page), map))
+}
+
+/// Plain text split on real line breaks and unescaped `\n` (REQ-243); `\\n`
+/// stays literal `\n`, and Creole inline markup is not interpreted.
+fn multiline_words(text: &str, font: Font, family: crate::text::Family) -> Block {
+    let mut lines: Vec<String> = Vec::new();
+    for raw in text.split('\n') {
+        let mut current = String::with_capacity(raw.len());
+        let bytes = raw.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'\\' {
+                let mut slashes = 0;
+                while i + slashes < bytes.len() && bytes[i + slashes] == b'\\' {
+                    slashes += 1;
+                }
+                if i + slashes < bytes.len() && bytes[i + slashes] == b'n' {
+                    if slashes % 2 == 1 {
+                        // Odd number of backslashes before `n`: `(slashes - 1)/2`
+                        // literal backslashes followed by a real line break.
+                        for _ in 0..(slashes - 1) / 2 {
+                            current.push('\\');
+                        }
+                        lines.push(std::mem::take(&mut current));
+                    } else {
+                        // Even number of backslashes before `n`: escaped literal `\n`.
+                        for _ in 0..slashes / 2 {
+                            current.push('\\');
+                        }
+                        current.push('n');
+                    }
+                    i += slashes + 1;
+                    continue;
+                }
+                for _ in 0..slashes {
+                    current.push('\\');
+                }
+                i += slashes;
+                continue;
+            }
+            let ch = raw[i..].chars().next().unwrap();
+            current.push(ch);
+            i += ch.len_utf8();
+        }
+        lines.push(current);
+    }
+    let style = crate::text::Style::from(font);
+    let styled_lines: Vec<Vec<(String, crate::text::Style)>> =
+        lines.into_iter().map(|line| vec![(line, style)]).collect();
+    crate::text::styled(styled_lines, font, family)
+}
+
+/// Places a non-arrow annotation in a horizontal chart so it clears every
+/// drawn bar, every bar/series value label, and every previously placed
+/// annotation (REQ-242). Single-line annotations that already fit cleanly
+/// above their anchor keep their familiar spot; multi-line or colliding
+/// annotations center on their category row and slide past bars/value labels
+/// and other annotations.
+fn place_horizontal_annotation(
+    point: (f32, f32),
+    block: &Block,
+    plot: (f32, f32, f32, f32),
+    bars: &[BarBox],
+    values: &[(f32, f32, f32, f32)],
+    placed: &[(f32, f32, f32, f32)],
+) -> (f32, f32) {
+    let (x0, y0, _x1, y1) = plot;
+    let half_w = block.width / 2.0 + 3.0;
+    let box_w = block.width + 6.0;
+    let box_h = block.height + 2.0;
+    let min_cx = x0 + half_w + 1.0;
+    let base_cx = point.0.max(min_cx);
+    let rect_at = |cx: f32, text_y: f32| (cx - half_w, text_y - 1.0, box_w, box_h);
+    let overlaps = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32), pad: f32| {
+        a.0 < b.0 + b.2 + pad
+            && a.0 + a.2 + pad > b.0
+            && a.1 < b.1 + b.3 + pad
+            && a.1 + a.3 + pad > b.1
+    };
+    let hits_data = |r: (f32, f32, f32, f32)| {
+        bars.iter().any(|b| overlaps(r, (b.x, b.y, b.w, b.h), 3.0))
+            || values.iter().any(|&v| overlaps(r, v, 3.0))
+    };
+    let hits_notes = |r: (f32, f32, f32, f32)| placed.iter().any(|&p| overlaps(r, p, 4.0));
+    let clear_x_at = |text_y: f32| -> f32 {
+        let band = (0.0, text_y - 1.0, f32::INFINITY, box_h);
+        let mut right = x0;
+        for b in bars {
+            if band.1 < b.y + b.h + 3.0 && band.1 + band.3 + 3.0 > b.y {
+                right = right.max(b.x + b.w);
+            }
+        }
+        for &v in values {
+            if band.1 < v.1 + v.3 + 3.0 && band.1 + band.3 + 3.0 > v.1 {
+                right = right.max(v.0 + v.2);
+            }
+        }
+        if right > x0 {
+            (right + 6.0 + half_w).max(base_cx)
+        } else {
+            base_cx
+        }
+    };
+
+    // Keep single-line annotations in their existing spot when completely clear.
+    if block.lines.len() <= 1 {
+        let above_y = point.1 - block.height - 4.0;
+        if above_y >= y0 + 1.0 {
+            let r = rect_at(base_cx, above_y);
+            if !hits_data(r) && !hits_notes(r) {
+                return (base_cx, above_y);
+            }
+        }
+    }
+
+    // Preferred vertical position: centered on the category row, clamped inside
+    // the plot band so the box never spills past the axes unnecessarily.
+    let lo_y = y0 + 1.0;
+    let hi_y = (y1 - block.height - 1.0).max(lo_y);
+    let centered_y = (point.1 - block.height / 2.0).clamp(lo_y, hi_y);
+
+    // First stay aligned with the annotation's own category row (`centered_y`):
+    // at `base_cx` if clear, otherwise directly to the right of all bars and
+    // value labels in that row. Only shift vertically when another already-placed
+    // annotation occupies that spot.
+    let row_cx = if !hits_data(rect_at(base_cx, centered_y)) {
+        base_cx
+    } else {
+        clear_x_at(centered_y)
+    };
+    if !hits_notes(rect_at(row_cx, centered_y)) {
+        return (row_cx, centered_y);
+    }
+
+    // Build vertical fallback candidates around colliding already-placed notes,
+    // staying strictly inside `[lo_y, hi_y]` so annotations never spill over
+    // the chart title, top legend, or x-axis ticks.
+    let mut y_cands = Vec::new();
+    for &p in placed {
+        let below = p.1 + p.3 + 5.5;
+        let above = p.1 - box_h - 3.5;
+        if below <= hi_y {
+            y_cands.push(below);
+        }
+        if above >= lo_y {
+            y_cands.push(above);
+        }
+    }
+
+    let mut best: Option<((f32, f32), f32)> = None;
+    for cand_y in &y_cands {
+        let cand_cx = if !hits_data(rect_at(base_cx, *cand_y)) {
+            base_cx
+        } else {
+            clear_x_at(*cand_y)
+        };
+        let r = rect_at(cand_cx, *cand_y);
+        if !hits_data(r) && !hits_notes(r) {
+            let dist = ((cand_cx - row_cx).powi(2) + (cand_y - centered_y).powi(2)).sqrt();
+            if best.is_none_or(|(_, d)| dist < d) {
+                best = Some(((cand_cx, *cand_y), dist));
+            }
+        }
+    }
+    if let Some((pos, _)) = best {
+        return pos;
+    }
+
+    // Fallback: stay at `centered_y`, slide right past every overlapping bar,
+    // value label, and previously placed annotation.
+    let mut cx = row_cx;
+    let max_steps = bars.len() + values.len() + placed.len() + 1;
+    for _ in 0..max_steps {
+        let r = rect_at(cx, centered_y);
+        let mut furthest = None::<f32>;
+        for b in bars {
+            if overlaps(r, (b.x, b.y, b.w, b.h), 3.0) {
+                let next = b.x + b.w + 6.0 + half_w;
+                furthest = Some(furthest.map_or(next, |f| f.max(next)));
+            }
+        }
+        for &v in values {
+            if overlaps(r, v, 3.0) {
+                let next = v.0 + v.2 + 6.0 + half_w;
+                furthest = Some(furthest.map_or(next, |f| f.max(next)));
+            }
+        }
+        for &p in placed {
+            if overlaps(r, p, 4.0) {
+                let next = p.0 + p.2 + 6.0 + half_w;
+                furthest = Some(furthest.map_or(next, |f| f.max(next)));
+            }
+        }
+        if let Some(next) = furthest {
+            cx = next.max(cx + 1.0);
+        } else {
+            break;
+        }
+    }
+    (cx, centered_y)
 }
 
 /// A non-empty drawn bar rectangle, tagged with its category index on category
@@ -1415,5 +1649,133 @@ mod tests {
             note_box[0] + note_box[2] <= v2_x - 0.5,
             "annotation {note_box:?} must stay left of v2 axis at x={v2_x}"
         );
+    }
+
+    /// REQ-242: multi-line annotations in a horizontal `@startchart` never
+    /// cover bars, value labels (such as `41.9`), or one another.
+    #[test]
+    fn horizontal_multiline_annotations_clear_bars_values_and_each_other() {
+        let drawn = svg("orientation horizontal\n\
+             v-axis [\"Video in window\\n1080p60\", \"Idle desktop\", \"Scroll heavy\"]\n\
+             h-axis \"Watts\" 0 --> 60 spacing 10\n\
+             bar \"Before\" [48.2, 18.5, 34.0] #4E79A7 labels\n\
+             bar \"After\" [41.9, 12.1, 25.4] #F28E2B labels\n\
+             annotation \"-6.3 W\\n(-13%)\" at (\"Video in window\\n1080p60\", 41.9)\n\
+             annotation \"-6.4 W\\n(-35%)\" at (\"Idle desktop\", 12.1)\n\
+             annotation \"-8.6 W\\n(-25%)\" at (\"Scroll heavy\", 25.4)");
+        let bars: Vec<[f32; 4]> = rects(&drawn, "#4E79A7")
+            .into_iter()
+            .chain(rects(&drawn, "#F28E2B"))
+            .collect();
+        assert_eq!(bars.len(), 6);
+        let whites = rects(&drawn, "#FFFFFF");
+        // Last 3 white backing rects are the 3 annotations (page background is first if any).
+        let notes = &whites[whites.len() - 3..];
+        let overlaps = |a: [f32; 4], b: [f32; 4]| {
+            a[0] < b[0] + b[2] - 0.5
+                && a[0] + a[2] > b[0] + 0.5
+                && a[1] < b[1] + b[3] - 0.5
+                && a[1] + a[3] > b[1] + 0.5
+        };
+        // 1. No annotation overlaps any bar.
+        for (ni, &note) in notes.iter().enumerate() {
+            for (bi, &bar) in bars.iter().enumerate() {
+                assert!(
+                    !overlaps(note, bar),
+                    "horizontal annotation {ni} ({note:?}) overlaps bar {bi} ({bar:?})"
+                );
+            }
+        }
+        // 2. No annotation overlaps any other annotation.
+        for i in 0..notes.len() {
+            for j in (i + 1)..notes.len() {
+                assert!(
+                    !overlaps(notes[i], notes[j]),
+                    "horizontal annotations {i} ({:?}) and {j} ({:?}) overlap",
+                    notes[i],
+                    notes[j]
+                );
+            }
+        }
+        // 3. No annotation overlaps the `41.9` value label.
+        let needle = ">41.9</tspan>";
+        let end = drawn.find(needle).expect("41.9 value label");
+        let open = drawn[..end].rfind("<tspan ").unwrap();
+        let tag = &drawn[open..end];
+        let attr = |k: &str| -> f32 {
+            let s = tag.find(&format!("{k}=\"")).unwrap() + k.len() + 2;
+            tag[s..].split('"').next().unwrap().parse().unwrap()
+        };
+        let val_box = [attr("x"), attr("y") - 10.0, attr("textLength"), 13.0];
+        for (ni, &note) in notes.iter().enumerate() {
+            assert!(
+                !overlaps(note, val_box),
+                "horizontal annotation {ni} ({note:?}) overlaps 41.9 value label ({val_box:?})"
+            );
+        }
+    }
+
+    /// REQ-243: `\n` in `@startchart` category names renders as a real line
+    /// break (with `\\n` preserved as literal `\n`) and widens/tallens slots so
+    /// adjacent multi-line categories do not overlap.
+    #[test]
+    fn category_names_support_newline_escapes_without_overlap() {
+        let drawn = svg(
+            "h-axis [\"Video in window\\n1080p60\", \"Idle desktop\\n4K60\", \"Keep\\\\nliteral\"]\n\
+             v-axis 0 --> 60 spacing 10\n\
+             bar [41.9, 12.1, 20.0]",
+        );
+        assert!(
+            !drawn.contains("window\\n1080p60"),
+            "\\n must split into real lines:\n{drawn}"
+        );
+        assert!(drawn.contains(">Video in window</tspan>"), "{drawn}");
+        assert!(drawn.contains(">1080p60</tspan>"), "{drawn}");
+        assert!(drawn.contains(">Keep\\nliteral</tspan>"), "{drawn}");
+
+        let tspan_box = |text: &str| -> [f32; 4] {
+            let needle = format!(">{text}</tspan>");
+            let end = drawn.find(&needle).unwrap();
+            let open = drawn[..end].rfind("<tspan ").unwrap();
+            let tag = &drawn[open..end];
+            let attr = |k: &str| -> f32 {
+                let s = tag.find(&format!("{k}=\"")).unwrap() + k.len() + 2;
+                tag[s..].split('"').next().unwrap().parse().unwrap()
+            };
+            [attr("x"), attr("y") - 10.0, attr("textLength"), 13.0]
+        };
+        let l1 = tspan_box("Video in window");
+        let l2 = tspan_box("1080p60");
+        let next = tspan_box("Idle desktop");
+        assert!(
+            l2[1] > l1[1] + 8.0,
+            "second line below first: {l1:?} {l2:?}"
+        );
+        assert!(
+            l1[0] + l1[2] < next[0] - 2.0,
+            "adjacent multi-line categories must not overlap: {l1:?} vs {next:?}"
+        );
+    }
+
+    /// REQ-244: when `orientation horizontal` has categories on `h-axis` and
+    /// range `0 --> 60` on `v-axis`, Omaspec swaps them automatically so
+    /// category names appear on the vertical axis and the value scale stops at
+    /// 60 instead of defaulting to 100.
+    #[test]
+    fn horizontal_chart_auto_swaps_reversed_axes() {
+        let drawn = svg("orientation horizontal\n\
+             h-axis [\"Video in window\\n1080p60\", \"Idle\"]\n\
+             v-axis 0 --> 60 spacing 10\n\
+             bar [41.9, 12.1] #4E79A7 labels\n\
+             annotation \"Target\" at (\"Idle\", 12.1)");
+        assert!(drawn.contains(">Video in window</tspan>"), "{drawn}");
+        assert!(drawn.contains(">1080p60</tspan>"), "{drawn}");
+        assert!(drawn.contains(">Idle</tspan>"), "{drawn}");
+        assert!(drawn.contains(">60</tspan>"), "{drawn}");
+        assert!(
+            !drawn.contains(">100</tspan>"),
+            "horizontal scale must follow v-axis 0 --> 60, not default to 100:\n{drawn}"
+        );
+        assert!(drawn.contains(">Target</tspan>"), "{drawn}");
     }
 }

@@ -114,8 +114,10 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
         legend: None,
         annotations: Vec::new(),
         frame: Frame::styled(STYLE),
+        swapped_axes: None,
     };
     let mut series_dates: Vec<Option<bool>> = Vec::new();
+    let mut written_axes: (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
     let mut at = 0;
     while at < lines.len() {
         let Line { text, .. } = lines[at];
@@ -132,9 +134,9 @@ pub fn parse(lines: &[Line]) -> Result<Diagram, Declined> {
             at = next;
             continue;
         }
-        at = statement(&mut d, &mut series_dates, lines, at)?;
+        at = statement(&mut d, &mut series_dates, &mut written_axes, lines, at)?;
     }
-    check(&mut d, &series_dates)?;
+    check(&mut d, &series_dates, written_axes)?;
     Ok(d)
 }
 
@@ -173,6 +175,7 @@ fn legend_side(text: &str) -> Option<Side> {
 fn statement(
     d: &mut Diagram,
     series_dates: &mut Vec<Option<bool>>,
+    written_axes: &mut (Vec<usize>, Vec<usize>),
     lines: &[Line],
     at: usize,
 ) -> Result<usize, Declined> {
@@ -183,11 +186,25 @@ fn statement(
     let word = word.to_ascii_lowercase();
     let kind = match word.as_str() {
         "h-axis" => {
-            d.h = axis(rest, no)?;
+            let parsed = axis(rest, no)?;
+            if !parsed.categories.is_empty()
+                && parsed.range.is_none()
+                && parsed.ticks.is_empty()
+                && parsed.spacing.is_none()
+            {
+                written_axes.0.push(no);
+            }
+            d.h = parsed;
             return Ok(at + 1);
         }
         "v-axis" => {
-            d.v = axis(rest, no)?;
+            let parsed = axis(rest, no)?;
+            if parsed.categories.is_empty()
+                && (parsed.range.is_some() || !parsed.ticks.is_empty() || parsed.spacing.is_some())
+            {
+                written_axes.1.push(no);
+            }
+            d.v = parsed;
             return Ok(at + 1);
         }
         "v2-axis" => {
@@ -679,7 +696,35 @@ fn annotation(rest: &str, no: usize) -> Result<Annotation, Declined> {
 /// categories promote to chronological positions, annotations resolve to
 /// their category, date or number, and points on an explicit range stay
 /// within it.
-fn check(d: &mut Diagram, series_dates: &[Option<bool>]) -> Result<(), Declined> {
+fn check(
+    d: &mut Diagram,
+    series_dates: &[Option<bool>],
+    written_axes: (Vec<usize>, Vec<usize>),
+) -> Result<(), Declined> {
+    // REQ-244: on `orientation horizontal`, categories belong on `v-axis` and
+    // the value range on `h-axis`. When the writer put categories on `h-axis`
+    // and/or a numeric range/ticks/spacing on `v-axis`, swap them automatically
+    // so the chart draws properly and record the written axis lines for `lint`.
+    if d.horizontal {
+        let h_is_cat = !d.h.categories.is_empty()
+            && d.h.range.is_none()
+            && d.h.ticks.is_empty()
+            && d.h.spacing.is_none();
+        let v_is_val = d.v.categories.is_empty()
+            && (d.v.range.is_some() || !d.v.ticks.is_empty() || d.v.spacing.is_some());
+        let h_is_empty = d.h.categories.is_empty()
+            && d.h.range.is_none()
+            && d.h.ticks.is_empty()
+            && d.h.spacing.is_none();
+        let v_is_empty = d.v.categories.is_empty()
+            && d.v.range.is_none()
+            && d.v.ticks.is_empty()
+            && d.v.spacing.is_none();
+        if (h_is_cat && (v_is_val || v_is_empty)) || (h_is_empty && v_is_val) {
+            std::mem::swap(&mut d.h, &mut d.v);
+            d.swapped_axes = Some(written_axes);
+        }
+    }
     if d.v.dates {
         return Err(Declined::refused(
             d.v.line,

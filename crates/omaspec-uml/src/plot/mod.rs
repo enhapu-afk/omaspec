@@ -55,6 +55,12 @@ pub struct Diagram {
     pub legend: Option<Side>,
     pub annotations: Vec<Annotation>,
     pub frame: Frame,
+    /// Set when `orientation horizontal` was written with categories on
+    /// `h-axis` and/or a value scale on `v-axis` (REQ-244). The parser swaps
+    /// `h` and `v` automatically so the chart draws as intended, and stores
+    /// `(h_lines, v_lines)` (every zero-based source line written for `h-axis`
+    /// and `v-axis`) so `lint` can warn and offer a fix.
+    pub swapped_axes: Option<(Vec<usize>, Vec<usize>)>,
 }
 
 /// An axis as written. One of the two holds the categories, or a range a

@@ -1000,6 +1000,7 @@ there keeps its meaning.
 | `unknown-icon`, `unknown-task`, `faint-color`, `unheeded-setting` | an icon the set does not have, an `after`/`until` task id a Gantt chart does not declare, a color too faint to read, a setting nothing heeds |
 | `frame-shape` | a Mermaid subgraph's shape (`subgraph core@{ shape: hex }`), which neither mermaid.js nor Omaspec draws yet: it stays a frame |
 | `out-of-range` | a value in a Mermaid XY chart lies outside its `y-axis` range and is clipped to the plot area |
+| `swapped-axes` | an `@startchart` with `orientation horizontal` has categories on `h-axis` or a value scale on `v-axis`; Omaspec swaps them to draw it, and the fix swaps `h-axis` and `v-axis` |
 | `embedded-diagram` | a diagram inside a diagram (`{{` to `}}`) the engine does not draw, so Omaspec writes it as its text, and why |
 | `unseen-character` | a character nobody sees (a zero-width space, a mark that turns the text's direction) on the line; the fix takes it out |
 | `not-mermaid-js` | Omaspec draws it, mermaid.js (GitHub) does not |
@@ -1007,10 +1008,10 @@ there keeps its meaning.
 | `project-file` | the project's file does not read |
 | `not-drawn` | `check`: no engine draws the diagram |
 
-These carry their fix where it is sure, 15 of the 41 rules: `missing-end`,
+These carry their fix where it is sure, 16 of the 42 rules: `missing-end`,
 `unclosed-block` (but a `repeat`), `unknown-head`, `declared-twice`,
 `undeclared-participant`, `undeclared-node`, `lane-spelling`, `dead-end`, `transition-twice`, `stale-entry`,
-`unknown-icon`, `unknown-task`, `faint-color`, `unseen-character` and `not-mermaid-js`. The others leave a
+`unknown-icon`, `unknown-task`, `faint-color`, `swapped-axes`, `unseen-character` and `not-mermaid-js`. The others leave a
 choice to the writer, or are about a record (a trace) or about Omaspec itself; what each
 one leaves is said in `omaspec_core::lint::RULES`.
 
