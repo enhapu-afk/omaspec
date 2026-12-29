@@ -443,7 +443,17 @@ avoidance in PlantUML `@startchart` diagrams (REQ-237, REQ-238), hexagonal
 PlantUML `concise` timing states, version display in *Help* and *Settings*, six
 new gallery examples with `gitGraph` WCAG contrast, and eight visual parity
 fixes across ER, ArchiMate, timing, Gantt, class, pie, ZenUML, and JSON/YAML
-diagrams.
+diagrams. 1.10.0 followed on 2026-12-29 with an obstacle-avoiding orthogonal
+channel router for `@startflow` diagrams, uniform ray and visibility-graph
+routing for `elk.radial` layouts, column-skipping Sankey dummy bands and
+foreign-band label avoidance, tie-breaking and sifting crossing reduction for
+requirement and layered graphs, large-package compaction and foreign-frame
+edge detours, cleaner state diagram end-circle ports and U-dip straightening,
+straight departure stems for ArchiMate hollow-triangle arrows, horizontal
+`@startchart` annotation placement (REQ-242), `\n` category breaks (REQ-243),
+automatic axis mapping plus `swapped-axes` lint and autofix (REQ-244),
+project-map arrival comb bundling, and faster interactive zooming via viewport
+culling and raster hysteresis.
 
 - [ ] The release's last steps: AUR `omaspec` and `omaspec-bin`, the
       announcement. Both PKGBUILDs are at 1.8.0 with their checksums and

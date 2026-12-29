@@ -7392,3 +7392,32 @@ was open.
       `--id-prefix`, project maps/atlases, and HTML exports, and remapped back
       to original source lines after pre-processing or fenced Markdown
       extraction.
+- [x] Faster interactive zoom & viewport culling (2026-12-29): `rasterize_part`
+      in `omaspec-render/src/export.rs` culls off-screen SVG subtrees against
+      the requested tile rect before invoking `resvg`, `paper/raster.rs` adds
+      overview hysteresis (`overview_for`) and a soft detail pan-margin budget,
+      and `worker.rs` replaces blocking sleep delays with a coalescing delay
+      queue (`RASTER_DELAY = 90 ms`).
+- [x] Flow channel router, radial visibility routing, Sankey skip bands,
+      crossing minimization, package compaction, state/ArchiMate/map layout
+      polish, and horizontal `@startchart` improvements (REQ-242, REQ-243,
+      REQ-244, 2026-12-29): `@startflow` routes wires through an
+      obstacle-avoiding orthogonal channel router with skip-input pulling
+      (`flow/draw/channel.rs`); `elk.radial` draws uniform direct rays with
+      two-pass visibility-graph deflection (`graph/radial.rs`,
+      `mermaid/layered/radial.rs`, `structure/draw/radial.rs`); Sankey charts
+      insert dummy pass-through nodes, sort columns incrementally, and flip
+      labels clear of foreign bands (`chart/sankey.rs`); unframed layered graphs
+      run budgeted tie-breaking and sifting (`graph/order.rs`); framed layouts
+      compact bloated packages, clamp in-frame dummies, and detour edges around
+      foreign frames (`graph/nest.rs`, `graph/mod.rs`); state diagrams split
+      multi-arrival `[*]` ports, protect reserved note rooms, and flatten U-dip
+      staircases (`state/draw/open.rs`, `graph/straight.rs`); ArchiMate
+      departure heads keep a 22 px straight stem (`graph/place.rs`,
+      `graph/bundle.rs`); project maps collapse parallel arrival edges onto a
+      shared phase-aligned comb trunk (`tree/cards/{arrows,layout,paint}.rs`);
+      and horizontal `@startchart` diagrams lay out multi-line annotations clear
+      of bars, value labels, and axis titles (REQ-242), split `\n` in category
+      and tick labels (REQ-243), and auto-map reversed `h-axis`/`v-axis` with a
+      new `swapped-axes` lint rule and autofix (`plot/{mod,read,draw}.rs`,
+      `omaspec-core/src/lint.rs`, REQ-244).

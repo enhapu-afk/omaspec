@@ -2,7 +2,7 @@
 posting: the version in the title, and the install section once the AUR takes
 new accounts again (then it is one line: yay -S omaspec-bin). -->
 
-# Omaspec 1.9.0: a PlantUML and Mermaid editor for Omarchy that understands behavior
+# Omaspec 1.10.0: a PlantUML and Mermaid editor for Omarchy that understands behavior
 
 Omaspec is a native diagram editor for Omarchy: the source next to the live diagram, in
 your Omarchy theme and font. It is pure Rust, one binary that draws with its own
@@ -83,6 +83,30 @@ diagram as a scenario, in PlantUML and Mermaid alike:
   crosses less: on 300 random graphs 28 % fewer crossings.
 - **Two small fixes (0.9.3).** A Mermaid sequence diagram draws the title of its front
   matter, and a component's name keeps clear of its icon.
+
+## New in 1.10.0
+
+- **`@startflow` channel router & uniform `elk.radial` rays.** Block-diagram
+  wires route cleanly through free corridors with skip-input pulling and zero
+  block cuts, and radial hub-and-spoke diagrams draw uniform straight rays with
+  visibility-graph deflection around blocking siblings.
+- **Cleaner Sankey, requirement, component, state, ArchiMate & project-map
+  layouts.** Column-skipping Sankey bands clear intermediate bars and avoid
+  foreign-band label overlaps; budgeted sifting minimizes bipartite crossings;
+  large component packages stay compact with zero foreign-package edge cuts;
+  multi-arrival state `[*]` endpoints keep arrows and labels apart; ArchiMate
+  hollow triangles keep a straight departure stem; and project maps collapse
+  parallel arrival arrows onto a single comb bus.
+- **Horizontal `@startchart` annotations, `\n` category breaks & `swapped-axes`
+  lint (REQ-242, REQ-243, REQ-244).** Multi-line horizontal annotations reserve
+  row height and clear bars, value labels, and axis titles; `\n` breaks
+  category labels onto multiple lines; and reversed `h-axis`/`v-axis` on
+  horizontal charts auto-map when drawing while `omaspec lint --fix` offers the
+  new `swapped-axes` autofix.
+- **Faster interactive zoom on large diagrams.** Partial tile rasters cull
+  off-screen SVG subtrees before calling `resvg`, large overviews reuse their
+  buffer across a 2× zoom band, and a non-blocking coalescing delay queue keeps
+  wheel and touchpad zooming responsive.
 
 ## New in 1.9.0
 
